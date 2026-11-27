@@ -13,10 +13,11 @@ pub mod sleep;
 pub mod surgery;
 
 pub use egraph::{
-    AXIOM_SET_VERSION, AxiomRuleSpec, CANONICALISATION_RULES, DeterministicEGraph,
-    EGraphExplorationResult, EGraphMacroProposal, ELEMENTARY_REWRITE_RULES, ExplorerConfig,
-    ExplorerDerivationKind, ExplorerTelemetry, H7ExclusionReason, HostConeRole, PRIMITIVE_AXIOMS,
-    SeededHostCone, explore_h7_macro_proposals,
+    AXIOM_SET_VERSION, AxiomRuleSpec, CANONICALISATION_RULES, ConsolidationWorkRates,
+    DeterministicEGraph, EGraphExplorationResult, EGraphMacroProposal, ELEMENTARY_REWRITE_RULES,
+    ExplorerConfig, ExplorerDerivationKind, ExplorerTelemetry, H7ExclusionReason, HostConeRole,
+    PRIMITIVE_AXIOMS, SeededHostCone, explore_h7_macro_proposals,
+    explore_h7_macro_proposals_budgeted,
 };
 
 pub use economy::{
@@ -50,6 +51,7 @@ pub use live::{
 pub use promotion::{
     ConsolidationTelemetry, DerivationArchiveRecord, FactStatsRecord, FourTermMdlLedger,
     HeldOriginArchive, LoopbackGateEvidence, OriginCausalRole, PromotionArchive,
+    evaluate_charter_43_promotion, evaluate_charter_43_promotion_budgeted,
 };
 pub use sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,

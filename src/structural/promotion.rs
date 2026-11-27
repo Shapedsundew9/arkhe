@@ -21,15 +21,15 @@ use crate::metrics::{
 };
 use crate::structural::economy::{ComparatorSite, RewardMode, score_with_reward_mode};
 use crate::structural::egraph::{
-    AXIOM_SET_VERSION, ExplorerConfig, ExplorerDerivationKind, ExplorerTelemetry, HostConeRole,
-    explore_h7_macro_proposals,
+    AXIOM_SET_VERSION, ConsolidationWorkRates, ExplorerConfig, ExplorerDerivationKind,
+    ExplorerTelemetry, HostConeRole, explore_h7_macro_proposals_budgeted,
 };
 use crate::structural::graph_edit::cone_channel_mask;
 use crate::structural::proof_checker::{
     EquivalenceProofCertificate, ExplicitStateRelation, LiveStatePairSpec, PortBijectionSpec,
     ProofOutcome, certify_and_seal_equivalence, check_equivalence_certificate,
     extract_reset_registers, map_subcircuit_registers_to_host,
-    search_compatible_live_state_for_lhs,
+    search_compatible_live_state_for_lhs_metered,
 };
 use crate::structural::sleep::FactBuffer;
 use crate::structural::surgery::{EditableCircuit, register_mapping};
@@ -66,6 +66,24 @@ pub struct ConsolidationTelemetry {
     pub atomic_wake_steps_executed: u64,
     /// Expanded primitive node evaluations charged during promoted atomic wake execution.
     pub expanded_primitive_evals_in_wake: u64,
+    /// Count of sleep consolidation attempts halted cleanly due to wake node-eval budget exhaustion (`G4B.1`).
+    #[serde(default)]
+    pub consolidation_budget_exhausted: u64,
+    /// Total consolidation work debited against Arm C wake node-eval allowance (`G4B.1`).
+    #[serde(default)]
+    pub consolidation_node_evals: u64,
+    /// Raw simulated node transitions during live-state bisimulation search.
+    #[serde(default)]
+    pub live_state_search_node_steps: u64,
+    /// Raw simulated node transitions during 4-term MDL before/after replay checks.
+    #[serde(default)]
+    pub mdl_replay_node_steps: u64,
+    /// Raw host graph ops evaluated during §4.3 Gate(i)/(iv) route/channel walks.
+    #[serde(default)]
+    pub gate_check_graph_ops: u64,
+    /// Frozen conservative conversion rates from consolidation operations into node-evals (`G4B.1`).
+    #[serde(default)]
+    pub work_rates: ConsolidationWorkRates,
 }
 
 /// Exact 4-term Charter §3.4 & §4.3 epistemic MDL comparison on identical wake data and scorers.
@@ -383,11 +401,46 @@ pub fn evaluate_charter_43_promotion(
     ctx: &PromotionSegmentContext<'_>,
     telemetry: &mut ConsolidationTelemetry,
 ) -> Option<(PromotionArchive, Vec<Option<NodeId>>, Vec<u64>)> {
+    evaluate_charter_43_promotion_budgeted(editable, ctx, telemetry, None).0
+}
+
+/// Tuple returned when a promotion candidate clears all Charter §4.3 gates under a budget.
+pub type BudgetedPromotionCandidate = (PromotionArchive, Vec<Option<NodeId>>, Vec<u64>);
+
+/// Budgeted twin of [`evaluate_charter_43_promotion`] enforcing conservative logical-work parity
+/// against `max_consolidation_evals` (`G4B.1`, `DR #52`) and halting cleanly if budget cannot cover the next step.
+pub fn evaluate_charter_43_promotion_budgeted(
+    editable: &EditableCircuit,
+    ctx: &PromotionSegmentContext<'_>,
+    telemetry: &mut ConsolidationTelemetry,
+    max_consolidation_evals: Option<u64>,
+) -> (Option<BudgetedPromotionCandidate>, u64) {
+    let rates = ConsolidationWorkRates::canonical_v1();
+    telemetry.work_rates = rates;
+    let mut evals_spent = 0u64;
+    let remaining_budget =
+        |spent: u64| max_consolidation_evals.map(|cap| cap.saturating_sub(spent));
+    let try_charge = |spent: &mut u64, delta: u64, tel: &mut ConsolidationTelemetry| -> bool {
+        if let Some(cap) = max_consolidation_evals
+            && spent.saturating_add(delta) > cap
+        {
+            tel.consolidation_budget_exhausted =
+                tel.consolidation_budget_exhausted.saturating_add(1);
+            return false;
+        }
+        *spent = spent.saturating_add(delta);
+        true
+    };
+    let finish_none = |spent: u64, tel: &mut ConsolidationTelemetry| {
+        tel.consolidation_node_evals = tel.consolidation_node_evals.saturating_add(spent);
+        (None, spent)
+    };
+
     let comparators = editable.economy().comparators();
     let total_disagreements: u64 = ctx.segment_loopback_disagreements.iter().sum();
     if total_disagreements > 0 {
         telemetry.promotions_rejected_gate1_loopback += 1;
-        return None;
+        return finish_none(evals_spent, telemetry);
     }
 
     // Gate (i): enforce active non-suspended agreement (`suspended comparator != agreeing comparator`).
@@ -411,17 +464,17 @@ pub fn evaluate_charter_43_promotion(
     }
     if active_agreeing_comps == 0 {
         telemetry.promotions_rejected_gate1_loopback += 1;
-        return None;
+        return finish_none(evals_spent, telemetry);
     }
 
     // Gate (ii): recorded wake-buffer vs sleep loopback fact stats (and S-B KT check if grounded).
     if ctx.fact_buffer.is_empty() {
         telemetry.promotions_rejected_gate2_fact_stats += 1;
-        return None;
+        return finish_none(evals_spent, telemetry);
     }
     if ctx.sb_kt_match_required_any && ctx.sb_kt_match_passed_any != Some(true) {
         telemetry.promotions_rejected_gate2_fact_stats += 1;
-        return None;
+        return finish_none(evals_spent, telemetry);
     }
 
     let num_in = usize::from(editable.circuit().num_inputs());
@@ -430,12 +483,16 @@ pub fn evaluate_charter_43_promotion(
     let mut replay_facts = Vec::with_capacity(ctx.fact_buffer.len());
     let mut wake_means = vec![0.0f64; num_out];
     for idx in 0..ctx.fact_buffer.len() {
-        let raw_in = ctx.fact_buffer.input_for_frame(idx)?;
+        let Some(raw_in) = ctx.fact_buffer.input_for_frame(idx) else {
+            return finish_none(evals_spent, telemetry);
+        };
         let mut inp = vec![0u64; num_in];
         for (slot, &val) in inp.iter_mut().zip(raw_in) {
             *slot = editable.circuit().width().normalize(val);
         }
-        let raw_fact = ctx.fact_buffer.frame_at(idx)?;
+        let Some(raw_fact) = ctx.fact_buffer.frame_at(idx) else {
+            return finish_none(evals_spent, telemetry);
+        };
         let mut fact = vec![0u64; num_out];
         for (p, (&val, mean_slot)) in raw_fact.iter().zip(&mut wake_means).enumerate() {
             if p < num_out {
@@ -488,17 +545,39 @@ pub fn evaluate_charter_43_promotion(
         })
         .unwrap_or_default();
 
-    let exploration = explore_h7_macro_proposals(
+    let exploration = explore_h7_macro_proposals_budgeted(
         &pre_circuit,
         comparators,
         ctx.split_code_tax,
         &ctx.explorer_config,
+        remaining_budget(evals_spent),
+        rates,
     );
+    let exp_evals = exploration.telemetry.charged_explorer_evals();
+    evals_spent = evals_spent.saturating_add(exp_evals);
     accumulate_explorer_telemetry(&mut telemetry.explorer, &exploration.telemetry);
+    if exploration.telemetry.budget_exhausted {
+        telemetry.consolidation_budget_exhausted =
+            telemetry.consolidation_budget_exhausted.saturating_add(1);
+        return finish_none(evals_spent, telemetry);
+    }
     telemetry.proposals_generated += exploration.proposals.len() as u64;
     if exploration.proposals.is_empty() {
-        return None;
+        return finish_none(evals_spent, telemetry);
     }
+
+    let pre_graph_ops = (pre_circuit
+        .node_count()
+        .saturating_add(pre_circuit.edges().len()))
+    .max(1) as u64;
+    if !try_charge(
+        &mut evals_spent,
+        pre_graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
+        telemetry,
+    ) {
+        return finish_none(evals_spent, telemetry);
+    }
+    telemetry.gate_check_graph_ops = telemetry.gate_check_graph_ops.saturating_add(pre_graph_ops);
 
     let protected_comp_nodes: BTreeSet<NodeId> = comparators
         .iter()
@@ -537,7 +616,7 @@ pub fn evaluate_charter_43_promotion(
         .collect();
     if pre_comp_masks.len() != comparators.len() {
         telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
-        return None;
+        return finish_none(evals_spent, telemetry);
     }
     let pre_out_masks: Vec<u64> = (0..num_out)
         .map(|p| {
@@ -548,6 +627,19 @@ pub fn evaluate_charter_43_promotion(
                 .map_or(0, |e| cone_channel_mask(&pre_circuit, e.src))
         })
         .collect();
+
+    let pre_replay_steps =
+        (replay_inputs.len() as u64).saturating_mul(pre_circuit.node_count().max(1) as u64);
+    if !try_charge(
+        &mut evals_spent,
+        pre_replay_steps.saturating_mul(rates.mdl_replay_node_eval),
+        telemetry,
+    ) {
+        return finish_none(evals_spent, telemetry);
+    }
+    telemetry.mdl_replay_node_steps = telemetry
+        .mdl_replay_node_steps
+        .saturating_add(pre_replay_steps);
 
     let initial_port_scorers = editable.economy().scorers();
     let initial_comp_scorers: Vec<PointForecastScorer> =
@@ -564,7 +656,10 @@ pub fn evaluate_charter_43_promotion(
     );
 
     let (l_palette_before, l_circuit_before) = match editable.active_palette() {
-        Some(pc) => palette_circuit_code_bits_with_tax(pc, ctx.split_code_tax).ok()?,
+        Some(pc) => match palette_circuit_code_bits_with_tax(pc, ctx.split_code_tax) {
+            Ok(v) => v,
+            Err(_) => return finish_none(evals_spent, telemetry),
+        },
         None => (
             0.0,
             circuit_code_bits_with_tax(&pre_circuit, 0, ctx.split_code_tax),
@@ -581,39 +676,92 @@ pub fn evaluate_charter_43_promotion(
             continue;
         }
 
-        // Gate (i)/(iv): ensure no touched comparator arm uses a suspended/voided comparator.
-        let mut touched_suspended_comp = false;
-        let mut touched_active_comp = false;
+        // Gate (i)/(iv): ensure no comparator on promoted routes is suspended/voided, and >= 1
+        // active non-suspended comparator agrees on those promoted routes.
+        let mut route_touched_comp = vec![false; comparators.len()];
         for orig in &proposal.target_origins {
-            if let HostConeRole::AltOnly(c_idx) = orig.causal_role {
-                let susp = ctx.comp_suspended_ticks.get(c_idx).copied().unwrap_or(1);
-                let act = ctx.comp_active_eval_ticks.get(c_idx).copied().unwrap_or(0);
-                let tp = usize::from(comparators[c_idx].target_port);
-                let voided = ctx.voided_ports.get(tp).copied().unwrap_or(false);
-                if susp > 0 || act == 0 || voided {
-                    touched_suspended_comp = true;
-                } else {
-                    touched_active_comp = true;
+            match orig.causal_role {
+                HostConeRole::AltOnly(c_idx) => {
+                    if let Some(slot) = route_touched_comp.get_mut(c_idx) {
+                        *slot = true;
+                    }
                 }
-            } else if orig.causal_role == HostConeRole::PrimaryOnly {
-                for (c_idx, c) in comparators.iter().enumerate() {
-                    let tp = usize::from(c.target_port);
-                    if ctx.comp_suspended_ticks.get(c_idx).copied().unwrap_or(0) > 0
-                        || ctx.voided_ports.get(tp).copied().unwrap_or(false)
-                    {
-                        touched_suspended_comp = true;
-                    } else if ctx.comp_active_eval_ticks.get(c_idx).copied().unwrap_or(0) > 0 {
-                        touched_active_comp = true;
+                HostConeRole::PrimaryOnly | HostConeRole::InterfacePreserving => {
+                    let mut fwd_nodes: BTreeSet<NodeId> = orig.host_nodes.iter().copied().collect();
+                    let mut queue: Vec<NodeId> = orig.host_nodes.clone();
+                    let mut reached_sinks: BTreeSet<SignalSink> = BTreeSet::new();
+                    while let Some(cur) = queue.pop() {
+                        for edge in pre_circuit.edges() {
+                            if let SignalSource::NodeOut { node: s, .. } = edge.src
+                                && s == cur
+                            {
+                                reached_sinks.insert(edge.dst);
+                                if let SignalSink::NodeIn { node: d, .. } = edge.dst
+                                    && fwd_nodes.insert(d)
+                                {
+                                    queue.push(d);
+                                }
+                            }
+                        }
+                    }
+                    for (c_idx, comp) in comparators.iter().enumerate() {
+                        let touches_sub = reached_sinks.contains(&SignalSink::NodeIn {
+                            node: comp.sub_node,
+                            port: 0,
+                        }) || reached_sinks.contains(&SignalSink::NodeIn {
+                            node: comp.sub_node,
+                            port: 1,
+                        });
+                        let touches_target_out = orig.causal_role == HostConeRole::PrimaryOnly
+                            && reached_sinks.contains(&SignalSink::BoundaryOut(comp.target_port));
+                        if touches_sub || touches_target_out {
+                            route_touched_comp[c_idx] = true;
+                        }
                     }
                 }
             }
         }
-        if touched_suspended_comp
-            || (!comparators.is_empty() && !touched_active_comp && suspended_comps > 0)
+        let mut touched_suspended_comp_count = 0usize;
+        let mut touched_active_agreeing_count = 0usize;
+        let mut touched_any_comp = false;
+        for (c_idx, comp) in comparators.iter().enumerate() {
+            if !route_touched_comp[c_idx] {
+                continue;
+            }
+            touched_any_comp = true;
+            let susp = ctx.comp_suspended_ticks.get(c_idx).copied().unwrap_or(1);
+            let act = ctx.comp_active_eval_ticks.get(c_idx).copied().unwrap_or(0);
+            let dis = ctx
+                .segment_loopback_disagreements
+                .get(c_idx)
+                .copied()
+                .unwrap_or(0);
+            let tp = usize::from(comp.target_port);
+            let voided = ctx.voided_ports.get(tp).copied().unwrap_or(false);
+            if susp > 0 || voided {
+                touched_suspended_comp_count += 1;
+            } else if act > 0 && dis == 0 {
+                touched_active_agreeing_count += 1;
+            }
+        }
+        if touched_suspended_comp_count > 0
+            || (!comparators.is_empty()
+                && ((touched_any_comp && touched_active_agreeing_count == 0)
+                    || (!touched_any_comp && suspended_comps > 0)))
         {
             telemetry.promotions_rejected_gate1_loopback += 1;
             continue;
         }
+        let recorded_active_agreeing_comps = if touched_any_comp {
+            touched_active_agreeing_count
+        } else {
+            active_agreeing_comps
+        };
+        let recorded_suspended_comps_on_routes = if touched_any_comp {
+            touched_suspended_comp_count
+        } else {
+            suspended_comps
+        };
 
         // Map live wake host registers onto every origin AND find bisimilar canonical macro live states!
         let Ok(lhs_reset) = extract_reset_registers(&proposal.macro_def.body) else {
@@ -664,13 +812,26 @@ pub fn evaluate_charter_43_promotion(
                 .iter()
                 .map(|&h_r| pre_regs[h_r])
                 .collect();
-            let Some(lhs_live_regs) = search_compatible_live_state_for_lhs(
-                &proposal.macro_def.body,
-                &orig.body,
-                iface,
-                &rhs_live_regs,
-                ctx.explorer_config.proof_budget,
-            ) else {
+            let (lhs_live_opt, live_evals, live_exhausted) =
+                search_compatible_live_state_for_lhs_metered(
+                    &proposal.macro_def.body,
+                    &orig.body,
+                    iface,
+                    &rhs_live_regs,
+                    ctx.explorer_config.proof_budget,
+                    remaining_budget(evals_spent),
+                );
+            let live_cost = live_evals.saturating_mul(rates.live_state_search_node_eval);
+            evals_spent = evals_spent.saturating_add(live_cost);
+            telemetry.live_state_search_node_steps = telemetry
+                .live_state_search_node_steps
+                .saturating_add(live_evals);
+            if live_exhausted {
+                telemetry.consolidation_budget_exhausted =
+                    telemetry.consolidation_budget_exhausted.saturating_add(1);
+                return finish_none(evals_spent, telemetry);
+            }
+            let Some(lhs_live_regs) = lhs_live_opt else {
                 telemetry.promotions_rejected_unmappable_state += 1;
                 live_map_ok = false;
                 break;
@@ -685,6 +846,7 @@ pub fn evaluate_charter_43_promotion(
         // Independently certify BOTH reset state AND ALL live states via proof_checker!
         let mut certificates = Vec::new();
         let mut proof_ok = true;
+        let mut proof_budget_exhausted = false;
         for (inst_idx, ((orig, iface), (_, lhs_live, rhs_live))) in proposal
             .target_origins
             .iter()
@@ -696,6 +858,23 @@ pub fn evaluate_charter_43_promotion(
                 telemetry.promotions_rejected_proof += 1;
                 proof_ok = false;
                 break;
+            };
+            let pair_nodes = (proposal.macro_def.body.node_count().max(1) as u64)
+                .saturating_add(orig.body.node_count().max(1) as u64)
+                .saturating_mul(rates.proof_checker_transition_node_eval);
+            let clamped_proof = match remaining_budget(evals_spent) {
+                Some(rem) => {
+                    let max_steps = usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
+                    if max_steps == 0 {
+                        proof_budget_exhausted = true;
+                        proof_ok = false;
+                        break;
+                    }
+                    ctx.explorer_config
+                        .proof_budget
+                        .clamp_step_allowance(max_steps)
+                }
+                None => ctx.explorer_config.proof_budget,
             };
             let Ok(cert) = certify_and_seal_equivalence(
                 pre_circuit.width(),
@@ -713,14 +892,51 @@ pub fn evaluate_charter_43_promotion(
                     }],
                 },
                 is_stateful,
-                ctx.explorer_config.proof_budget,
+                clamped_proof,
             ) else {
                 telemetry.promotions_rejected_proof += 1;
                 proof_ok = false;
                 break;
             };
-            let (rechecked, _, _, _) =
-                check_equivalence_certificate(&cert, ctx.explorer_config.proof_budget);
+            let cert_evals = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+            evals_spent = evals_spent.saturating_add(cert_evals);
+            telemetry.explorer.checker_steps += cert.checker_steps;
+            telemetry.explorer.proof_checker_node_steps = telemetry
+                .explorer
+                .proof_checker_node_steps
+                .saturating_add(cert_evals);
+            telemetry.explorer.charged_proof_checker_evals = telemetry
+                .explorer
+                .charged_proof_checker_evals
+                .saturating_add(cert_evals);
+
+            let clamped_recheck = match remaining_budget(evals_spent) {
+                Some(rem) => {
+                    let max_steps = usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
+                    if max_steps == 0 {
+                        proof_budget_exhausted = true;
+                        proof_ok = false;
+                        break;
+                    }
+                    ctx.explorer_config
+                        .proof_budget
+                        .clamp_step_allowance(max_steps)
+                }
+                None => ctx.explorer_config.proof_budget,
+            };
+            let (rechecked, recheck_steps, _, _) =
+                check_equivalence_certificate(&cert, clamped_recheck);
+            let recheck_evals = (recheck_steps as u64).saturating_mul(pair_nodes);
+            evals_spent = evals_spent.saturating_add(recheck_evals);
+            telemetry.explorer.checker_steps += recheck_steps;
+            telemetry.explorer.proof_checker_node_steps = telemetry
+                .explorer
+                .proof_checker_node_steps
+                .saturating_add(recheck_evals);
+            telemetry.explorer.charged_proof_checker_evals = telemetry
+                .explorer
+                .charged_proof_checker_evals
+                .saturating_add(recheck_evals);
             match rechecked {
                 ProofOutcome::ProvenCombinational { .. }
                 | ProofOutcome::ProvenSequential { .. } => {
@@ -730,6 +946,9 @@ pub fn evaluate_charter_43_promotion(
                     telemetry.promotions_rejected_proof += 1;
                     telemetry.promotions_rejected_proof_unknown += 1;
                     telemetry.explorer.proof_unknown_count += 1;
+                    if remaining_budget(evals_spent).is_some_and(|r| r < pair_nodes) {
+                        proof_budget_exhausted = true;
+                    }
                     proof_ok = false;
                     break;
                 }
@@ -739,6 +958,11 @@ pub fn evaluate_charter_43_promotion(
                     break;
                 }
             }
+        }
+        if proof_budget_exhausted {
+            telemetry.consolidation_budget_exhausted =
+                telemetry.consolidation_budget_exhausted.saturating_add(1);
+            return finish_none(evals_spent, telemetry);
         }
         if !proof_ok {
             continue;
@@ -873,7 +1097,9 @@ pub fn evaluate_charter_43_promotion(
         }
 
         // Populate post_promo_regs cleanly for surviving nodes + per-call verified private registers.
-        let compiled_before = pre_circuit.compile().ok()?;
+        let Ok(compiled_before) = pre_circuit.compile() else {
+            continue;
+        };
         let reg_map = register_mapping(
             &pre_circuit,
             &expanded_after,
@@ -946,12 +1172,40 @@ pub fn evaluate_charter_43_promotion(
         }
 
         // Gate (iii): 4-term epistemic MDL strictly positive & invariant data/corroboration terms.
+        let post_graph_ops = (expanded_after
+            .node_count()
+            .saturating_add(expanded_after.edges().len()))
+        .max(1) as u64;
+        if !try_charge(
+            &mut evals_spent,
+            post_graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
+            telemetry,
+        ) {
+            return finish_none(evals_spent, telemetry);
+        }
+        telemetry.gate_check_graph_ops = telemetry
+            .gate_check_graph_ops
+            .saturating_add(post_graph_ops);
+
         let Ok((l_palette_after, l_circuit_after)) =
             palette_circuit_code_bits_with_tax(&promoted_pc, ctx.split_code_tax)
         else {
             telemetry.promotions_rejected_gate3_nonpositive_b += 1;
             continue;
         };
+        let after_replay_steps =
+            (replay_inputs.len() as u64).saturating_mul(expanded_after.node_count().max(1) as u64);
+        if !try_charge(
+            &mut evals_spent,
+            after_replay_steps.saturating_mul(rates.mdl_replay_node_eval),
+            telemetry,
+        ) {
+            return finish_none(evals_spent, telemetry);
+        }
+        telemetry.mdl_replay_node_steps = telemetry
+            .mdl_replay_node_steps
+            .saturating_add(after_replay_steps);
+
         let (l_facts_after, l_corr_after) = evaluate_replay_data_and_corroboration_bits(
             &expanded_after,
             &post_promo_regs,
@@ -1028,8 +1282,8 @@ pub fn evaluate_charter_43_promotion(
             per_call_private_regs,
             gate1_loopback: LoopbackGateEvidence {
                 segment_loopback_disagreements: total_disagreements,
-                active_agreeing_comparators: active_agreeing_comps,
-                suspended_comparators_on_routes: suspended_comps,
+                active_agreeing_comparators: recorded_active_agreeing_comps,
+                suspended_comparators_on_routes: recorded_suspended_comps_on_routes,
                 loopback_eval_ticks: max_active_eval_ticks,
             },
             gate2_fact_stats: FactStatsRecord {
@@ -1045,10 +1299,16 @@ pub fn evaluate_charter_43_promotion(
         };
 
         telemetry.promotions_committed += 1;
-        return Some((archive, old_to_new_nodes, post_promo_regs));
+        telemetry.consolidation_node_evals = telemetry
+            .consolidation_node_evals
+            .saturating_add(evals_spent);
+        return (
+            Some((archive, old_to_new_nodes, post_promo_regs)),
+            evals_spent,
+        );
     }
 
-    None
+    finish_none(evals_spent, telemetry)
 }
 
 fn build_promoted_palette_and_mapping(
@@ -1296,7 +1556,7 @@ fn build_promoted_palette_and_mapping(
     Ok((pc, new_macro_id, old_exp_to_new_exp))
 }
 
-fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &ExplorerTelemetry) {
+pub fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &ExplorerTelemetry) {
     dst.cones_seeded += src.cones_seeded;
     dst.cones_filtered_comparator += src.cones_filtered_comparator;
     dst.cones_filtered_causal_mix += src.cones_filtered_causal_mix;
@@ -1319,4 +1579,126 @@ fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &ExplorerTele
     dst.excluded_one_step_rewrites += src.excluded_one_step_rewrites;
     dst.saturated |= src.saturated;
     dst.truncated |= src.truncated;
+    dst.cone_subsets_visited = dst
+        .cone_subsets_visited
+        .saturating_add(src.cone_subsets_visited);
+    dst.cone_extracted_nodes = dst
+        .cone_extracted_nodes
+        .saturating_add(src.cone_extracted_nodes);
+    dst.semantic_probe_ticks_total = dst
+        .semantic_probe_ticks_total
+        .saturating_add(src.semantic_probe_ticks_total);
+    dst.semantic_probe_node_steps = dst
+        .semantic_probe_node_steps
+        .saturating_add(src.semantic_probe_node_steps);
+    dst.proof_checker_node_steps = dst
+        .proof_checker_node_steps
+        .saturating_add(src.proof_checker_node_steps);
+    dst.extraction_graph_ops = dst
+        .extraction_graph_ops
+        .saturating_add(src.extraction_graph_ops);
+    dst.charged_cone_seeding_evals = dst
+        .charged_cone_seeding_evals
+        .saturating_add(src.charged_cone_seeding_evals);
+    dst.charged_egraph_rewrite_evals = dst
+        .charged_egraph_rewrite_evals
+        .saturating_add(src.charged_egraph_rewrite_evals);
+    dst.charged_semantic_probe_evals = dst
+        .charged_semantic_probe_evals
+        .saturating_add(src.charged_semantic_probe_evals);
+    dst.charged_proof_checker_evals = dst
+        .charged_proof_checker_evals
+        .saturating_add(src.charged_proof_checker_evals);
+    dst.charged_extraction_mdl_evals = dst
+        .charged_extraction_mdl_evals
+        .saturating_add(src.charged_extraction_mdl_evals);
+    dst.budget_exhausted |= src.budget_exhausted;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::baselines::{PredictorBaseline, TickBudget};
+    use crate::env::FiniteStateGenerator;
+    use crate::rng::SeedBank;
+    use crate::structural::{
+        ArkheLearner, EconomyConfig, ExplorerConfig, GrowthConfig, SleepSchedule,
+    };
+    use crate::substrate::WireDelayMode;
+    use crate::verify_m4a::tasks::{M4aTaskSpec, m4a0_task_registry};
+
+    #[test]
+    fn consolidation_envelope_exhaustion_halts_cleanly_without_raw_overrun_or_mutation() {
+        let task: M4aTaskSpec = m4a0_task_registry()
+            .into_iter()
+            .find(|t| t.id == "SP:Period6_LagRedundancy:k1:clean")
+            .expect("Period6_LagRedundancy:k1:clean present");
+
+        let mut env = task.build_environment(SeedBank::new(0)).unwrap();
+        let channels = env.generator().channels();
+        let mut learner = ArkheLearner::new_with_config(
+            task.width,
+            channels,
+            WireDelayMode::Combinational,
+            EconomyConfig::default(),
+            GrowthConfig {
+                sleep_schedule: SleepSchedule::ConsistencyOnly,
+                ..GrowthConfig::default()
+            },
+            SeedBank::new(0),
+        )
+        .unwrap();
+
+        let mut budget = TickBudget::new(1_000_000);
+        let mut clean = vec![0u64; usize::from(channels)];
+        let mut obs = vec![0u64; usize::from(channels)];
+        let mut step = 0usize;
+        while step < 4096 {
+            let _ = learner.predict(&mut budget);
+            env.step_frame(&mut clean, &mut obs);
+            let _ = learner.observe(&obs, &mut budget);
+            step += 1;
+            if step.is_multiple_of(256) && learner.has_scoreable_comparator_for_sleep() {
+                break;
+            }
+        }
+        assert!(learner.has_scoreable_comparator_for_sleep());
+
+        let pre_circuit = learner.editable().circuit().clone();
+        let pre_regs = learner.editable().state().registers().to_vec();
+
+        // Measure exact loopback + sensitivity cost of one 256-tick S-A sleep segment with consolidation off.
+        let mut control_b = learner.clone();
+        let pre_end = control_b
+            .compute_ledger()
+            .total_substrate_ticks()
+            .saturating_add(256);
+        let _ = control_b.run_sleep_segment(256);
+        let b_raw = control_b.raw_total_node_evals();
+
+        learner.enable_consolidation_for_fork(ExplorerConfig::default());
+        // Allow only 20 extra node-evals for consolidation (far below full explorer pass cost).
+        let tight_cap = b_raw.saturating_add(20);
+        learner.set_episode_node_eval_envelope(Some(tight_cap), Some(pre_end));
+
+        let _seg = learner.run_sleep_segment(256);
+
+        assert!(
+            learner.raw_total_node_evals() <= tight_cap,
+            "raw_total_node_evals={} exceeded tight_cap={tight_cap}",
+            learner.raw_total_node_evals()
+        );
+        assert!(
+            learner
+                .consolidation_telemetry()
+                .consolidation_budget_exhausted
+                >= 1,
+            "expected tight budget exhaustion counter >= 1, got {:?}",
+            learner.consolidation_telemetry()
+        );
+        assert!(learner.consolidation_telemetry().explorer.budget_exhausted);
+        assert_eq!(learner.consolidation_telemetry().promotions_committed, 0);
+        assert_eq!(learner.editable().circuit(), &pre_circuit);
+        assert_eq!(learner.editable().state().registers(), pre_regs.as_slice());
+        assert!(learner.editable().active_palette().is_none());
+    }
 }

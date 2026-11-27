@@ -17,7 +17,7 @@ pub enum NullModelKind {
 }
 
 /// Online prequential null model computing surprisal in bits before updating counts.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NullModel {
     width: Width,
     kind: NullModelKind,

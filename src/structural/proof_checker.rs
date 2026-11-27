@@ -28,6 +28,21 @@ pub struct ProofBudget {
     pub max_transitions: usize,
 }
 
+impl ProofBudget {
+    /// Returns a copy whose per-call valuation/transition caps do not exceed `max_step_allowance`.
+    #[must_use]
+    pub fn clamp_step_allowance(self, max_step_allowance: usize) -> Self {
+        Self {
+            max_input_valuations: self.max_input_valuations.min(max_step_allowance),
+            max_sequential_input_valuations: self
+                .max_sequential_input_valuations
+                .min(max_step_allowance),
+            max_product_states: self.max_product_states.min(max_step_allowance.max(1)),
+            max_transitions: self.max_transitions.min(max_step_allowance),
+        }
+    }
+}
+
 impl Default for ProofBudget {
     fn default() -> Self {
         Self {
@@ -1064,16 +1079,62 @@ pub fn search_compatible_live_state_for_lhs(
     rhs_live_regs: &[u64],
     budget: ProofBudget,
 ) -> Option<Vec<u64>> {
-    let compiled_lhs = lhs_body.compile().ok()?;
-    let compiled_rhs = rhs_body.compile().ok()?;
+    search_compatible_live_state_for_lhs_metered(
+        lhs_body,
+        rhs_body,
+        interface,
+        rhs_live_regs,
+        budget,
+        None,
+    )
+    .0
+}
+
+/// Metered twin of [`search_compatible_live_state_for_lhs`] returning
+/// `(found_lhs_live_regs, actual_node_evals_spent, budget_exhausted)`.
+///
+/// Guarantees `actual_node_evals_spent <= max_node_evals` whenever `max_node_evals` is `Some`.
+#[must_use]
+pub fn search_compatible_live_state_for_lhs_metered(
+    lhs_body: &Circuit,
+    rhs_body: &Circuit,
+    interface: &PortBijectionSpec,
+    rhs_live_regs: &[u64],
+    budget: ProofBudget,
+    max_node_evals: Option<u64>,
+) -> (Option<Vec<u64>>, u64, bool) {
+    let mut evals_spent = 0u64;
+    let try_spend = |spent: &mut u64, delta: u64| -> bool {
+        let next = spent.saturating_add(delta);
+        if let Some(cap) = max_node_evals
+            && next > cap
+        {
+            return false;
+        }
+        *spent = next;
+        true
+    };
+
+    let Ok(compiled_lhs) = lhs_body.compile() else {
+        return (None, evals_spent, false);
+    };
+    let Ok(compiled_rhs) = rhs_body.compile() else {
+        return (None, evals_spent, false);
+    };
     if compiled_lhs.total_registers() == 0 && compiled_rhs.total_registers() == 0 {
-        return Some(Vec::new());
+        return (Some(Vec::new()), evals_spent, false);
     }
+    let lhs_nodes = (lhs_body.node_count().max(1)) as u64;
+    let rhs_nodes = (rhs_body.node_count().max(1)) as u64;
+    let pair_nodes = lhs_nodes.saturating_add(rhs_nodes);
+
     let m = usize::from(lhs_body.num_inputs());
     let p = usize::from(lhs_body.num_outputs());
-    let total_inputs = checked_input_space(lhs_body.width(), m)?;
+    let Some(total_inputs) = checked_input_space(lhs_body.width(), m) else {
+        return (None, evals_spent, false);
+    };
     if total_inputs > budget.max_sequential_input_valuations {
-        return None;
+        return (None, evals_spent, false);
     }
 
     // Enumerate reachable states of `lhs_body` starting from its declared reset registers.
@@ -1092,9 +1153,15 @@ pub fn search_compatible_live_state_for_lhs(
     let mut out = vec![0u64; p];
     while let Some(cur) = queue.pop_front() {
         for code in 0..total_inputs {
+            if !try_spend(&mut evals_spent, lhs_nodes) {
+                return (None, evals_spent, true);
+            }
             decode_inputs(code, lhs_body.width(), m, &mut inputs);
-            lhs_state.set_registers(&compiled_lhs, &cur).ok()?;
-            lhs_state.step(&compiled_lhs, &inputs, &mut out).ok()?;
+            if lhs_state.set_registers(&compiled_lhs, &cur).is_err()
+                || lhs_state.step(&compiled_lhs, &inputs, &mut out).is_err()
+            {
+                return (None, evals_spent, false);
+            }
             let next: Vec<u64> = lhs_state
                 .registers()
                 .iter()
@@ -1119,25 +1186,48 @@ pub fn search_compatible_live_state_for_lhs(
     let mut rhs_out = vec![0u64; p];
     let mut rhs_one_step: Vec<Vec<u64>> = Vec::with_capacity(total_inputs);
     for code in 0..total_inputs {
-        rhs_state.set_registers(&compiled_rhs, rhs_live_regs).ok()?;
+        if !try_spend(&mut evals_spent, rhs_nodes) {
+            return (None, evals_spent, true);
+        }
+        if rhs_state
+            .set_registers(&compiled_rhs, rhs_live_regs)
+            .is_err()
+        {
+            return (None, evals_spent, false);
+        }
         decode_inputs(code, rhs_body.width(), m, &mut rhs_inputs);
-        rhs_state
+        if rhs_state
             .step(&compiled_rhs, &rhs_inputs, &mut rhs_out)
-            .ok()?;
+            .is_err()
+        {
+            return (None, evals_spent, false);
+        }
         rhs_one_step.push(rhs_out.clone());
     }
 
-    let latency = compute_latency_spec(lhs_body, rhs_body).ok()?;
-    let lhs_reset = extract_reset_registers(lhs_body).ok()?;
-    let rhs_reset = extract_reset_registers(rhs_body).ok()?;
+    let Ok(latency) = compute_latency_spec(lhs_body, rhs_body) else {
+        return (None, evals_spent, false);
+    };
+    let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
+        return (None, evals_spent, false);
+    };
+    let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
+        return (None, evals_spent, false);
+    };
 
     for cand_lhs in reachable_lhs {
         let mut quick_ok = true;
         for (code, rhs_expected) in rhs_one_step.iter().enumerate() {
+            if !try_spend(&mut evals_spent, lhs_nodes) {
+                return (None, evals_spent, true);
+            }
             decode_inputs(code, rhs_body.width(), m, &mut rhs_inputs);
             map_rhs_inputs_to_lhs(&rhs_inputs, &interface.in_perm_rhs_to_lhs, &mut inputs);
-            lhs_state.set_registers(&compiled_lhs, &cand_lhs).ok()?;
-            lhs_state.step(&compiled_lhs, &inputs, &mut out).ok()?;
+            if lhs_state.set_registers(&compiled_lhs, &cand_lhs).is_err()
+                || lhs_state.step(&compiled_lhs, &inputs, &mut out).is_err()
+            {
+                return (None, evals_spent, false);
+            }
             let (matches, _) = outputs_match(&out, rhs_expected, &interface.out_perm_rhs_to_lhs);
             if !matches {
                 quick_ok = false;
@@ -1147,6 +1237,16 @@ pub fn search_compatible_live_state_for_lhs(
         if !quick_ok {
             continue;
         }
+        let clamped_budget = if let Some(cap) = max_node_evals {
+            let rem = cap.saturating_sub(evals_spent);
+            let allowed_steps = usize::try_from(rem / pair_nodes).unwrap_or(usize::MAX);
+            if allowed_steps == 0 {
+                return (None, evals_spent, true);
+            }
+            budget.clamp_step_allowance(allowed_steps)
+        } else {
+            budget
+        };
         let rel = ExplicitStateRelation {
             lhs_reset_regs: lhs_reset.clone(),
             rhs_reset_regs: rhs_reset.clone(),
@@ -1156,7 +1256,7 @@ pub fn search_compatible_live_state_for_lhs(
                 rhs_live_regs: rhs_live_regs.to_vec(),
             }],
         };
-        let (outcome, _, _, _) = verify_subcircuit_equivalence(
+        let (outcome, verif_steps, _, _) = verify_subcircuit_equivalence(
             lhs_body.width(),
             lhs_body.wire_delay(),
             lhs_body,
@@ -1165,13 +1265,19 @@ pub fn search_compatible_live_state_for_lhs(
             &latency,
             &rel,
             true,
-            budget,
+            clamped_budget,
         );
+        evals_spent = evals_spent.saturating_add((verif_steps as u64).saturating_mul(pair_nodes));
+        if max_node_evals.is_some_and(|cap| evals_spent >= cap)
+            && matches!(outcome, ProofOutcome::Unknown { .. })
+        {
+            return (None, evals_spent, true);
+        }
         if matches!(outcome, ProofOutcome::ProvenSequential { .. }) {
-            return Some(cand_lhs);
+            return (Some(cand_lhs), evals_spent, false);
         }
     }
-    None
+    (None, evals_spent, false)
 }
 
 /// Reconstructs a canonical-port subcircuit directly from `host_circuit` given an exact ordered

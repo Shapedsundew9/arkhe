@@ -244,7 +244,14 @@ fn run_single_sp_seed_pilot(task: &M4aTaskSpec, seed: u64) -> SeedPilotOutcome {
     sa_learner.enable_epistemic_audit();
     sa_learner.set_sleep_schedule_for_fork(SleepSchedule::ConsistencyOnly);
     sa_learner.enable_consolidation_for_fork(ExplorerConfig::default());
-    sa_learner.set_episode_node_eval_envelope(Some(wake_node_evals), None);
+    sa_learner.set_episode_node_eval_envelope(
+        Some(
+            start_ledger_wake
+                .total_node_evals()
+                .saturating_add(wake_node_evals),
+        ),
+        Some(start_ticks_wake.saturating_add(task.horizon)),
+    );
     let audit_start_tick = sa_learner.compute_ledger().total_substrate_ticks();
 
     // Run initial sleep segment right at onset fork (`sa_fork`), matching `run_wake_sleep_episode_with_cap`!
@@ -1462,27 +1469,10 @@ pub fn run_pilot_m4b(
                 r.consolidation_telemetry.atomic_wake_steps_executed;
             exp_tot.expanded_primitive_evals_in_wake +=
                 r.consolidation_telemetry.expanded_primitive_evals_in_wake;
-            exp_tot.explorer.cones_seeded += r.consolidation_telemetry.explorer.cones_seeded;
-            exp_tot.explorer.matches_attempted +=
-                r.consolidation_telemetry.explorer.matches_attempted;
-            exp_tot.explorer.matches_applied += r.consolidation_telemetry.explorer.matches_applied;
-            exp_tot.explorer.semantic_joins_attempted +=
-                r.consolidation_telemetry.explorer.semantic_joins_attempted;
-            exp_tot.explorer.semantic_joins_verified +=
-                r.consolidation_telemetry.explorer.semantic_joins_verified;
-            exp_tot.explorer.checker_steps += r.consolidation_telemetry.explorer.checker_steps;
-            exp_tot.explorer.proof_unknown_count +=
-                r.consolidation_telemetry.explorer.proof_unknown_count;
-            exp_tot.explorer.excluded_class_a_repeats +=
-                r.consolidation_telemetry.explorer.excluded_class_a_repeats;
-            exp_tot.explorer.excluded_trivial_identities += r
-                .consolidation_telemetry
-                .explorer
-                .excluded_trivial_identities;
-            exp_tot.explorer.excluded_one_step_rewrites += r
-                .consolidation_telemetry
-                .explorer
-                .excluded_one_step_rewrites;
+            crate::structural::promotion::accumulate_explorer_telemetry(
+                &mut exp_tot.explorer,
+                &r.consolidation_telemetry.explorer,
+            );
         }
 
         if let Some(sample) = rows.iter().find_map(|r| r.first_archive.clone()) {

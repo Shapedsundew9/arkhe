@@ -777,6 +777,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         allow_with_flag: false,
         status_note: "consumed once at 0f62e2f under S3 #65 and permanently closed",
     },
+    HoldoutRangeSpec {
+        label: "M4b",
+        start: 60_100,
+        end_inclusive: 60_199,
+        allow_with_flag: true,
+        status_note: "locked M4b single-shot holdout bank (DR #53; gated on S3 authorisation)",
+    },
 ];
 
 /// Reserved M4b seed banks (`locked dev`, `confirmation`, `proposed holdout`) that must
@@ -817,14 +824,14 @@ pub fn check_m4b_exploratory_seed_range(
     total_seeds: u64,
 ) -> Result<(), String> {
     let span = total_seeds.max(1);
-    check_seed_range_holdouts(command_name, seed_offset, span, false, HOLDOUT_BANKS)?;
     check_seed_range_holdouts(
         command_name,
         seed_offset,
         span,
         false,
         M4B_EXPLORATORY_BLOCKED_BANKS,
-    )
+    )?;
+    check_seed_range_holdouts(command_name, seed_offset, span, false, HOLDOUT_BANKS)
 }
 
 /// Validates `[seed_offset, seed_offset + seeds)` against guarded holdout ranges.
@@ -1403,5 +1410,12 @@ mod tests {
                 "expected safe exploratory range {start}..+{len}"
             );
         }
+        // DR #53: M4b holdout 60100..=60199 is registered in HOLDOUT_BANKS with allow_with_flag: true
+        // while staying unconditionally blocked in exploratory commands and closed for M1-M4a.
+        assert!(
+            check_seed_range_holdouts("verify-m4b", 60_100, 100, false, HOLDOUT_BANKS).is_err()
+        );
+        assert!(check_seed_range_holdouts("verify-m4b", 60_100, 100, true, HOLDOUT_BANKS).is_ok());
+        assert!(check_seed_range_holdouts("verify-m4b", 60_000, 100, true, HOLDOUT_BANKS).is_err());
     }
 }

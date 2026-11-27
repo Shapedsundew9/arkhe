@@ -32,7 +32,7 @@ use crate::structural::growth::{
 use crate::structural::live::node_output_values;
 use crate::structural::promotion::{
     ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
-    evaluate_charter_43_promotion,
+    evaluate_charter_43_promotion_budgeted,
 };
 use crate::structural::sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
@@ -308,6 +308,7 @@ pub struct ArkheLearner {
     sleep_port_consensus: Vec<(u64, u64, u64)>,
     consolidation_telemetry: ConsolidationTelemetry,
     promotion_archives: Vec<PromotionArchive>,
+    last_completed_consolidation_key: Option<(u64, usize, usize, u64)>,
 }
 
 impl ArkheLearner {
@@ -417,6 +418,7 @@ impl ArkheLearner {
             sleep_port_consensus: vec![(0, 0, 0); channels_usize],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             promotion_archives: Vec::new(),
+            last_completed_consolidation_key: None,
         })
     }
 
@@ -526,6 +528,7 @@ impl ArkheLearner {
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             promotion_archives: Vec::new(),
+            last_completed_consolidation_key: None,
         })
     }
 
@@ -635,6 +638,14 @@ impl ArkheLearner {
     #[must_use]
     pub const fn consolidation_telemetry(&self) -> &ConsolidationTelemetry {
         &self.consolidation_telemetry
+    }
+
+    /// Total raw audited node-evaluation equivalents (`historical_node_evals + consolidation_node_evals`, `G4B.1`).
+    #[must_use]
+    pub const fn raw_total_node_evals(&self) -> u64 {
+        self.compute_ledger
+            .total_node_evals()
+            .saturating_add(self.consolidation_telemetry.consolidation_node_evals)
     }
 
     /// Self-contained promotion archives produced cleanly during consolidation sleep segments.
@@ -980,8 +991,7 @@ impl ArkheLearner {
             end.saturating_sub(self.compute_ledger.total_substrate_ticks())
         });
         let reserved = rem_ticks.saturating_mul(curr_nodes.saturating_add(sens_per_tick));
-        self.compute_ledger
-            .total_node_evals()
+        self.raw_total_node_evals()
             .saturating_add(extra_evals)
             .saturating_add(reserved)
             <= cap
@@ -1003,7 +1013,7 @@ impl ArkheLearner {
                 self.editable.compiled(),
                 rem_ticks,
             ));
-        let spent = self.compute_ledger.total_node_evals();
+        let spent = self.raw_total_node_evals();
         Some(cap.saturating_sub(spent.saturating_add(reserved_live_and_sens)))
     }
 
@@ -1038,8 +1048,7 @@ impl ArkheLearner {
                 rem_ticks,
             ));
         let total = self
-            .compute_ledger
-            .total_node_evals()
+            .raw_total_node_evals()
             .saturating_add(pending_evals)
             .saturating_add(extra_edit_evals)
             .saturating_add(reserved);
@@ -4380,99 +4389,156 @@ impl ArkheLearner {
         {
             self.sync_comp_audit_ids();
             let comp_count = self.editable.economy().comparators().len();
-            let comp_active_ticks: Vec<u64> = (0..comp_count)
-                .map(|m| {
-                    self.comp_audit_ids
-                        .get(m)
-                        .and_then(|cid| comp_audit_eval_counts.get(cid))
-                        .map_or(0, |&(act, _)| act)
-                })
-                .collect();
-            let comp_susp_ticks: Vec<u64> = (0..comp_count)
-                .map(|m| {
-                    self.comp_audit_ids
-                        .get(m)
-                        .and_then(|cid| comp_audit_eval_counts.get(cid))
-                        .map_or(1, |&(_, susp)| susp)
-                })
-                .collect();
-            let label = format!("tick={}", self.tick);
-            let ctx = PromotionSegmentContext {
-                provenance_label: &label,
-                promotion_tick: self.tick,
-                segment_loopback_disagreements: &segment_loopback_disagreements,
-                comp_active_eval_ticks: &comp_active_ticks,
-                comp_suspended_ticks: &comp_susp_ticks,
-                voided_ports: &voided_ports,
-                sb_kt_match_required_any,
-                sb_kt_match_passed_any,
-                free_run_preds: &free_run_preds,
-                fact_buffer: &self.fact_buffer,
-                reward_mode: self.economy_config.reward_mode,
-                split_code_tax: self.economy_config.split_code_tax,
-                explorer_config: self.growth_config.explorer_config,
-            };
-            if let Some((archive, promo_old_to_new, post_promo_regs)) =
-                evaluate_charter_43_promotion(
+            let consolidation_key = (
+                self.editable.structure_epoch(),
+                comp_count,
+                self.editable
+                    .active_palette()
+                    .map_or(0, |p| p.palette.len()),
+                self.consolidation_telemetry.promotions_committed,
+            );
+            if self.last_completed_consolidation_key != Some(consolidation_key) {
+                let comp_active_ticks: Vec<u64> = (0..comp_count)
+                    .map(|m| {
+                        self.comp_audit_ids
+                            .get(m)
+                            .and_then(|cid| comp_audit_eval_counts.get(cid))
+                            .map_or(0, |&(act, _)| act)
+                    })
+                    .collect();
+                let comp_susp_ticks: Vec<u64> = (0..comp_count)
+                    .map(|m| {
+                        self.comp_audit_ids
+                            .get(m)
+                            .and_then(|cid| comp_audit_eval_counts.get(cid))
+                            .map_or(1, |&(_, susp)| susp)
+                    })
+                    .collect();
+                let label = format!("tick={}", self.tick);
+                let ctx = PromotionSegmentContext {
+                    provenance_label: &label,
+                    promotion_tick: self.tick,
+                    segment_loopback_disagreements: &segment_loopback_disagreements,
+                    comp_active_eval_ticks: &comp_active_ticks,
+                    comp_suspended_ticks: &comp_susp_ticks,
+                    voided_ports: &voided_ports,
+                    sb_kt_match_required_any,
+                    sb_kt_match_passed_any,
+                    free_run_preds: &free_run_preds,
+                    fact_buffer: &self.fact_buffer,
+                    reward_mode: self.economy_config.reward_mode,
+                    split_code_tax: self.economy_config.split_code_tax,
+                    explorer_config: self.growth_config.explorer_config,
+                };
+                let pre_g1 = self
+                    .consolidation_telemetry
+                    .promotions_rejected_gate1_loopback;
+                let pre_g2 = self
+                    .consolidation_telemetry
+                    .promotions_rejected_gate2_fact_stats;
+                let pre_unk = self
+                    .consolidation_telemetry
+                    .promotions_rejected_proof_unknown;
+                let pre_exp_unk = self.consolidation_telemetry.explorer.proof_unknown_count;
+                let pre_cb_ex = self.consolidation_telemetry.consolidation_budget_exhausted;
+                let pre_promo = self.consolidation_telemetry.promotions_committed;
+                self.consolidation_telemetry.explorer.budget_exhausted = false;
+                let remaining_consolidation_budget = self.remaining_candidate_node_eval_budget();
+                let (promo_opt, _consol_evals_used) = evaluate_charter_43_promotion_budgeted(
                     &self.editable,
                     &ctx,
                     &mut self.consolidation_telemetry,
-                )
-            {
-                let pre_energies: Vec<f64> = self
-                    .editable
-                    .economy()
-                    .nodes()
-                    .iter()
-                    .map(|n| n.energy)
-                    .collect();
-                let pre_sub_nodes: Vec<NodeId> = self
-                    .editable
-                    .economy()
-                    .comparators()
-                    .iter()
-                    .map(|c| c.sub_node)
-                    .collect();
-                let pre_node_debts = self.ledger.node_debts.clone();
-                let pre_debt_paid = self.ledger.debt_paid.clone();
-                if self
-                    .editable
-                    .apply_macro_promotion(
-                        archive.promoted_palette_circuit.clone(),
-                        &promo_old_to_new,
-                        &post_promo_regs,
-                    )
-                    .is_ok()
-                {
-                    self.record_structure_energy_delta(&pre_energies, &promo_old_to_new);
-                    self.remap_comp_audit_ids(&pre_sub_nodes, &promo_old_to_new);
-                    for win in &mut self.comparator_windows {
-                        if let Some(Some(new_sub)) =
-                            promo_old_to_new.get(win.sub_node.index()).copied()
+                    remaining_consolidation_budget,
+                );
+                if let Some((archive, promo_old_to_new, post_promo_regs)) = promo_opt {
+                    let post_targets: Vec<ComparatorTarget> = archive
+                        .comparator_sites_after
+                        .iter()
+                        .map(|&(sub_node, eqz_node, _)| ComparatorTarget { sub_node, eqz_node })
+                        .collect();
+                    if !self.can_afford_circuit_edit(
+                        0,
+                        &archive.expanded_after_circuit,
+                        &post_targets,
+                        0,
+                    ) {
+                        self.consolidation_telemetry.promotions_committed = self
+                            .consolidation_telemetry
+                            .promotions_committed
+                            .saturating_sub(1);
+                        self.consolidation_telemetry.consolidation_budget_exhausted = self
+                            .consolidation_telemetry
+                            .consolidation_budget_exhausted
+                            .saturating_add(1);
+                    } else {
+                        let pre_energies: Vec<f64> = self
+                            .editable
+                            .economy()
+                            .nodes()
+                            .iter()
+                            .map(|n| n.energy)
+                            .collect();
+                        let pre_sub_nodes: Vec<NodeId> = self
+                            .editable
+                            .economy()
+                            .comparators()
+                            .iter()
+                            .map(|c| c.sub_node)
+                            .collect();
+                        let pre_node_debts = self.ledger.node_debts.clone();
+                        let pre_debt_paid = self.ledger.debt_paid.clone();
+                        if self
+                            .editable
+                            .apply_macro_promotion(
+                                archive.promoted_palette_circuit.clone(),
+                                &promo_old_to_new,
+                                &post_promo_regs,
+                            )
+                            .is_ok()
                         {
-                            win.sub_node = new_sub;
+                            self.record_structure_energy_delta(&pre_energies, &promo_old_to_new);
+                            self.remap_comp_audit_ids(&pre_sub_nodes, &promo_old_to_new);
+                            for win in &mut self.comparator_windows {
+                                if let Some(Some(new_sub)) =
+                                    promo_old_to_new.get(win.sub_node.index()).copied()
+                                {
+                                    win.sub_node = new_sub;
+                                }
+                            }
+                            let post_n = self.editable.circuit().node_count();
+                            let mut next_debts = vec![0.0; post_n];
+                            let mut next_paid = vec![true; post_n];
+                            for (old_i, mapped) in promo_old_to_new.iter().enumerate() {
+                                if let Some(new_id) = mapped {
+                                    if let Some(&d) = pre_node_debts.get(old_i) {
+                                        next_debts[new_id.index()] = d;
+                                    }
+                                    if let Some(&p) = pre_debt_paid.get(old_i) {
+                                        next_paid[new_id.index()] = p;
+                                    }
+                                }
+                            }
+                            self.ledger.node_debts = next_debts;
+                            self.ledger.debt_paid = next_paid;
+                            self.ledger.last_committed_code_bits = self
+                                .editable
+                                .active_code_bits_with_tax(self.economy_config.split_code_tax);
+                            compose_old_to_new(&mut composed_old_to_new, &promo_old_to_new);
+                            self.promotion_archives.push(archive);
+                            self.last_completed_consolidation_key = None;
                         }
                     }
-                    let post_n = self.editable.circuit().node_count();
-                    let mut next_debts = vec![0.0; post_n];
-                    let mut next_paid = vec![true; post_n];
-                    for (old_i, mapped) in promo_old_to_new.iter().enumerate() {
-                        if let Some(new_id) = mapped {
-                            if let Some(&d) = pre_node_debts.get(old_i) {
-                                next_debts[new_id.index()] = d;
-                            }
-                            if let Some(&p) = pre_debt_paid.get(old_i) {
-                                next_paid[new_id.index()] = p;
-                            }
-                        }
-                    }
-                    self.ledger.node_debts = next_debts;
-                    self.ledger.debt_paid = next_paid;
-                    self.ledger.last_committed_code_bits = self
-                        .editable
-                        .active_code_bits_with_tax(self.economy_config.split_code_tax);
-                    compose_old_to_new(&mut composed_old_to_new, &promo_old_to_new);
-                    self.promotion_archives.push(archive);
+                }
+                let post = &self.consolidation_telemetry;
+                if post.promotions_committed == pre_promo
+                    && !post.explorer.budget_exhausted
+                    && post.consolidation_budget_exhausted == pre_cb_ex
+                    && post.promotions_rejected_gate1_loopback == pre_g1
+                    && post.promotions_rejected_gate2_fact_stats == pre_g2
+                    && post.promotions_rejected_proof_unknown == pre_unk
+                    && post.explorer.proof_unknown_count == pre_exp_unk
+                {
+                    self.last_completed_consolidation_key = Some(consolidation_key);
                 }
             }
         }

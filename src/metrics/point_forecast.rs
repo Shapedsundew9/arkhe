@@ -13,7 +13,7 @@ use crate::metrics::null_model::{NullModel, NullModelKind};
 use crate::substrate::Width;
 
 /// Online sequential point-forecast scorer computing bits saved over a prequential null model.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PointForecastScorer {
     width: Width,
     null_model: NullModel,

@@ -186,6 +186,24 @@ pub enum Commands {
         #[arg(long)]
         threads: Option<usize>,
     },
+    /// Run Milestone 4b Phase 3 paired A/B/C experiment, synchronised scoring, and metered consolidation (`explore-m4b`).
+    ExploreM4b {
+        /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
+        #[arg(long, default_value_t = 0)]
+        seed_offset: u64,
+        /// Number of master seeds evaluated per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of consecutive seed banks evaluated.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Optional path to write the JSON `ExploreM4bReport` (prints to stdout when omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
+        #[arg(long)]
+        threads: Option<usize>,
+    },
     /// Run Milestone 3 free-rider resistance and verified local excision verification gates (`G3.1`–`G3.5`).
     VerifyM3 {
         /// Starting master seed offset (`seed_offset .. seed_offset + seeds`).
@@ -428,6 +446,31 @@ where
                 Ok(())
             } else {
                 Err("Milestone 4b pilot-m4b reported invariant or rejection failures".into())
+            }
+        }
+        Some(Commands::ExploreM4b {
+            seed_offset,
+            seeds,
+            banks,
+            output,
+            threads,
+        }) => {
+            let report = verify_m4b::run_explore_m4b(seed_offset, seeds, banks, threads)?;
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(out_path, json)?;
+            } else {
+                println!("{json}");
+            }
+            if report.all_invariants_passed {
+                Ok(())
+            } else {
+                Err("Milestone 4b explore-m4b reported invariant or control failures".into())
             }
         }
         Some(Commands::VerifyM3 {

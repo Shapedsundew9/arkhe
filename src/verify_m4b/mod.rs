@@ -7,6 +7,7 @@
 
 pub mod census;
 pub mod controls;
+pub mod explore;
 pub mod pilot;
 pub mod proof;
 pub mod subgraphs;
@@ -16,6 +17,13 @@ pub use census::{
     RuntimeProjection, check_census_m4b_seed_range, run_census_m4b,
 };
 pub use controls::{ControlVerdict, ControlsSuiteReport, run_phase1_controls};
+pub use explore::{
+    ConsolidationRawOpsTotals, ControlsOutsideSpSummary, CtPairedControlCheck,
+    EvalHorizonSensitivityRow, ExploreDistributionStats, ExploreM4bReport,
+    ExploreRuntimeProjection, G4b1AccountingTaskSummary, G4b2SoundnessTaskSummary,
+    G4b3DiscoveryTaskSummary, G4b4ComparisonTaskSummary, StratumExploreSummary, TaskExploreSummary,
+    check_explore_m4b_seed_range, run_explore_m4b,
+};
 pub use pilot::{
     AdversarialRejectionRow, PilotControlSummary, PilotM4bReport, PilotTaskSummary,
     check_pilot_m4b_seed_range, run_adversarial_rejection_checks,

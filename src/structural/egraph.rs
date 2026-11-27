@@ -259,6 +259,109 @@ impl Default for ExplorerConfig {
     }
 }
 
+/// Deterministic conservative conversion weights from consolidation operations into
+/// node-evaluation equivalents (`1` = 1 primitive evaluation step in `ScalarState::step`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsolidationWorkRates {
+    /// Node-evals per candidate host cone subset visited/filtered during extraction.
+    pub cone_subset_visit_eval: u64,
+    /// Node-evals per primitive node inside each extracted/composed cone canonicalized.
+    pub cone_extracted_node_eval: u64,
+    /// Node-evals per adjacent cone composition interface check.
+    pub composition_attempt_eval: u64,
+    /// Node-evals per new e-node hashcons insertion.
+    pub egraph_insert_eval: u64,
+    /// Node-evals per e-class union-find merge.
+    pub egraph_union_eval: u64,
+    /// Node-evals per local rewrite pattern match probe.
+    pub egraph_match_attempt_eval: u64,
+    /// Node-evals per applied local rewrite union/insert.
+    pub egraph_match_apply_eval: u64,
+    /// Node-evals per simulated primitive step in deterministic semantic probes (`1:1`).
+    pub semantic_probe_node_eval: u64,
+    /// Node-evals per `(lhs + rhs)` primitive node per independent proof-checker transition (`1:1`).
+    pub proof_checker_transition_node_eval: u64,
+    /// Node-evals per simulated primitive step during live-state bisimulation search (`1:1`).
+    pub live_state_search_node_eval: u64,
+    /// Node-evals per host node/edge traversed in whole-graph macro extraction/re-encoding (`1:1`).
+    pub extraction_reencoding_graph_op_eval: u64,
+    /// Node-evals per simulated primitive step in 4-term before/after replay MDL checks (`1:1`).
+    pub mdl_replay_node_eval: u64,
+}
+
+impl Default for ConsolidationWorkRates {
+    fn default() -> Self {
+        Self::canonical_v1()
+    }
+}
+
+impl ConsolidationWorkRates {
+    /// Returns the frozen deterministic conservative 1:1 logical-work conversion table.
+    #[must_use]
+    pub const fn canonical_v1() -> Self {
+        Self {
+            cone_subset_visit_eval: 1,
+            cone_extracted_node_eval: 1,
+            composition_attempt_eval: 1,
+            egraph_insert_eval: 1,
+            egraph_union_eval: 1,
+            egraph_match_attempt_eval: 1,
+            egraph_match_apply_eval: 1,
+            semantic_probe_node_eval: 1,
+            proof_checker_transition_node_eval: 1,
+            live_state_search_node_eval: 1,
+            extraction_reencoding_graph_op_eval: 1,
+            mdl_replay_node_eval: 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ExplorerBudget {
+    cap: Option<u64>,
+    spent: u64,
+    rates: ConsolidationWorkRates,
+}
+
+impl ExplorerBudget {
+    const fn new(cap: Option<u64>, rates: ConsolidationWorkRates) -> Self {
+        Self {
+            cap,
+            spent: 0,
+            rates,
+        }
+    }
+
+    const fn remaining(&self) -> Option<u64> {
+        match self.cap {
+            Some(c) => Some(c.saturating_sub(self.spent)),
+            None => None,
+        }
+    }
+
+    const fn can_afford(&self, delta: u64) -> bool {
+        match self.cap {
+            Some(c) => self.spent.saturating_add(delta) <= c,
+            None => true,
+        }
+    }
+
+    fn try_charge(&mut self, slot: &mut u64, delta: u64, exhausted: &mut bool) -> bool {
+        if !self.can_afford(delta) {
+            *exhausted = true;
+            return false;
+        }
+        self.spent = self.spent.saturating_add(delta);
+        *slot = slot.saturating_add(delta);
+        true
+    }
+
+    fn charge_actual(&mut self, slot: &mut u64, delta: u64) {
+        self.spent = self.spent.saturating_add(delta);
+        *slot = slot.saturating_add(delta);
+    }
+}
+
 /// Complete metered telemetry emitted on every explorer pass (zero silent truncations).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExplorerTelemetry {
@@ -306,6 +409,54 @@ pub struct ExplorerTelemetry {
     pub saturated: bool,
     /// True iff any e-graph, composition, rewrite, or join cap was reached (`>= max_*`).
     pub truncated: bool,
+    /// Raw count of unique candidate node subsets visited during cone extraction.
+    #[serde(default)]
+    pub cone_subsets_visited: u64,
+    /// Raw primitive node count across all extracted and composed cones canonicalized.
+    #[serde(default)]
+    pub cone_extracted_nodes: u64,
+    /// Raw simulation ticks executed inside semantic signature probing.
+    #[serde(default)]
+    pub semantic_probe_ticks_total: u64,
+    /// Raw simulated primitive node steps executed inside semantic signature probing.
+    #[serde(default)]
+    pub semantic_probe_node_steps: u64,
+    /// Raw `(lhs + rhs)` primitive-weighted transition steps inside the independent proof checker.
+    #[serde(default)]
+    pub proof_checker_node_steps: u64,
+    /// Raw host graph node+edge ops evaluated during whole-graph macro extraction/re-encoding.
+    #[serde(default)]
+    pub extraction_graph_ops: u64,
+    /// Charged node-evals for cone seeding, composition, and canonicalization.
+    #[serde(default)]
+    pub charged_cone_seeding_evals: u64,
+    /// Charged node-evals for e-graph insertions, unions, and elementary rewrites.
+    #[serde(default)]
+    pub charged_egraph_rewrite_evals: u64,
+    /// Charged node-evals for semantic probe rollouts.
+    #[serde(default)]
+    pub charged_semantic_probe_evals: u64,
+    /// Charged node-evals for independent proof-checker checks.
+    #[serde(default)]
+    pub charged_proof_checker_evals: u64,
+    /// Charged node-evals for whole-graph extraction & structural MDL re-encoding.
+    #[serde(default)]
+    pub charged_extraction_mdl_evals: u64,
+    /// True iff exploration halted cleanly because remaining wake budget could not cover next step.
+    #[serde(default)]
+    pub budget_exhausted: bool,
+}
+
+impl ExplorerTelemetry {
+    /// Sum of all charged node-eval equivalents consumed inside the explorer pass.
+    #[must_use]
+    pub const fn charged_explorer_evals(&self) -> u64 {
+        self.charged_cone_seeding_evals
+            .saturating_add(self.charged_egraph_rewrite_evals)
+            .saturating_add(self.charged_semantic_probe_evals)
+            .saturating_add(self.charged_proof_checker_evals)
+            .saturating_add(self.charged_extraction_mdl_evals)
+    }
 }
 
 /// Derivation class justifying equivalence between held cone forms and extracted canonical body.
@@ -521,13 +672,25 @@ impl DeterministicEGraph {
         }
     }
 
-    fn add(&mut self, raw: CanonicalENode, telemetry: &mut ExplorerTelemetry) -> Option<EClassId> {
+    fn add(
+        &mut self,
+        raw: CanonicalENode,
+        telemetry: &mut ExplorerTelemetry,
+        budget: &mut ExplorerBudget,
+    ) -> Option<EClassId> {
         let node = self.canonicalize_node(raw);
         if let Some(&id) = self.hashcons.get(&node) {
             return Some(self.find_mut(id));
         }
         if self.total_enodes >= self.max_nodes || self.classes.len() >= self.max_classes {
             telemetry.truncated = true;
+            return None;
+        }
+        if !budget.try_charge(
+            &mut telemetry.charged_egraph_rewrite_evals,
+            budget.rates.egraph_insert_eval,
+            &mut telemetry.budget_exhausted,
+        ) {
             return None;
         }
         let id = self.parent.len();
@@ -547,11 +710,19 @@ impl DeterministicEGraph {
         b: EClassId,
         tag: &str,
         telemetry: &mut ExplorerTelemetry,
-    ) -> EClassId {
+        budget: &mut ExplorerBudget,
+    ) -> Option<EClassId> {
         let ra = self.find_mut(a);
         let rb = self.find_mut(b);
         if ra == rb {
-            return ra;
+            return Some(ra);
+        }
+        if !budget.try_charge(
+            &mut telemetry.charged_egraph_rewrite_evals,
+            budget.rates.egraph_union_eval,
+            &mut telemetry.budget_exhausted,
+        ) {
+            return None;
         }
         let (keep, merge) = if ra < rb { (ra, rb) } else { (rb, ra) };
         self.parent[merge] = keep;
@@ -576,11 +747,14 @@ impl DeterministicEGraph {
         }
         self.pending_unions.push((keep, merge));
         telemetry.egraph_unions += 1;
-        keep
+        Some(keep)
     }
 
-    fn rebuild(&mut self, telemetry: &mut ExplorerTelemetry) {
+    fn rebuild(&mut self, telemetry: &mut ExplorerTelemetry, budget: &mut ExplorerBudget) {
         while !self.pending_unions.is_empty() {
+            if telemetry.budget_exhausted {
+                break;
+            }
             self.pending_unions.clear();
             let current_entries: Vec<(CanonicalENode, EClassId)> =
                 self.hashcons.iter().map(|(n, &c)| (n.clone(), c)).collect();
@@ -590,8 +764,12 @@ impl DeterministicEGraph {
                 let target_cid = self.find_mut(old_cid);
                 if let Some(&existing_cid) = self.hashcons.get(&canon_node) {
                     let keep = self.find_mut(existing_cid);
-                    if keep != target_cid {
-                        self.union(keep, target_cid, "congruence", telemetry);
+                    if keep != target_cid
+                        && self
+                            .union(keep, target_cid, "congruence", telemetry, budget)
+                            .is_none()
+                    {
+                        break;
                     }
                 } else {
                     self.hashcons.insert(canon_node, target_cid);
@@ -620,6 +798,7 @@ impl DeterministicEGraph {
         circuit: &Circuit,
         canon_key: &str,
         telemetry: &mut ExplorerTelemetry,
+        budget: &mut ExplorerBudget,
     ) -> Option<EClassId> {
         let mut node_outputs: Vec<[Option<EClassId>; 2]> = vec![[None, None]; circuit.node_count()];
         let mut src_for_sink: BTreeMap<(NodeId, u8), (SignalSource, u16)> = BTreeMap::new();
@@ -629,150 +808,217 @@ impl DeterministicEGraph {
             }
         }
 
-        // Assign unique placeholder IDs to Delay outputs so cyclic dependencies can resolve first
-        // WITHOUT cross-contaminating distinct Delay nodes via hashcons collision before refinement!
+        // Pass 1: resolve all acyclic primitives (combinational + Delay) bottom-up FIRST without
+        // placeholders so identical feedforward Delay subtrees hashcons across cones cleanly!
+        let resolve_src = |this: &mut Self,
+                           node_outs: &[[Option<EClassId>; 2]],
+                           nid: NodeId,
+                           in_port: u8,
+                           telemetry: &mut ExplorerTelemetry,
+                           budget: &mut ExplorerBudget|
+         -> Option<Option<EClassId>> {
+            let (src, hops) = src_for_sink.get(&(nid, in_port))?;
+            let base = match *src {
+                SignalSource::BoundaryIn(b_in) => {
+                    this.add(CanonicalENode::Input(b_in), telemetry, budget)?
+                }
+                SignalSource::NodeOut { node, port } => {
+                    let Some(cid) = node_outs[node.index()][usize::from(port)] else {
+                        return Some(None);
+                    };
+                    cid
+                }
+            };
+            if circuit.wire_delay() == WireDelayMode::TicksPerHop && *hops > 0 {
+                Some(this.add(
+                    CanonicalENode::EdgeHop {
+                        arg: base,
+                        hops: *hops,
+                    },
+                    telemetry,
+                    budget,
+                ))
+            } else {
+                Some(Some(base))
+            }
+        };
+
+        let resolve_pass = |this: &mut Self,
+                            node_outs: &mut [[Option<EClassId>; 2]],
+                            include_delays: bool,
+                            telemetry: &mut ExplorerTelemetry,
+                            budget: &mut ExplorerBudget| {
+            for _ in 0..=circuit.node_count() {
+                if telemetry.budget_exhausted {
+                    break;
+                }
+                let mut progress = false;
+                for idx in 0..circuit.node_count() {
+                    if telemetry.budget_exhausted {
+                        break;
+                    }
+                    if node_outs[idx][0].is_some() {
+                        continue;
+                    }
+                    let nid = NodeId(idx as u32);
+                    let prim = circuit.nodes()[idx];
+                    let created = match prim {
+                        Primitive::Add => {
+                            let Some(Some(a)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            let Some(Some(b)) =
+                                resolve_src(this, node_outs, nid, 1, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [this.add(CanonicalENode::Add(a, b), telemetry, budget), None]
+                        }
+                        Primitive::Sub => {
+                            let Some(Some(a)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            let Some(Some(b)) =
+                                resolve_src(this, node_outs, nid, 1, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [this.add(CanonicalENode::Sub(a, b), telemetry, budget), None]
+                        }
+                        Primitive::Mul => {
+                            let Some(Some(a)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            let Some(Some(b)) =
+                                resolve_src(this, node_outs, nid, 1, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [this.add(CanonicalENode::Mul(a, b), telemetry, budget), None]
+                        }
+                        Primitive::Eqz => {
+                            let Some(Some(x)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [this.add(CanonicalENode::Eqz(x), telemetry, budget), None]
+                        }
+                        Primitive::Split => {
+                            let Some(Some(x)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            let sp = this.add(CanonicalENode::Split(x), telemetry, budget);
+                            [sp, sp]
+                        }
+                        Primitive::Delay { init } => {
+                            if !include_delays {
+                                continue;
+                            }
+                            let Some(Some(x)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [
+                                this.add(
+                                    CanonicalENode::Delay {
+                                        init: circuit.width().normalize(init),
+                                        arg: x,
+                                    },
+                                    telemetry,
+                                    budget,
+                                ),
+                                None,
+                            ]
+                        }
+                    };
+                    if created[0].is_some() {
+                        node_outs[idx] = created;
+                        progress = true;
+                    }
+                }
+                if !progress {
+                    break;
+                }
+            }
+        };
+
+        resolve_pass(self, &mut node_outputs, true, telemetry, budget);
+        if telemetry.budget_exhausted {
+            return None;
+        }
+
+        // Pass 2: assign unique placeholders ONLY to Delay nodes still unresolved (cyclic rings),
+        // finish resolving combinational dependents, then refine & union cyclic placeholders.
         let mut delay_placeholders: Vec<Option<EClassId>> = vec![None; circuit.node_count()];
+        let mut has_cyclic_delays = false;
         for (idx, prim) in circuit.nodes().iter().enumerate() {
-            if matches!(prim, Primitive::Delay { .. }) {
+            if matches!(prim, Primitive::Delay { .. }) && node_outputs[idx][0].is_none() {
+                has_cyclic_delays = true;
                 let uid = self.next_placeholder_uid;
                 self.next_placeholder_uid += 1;
-                let d_id = self.add(CanonicalENode::DelayPlaceholder { uid }, telemetry)?;
+                let d_id = self.add(CanonicalENode::DelayPlaceholder { uid }, telemetry, budget)?;
                 delay_placeholders[idx] = Some(d_id);
                 node_outputs[idx][0] = Some(d_id);
             }
         }
-
-        let wrap_hops = |this: &mut Self,
-                         base: EClassId,
-                         hops: u16,
-                         telemetry: &mut ExplorerTelemetry|
-         -> Option<EClassId> {
-            if circuit.wire_delay() == WireDelayMode::TicksPerHop && hops > 0 {
-                this.add(CanonicalENode::EdgeHop { arg: base, hops }, telemetry)
-            } else {
-                Some(base)
+        if has_cyclic_delays {
+            resolve_pass(self, &mut node_outputs, false, telemetry, budget);
+            if telemetry.budget_exhausted {
+                return None;
             }
-        };
-
-        // Iterate up to node_count passes until all combinational nodes resolve.
-        for _ in 0..=circuit.node_count() {
-            let mut progress = false;
-            for idx in 0..circuit.node_count() {
-                if node_outputs[idx][0].is_some() {
-                    continue;
-                }
-                let nid = NodeId(idx as u32);
-                let prim = circuit.nodes()[idx];
-                let resolve_src = |this: &mut Self,
-                                   node_outs: &[[Option<EClassId>; 2]],
-                                   in_port: u8,
-                                   telemetry: &mut ExplorerTelemetry|
-                 -> Option<Option<EClassId>> {
-                    let (src, hops) = src_for_sink.get(&(nid, in_port))?;
-                    let base = match *src {
-                        SignalSource::BoundaryIn(b_in) => {
-                            this.add(CanonicalENode::Input(b_in), telemetry)?
-                        }
-                        SignalSource::NodeOut { node, port } => {
-                            let Some(cid) = node_outs[node.index()][usize::from(port)] else {
-                                return Some(None);
-                            };
-                            cid
-                        }
-                    };
-                    Some(wrap_hops(this, base, *hops, telemetry))
-                };
-
-                let created = match prim {
-                    Primitive::Add => {
-                        let a = match resolve_src(self, &node_outputs, 0, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        let b = match resolve_src(self, &node_outputs, 1, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        [self.add(CanonicalENode::Add(a, b), telemetry), None]
-                    }
-                    Primitive::Sub => {
-                        let a = match resolve_src(self, &node_outputs, 0, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        let b = match resolve_src(self, &node_outputs, 1, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        [self.add(CanonicalENode::Sub(a, b), telemetry), None]
-                    }
-                    Primitive::Mul => {
-                        let a = match resolve_src(self, &node_outputs, 0, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        let b = match resolve_src(self, &node_outputs, 1, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        [self.add(CanonicalENode::Mul(a, b), telemetry), None]
-                    }
-                    Primitive::Eqz => {
-                        let x = match resolve_src(self, &node_outputs, 0, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        [self.add(CanonicalENode::Eqz(x), telemetry), None]
-                    }
-                    Primitive::Split => {
-                        let x = match resolve_src(self, &node_outputs, 0, telemetry) {
-                            Some(Some(id)) => id,
-                            _ => continue,
-                        };
-                        let sp = self.add(CanonicalENode::Split(x), telemetry);
-                        [sp, sp]
-                    }
-                    Primitive::Delay { .. } => unreachable!(),
-                };
-                if created[0].is_some() {
-                    node_outputs[idx] = created;
-                    progress = true;
-                }
-            }
-            if !progress {
-                break;
-            }
-        }
-
-        // Refine Delay placeholders with actual resolved Delay input expressions when purely acyclic DAG feed.
-        for (idx, prim) in circuit.nodes().iter().enumerate() {
-            if let Primitive::Delay { init } = *prim
-                && let Some(ph_id) = delay_placeholders[idx]
-                && let Some(&(src, hops)) = src_for_sink.get(&(NodeId(idx as u32), 0))
-            {
-                let maybe_arg = match src {
-                    SignalSource::BoundaryIn(b_in) => {
-                        self.add(CanonicalENode::Input(b_in), telemetry)
-                    }
-                    SignalSource::NodeOut { node, port } => {
-                        node_outputs[node.index()][usize::from(port)]
-                    }
-                };
-                if let Some(base_arg) = maybe_arg
-                    && let Some(wrapped) = wrap_hops(self, base_arg, hops, telemetry)
+            for (idx, prim) in circuit.nodes().iter().enumerate() {
+                if let Primitive::Delay { init } = *prim
+                    && let Some(ph_id) = delay_placeholders[idx]
+                    && let Some(Some(wrapped)) = resolve_src(
+                        self,
+                        &node_outputs,
+                        NodeId(idx as u32),
+                        0,
+                        telemetry,
+                        budget,
+                    )
                     && let Some(refined) = self.add(
                         CanonicalENode::Delay {
                             init: circuit.width().normalize(init),
                             arg: wrapped,
                         },
                         telemetry,
+                        budget,
                     )
                 {
-                    node_outputs[idx][0] =
-                        Some(self.union(ph_id, refined, "delay_refinement", telemetry));
+                    let unioned =
+                        self.union(ph_id, refined, "delay_refinement", telemetry, budget)?;
+                    node_outputs[idx][0] = Some(unioned);
                 }
             }
         }
+
+        let wrap_hops = |this: &mut Self,
+                         base: EClassId,
+                         hops: u16,
+                         telemetry: &mut ExplorerTelemetry,
+                         budget: &mut ExplorerBudget|
+         -> Option<EClassId> {
+            if circuit.wire_delay() == WireDelayMode::TicksPerHop && hops > 0 {
+                this.add(
+                    CanonicalENode::EdgeHop { arg: base, hops },
+                    telemetry,
+                    budget,
+                )
+            } else {
+                Some(base)
+            }
+        };
 
         let mut out_classes = Vec::with_capacity(usize::from(circuit.num_outputs()));
         for out_port in 0..circuit.num_outputs() {
@@ -782,13 +1028,13 @@ impl DeterministicEGraph {
                 .find(|e| e.dst == SignalSink::BoundaryOut(out_port))?;
             let base = match edge.src {
                 SignalSource::BoundaryIn(b_in) => {
-                    self.add(CanonicalENode::Input(b_in), telemetry)?
+                    self.add(CanonicalENode::Input(b_in), telemetry, budget)?
                 }
                 SignalSource::NodeOut { node, port } => {
                     node_outputs[node.index()][usize::from(port)]?
                 }
             };
-            out_classes.push(wrap_hops(self, base, edge.hops, telemetry)?);
+            out_classes.push(wrap_hops(self, base, edge.hops, telemetry, budget)?);
         }
 
         let tuple_id = self.add(
@@ -799,6 +1045,7 @@ impl DeterministicEGraph {
                 outputs: out_classes,
             },
             telemetry,
+            budget,
         )?;
         let root_id = self.find_mut(tuple_id);
         if let Some(data) = self.classes.get_mut(&root_id) {
@@ -815,6 +1062,7 @@ impl DeterministicEGraph {
         width: Width,
         max_steps: usize,
         telemetry: &mut ExplorerTelemetry,
+        budget: &mut ExplorerBudget,
     ) {
         let mut const_zeros = BTreeSet::new();
         let mut const_ones = BTreeSet::new();
@@ -833,7 +1081,13 @@ impl DeterministicEGraph {
         }
 
         for step in 0..max_steps {
-            if telemetry.truncated {
+            if telemetry.budget_exhausted
+                || self.total_enodes >= self.max_nodes
+                || self.classes.len() >= self.max_classes
+            {
+                if self.total_enodes >= self.max_nodes || self.classes.len() >= self.max_classes {
+                    telemetry.truncated = true;
+                }
                 break;
             }
             let _ = step;
@@ -855,11 +1109,18 @@ impl DeterministicEGraph {
                 class_nodes_map.insert(*cid, nodes.clone());
             }
 
-            for (cid, nodes) in &class_snapshot {
+            'scan: for (cid, nodes) in &class_snapshot {
                 for node in nodes {
                     match *node {
                         CanonicalENode::Add(a, b) => {
                             // R1_AddZeroIdentity
+                            if !budget.try_charge(
+                                &mut telemetry.charged_egraph_rewrite_evals,
+                                budget.rates.egraph_match_attempt_eval,
+                                &mut telemetry.budget_exhausted,
+                            ) {
+                                break 'scan;
+                            }
                             telemetry.matches_attempted += 1;
                             if const_zeros.contains(&b) {
                                 proposed_unions.push((*cid, a, "R1_AddZeroIdentity"));
@@ -870,9 +1131,16 @@ impl DeterministicEGraph {
                             if let Some(sub_nodes) = class_nodes_map.get(&a) {
                                 for sn in sub_nodes {
                                     if let CanonicalENode::Add(x, y) = *sn {
+                                        if !budget.try_charge(
+                                            &mut telemetry.charged_egraph_rewrite_evals,
+                                            budget.rates.egraph_match_attempt_eval,
+                                            &mut telemetry.budget_exhausted,
+                                        ) {
+                                            break 'scan;
+                                        }
                                         telemetry.matches_attempted += 1;
                                         if let Some(rhs_inner) =
-                                            self.add(CanonicalENode::Add(y, b), telemetry)
+                                            self.add(CanonicalENode::Add(y, b), telemetry, budget)
                                         {
                                             proposed_inserts.push((
                                                 *cid,
@@ -880,11 +1148,21 @@ impl DeterministicEGraph {
                                                 "R6_AddAssoc",
                                             ));
                                         }
+                                        if telemetry.budget_exhausted {
+                                            break 'scan;
+                                        }
                                     }
                                 }
                             }
                             // R8_Gf2AddSubAlias when k == 1
                             if width.bits() == 1 {
+                                if !budget.try_charge(
+                                    &mut telemetry.charged_egraph_rewrite_evals,
+                                    budget.rates.egraph_match_attempt_eval,
+                                    &mut telemetry.budget_exhausted,
+                                ) {
+                                    break 'scan;
+                                }
                                 telemetry.matches_attempted += 1;
                                 proposed_inserts.push((
                                     *cid,
@@ -895,6 +1173,13 @@ impl DeterministicEGraph {
                         }
                         CanonicalENode::Mul(a, b) => {
                             // R2_MulOneIdentity
+                            if !budget.try_charge(
+                                &mut telemetry.charged_egraph_rewrite_evals,
+                                budget.rates.egraph_match_attempt_eval,
+                                &mut telemetry.budget_exhausted,
+                            ) {
+                                break 'scan;
+                            }
                             telemetry.matches_attempted += 1;
                             if const_ones.contains(&b) {
                                 proposed_unions.push((*cid, a, "R2_MulOneIdentity"));
@@ -905,9 +1190,16 @@ impl DeterministicEGraph {
                             if let Some(sub_nodes) = class_nodes_map.get(&a) {
                                 for sn in sub_nodes {
                                     if let CanonicalENode::Mul(x, y) = *sn {
+                                        if !budget.try_charge(
+                                            &mut telemetry.charged_egraph_rewrite_evals,
+                                            budget.rates.egraph_match_attempt_eval,
+                                            &mut telemetry.budget_exhausted,
+                                        ) {
+                                            break 'scan;
+                                        }
                                         telemetry.matches_attempted += 1;
                                         if let Some(rhs_inner) =
-                                            self.add(CanonicalENode::Mul(y, b), telemetry)
+                                            self.add(CanonicalENode::Mul(y, b), telemetry, budget)
                                         {
                                             proposed_inserts.push((
                                                 *cid,
@@ -915,12 +1207,22 @@ impl DeterministicEGraph {
                                                 "R7_MulAssoc",
                                             ));
                                         }
+                                        if telemetry.budget_exhausted {
+                                            break 'scan;
+                                        }
                                     }
                                 }
                             }
                         }
                         CanonicalENode::Sub(a, b) => {
                             // R3_SubSelfZero
+                            if !budget.try_charge(
+                                &mut telemetry.charged_egraph_rewrite_evals,
+                                budget.rates.egraph_match_attempt_eval,
+                                &mut telemetry.budget_exhausted,
+                            ) {
+                                break 'scan;
+                            }
                             telemetry.matches_attempted += 1;
                             if self.find(a) == self.find(b) {
                                 proposed_inserts.push((
@@ -936,6 +1238,13 @@ impl DeterministicEGraph {
                             if let Some(sub_nodes) = class_nodes_map.get(&a) {
                                 for sn in sub_nodes {
                                     if let CanonicalENode::Add(x, y) = *sn {
+                                        if !budget.try_charge(
+                                            &mut telemetry.charged_egraph_rewrite_evals,
+                                            budget.rates.egraph_match_attempt_eval,
+                                            &mut telemetry.budget_exhausted,
+                                        ) {
+                                            break 'scan;
+                                        }
                                         telemetry.matches_attempted += 1;
                                         if self.find(y) == self.find(b) {
                                             proposed_unions.push((*cid, x, "R10_DoubleSubCancel"));
@@ -947,6 +1256,13 @@ impl DeterministicEGraph {
                             }
                             // R8_Gf2AddSubAlias
                             if width.bits() == 1 {
+                                if !budget.try_charge(
+                                    &mut telemetry.charged_egraph_rewrite_evals,
+                                    budget.rates.egraph_match_attempt_eval,
+                                    &mut telemetry.budget_exhausted,
+                                ) {
+                                    break 'scan;
+                                }
                                 telemetry.matches_attempted += 1;
                                 proposed_inserts.push((
                                     *cid,
@@ -956,6 +1272,13 @@ impl DeterministicEGraph {
                             }
                         }
                         CanonicalENode::Eqz(x) => {
+                            if !budget.try_charge(
+                                &mut telemetry.charged_egraph_rewrite_evals,
+                                budget.rates.egraph_match_attempt_eval,
+                                &mut telemetry.budget_exhausted,
+                            ) {
+                                break 'scan;
+                            }
                             telemetry.matches_attempted += 1;
                             if const_zeros.contains(&self.find(x)) {
                                 proposed_inserts.push((
@@ -973,22 +1296,52 @@ impl DeterministicEGraph {
                 }
             }
 
+            if telemetry.budget_exhausted {
+                break;
+            }
+
             for (a, b, tag) in proposed_unions {
                 if self.find(a) != self.find(b) {
-                    self.union(a, b, tag, telemetry);
+                    if !budget.try_charge(
+                        &mut telemetry.charged_egraph_rewrite_evals,
+                        budget.rates.egraph_match_apply_eval,
+                        &mut telemetry.budget_exhausted,
+                    ) || self.union(a, b, tag, telemetry, budget).is_none()
+                    {
+                        break;
+                    }
                     telemetry.matches_applied += 1;
                 }
             }
+            if telemetry.budget_exhausted {
+                break;
+            }
             for (target_cid, new_node, tag) in proposed_inserts {
-                if let Some(rhs_cid) = self.add(new_node, telemetry)
-                    && self.find(target_cid) != self.find(rhs_cid)
-                {
-                    self.union(target_cid, rhs_cid, tag, telemetry);
+                let Some(rhs_cid) = self.add(new_node, telemetry, budget) else {
+                    if telemetry.budget_exhausted {
+                        break;
+                    }
+                    continue;
+                };
+                if self.find(target_cid) != self.find(rhs_cid) {
+                    if !budget.try_charge(
+                        &mut telemetry.charged_egraph_rewrite_evals,
+                        budget.rates.egraph_match_apply_eval,
+                        &mut telemetry.budget_exhausted,
+                    ) || self
+                        .union(target_cid, rhs_cid, tag, telemetry, budget)
+                        .is_none()
+                    {
+                        break;
+                    }
                     telemetry.matches_applied += 1;
                 }
             }
 
-            self.rebuild(telemetry);
+            self.rebuild(telemetry, budget);
+            if telemetry.budget_exhausted {
+                break;
+            }
 
             // Refresh constant zero/one e-class sets after rebuild
             const_zeros.clear();
@@ -1633,61 +1986,144 @@ fn one_step_neighbors(c: &Circuit) -> BTreeSet<String> {
 
 /// Deterministic semantic-signature vector invariant to `(m!, p!)` port permutations for `m <= 4, p <= 2`,
 /// used strictly for O(1) candidate bucketing (never trusted as proof).
-fn compute_semantic_probe_signature(circuit: &Circuit, probe_ticks: usize) -> Vec<u64> {
-    let Ok(compiled) = circuit.compile() else {
-        return Vec::new();
-    };
-    let m = usize::from(circuit.num_inputs());
-    let p = usize::from(circuit.num_outputs());
-    if m > 4 || p > 2 {
-        return compute_raw_probe_signature(
-            &compiled,
-            circuit.width(),
-            m,
-            p,
-            probe_ticks,
-            None,
-            None,
-        );
+fn compute_semantic_probe_signature_budgeted(
+    circuit: &Circuit,
+    probe_ticks: usize,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Option<Vec<u64>> {
+    compute_probe_signature_mode_budgeted(circuit, probe_ticks, false, telemetry, budget)
+}
+
+fn compute_diagonal_probe_signature_budgeted(
+    circuit: &Circuit,
+    probe_ticks: usize,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Option<Vec<u64>> {
+    compute_probe_signature_mode_budgeted(circuit, probe_ticks, true, telemetry, budget)
+}
+
+fn canonicalize_output_trace_over_perms(
+    raw_trace: &[u64],
+    total_ticks: usize,
+    p: usize,
+    out_perms: &[Vec<usize>],
+) -> Vec<u64> {
+    if p <= 1 || out_perms.len() <= 1 {
+        return raw_trace.to_vec();
     }
-    let in_perms = all_permutations(m);
-    let out_perms = all_permutations(p);
     let mut best: Option<Vec<u64>> = None;
-    for ip in &in_perms {
-        for op in &out_perms {
-            let sig = compute_raw_probe_signature(
-                &compiled,
-                circuit.width(),
-                m,
-                p,
-                probe_ticks,
-                Some(ip),
-                Some(op),
-            );
-            if sig.is_empty() {
-                return Vec::new();
+    let mut candidate = vec![0u64; raw_trace.len()];
+    for op in out_perms {
+        for t in 0..total_ticks {
+            let base = t * p;
+            for (i, &src_out) in op.iter().enumerate() {
+                candidate[base + i] = raw_trace[base + src_out];
             }
-            if best.as_ref().is_none_or(|b| sig < *b) {
-                best = Some(sig);
-            }
+        }
+        if best.as_ref().is_none_or(|b| candidate < *b) {
+            best = Some(candidate.clone());
         }
     }
     best.unwrap_or_default()
 }
 
-fn compute_raw_probe_signature(
+fn compute_probe_signature_mode_budgeted(
+    circuit: &Circuit,
+    probe_ticks: usize,
+    diagonal_only: bool,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Option<Vec<u64>> {
+    let Ok(compiled) = circuit.compile() else {
+        return Some(Vec::new());
+    };
+    let m = usize::from(circuit.num_inputs());
+    let p = usize::from(circuit.num_outputs());
+    let body_nodes = (circuit.node_count().max(1)) as u64;
+    if m > 4 || p > 2 {
+        return compute_raw_probe_trace_budgeted(
+            &compiled,
+            circuit.width(),
+            body_nodes,
+            m,
+            p,
+            probe_ticks,
+            None,
+            diagonal_only,
+            telemetry,
+            budget,
+        );
+    }
+    let out_perms = all_permutations(p);
+    let total_ticks = probe_ticks.saturating_mul(2);
+    if diagonal_only || m <= 1 {
+        let trace = compute_raw_probe_trace_budgeted(
+            &compiled,
+            circuit.width(),
+            body_nodes,
+            m,
+            p,
+            probe_ticks,
+            None,
+            diagonal_only,
+            telemetry,
+            budget,
+        )?;
+        if trace.is_empty() {
+            return Some(Vec::new());
+        }
+        return Some(canonicalize_output_trace_over_perms(
+            &trace,
+            total_ticks,
+            p,
+            &out_perms,
+        ));
+    }
+    let in_perms = all_permutations(m);
+    let mut best: Option<Vec<u64>> = None;
+    for ip in &in_perms {
+        let trace = compute_raw_probe_trace_budgeted(
+            &compiled,
+            circuit.width(),
+            body_nodes,
+            m,
+            p,
+            probe_ticks,
+            Some(ip),
+            false,
+            telemetry,
+            budget,
+        )?;
+        if trace.is_empty() {
+            return Some(Vec::new());
+        }
+        let sig = canonicalize_output_trace_over_perms(&trace, total_ticks, p, &out_perms);
+        if best.as_ref().is_none_or(|b| sig < *b) {
+            best = Some(sig);
+        }
+    }
+    Some(best.unwrap_or_default())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_raw_probe_trace_budgeted(
     compiled: &crate::substrate::CompiledCircuit,
     width: Width,
+    body_nodes: u64,
     m: usize,
     p: usize,
     probe_ticks: usize,
     in_perm: Option<&[usize]>,
-    out_perm: Option<&[usize]>,
-) -> Vec<u64> {
+    diagonal_inputs: bool,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Option<Vec<u64>> {
     let mut state = ScalarState::new(compiled);
     let mut out = vec![0u64; p];
-    let mut permuted_out = vec![0u64; p];
     let mut sig = Vec::with_capacity(probe_ticks * 2 * p);
+    let step_eval_cost = body_nodes.saturating_mul(budget.rates.semantic_probe_node_eval);
 
     for stream in 0..2u64 {
         state.reset(compiled);
@@ -1695,33 +2131,47 @@ fn compute_raw_probe_signature(
         let mut raw_inputs = vec![0u64; m];
         let mut mapped_inputs = vec![0u64; m];
         for _ in 0..probe_ticks {
-            for inp in &mut raw_inputs {
+            if !budget.try_charge(
+                &mut telemetry.charged_semantic_probe_evals,
+                step_eval_cost,
+                &mut telemetry.budget_exhausted,
+            ) {
+                return None;
+            }
+            telemetry.semantic_probe_ticks_total =
+                telemetry.semantic_probe_ticks_total.saturating_add(1);
+            telemetry.semantic_probe_node_steps = telemetry
+                .semantic_probe_node_steps
+                .saturating_add(body_nodes);
+
+            if diagonal_inputs {
                 lcg = lcg
                     .wrapping_mul(6364136223846793005)
                     .wrapping_add(1442695040888963407);
-                *inp = width.normalize(lcg >> 32);
-            }
-            if let Some(ip) = in_perm {
-                for (i, &target) in ip.iter().enumerate() {
-                    mapped_inputs[target] = raw_inputs[i];
-                }
+                let sym = width.normalize(lcg >> 32);
+                mapped_inputs.fill(sym);
             } else {
-                mapped_inputs.copy_from_slice(&raw_inputs);
+                for inp in &mut raw_inputs {
+                    lcg = lcg
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    *inp = width.normalize(lcg >> 32);
+                }
+                if let Some(ip) = in_perm {
+                    for (i, &target) in ip.iter().enumerate() {
+                        mapped_inputs[target] = raw_inputs[i];
+                    }
+                } else {
+                    mapped_inputs.copy_from_slice(&raw_inputs);
+                }
             }
             if state.step(compiled, &mapped_inputs, &mut out).is_err() {
-                return Vec::new();
+                return Some(Vec::new());
             }
-            if let Some(op) = out_perm {
-                for (i, &src_out) in op.iter().enumerate() {
-                    permuted_out[i] = out[src_out];
-                }
-                sig.extend_from_slice(&permuted_out);
-            } else {
-                sig.extend_from_slice(&out);
-            }
+            sig.extend_from_slice(&out);
         }
     }
-    sig
+    Some(sig)
 }
 
 fn classify_causal_roles(
@@ -1812,6 +2262,17 @@ pub fn extract_seeded_host_cones(
     config: &ExplorerConfig,
     telemetry: &mut ExplorerTelemetry,
 ) -> Vec<SeededHostCone> {
+    let mut budget = ExplorerBudget::new(None, ConsolidationWorkRates::default());
+    extract_seeded_host_cones_budgeted(circuit, comparators, config, telemetry, &mut budget)
+}
+
+fn extract_seeded_host_cones_budgeted(
+    circuit: &Circuit,
+    comparators: &[ComparatorSite],
+    config: &ExplorerConfig,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Vec<SeededHostCone> {
     let (protected, primary_only, alt_only_list) = classify_causal_roles(circuit, comparators);
     let n = circuit.node_count();
     let mut candidate_sets: BTreeSet<BTreeSet<NodeId>> = BTreeSet::new();
@@ -1821,7 +2282,95 @@ pub fn extract_seeded_host_cones(
         if protected.contains(&root) {
             continue;
         }
-        // 1. Bounded connected backward cones up to config.max_subgraph_nodes
+        // 1. Depth-truncated backward cones (`depth = 1..=6.min(max_subgraph_nodes)`).
+        let max_depth_cap = config.max_subgraph_nodes.clamp(1, 6);
+        for max_depth in 1..=max_depth_cap {
+            let mut set = BTreeSet::new();
+            let mut q = VecDeque::new();
+            set.insert(root);
+            q.push_back((root, 0usize));
+            while let Some((cur, d)) = q.pop_front() {
+                if d >= max_depth || set.len() >= config.max_subgraph_nodes {
+                    continue;
+                }
+                for e in circuit.edges() {
+                    if let SignalSink::NodeIn { node: dst, .. } = e.dst
+                        && dst == cur
+                        && let SignalSource::NodeOut { node: src, .. } = e.src
+                        && !protected.contains(&src)
+                        && set.len() < config.max_subgraph_nodes
+                        && set.insert(src)
+                    {
+                        q.push_back((src, d + 1));
+                    }
+                }
+            }
+            candidate_sets.insert(set);
+        }
+
+        // 2. Full backward cone (reaches BoundaryIn or full autonomous ring closure if `<= max_subgraph_nodes`).
+        {
+            let mut full = BTreeSet::new();
+            let mut stack = vec![root];
+            let mut overflowed = false;
+            while let Some(cur) = stack.pop() {
+                if full.contains(&cur) {
+                    continue;
+                }
+                if full.len() >= config.max_subgraph_nodes {
+                    overflowed = true;
+                    break;
+                }
+                full.insert(cur);
+                for e in circuit.edges() {
+                    if let SignalSink::NodeIn { node: dst, .. } = e.dst
+                        && dst == cur
+                        && let SignalSource::NodeOut { node: src, .. } = e.src
+                        && !protected.contains(&src)
+                    {
+                        stack.push(src);
+                    }
+                }
+            }
+            if !overflowed && !full.is_empty() {
+                candidate_sets.insert(full);
+            }
+        }
+
+        // 3. Combinational-only backward cone (stopping at stateful Delay nodes).
+        {
+            let mut comb = BTreeSet::new();
+            let mut stack = vec![root];
+            let mut overflowed = false;
+            while let Some(cur) = stack.pop() {
+                if comb.contains(&cur) {
+                    continue;
+                }
+                if comb.len() >= config.max_subgraph_nodes {
+                    overflowed = true;
+                    break;
+                }
+                comb.insert(cur);
+                if circuit.nodes()[cur.index()].is_stateful() {
+                    continue;
+                }
+                for e in circuit.edges() {
+                    if let SignalSink::NodeIn { node: dst, .. } = e.dst
+                        && dst == cur
+                        && let SignalSource::NodeOut { node: src, .. } = e.src
+                        && !protected.contains(&src)
+                        && !circuit.nodes()[src.index()].is_stateful()
+                    {
+                        stack.push(src);
+                    }
+                }
+            }
+            if !overflowed && !comb.is_empty() {
+                candidate_sets.insert(comb);
+            }
+        }
+
+        // 4. Connected frontier BFS in canonical neighbor order up to `config.max_cones_per_root`.
         let mut bfs: Vec<BTreeSet<NodeId>> = vec![BTreeSet::from([root])];
         let mut visited: BTreeSet<BTreeSet<NodeId>> = BTreeSet::from([BTreeSet::from([root])]);
         let mut cursor = 0usize;
@@ -1832,30 +2381,99 @@ pub fn extract_seeded_host_cones(
             if cur_set.len() >= config.max_subgraph_nodes {
                 continue;
             }
-            for &member in &cur_set {
-                for e in circuit.edges() {
-                    if let SignalSink::NodeIn { node: d, .. } = e.dst
-                        && d == member
-                        && let SignalSource::NodeOut { node: s, .. } = e.src
-                        && !protected.contains(&s)
-                        && !cur_set.contains(&s)
-                    {
-                        let mut next = cur_set.clone();
-                        next.insert(s);
-                        if visited.insert(next.clone()) {
-                            bfs.push(next);
-                        }
+            let mut neighbors = BTreeSet::new();
+            for e in circuit.edges() {
+                if let (SignalSource::NodeOut { node: s, .. }, SignalSink::NodeIn { node: d, .. }) =
+                    (e.src, e.dst)
+                {
+                    if cur_set.contains(&d) && !cur_set.contains(&s) && !protected.contains(&s) {
+                        neighbors.insert(s);
                     }
-                    if let SignalSource::NodeOut { node: s, .. } = e.src
-                        && s == member
-                        && let SignalSink::NodeIn { node: d, .. } = e.dst
-                        && !protected.contains(&d)
-                        && !cur_set.contains(&d)
+                    if cur_set.contains(&s) && !cur_set.contains(&d) && !protected.contains(&d) {
+                        neighbors.insert(d);
+                    }
+                }
+            }
+            for nb in neighbors {
+                let mut next = cur_set.clone();
+                next.insert(nb);
+                if visited.insert(next.clone()) {
+                    candidate_sets.insert(next.clone());
+                    bfs.push(next);
+                    if visited.len() >= config.max_cones_per_root {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 5. Downstream Split-fork pair closures: `{Split} U forward_branch0_prefix U forward_branch1_prefix`
+        // (strictly forward along `Split.{0, 1}` single-input chain segments up to `max_subgraph_nodes`).
+        if circuit.nodes()[idx] == Primitive::Split {
+            let chain_prefixes = |start_edge: Option<(NodeId, bool)>| -> Vec<Vec<NodeId>> {
+                let mut prefixes = vec![Vec::new()];
+                let mut cur = start_edge.map(|(n, _)| n);
+                let mut chain = Vec::new();
+                while let Some(node) = cur {
+                    if node == root
+                        || protected.contains(&node)
+                        || chain.contains(&node)
+                        || chain.len() + 1 >= config.max_subgraph_nodes
                     {
-                        let mut next = cur_set.clone();
-                        next.insert(d);
-                        if visited.insert(next.clone()) {
-                            bfs.push(next);
+                        break;
+                    }
+                    chain.push(node);
+                    prefixes.push(chain.clone());
+                    // Advance uniquely along single forward consumer if acyclic fan-out=1.
+                    let mut next_nodes: Vec<NodeId> = circuit
+                        .edges()
+                        .iter()
+                        .filter_map(|e| match (e.src, e.dst) {
+                            (
+                                SignalSource::NodeOut { node: s, .. },
+                                SignalSink::NodeIn { node: d, .. },
+                            ) if s == node => Some(d),
+                            _ => None,
+                        })
+                        .collect();
+                    next_nodes.sort();
+                    next_nodes.dedup();
+                    cur = if next_nodes.len() == 1 {
+                        Some(next_nodes[0])
+                    } else {
+                        None
+                    };
+                }
+                prefixes
+            };
+            let b0 = circuit.edges().iter().find_map(|e| match (e.src, e.dst) {
+                (
+                    SignalSource::NodeOut { node: s, port: 0 },
+                    SignalSink::NodeIn { node: d, .. },
+                ) if s == root => Some((d, false)),
+                _ => None,
+            });
+            let b1 = circuit.edges().iter().find_map(|e| match (e.src, e.dst) {
+                (
+                    SignalSource::NodeOut { node: s, port: 1 },
+                    SignalSink::NodeIn { node: d, .. },
+                ) if s == root => Some((d, false)),
+                _ => None,
+            });
+            let p0 = chain_prefixes(b0);
+            let p1 = chain_prefixes(b1);
+            let mut added_pairs = 0usize;
+            for a in &p0 {
+                for b in &p1 {
+                    if added_pairs >= config.max_cones_per_root {
+                        break;
+                    }
+                    if 1 + a.len() + b.len() <= config.max_subgraph_nodes {
+                        let mut set = BTreeSet::from([root]);
+                        set.extend(a.iter().copied());
+                        set.extend(b.iter().copied());
+                        if set.len() > 1 && candidate_sets.insert(set) {
+                            added_pairs += 1;
                         }
                     }
                 }
@@ -1898,6 +2516,14 @@ pub fn extract_seeded_host_cones(
 
     let mut out = Vec::new();
     for set in candidate_sets {
+        if !budget.try_charge(
+            &mut telemetry.charged_cone_seeding_evals,
+            budget.rates.cone_subset_visit_eval,
+            &mut telemetry.budget_exhausted,
+        ) {
+            break;
+        }
+        telemetry.cone_subsets_visited = telemetry.cone_subsets_visited.saturating_add(1);
         if set.is_empty() || set.len() > config.max_subgraph_nodes {
             continue;
         }
@@ -1957,6 +2583,18 @@ pub fn extract_seeded_host_cones(
         if !blackbox_acyclic(circuit, &set, &input_edges, &output_edges) {
             continue;
         }
+
+        let cone_nodes_u64 = set.len() as u64;
+        if !budget.try_charge(
+            &mut telemetry.charged_cone_seeding_evals,
+            cone_nodes_u64.saturating_mul(budget.rates.cone_extracted_node_eval),
+            &mut telemetry.budget_exhausted,
+        ) {
+            break;
+        }
+        telemetry.cone_extracted_nodes = telemetry
+            .cone_extracted_nodes
+            .saturating_add(cone_nodes_u64);
 
         let ordered_nodes: Vec<NodeId> = set.iter().copied().collect();
         let Ok((body, _)) = extract_subcircuit_with_crossing_edges(
@@ -2060,9 +2698,37 @@ pub fn explore_h7_macro_proposals(
     split_code_tax: bool,
     config: &ExplorerConfig,
 ) -> EGraphExplorationResult {
+    explore_h7_macro_proposals_budgeted(
+        host_circuit,
+        comparators,
+        split_code_tax,
+        config,
+        None,
+        ConsolidationWorkRates::default(),
+    )
+}
+
+/// Budgeted twin of [`explore_h7_macro_proposals`] charging every consolidation operation against
+/// `max_node_evals` using `rates` and halting cleanly on exhaustion (`telemetry.budget_exhausted`).
+#[must_use]
+pub fn explore_h7_macro_proposals_budgeted(
+    host_circuit: &Circuit,
+    comparators: &[ComparatorSite],
+    split_code_tax: bool,
+    config: &ExplorerConfig,
+    max_node_evals: Option<u64>,
+    rates: ConsolidationWorkRates,
+) -> EGraphExplorationResult {
     let mut telemetry = ExplorerTelemetry::default();
-    let mut seeded = extract_seeded_host_cones(host_circuit, comparators, config, &mut telemetry);
-    if seeded.is_empty() {
+    let mut budget = ExplorerBudget::new(max_node_evals, rates);
+    let mut seeded = extract_seeded_host_cones_budgeted(
+        host_circuit,
+        comparators,
+        config,
+        &mut telemetry,
+        &mut budget,
+    );
+    if telemetry.budget_exhausted || seeded.is_empty() {
         return EGraphExplorationResult {
             proposals: Vec::new(),
             telemetry,
@@ -2075,17 +2741,32 @@ pub fn explore_h7_macro_proposals(
     let mut seeded_by_form: BTreeMap<String, Vec<usize>> = BTreeMap::new();
 
     for (idx, cone) in seeded.iter().enumerate() {
+        if telemetry.budget_exhausted {
+            break;
+        }
         seeded_by_form
             .entry(cone.canonical_key.clone())
             .or_default()
             .push(idx);
         if !form_eclass.contains_key(&cone.canonical_key)
-            && let Some(cid) =
-                egraph.insert_circuit(&cone.canonical_body, &cone.canonical_key, &mut telemetry)
+            && let Some(cid) = egraph.insert_circuit(
+                &cone.canonical_body,
+                &cone.canonical_key,
+                &mut telemetry,
+                &mut budget,
+            )
         {
             form_eclass.insert(cone.canonical_key.clone(), cid);
             form_circuits.insert(cone.canonical_key.clone(), cone.canonical_body.clone());
         }
+    }
+    if telemetry.budget_exhausted {
+        telemetry.egraph_nodes = egraph.total_enodes;
+        telemetry.egraph_classes = egraph.classes.len();
+        return EGraphExplorationResult {
+            proposals: Vec::new(),
+            telemetry,
+        };
     }
 
     // Bounded compatible-port composition of adjacent disjoint seeded cones inside host_circuit.
@@ -2093,17 +2774,24 @@ pub fn explore_h7_macro_proposals(
     let mut existing_sets: BTreeSet<Vec<NodeId>> =
         seeded.iter().map(|c| c.host_nodes.clone()).collect();
     let mut composed_extra: Vec<SeededHostCone> = Vec::new();
-    for i in 0..initial_len {
+    let mut composition_truncated = false;
+    'comp_outer: for i in 0..initial_len {
+        if telemetry.budget_exhausted {
+            break 'comp_outer;
+        }
         if telemetry.compositions_attempted >= config.max_compositions {
-            telemetry.truncated = true;
-            break;
+            composition_truncated = true;
+            break 'comp_outer;
         }
         let a = &seeded[i];
         let a_set: BTreeSet<NodeId> = a.host_nodes.iter().copied().collect();
         for j in (i + 1)..initial_len {
+            if telemetry.budget_exhausted {
+                break 'comp_outer;
+            }
             if telemetry.compositions_attempted >= config.max_compositions {
-                telemetry.truncated = true;
-                break;
+                composition_truncated = true;
+                break 'comp_outer;
             }
             let b = &seeded[j];
             if a.host_nodes.len() + b.host_nodes.len() > config.max_subgraph_nodes {
@@ -2119,6 +2807,13 @@ pub fn explore_h7_macro_proposals(
             }
             if !roles_compatible_for_composition(a.causal_role, b.causal_role) {
                 continue;
+            }
+            if !budget.try_charge(
+                &mut telemetry.charged_cone_seeding_evals,
+                rates.composition_attempt_eval,
+                &mut telemetry.budget_exhausted,
+            ) {
+                break 'comp_outer;
             }
             telemetry.compositions_attempted += 1;
 
@@ -2145,6 +2840,17 @@ pub fn explore_h7_macro_proposals(
                 if !existing_sets.insert(ordered.clone()) {
                     continue;
                 }
+                let comp_nodes_u64 = ordered.len() as u64;
+                if !budget.try_charge(
+                    &mut telemetry.charged_cone_seeding_evals,
+                    comp_nodes_u64.saturating_mul(rates.cone_extracted_node_eval),
+                    &mut telemetry.budget_exhausted,
+                ) {
+                    break 'comp_outer;
+                }
+                telemetry.cone_extracted_nodes = telemetry
+                    .cone_extracted_nodes
+                    .saturating_add(comp_nodes_u64);
                 let Ok((body, _)) = extract_subcircuit_with_crossing_edges(
                     host_circuit,
                     &ordered,
@@ -2155,11 +2861,15 @@ pub fn explore_h7_macro_proposals(
                 };
                 let (ckey, cbody, in_perm, out_perm) = canonicalize_body_up_to_ports(&body);
                 if !form_eclass.contains_key(&ckey)
-                    && let Some(cid) = egraph.insert_circuit(&cbody, &ckey, &mut telemetry)
+                    && let Some(cid) =
+                        egraph.insert_circuit(&cbody, &ckey, &mut telemetry, &mut budget)
                 {
                     form_eclass.insert(ckey.clone(), cid);
                     form_circuits.insert(ckey.clone(), cbody.clone());
                     telemetry.compositions_inserted += 1;
+                }
+                if telemetry.budget_exhausted {
+                    break 'comp_outer;
                 }
                 let new_idx = seeded.len() + composed_extra.len();
                 composed_extra.push(SeededHostCone {
@@ -2178,25 +2888,120 @@ pub fn explore_h7_macro_proposals(
         }
     }
     seeded.extend(composed_extra);
+    if telemetry.budget_exhausted {
+        telemetry.egraph_nodes = egraph.total_enodes;
+        telemetry.egraph_classes = egraph.classes.len();
+        return EGraphExplorationResult {
+            proposals: Vec::new(),
+            telemetry,
+        };
+    }
 
     // Run bounded local rewrite saturation over elementary algebraic rules R1..=R10.
     egraph.run_elementary_rewrites(
         host_circuit.width(),
         config.max_rewrite_steps,
         &mut telemetry,
+        &mut budget,
     );
+    telemetry.truncated |= composition_truncated;
+    if telemetry.budget_exhausted {
+        telemetry.egraph_nodes = egraph.total_enodes;
+        telemetry.egraph_classes = egraph.classes.len();
+        return EGraphExplorationResult {
+            proposals: Vec::new(),
+            telemetry,
+        };
+    }
 
-    // Bounded exhaustive semantic-signature join proposals between distinct held canonical forms.
-    let mut sig_buckets: BTreeMap<(u16, u16, Vec<u64>), Vec<String>> = BTreeMap::new();
+    // Group held canonical forms by typed interface `(m, p, tph)` first and skip semantic probing
+    // on singleton arity classes that have zero potential join partners.
+    let mut by_arity: BTreeMap<(u16, u16, bool), Vec<String>> = BTreeMap::new();
     for (ckey, cbody) in &form_circuits {
-        let sig = compute_semantic_probe_signature(cbody, config.semantic_probe_ticks);
-        if sig.is_empty() {
-            continue;
-        }
-        sig_buckets
-            .entry((cbody.num_inputs(), cbody.num_outputs(), sig))
+        by_arity
+            .entry((
+                cbody.num_inputs(),
+                cbody.num_outputs(),
+                cbody.wire_delay() == WireDelayMode::TicksPerHop,
+            ))
             .or_default()
             .push(ckey.clone());
+    }
+
+    // Bounded exhaustive semantic-signature join proposals between distinct held canonical forms.
+    // For m >= 2, Stage 1 evaluates an exact S_m-invariant diagonal stream (1 rollout per form)
+    // and Stage 2 only refines colliding multi-form diagonal buckets via full input permutations.
+    let mut sig_buckets: BTreeMap<(u16, u16, Vec<u64>), Vec<String>> = BTreeMap::new();
+    for ((m, p, _), keys) in by_arity {
+        if keys.len() < 2 {
+            continue;
+        }
+        if m <= 1 {
+            for ckey in keys {
+                let cbody = &form_circuits[&ckey];
+                let Some(sig) = compute_semantic_probe_signature_budgeted(
+                    cbody,
+                    config.semantic_probe_ticks,
+                    &mut telemetry,
+                    &mut budget,
+                ) else {
+                    telemetry.egraph_nodes = egraph.total_enodes;
+                    telemetry.egraph_classes = egraph.classes.len();
+                    return EGraphExplorationResult {
+                        proposals: Vec::new(),
+                        telemetry,
+                    };
+                };
+                if !sig.is_empty() {
+                    sig_buckets.entry((m, p, sig)).or_default().push(ckey);
+                }
+            }
+        } else {
+            let mut diag_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
+            for ckey in keys {
+                let cbody = &form_circuits[&ckey];
+                let Some(dsig) = compute_diagonal_probe_signature_budgeted(
+                    cbody,
+                    config.semantic_probe_ticks,
+                    &mut telemetry,
+                    &mut budget,
+                ) else {
+                    telemetry.egraph_nodes = egraph.total_enodes;
+                    telemetry.egraph_classes = egraph.classes.len();
+                    return EGraphExplorationResult {
+                        proposals: Vec::new(),
+                        telemetry,
+                    };
+                };
+                if !dsig.is_empty() {
+                    diag_buckets.entry(dsig).or_default().push(ckey);
+                }
+            }
+            for (_, bucket_keys) in diag_buckets {
+                if bucket_keys.len() < 2 {
+                    continue;
+                }
+                for ckey in bucket_keys {
+                    let cbody = &form_circuits[&ckey];
+                    let Some(sig) = compute_semantic_probe_signature_budgeted(
+                        cbody,
+                        config.semantic_probe_ticks,
+                        &mut telemetry,
+                        &mut budget,
+                    ) else {
+                        telemetry.egraph_nodes = egraph.total_enodes;
+                        telemetry.egraph_classes = egraph.classes.len();
+                        return EGraphExplorationResult {
+                            proposals: Vec::new(),
+                            telemetry,
+                        };
+                    };
+                    if !sig.is_empty() {
+                        sig_buckets.entry((m, p, sig)).or_default().push(ckey);
+                    }
+                }
+            }
+        }
     }
 
     let mut verified_pair_certs: BTreeMap<
@@ -2252,107 +3057,176 @@ pub fn explore_h7_macro_proposals(
                 .then(a.cmp(b))
         });
 
-        'outer: for i in 0..keys.len() {
+        // Prioritize form pairs with >= 1 disjoint host occurrence pair before overlapping-only pairs.
+        let mut pair_order: Vec<(bool, usize, usize)> = Vec::new();
+        for i in 0..keys.len() {
             for j in (i + 1)..keys.len() {
-                if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
-                    telemetry.truncated = true;
-                    break 'outer;
-                }
-                let lhs_key = &keys[i];
-                let rhs_key = &keys[j];
-                if lhs_key == rhs_key {
-                    telemetry.excluded_class_a_repeats += 1;
-                    continue;
-                }
-                let Some(&lhs_cid) = form_eclass.get(lhs_key) else {
-                    continue;
-                };
-                let Some(&rhs_cid) = form_eclass.get(rhs_key) else {
-                    continue;
-                };
-                if egraph.find(lhs_cid) == egraph.find(rhs_cid) {
-                    continue;
-                }
-                let lhs_body = &form_circuits[lhs_key];
-                let rhs_body = &form_circuits[rhs_key];
+                let lhs_cones = seeded_by_form
+                    .get(&keys[i])
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let rhs_cones = seeded_by_form
+                    .get(&keys[j])
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let has_disjoint = lhs_cones.iter().any(|&ia| {
+                    rhs_cones.iter().any(|&ib| {
+                        let ha = &seeded[ia].host_nodes;
+                        let hb = &seeded[ib].host_nodes;
+                        ha.iter().all(|n| !hb.contains(n))
+                    })
+                });
+                pair_order.push((has_disjoint, i, j));
+            }
+        }
+        pair_order.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
-                if is_trivial_h7(lhs_body, rhs_body) {
-                    telemetry.excluded_trivial_identities += 1;
-                    continue;
-                }
-                if is_one_step_supplied_rewrite(lhs_body, rhs_body) {
-                    telemetry.excluded_one_step_rewrites += 1;
-                    continue;
-                }
+        'outer: for (_, i, j) in pair_order {
+            if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
+                telemetry.truncated = true;
+                break 'outer;
+            }
+            let lhs_key = &keys[i];
+            let rhs_key = &keys[j];
+            if lhs_key == rhs_key {
+                telemetry.excluded_class_a_repeats += 1;
+                continue;
+            }
+            let Some(&lhs_cid) = form_eclass.get(lhs_key) else {
+                continue;
+            };
+            let Some(&rhs_cid) = form_eclass.get(rhs_key) else {
+                continue;
+            };
+            if egraph.find(lhs_cid) == egraph.find(rhs_cid) {
+                continue;
+            }
+            let lhs_body = &form_circuits[lhs_key];
+            let rhs_body = &form_circuits[rhs_key];
 
-                // Exhaustively search typed port bijections up to m <= 4, p <= 2 cleanly via independent proof checker.
-                let in_perms = all_permutations(usize::from(m));
-                let out_perms = all_permutations(usize::from(p));
-                let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
-                    continue;
-                };
-                let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
-                    continue;
-                };
+            if is_trivial_h7(lhs_body, rhs_body) {
+                telemetry.excluded_trivial_identities += 1;
+                continue;
+            }
+            if is_one_step_supplied_rewrite(lhs_body, rhs_body) {
+                telemetry.excluded_one_step_rewrites += 1;
+                continue;
+            }
 
-                for ip in &in_perms {
-                    for op in &out_perms {
-                        if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
-                            telemetry.truncated = true;
-                            break 'outer;
+            // Exhaustively search typed port bijections up to m <= 4, p <= 2 cleanly via independent proof checker.
+            let in_perms = all_permutations(usize::from(m));
+            let out_perms = all_permutations(usize::from(p));
+            let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
+                continue;
+            };
+            let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
+                continue;
+            };
+
+            let pair_nodes = (lhs_body.node_count().max(1) as u64)
+                .saturating_add(rhs_body.node_count().max(1) as u64)
+                .saturating_mul(rates.proof_checker_transition_node_eval);
+
+            'pair_perm: for ip in &in_perms {
+                for op in &out_perms {
+                    if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
+                        telemetry.truncated = true;
+                        break 'outer;
+                    }
+                    let clamped_proof_budget = match budget.remaining() {
+                        Some(rem) => {
+                            let min_needed = pair_nodes.saturating_add(rates.egraph_union_eval);
+                            if rem < min_needed {
+                                telemetry.budget_exhausted = true;
+                                telemetry.egraph_nodes = egraph.total_enodes;
+                                telemetry.egraph_classes = egraph.classes.len();
+                                return EGraphExplorationResult {
+                                    proposals: Vec::new(),
+                                    telemetry,
+                                };
+                            }
+                            let max_steps = usize::try_from(
+                                rem.saturating_sub(rates.egraph_union_eval) / pair_nodes.max(1),
+                            )
+                            .unwrap_or(usize::MAX);
+                            config.proof_budget.clamp_step_allowance(max_steps)
                         }
-                        telemetry.semantic_joins_attempted += 1;
-                        let iface = PortBijectionSpec {
-                            in_perm_rhs_to_lhs: ip.clone(),
-                            out_perm_rhs_to_lhs: op.clone(),
-                        };
-                        let Ok(cert) = certify_and_seal_equivalence(
-                            host_circuit.width(),
-                            host_circuit.wire_delay(),
-                            lhs_body.clone(),
-                            rhs_body.clone(),
-                            iface.clone(),
-                            ExplicitStateRelation {
-                                lhs_reset_regs: lhs_reset.clone(),
-                                rhs_reset_regs: rhs_reset.clone(),
-                                live_pairs: vec![],
-                            },
-                            false,
-                            config.proof_budget,
-                        ) else {
-                            continue;
-                        };
-                        telemetry.checker_steps += cert.checker_steps;
-                        match cert.outcome {
-                            ProofOutcome::ProvenCombinational { .. }
-                            | ProofOutcome::ProvenSequential { .. } => {
-                                telemetry.semantic_joins_verified += 1;
-                                let merged = egraph.union(
-                                    lhs_cid,
-                                    rhs_cid,
-                                    &format!("semantic_join:{lhs_key}=={rhs_key}"),
-                                    &mut telemetry,
-                                );
-                                verified_pair_certs
-                                    .insert((lhs_key.clone(), rhs_key.clone()), (cert, iface));
-                                class_derivations.insert(
-                                    merged,
-                                    (
-                                        ExplorerDerivationKind::SemanticSignatureJoin,
-                                        vec![
-                                            format!("semantic_join:{lhs_key}"),
-                                            format!("held_alt:{rhs_key}"),
-                                        ],
-                                    ),
-                                );
-                                break;
+                        None => config.proof_budget,
+                    };
+                    telemetry.semantic_joins_attempted += 1;
+                    let iface = PortBijectionSpec {
+                        in_perm_rhs_to_lhs: ip.clone(),
+                        out_perm_rhs_to_lhs: op.clone(),
+                    };
+                    let Ok(cert) = certify_and_seal_equivalence(
+                        host_circuit.width(),
+                        host_circuit.wire_delay(),
+                        lhs_body.clone(),
+                        rhs_body.clone(),
+                        iface.clone(),
+                        ExplicitStateRelation {
+                            lhs_reset_regs: lhs_reset.clone(),
+                            rhs_reset_regs: rhs_reset.clone(),
+                            live_pairs: vec![],
+                        },
+                        false,
+                        clamped_proof_budget,
+                    ) else {
+                        continue;
+                    };
+                    telemetry.checker_steps += cert.checker_steps;
+                    let step_eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                    telemetry.proof_checker_node_steps = telemetry
+                        .proof_checker_node_steps
+                        .saturating_add(step_eval_cost);
+                    budget
+                        .charge_actual(&mut telemetry.charged_proof_checker_evals, step_eval_cost);
+                    match cert.outcome {
+                        ProofOutcome::ProvenCombinational { .. }
+                        | ProofOutcome::ProvenSequential { .. } => {
+                            telemetry.semantic_joins_verified += 1;
+                            let Some(merged) = egraph.union(
+                                lhs_cid,
+                                rhs_cid,
+                                &format!("semantic_join:{lhs_key}=={rhs_key}"),
+                                &mut telemetry,
+                                &mut budget,
+                            ) else {
+                                telemetry.egraph_nodes = egraph.total_enodes;
+                                telemetry.egraph_classes = egraph.classes.len();
+                                return EGraphExplorationResult {
+                                    proposals: Vec::new(),
+                                    telemetry,
+                                };
+                            };
+                            verified_pair_certs
+                                .insert((lhs_key.clone(), rhs_key.clone()), (cert, iface));
+                            class_derivations.insert(
+                                merged,
+                                (
+                                    ExplorerDerivationKind::SemanticSignatureJoin,
+                                    vec![
+                                        format!("semantic_join:{lhs_key}"),
+                                        format!("held_alt:{rhs_key}"),
+                                    ],
+                                ),
+                            );
+                            break 'pair_perm;
+                        }
+                        ProofOutcome::Unknown { .. } => {
+                            telemetry.proof_unknown_count += 1;
+                            if budget.remaining().is_some_and(|r| r < pair_nodes) {
+                                telemetry.budget_exhausted = true;
+                                telemetry.egraph_nodes = egraph.total_enodes;
+                                telemetry.egraph_classes = egraph.classes.len();
+                                return EGraphExplorationResult {
+                                    proposals: Vec::new(),
+                                    telemetry,
+                                };
                             }
-                            ProofOutcome::Unknown { .. } => {
-                                telemetry.proof_unknown_count += 1;
-                            }
-                            ProofOutcome::Refuted { .. } | ProofOutcome::Incompatible { .. } => {
-                                telemetry.proof_refuted_count += 1;
-                            }
+                        }
+                        ProofOutcome::Refuted { .. } | ProofOutcome::Incompatible { .. } => {
+                            telemetry.proof_refuted_count += 1;
                         }
                     }
                 }
@@ -2360,7 +3234,30 @@ pub fn explore_h7_macro_proposals(
         }
     }
 
-    egraph.rebuild(&mut telemetry);
+    egraph.rebuild(&mut telemetry, &mut budget);
+    if telemetry.budget_exhausted {
+        telemetry.egraph_nodes = egraph.total_enodes;
+        telemetry.egraph_classes = egraph.classes.len();
+        return EGraphExplorationResult {
+            proposals: Vec::new(),
+            telemetry,
+        };
+    }
+    // Remap derivations onto final union-find roots after congruence rebuild.
+    let prev_derivations = std::mem::take(&mut class_derivations);
+    for (old_cid, (kind, trace)) in prev_derivations {
+        let root = egraph.find(old_cid);
+        class_derivations
+            .entry(root)
+            .and_modify(|existing| {
+                if matches!(existing.0, ExplorerDerivationKind::ClassARepeat)
+                    && !matches!(kind, ExplorerDerivationKind::ClassARepeat)
+                {
+                    *existing = (kind.clone(), trace.clone());
+                }
+            })
+            .or_insert((kind, trace));
+    }
     telemetry.egraph_nodes = egraph.total_enodes;
     telemetry.egraph_classes = egraph.classes.len();
 
@@ -2420,27 +3317,6 @@ pub fn explore_h7_macro_proposals(
             continue;
         };
 
-        // Collect all held cones cleanly sorted (prefer keeping non-trivial distinct forms in packing).
-        let packed_cones = select_disjoint_cones(&seeded, &cone_indices, best_key);
-        if packed_cones.len() < 2
-            && (packed_cones.is_empty()
-                || packed_cones[0].body.node_count() <= best_body.node_count())
-        {
-            continue;
-        }
-        if config.require_nontrivial_h7 {
-            let distinct_in_pack: BTreeSet<&str> = packed_cones
-                .iter()
-                .map(|c| c.canonical_key.as_str())
-                .collect();
-            let has_non_trivial_diff = distinct_in_pack.len() >= 2
-                || distinct_in_pack.iter().any(|&k| k != best_key.as_str());
-            if !has_non_trivial_diff {
-                telemetry.excluded_class_a_repeats += 1;
-                continue;
-            }
-        }
-
         let macro_def = MacroDef {
             name: format!("m4b_{:012x}", fnv1a_key(best_key)),
             input_arity: best_body.num_inputs(),
@@ -2449,147 +3325,235 @@ pub fn explore_h7_macro_proposals(
             body: best_body.clone(),
         };
 
-        // Compose exact bijection `rhs_orig -> best_body (lhs)` for each packed cone and build SubgraphInstances.
-        let mut instances = Vec::with_capacity(packed_cones.len());
-        let mut bijections = Vec::with_capacity(packed_cones.len());
-        let mut reset_certificates = Vec::new();
-        let mut seen_rhs_keys = BTreeSet::new();
-        let mut all_proven = true;
-
-        for cone in &packed_cones {
-            let iface = if &cone.canonical_key == best_key {
-                PortBijectionSpec {
-                    in_perm_rhs_to_lhs: cone.in_perm_rhs_to_canon.clone(),
-                    out_perm_rhs_to_lhs: cone.out_perm_rhs_to_canon.clone(),
-                }
-            } else if let Some((_, join_iface)) =
-                verified_pair_certs.get(&(best_key.clone(), cone.canonical_key.clone()))
+        // Evaluate bounded disjoint instance packings cleanly (preferring full disjoint H7 coverage).
+        let candidate_packings =
+            select_candidate_disjoint_packings(&seeded, &cone_indices, best_key, &distinct_forms);
+        let mut best_proposal_for_class: Option<EGraphMacroProposal> = None;
+        for packed_cones in candidate_packings {
+            if packed_cones.len() < 2
+                && (packed_cones.is_empty()
+                    || packed_cones[0].body.node_count() <= best_body.node_count())
             {
-                // Compose rhs -> cone_canon -> best_body
-                let composed_in: Vec<usize> = cone
-                    .in_perm_rhs_to_canon
+                continue;
+            }
+            if config.require_nontrivial_h7 {
+                let distinct_in_pack: BTreeSet<&str> = packed_cones
                     .iter()
-                    .map(|&canon_in| join_iface.in_perm_rhs_to_lhs[canon_in])
+                    .map(|c| c.canonical_key.as_str())
                     .collect();
-                let composed_out: Vec<usize> = cone
-                    .out_perm_rhs_to_canon
-                    .iter()
-                    .map(|&canon_out| join_iface.out_perm_rhs_to_lhs[canon_out])
-                    .collect();
-                PortBijectionSpec {
-                    in_perm_rhs_to_lhs: composed_in,
-                    out_perm_rhs_to_lhs: composed_out,
+                let has_non_trivial_diff = distinct_in_pack.len() >= 2
+                    || distinct_in_pack.iter().any(|&k| k != best_key.as_str());
+                if !has_non_trivial_diff {
+                    telemetry.excluded_class_a_repeats += 1;
+                    continue;
                 }
-            } else {
-                // Verify directly against best_body when multi-step rewritten or inverse direction.
-                match find_proven_bijection(
-                    best_body,
-                    &cone.body,
-                    config.proof_budget,
-                    &mut telemetry,
-                ) {
-                    Some((cert, found_iface)) => {
-                        if seen_rhs_keys.insert(cone.canonical_key.clone()) {
-                            reset_certificates.push(cert);
-                        }
-                        found_iface
+            }
+
+            // Compose exact bijection `rhs_orig -> best_body (lhs)` for each packed cone and build SubgraphInstances.
+            let mut instances = Vec::with_capacity(packed_cones.len());
+            let mut bijections = Vec::with_capacity(packed_cones.len());
+            let mut reset_certificates = Vec::new();
+            let mut seen_rhs_keys = BTreeSet::new();
+            let mut all_proven = true;
+
+            for cone in &packed_cones {
+                let iface = if &cone.canonical_key == best_key {
+                    PortBijectionSpec {
+                        in_perm_rhs_to_lhs: cone.in_perm_rhs_to_canon.clone(),
+                        out_perm_rhs_to_lhs: cone.out_perm_rhs_to_canon.clone(),
                     }
-                    None => {
+                } else if let Some((_, join_iface)) =
+                    verified_pair_certs.get(&(best_key.clone(), cone.canonical_key.clone()))
+                {
+                    // Compose rhs -> cone_canon -> best_body
+                    let composed_in: Vec<usize> = cone
+                        .in_perm_rhs_to_canon
+                        .iter()
+                        .map(|&canon_in| join_iface.in_perm_rhs_to_lhs[canon_in])
+                        .collect();
+                    let composed_out: Vec<usize> = cone
+                        .out_perm_rhs_to_canon
+                        .iter()
+                        .map(|&canon_out| join_iface.out_perm_rhs_to_lhs[canon_out])
+                        .collect();
+                    PortBijectionSpec {
+                        in_perm_rhs_to_lhs: composed_in,
+                        out_perm_rhs_to_lhs: composed_out,
+                    }
+                } else {
+                    // Verify directly against best_body when multi-step rewritten or inverse direction.
+                    match find_proven_bijection_budgeted(
+                        best_body,
+                        &cone.body,
+                        config.proof_budget,
+                        &mut telemetry,
+                        &mut budget,
+                    ) {
+                        Some((cert, found_iface)) => {
+                            if seen_rhs_keys.insert(cone.canonical_key.clone()) {
+                                reset_certificates.push(cert);
+                            }
+                            found_iface
+                        }
+                        None => {
+                            all_proven = false;
+                            break;
+                        }
+                    }
+                };
+                if telemetry.budget_exhausted {
+                    return EGraphExplorationResult {
+                        proposals: Vec::new(),
+                        telemetry,
+                    };
+                }
+
+                if seen_rhs_keys.insert(cone.canonical_key.clone()) {
+                    let Ok(lhs_r) = extract_reset_registers(best_body) else {
+                        all_proven = false;
+                        break;
+                    };
+                    let Ok(rhs_r) = extract_reset_registers(&cone.body) else {
+                        all_proven = false;
+                        break;
+                    };
+                    let pair_nodes = (best_body.node_count().max(1) as u64)
+                        .saturating_add(cone.body.node_count().max(1) as u64)
+                        .saturating_mul(rates.proof_checker_transition_node_eval);
+                    let clamped_budget = match budget.remaining() {
+                        Some(rem) => {
+                            let max_steps =
+                                usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
+                            if max_steps == 0 {
+                                telemetry.budget_exhausted = true;
+                                return EGraphExplorationResult {
+                                    proposals: Vec::new(),
+                                    telemetry,
+                                };
+                            }
+                            config.proof_budget.clamp_step_allowance(max_steps)
+                        }
+                        None => config.proof_budget,
+                    };
+                    let Ok(cert) = certify_and_seal_equivalence(
+                        host_circuit.width(),
+                        host_circuit.wire_delay(),
+                        best_body.clone(),
+                        cone.body.clone(),
+                        iface.clone(),
+                        ExplicitStateRelation {
+                            lhs_reset_regs: lhs_r,
+                            rhs_reset_regs: rhs_r,
+                            live_pairs: vec![],
+                        },
+                        false,
+                        clamped_budget,
+                    ) else {
+                        all_proven = false;
+                        break;
+                    };
+                    telemetry.checker_steps += cert.checker_steps;
+                    let step_eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                    telemetry.proof_checker_node_steps = telemetry
+                        .proof_checker_node_steps
+                        .saturating_add(step_eval_cost);
+                    budget
+                        .charge_actual(&mut telemetry.charged_proof_checker_evals, step_eval_cost);
+                    if !matches!(
+                        cert.outcome,
+                        ProofOutcome::ProvenCombinational { .. }
+                            | ProofOutcome::ProvenSequential { .. }
+                    ) {
+                        if matches!(cert.outcome, ProofOutcome::Unknown { .. }) {
+                            telemetry.proof_unknown_count += 1;
+                            if budget.remaining().is_some_and(|r| r < pair_nodes) {
+                                telemetry.budget_exhausted = true;
+                                return EGraphExplorationResult {
+                                    proposals: Vec::new(),
+                                    telemetry,
+                                };
+                            }
+                        }
                         all_proven = false;
                         break;
                     }
+                    reset_certificates.push(cert);
                 }
+
+                let m = usize::from(macro_def.input_arity);
+                let p = usize::from(macro_def.output_arity);
+                let mut input_edges =
+                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0),); m];
+                for (rhs_in, &lhs_in) in iface.in_perm_rhs_to_lhs.iter().enumerate() {
+                    input_edges[lhs_in] = cone.input_edges[rhs_in];
+                }
+                let mut output_edges =
+                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0),); p];
+                for (rhs_out, &lhs_out) in iface.out_perm_rhs_to_lhs.iter().enumerate() {
+                    output_edges[lhs_out] = cone.output_edges[rhs_out];
+                }
+                instances.push(crate::metrics::SubgraphInstance {
+                    nodes: cone.host_nodes.iter().copied().collect(),
+                    input_edges,
+                    output_edges,
+                });
+                bijections.push(iface);
+            }
+
+            if !all_proven || instances.is_empty() {
+                continue;
+            }
+
+            let graph_ops = (host_circuit
+                .node_count()
+                .saturating_add(host_circuit.edges().len()))
+            .max(1) as u64;
+            if !budget.try_charge(
+                &mut telemetry.charged_extraction_mdl_evals,
+                graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
+                &mut telemetry.budget_exhausted,
+            ) {
+                return EGraphExplorationResult {
+                    proposals: Vec::new(),
+                    telemetry,
+                };
+            }
+            telemetry.extraction_graph_ops =
+                telemetry.extraction_graph_ops.saturating_add(graph_ops);
+            telemetry.extractions += 1;
+            let Ok(pc): Result<PaletteCircuit, _> =
+                replace_disjoint_subgraphs_with_macro(host_circuit, &macro_def, &instances)
+            else {
+                continue;
             };
-
-            if seen_rhs_keys.insert(cone.canonical_key.clone()) {
-                let Ok(lhs_r) = extract_reset_registers(best_body) else {
-                    all_proven = false;
-                    break;
-                };
-                let Ok(rhs_r) = extract_reset_registers(&cone.body) else {
-                    all_proven = false;
-                    break;
-                };
-                let Ok(cert) = certify_and_seal_equivalence(
-                    host_circuit.width(),
-                    host_circuit.wire_delay(),
-                    best_body.clone(),
-                    cone.body.clone(),
-                    iface.clone(),
-                    ExplicitStateRelation {
-                        lhs_reset_regs: lhs_r,
-                        rhs_reset_regs: rhs_r,
-                        live_pairs: vec![],
-                    },
-                    false,
-                    config.proof_budget,
-                ) else {
-                    all_proven = false;
-                    break;
-                };
-                telemetry.checker_steps += cert.checker_steps;
-                if !matches!(
-                    cert.outcome,
-                    ProofOutcome::ProvenCombinational { .. }
-                        | ProofOutcome::ProvenSequential { .. }
-                ) {
-                    if matches!(cert.outcome, ProofOutcome::Unknown { .. }) {
-                        telemetry.proof_unknown_count += 1;
-                    }
-                    all_proven = false;
-                    break;
-                }
-                reset_certificates.push(cert);
+            let Ok(cost) = evaluate_whole_graph_reencoding(host_circuit, &pc, split_code_tax)
+            else {
+                continue;
+            };
+            if !(cost.net_savings_bits > 0.0 && cost.net_savings_bits.is_finite()) {
+                continue;
             }
 
-            let m = usize::from(macro_def.input_arity);
-            let p = usize::from(macro_def.output_arity);
-            let mut input_edges =
-                vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0),); m];
-            for (rhs_in, &lhs_in) in iface.in_perm_rhs_to_lhs.iter().enumerate() {
-                input_edges[lhs_in] = cone.input_edges[rhs_in];
+            let replace = best_proposal_for_class
+                .as_ref()
+                .is_none_or(|cur| cost.net_savings_bits > cur.structural_cost.net_savings_bits);
+            if replace {
+                best_proposal_for_class = Some(EGraphMacroProposal {
+                    macro_name: macro_def.name.clone(),
+                    macro_def: macro_def.clone(),
+                    target_origins: packed_cones,
+                    origin_bijections: bijections,
+                    reset_certificates,
+                    structural_cost: cost,
+                    derivation_kind: derivation_kind.clone(),
+                    derivation_trace: derivation_trace.clone(),
+                    unified_form_keys: distinct_forms.iter().cloned().collect(),
+                });
             }
-            let mut output_edges =
-                vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0),); p];
-            for (rhs_out, &lhs_out) in iface.out_perm_rhs_to_lhs.iter().enumerate() {
-                output_edges[lhs_out] = cone.output_edges[rhs_out];
-            }
-            instances.push(crate::metrics::SubgraphInstance {
-                nodes: cone.host_nodes.iter().copied().collect(),
-                input_edges,
-                output_edges,
-            });
-            bijections.push(iface);
         }
-
-        if !all_proven || instances.is_empty() {
-            continue;
+        if let Some(best_prop) = best_proposal_for_class {
+            proposals.push(best_prop);
         }
-
-        telemetry.extractions += 1;
-        let Ok(pc): Result<PaletteCircuit, _> =
-            replace_disjoint_subgraphs_with_macro(host_circuit, &macro_def, &instances)
-        else {
-            continue;
-        };
-        let Ok(cost) = evaluate_whole_graph_reencoding(host_circuit, &pc, split_code_tax) else {
-            continue;
-        };
-        if !(cost.net_savings_bits > 0.0 && cost.net_savings_bits.is_finite()) {
-            continue;
-        }
-
-        proposals.push(EGraphMacroProposal {
-            macro_name: macro_def.name.clone(),
-            macro_def,
-            target_origins: packed_cones,
-            origin_bijections: bijections,
-            reset_certificates,
-            structural_cost: cost,
-            derivation_kind,
-            derivation_trace,
-            unified_form_keys: distinct_forms.into_iter().collect(),
-        });
     }
 
     proposals.sort_by(|a, b| {
@@ -2605,11 +3569,12 @@ pub fn explore_h7_macro_proposals(
     }
 }
 
-fn find_proven_bijection(
+fn find_proven_bijection_budgeted(
     lhs: &Circuit,
     rhs: &Circuit,
-    budget: ProofBudget,
+    budget_cfg: ProofBudget,
     telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
 ) -> Option<(EquivalenceProofCertificate, PortBijectionSpec)> {
     let m = usize::from(lhs.num_inputs());
     let p = usize::from(lhs.num_outputs());
@@ -2619,8 +3584,22 @@ fn find_proven_bijection(
     let Ok(rhs_r) = extract_reset_registers(rhs) else {
         return None;
     };
+    let pair_nodes = (lhs.node_count().max(1) as u64)
+        .saturating_add(rhs.node_count().max(1) as u64)
+        .saturating_mul(budget.rates.proof_checker_transition_node_eval);
     for ip in all_permutations(m) {
         for op in all_permutations(p) {
+            let clamped = match budget.remaining() {
+                Some(rem) => {
+                    let max_steps = usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
+                    if max_steps == 0 {
+                        telemetry.budget_exhausted = true;
+                        return None;
+                    }
+                    budget_cfg.clamp_step_allowance(max_steps)
+                }
+                None => budget_cfg,
+            };
             let iface = PortBijectionSpec {
                 in_perm_rhs_to_lhs: ip.clone(),
                 out_perm_rhs_to_lhs: op,
@@ -2637,17 +3616,27 @@ fn find_proven_bijection(
                     live_pairs: vec![],
                 },
                 false,
-                budget,
+                clamped,
             ) else {
                 continue;
             };
             telemetry.checker_steps += cert.checker_steps;
+            let eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+            telemetry.proof_checker_node_steps =
+                telemetry.proof_checker_node_steps.saturating_add(eval_cost);
+            budget.charge_actual(&mut telemetry.charged_proof_checker_evals, eval_cost);
             match cert.outcome {
                 ProofOutcome::ProvenCombinational { .. }
                 | ProofOutcome::ProvenSequential { .. } => {
                     return Some((cert, iface));
                 }
-                ProofOutcome::Unknown { .. } => telemetry.proof_unknown_count += 1,
+                ProofOutcome::Unknown { .. } => {
+                    telemetry.proof_unknown_count += 1;
+                    if budget.remaining().is_some_and(|r| r < pair_nodes) {
+                        telemetry.budget_exhausted = true;
+                        return None;
+                    }
+                }
                 _ => {}
             }
         }
@@ -2674,22 +3663,127 @@ fn merge_roles(a: HostConeRole, b: HostConeRole) -> HostConeRole {
     }
 }
 
-fn select_disjoint_cones(
+fn select_candidate_disjoint_packings(
     seeded: &[SeededHostCone],
     indices: &[usize],
     preferred_key: &str,
-) -> Vec<SeededHostCone> {
-    let mut ordered: Vec<usize> = indices.to_vec();
-    ordered.sort_by(|&a, &b| {
+    distinct_forms: &BTreeSet<String>,
+) -> Vec<Vec<SeededHostCone>> {
+    let mut packings: Vec<Vec<SeededHostCone>> = Vec::new();
+    let mut seen_sigs: BTreeSet<Vec<Vec<NodeId>>> = BTreeSet::new();
+
+    let push_packing = |pack: Vec<SeededHostCone>,
+                        packings: &mut Vec<Vec<SeededHostCone>>,
+                        seen_sigs: &mut BTreeSet<Vec<Vec<NodeId>>>| {
+        if pack.is_empty() {
+            return;
+        }
+        let mut sig: Vec<Vec<NodeId>> = pack.iter().map(|c| c.host_nodes.clone()).collect();
+        sig.sort();
+        if seen_sigs.insert(sig) {
+            packings.push(pack);
+        }
+    };
+
+    // Packing 1: Largest-first non-preferred-first greedy (original rule).
+    push_packing(
+        select_disjoint_cones_with_order(seeded, indices, preferred_key, true),
+        &mut packings,
+        &mut seen_sigs,
+    );
+    // Packing 2: Smallest-first non-preferred-first greedy (avoids oversized overlapping cone blocking >= 2 disjoint sites).
+    push_packing(
+        select_disjoint_cones_with_order(seeded, indices, preferred_key, false),
+        &mut packings,
+        &mut seen_sigs,
+    );
+
+    // Packing 3+: For each distinct non-preferred form, anchor a genuine disjoint pair `(alt, partner)`
+    // and greedily fill all compatible disjoint instances.
+    let mut fill_order: Vec<usize> = indices.to_vec();
+    fill_order.sort_by(|&a, &b| {
         let ca = &seeded[a];
         let cb = &seeded[b];
-        // Prefer distinct non-preferred variants slightly less only after ensuring we cover diverse forms,
-        // otherwise maximize disjoint coverage with deterministic NodeId tie-break.
         let score_a = usize::from(ca.canonical_key != preferred_key);
         let score_b = usize::from(cb.canonical_key != preferred_key);
         score_b
             .cmp(&score_a)
             .then(cb.host_nodes.len().cmp(&ca.host_nodes.len()))
+            .then(ca.host_nodes.cmp(&cb.host_nodes))
+    });
+
+    for alt_key in distinct_forms {
+        if alt_key == preferred_key || packings.len() >= 6 {
+            continue;
+        }
+        let mut best_pair: Option<(usize, usize)> = None;
+        for &ia in &fill_order {
+            if seeded[ia].canonical_key != *alt_key {
+                continue;
+            }
+            for &ib in &fill_order {
+                if ia == ib {
+                    continue;
+                }
+                if seeded[ia]
+                    .host_nodes
+                    .iter()
+                    .all(|n| !seeded[ib].host_nodes.contains(n))
+                {
+                    let prefer_partner = seeded[ib].canonical_key == preferred_key;
+                    if prefer_partner || best_pair.is_none() {
+                        best_pair = Some((ia, ib));
+                        if prefer_partner {
+                            break;
+                        }
+                    }
+                }
+            }
+            if best_pair.is_some() {
+                break;
+            }
+        }
+        if let Some((ia, ib)) = best_pair {
+            let mut chosen = Vec::new();
+            let mut occupied: BTreeSet<NodeId> = BTreeSet::new();
+            for seed_idx in [ia, ib] {
+                occupied.extend(seeded[seed_idx].host_nodes.iter().copied());
+                chosen.push(seeded[seed_idx].clone());
+            }
+            for &idx in &fill_order {
+                let cand = &seeded[idx];
+                if cand.host_nodes.iter().all(|n| !occupied.contains(n)) {
+                    occupied.extend(cand.host_nodes.iter().copied());
+                    chosen.push(cand.clone());
+                }
+            }
+            push_packing(chosen, &mut packings, &mut seen_sigs);
+        }
+    }
+
+    packings
+}
+
+fn select_disjoint_cones_with_order(
+    seeded: &[SeededHostCone],
+    indices: &[usize],
+    preferred_key: &str,
+    largest_first: bool,
+) -> Vec<SeededHostCone> {
+    let mut ordered: Vec<usize> = indices.to_vec();
+    ordered.sort_by(|&a, &b| {
+        let ca = &seeded[a];
+        let cb = &seeded[b];
+        let score_a = usize::from(ca.canonical_key != preferred_key);
+        let score_b = usize::from(cb.canonical_key != preferred_key);
+        let len_ord = if largest_first {
+            cb.host_nodes.len().cmp(&ca.host_nodes.len())
+        } else {
+            ca.host_nodes.len().cmp(&cb.host_nodes.len())
+        };
+        score_b
+            .cmp(&score_a)
+            .then(len_ord)
             .then(ca.host_nodes.cmp(&cb.host_nodes))
     });
 
@@ -3215,7 +4309,7 @@ mod tests {
             crate::structural::EconomyConfig::default(),
             Width::BITS_1,
             host.node_count(),
-            1,
+            usize::from(host.num_outputs()),
             0,
             64,
         )
@@ -3301,5 +4395,211 @@ mod tests {
             class_a_res.proposals.is_empty(),
             "Class (a) identical repeats must be excluded under H7 rubric"
         );
+    }
+
+    #[test]
+    fn budgeted_explorer_halts_cleanly_without_overrun_or_nondeterminism() {
+        let mut host = Circuit::new(Width::BITS_1, 2, 2, WireDelayMode::Combinational);
+        let a_d0 = host.add_node(Primitive::delay_zero());
+        let a_sp = host.add_node(Primitive::Split);
+        let a_d1 = host.add_node(Primitive::delay_zero());
+        let a_d2 = host.add_node(Primitive::delay_zero());
+        host.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn {
+                node: a_d0,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d0,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: a_sp,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_sp,
+                port: 0,
+            },
+            SignalSink::BoundaryOut(0),
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_sp,
+                port: 1,
+            },
+            SignalSink::NodeIn {
+                node: a_d1,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d1,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: a_d2,
+                port: 0,
+            },
+        );
+
+        let b_sp = host.add_node(Primitive::Split);
+        let b_d0 = host.add_node(Primitive::delay_zero());
+        let b_d1 = host.add_node(Primitive::delay_zero());
+        let b_d2 = host.add_node(Primitive::delay_zero());
+        let b_d3 = host.add_node(Primitive::delay_zero());
+        host.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn {
+                node: b_sp,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_sp,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: b_d0,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_sp,
+                port: 1,
+            },
+            SignalSink::NodeIn {
+                node: b_d1,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d1,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: b_d2,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d2,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: b_d3,
+                port: 0,
+            },
+        );
+        let comp_sub = host.add_node(Primitive::Sub);
+        let comp_eqz = host.add_node(Primitive::Eqz);
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d2,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp_sub,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d3,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp_sub,
+                port: 1,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: comp_sub,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp_eqz,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d0,
+                port: 0,
+            },
+            SignalSink::BoundaryOut(1),
+        );
+
+        let mut econ = crate::structural::EconomyState::new(
+            crate::structural::EconomyConfig::default(),
+            Width::BITS_1,
+            host.node_count(),
+            usize::from(host.num_outputs()),
+            0,
+            64,
+        )
+        .unwrap();
+        econ.register_comparator(comp_sub, comp_eqz, 1, 1, 1)
+            .unwrap();
+        let comp = econ.comparators().to_vec();
+        let rates = ConsolidationWorkRates::canonical_v1();
+
+        let full = explore_h7_macro_proposals_budgeted(
+            &host,
+            &comp,
+            true,
+            &ExplorerConfig::default(),
+            None,
+            rates,
+        );
+        let full_evals = full.telemetry.charged_explorer_evals();
+        assert!(!full.telemetry.budget_exhausted);
+        assert!(full_evals > 100);
+
+        for cap in [10u64, 50, full_evals.saturating_sub(1)] {
+            let r1 = explore_h7_macro_proposals_budgeted(
+                &host,
+                &comp,
+                true,
+                &ExplorerConfig::default(),
+                Some(cap),
+                rates,
+            );
+            let r2 = explore_h7_macro_proposals_budgeted(
+                &host,
+                &comp,
+                true,
+                &ExplorerConfig::default(),
+                Some(cap),
+                rates,
+            );
+            assert_eq!(r1, r2, "budgeted exploration must be 100% deterministic");
+            assert!(
+                r1.telemetry.budget_exhausted,
+                "expected budget_exhausted at cap={cap} < full_evals={full_evals}"
+            );
+            assert!(
+                r1.telemetry.charged_explorer_evals() <= cap,
+                "charged evals {} exceeded cap={cap}",
+                r1.telemetry.charged_explorer_evals()
+            );
+            if cap <= 50 {
+                assert!(
+                    r1.proposals.is_empty(),
+                    "tight cap={cap} must halt before proposing"
+                );
+            }
+        }
     }
 }
