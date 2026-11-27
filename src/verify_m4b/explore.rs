@@ -55,7 +55,7 @@ pub const COMMON_EVAL_WINDOW_TICKS: u64 = 256;
 /// Common evaluation stream sensitivity horizons reported without extra learner runs.
 pub const COMMON_EVAL_HORIZONS: [u64; 3] = [128, 256, 512];
 
-const CONSERVATION_TOL: f64 = 1e-11;
+pub(crate) const CONSERVATION_TOL: f64 = 1e-11;
 const COMMON_STREAM_DOMAIN_TAG: &str = "M4B_COMMON_EVAL_STREAM_V1";
 
 /// Validates `[seed_offset, seed_offset + seeds * banks)` against all closed and M4b-reserved banks.
@@ -102,7 +102,7 @@ fn linear_quantile(sorted: &[f64], q: f64) -> f64 {
     sorted[lo] * (1.0 - frac) + sorted[hi] * frac
 }
 
-fn summarize_finite(values: &[f64]) -> Option<ExploreDistributionStats> {
+pub(crate) fn summarize_finite(values: &[f64]) -> Option<ExploreDistributionStats> {
     let mut finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
     if finite.is_empty() {
         return None;
@@ -146,7 +146,7 @@ fn summarize_finite(values: &[f64]) -> Option<ExploreDistributionStats> {
     Some(stats)
 }
 
-fn summarize_finite_or_zero(values: &[f64]) -> ExploreDistributionStats {
+pub(crate) fn summarize_finite_or_zero(values: &[f64]) -> ExploreDistributionStats {
     summarize_finite(values).unwrap_or(ExploreDistributionStats {
         count: 0,
         mean: 0.0,
@@ -159,7 +159,7 @@ fn summarize_finite_or_zero(values: &[f64]) -> ExploreDistributionStats {
     })
 }
 
-fn record_stats_into_tail_map(
+pub(crate) fn record_stats_into_tail_map(
     tail: &mut BTreeMap<String, f64>,
     prefix: &str,
     stats: &ExploreDistributionStats,
@@ -183,20 +183,20 @@ pub struct ExploreRuntimeProjection {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct FrozenHistoricalEval {
-    eval_l_epistemic_bits: f64,
+pub(crate) struct FrozenHistoricalEval {
+    pub(crate) eval_l_epistemic_bits: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
-struct FrozenCommonHorizonEval {
-    l_palette_bits: f64,
-    l_circuit_given_palette_bits: f64,
-    l_facts_given_circuit_bits: f64,
-    l_corroboration_given_circuit_bits: f64,
-    l_total_bits: f64,
-    target_kt_bits: f64,
-    target_clean_zero_error: bool,
-    atomic_vs_expanded_mismatches: u64,
+pub(crate) struct FrozenCommonHorizonEval {
+    pub(crate) l_palette_bits: f64,
+    pub(crate) l_circuit_given_palette_bits: f64,
+    pub(crate) l_facts_given_circuit_bits: f64,
+    pub(crate) l_corroboration_given_circuit_bits: f64,
+    pub(crate) l_total_bits: f64,
+    pub(crate) target_kt_bits: f64,
+    pub(crate) target_clean_zero_error: bool,
+    pub(crate) atomic_vs_expanded_mismatches: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -526,42 +526,44 @@ fn evaluate_common_stream_all_horizons(
 }
 
 #[derive(Clone, Debug)]
-struct ArmOutcome {
-    ticks_total: u64,
-    historical_node_evals: u64,
-    live_step_node_evals: u64,
-    candidate_replay_node_evals: u64,
-    sensitivity_node_evals: u64,
-    consolidation_node_evals: u64,
-    raw_total_node_evals: u64,
-    consolidation: ConsolidationTelemetry,
-    facts_forgone: u64,
-    actual_sleep_segments: u64,
-    skipped_sleep_slots: u64,
-    conservation_err: f64,
-    guardrail_bound: bool,
-    target_correct_at_end: bool,
-    sleep_lost_locks: usize,
-    i6_ok: bool,
-    i7_ok: bool,
-    candidate_birth_wake_tick: Option<u64>,
-    first_sleep_onset_wake_tick: Option<u64>,
-    first_refutation_wake_tick: Option<u64>,
-    first_proof_verified_wake_tick: Option<u64>,
-    first_promotion_wake_tick: Option<u64>,
-    first_wake_call_wake_tick: Option<u64>,
-    total_wake_macro_call_ticks: u64,
-    total_wake_macro_calls: u64,
-    archive_recheck_failed: u64,
-    archive_max_replay_mismatches: usize,
-    min_promoted_b_bits: Option<f64>,
-    sum_promoted_b_bits: f64,
-    state_map_violations: u64,
-    duplicated_support_violations: u64,
-    qualifying_h7_discovery: bool,
-    hist_eval: FrozenHistoricalEval,
-    common_digest: String,
-    common_horizons: [FrozenCommonHorizonEval; 3],
+pub(crate) struct ArmOutcome {
+    pub(crate) ticks_total: u64,
+    pub(crate) historical_node_evals: u64,
+    pub(crate) live_step_node_evals: u64,
+    pub(crate) candidate_replay_node_evals: u64,
+    pub(crate) sensitivity_node_evals: u64,
+    pub(crate) consolidation_node_evals: u64,
+    pub(crate) raw_total_node_evals: u64,
+    pub(crate) consolidation: ConsolidationTelemetry,
+    pub(crate) facts_forgone: u64,
+    pub(crate) actual_sleep_segments: u64,
+    pub(crate) skipped_sleep_slots: u64,
+    pub(crate) conservation_err: f64,
+    pub(crate) cliff: CliffCountersSummary,
+    pub(crate) guardrail_bound: bool,
+    pub(crate) target_correct_at_end: bool,
+    pub(crate) sleep_lost_locks: usize,
+    pub(crate) i6_ok: bool,
+    pub(crate) i7_ok: bool,
+    pub(crate) candidate_birth_wake_tick: Option<u64>,
+    pub(crate) first_sleep_onset_wake_tick: Option<u64>,
+    pub(crate) first_refutation_wake_tick: Option<u64>,
+    pub(crate) first_proof_verified_wake_tick: Option<u64>,
+    pub(crate) first_promotion_wake_tick: Option<u64>,
+    pub(crate) first_wake_call_wake_tick: Option<u64>,
+    pub(crate) total_wake_macro_call_ticks: u64,
+    pub(crate) total_wake_macro_calls: u64,
+    pub(crate) archive_count: usize,
+    pub(crate) archive_recheck_failed: u64,
+    pub(crate) archive_max_replay_mismatches: usize,
+    pub(crate) min_promoted_b_bits: Option<f64>,
+    pub(crate) sum_promoted_b_bits: f64,
+    pub(crate) state_map_violations: u64,
+    pub(crate) duplicated_support_violations: u64,
+    pub(crate) qualifying_h7_discovery: bool,
+    pub(crate) hist_eval: FrozenHistoricalEval,
+    pub(crate) common_digest: String,
+    pub(crate) common_horizons: [FrozenCommonHorizonEval; 3],
 }
 
 fn check_conservation_err(learner: &mut ArkheLearner, total_ticks: u64) -> f64 {
@@ -615,6 +617,7 @@ fn build_arm_outcome(
     let mut state_map_violations = 0u64;
     let mut duplicated_support_violations = 0u64;
 
+    let archive_count = learner.promotion_archives().len();
     for arch in learner.promotion_archives() {
         let rep = recheck_promotion_archive(arch, ProofBudget::default());
         archive_max_replay_mismatches =
@@ -682,6 +685,7 @@ fn build_arm_outcome(
         actual_sleep_segments: sleep_tel.sleep_segments_executed,
         skipped_sleep_slots: sleep_tel.sleep_segment_skipped_no_scoreable_comparator,
         conservation_err,
+        cliff,
         guardrail_bound,
         target_correct_at_end,
         sleep_lost_locks,
@@ -695,6 +699,7 @@ fn build_arm_outcome(
         first_wake_call_wake_tick,
         total_wake_macro_call_ticks: learner.consolidation_telemetry().atomic_wake_steps_executed,
         total_wake_macro_calls,
+        archive_count,
         archive_recheck_failed,
         archive_max_replay_mismatches,
         min_promoted_b_bits,
@@ -1001,21 +1006,21 @@ fn run_sleep_arm_from_fork(
 }
 
 #[derive(Clone, Debug)]
-struct PairedEpisodeOutcome {
-    a: ArmOutcome,
-    b: ArmOutcome,
-    c: ArmOutcome,
-    max_tick_diff: u64,
-    raw_ratio_b: f64,
-    raw_ratio_c: f64,
-    hist_ratio_b: f64,
-    hist_ratio_c: f64,
-    raw_eval_diff_c: i64,
-    i2_ok: bool,
-    common_stream_digest_identical: bool,
+pub(crate) struct PairedEpisodeOutcome {
+    pub(crate) a: ArmOutcome,
+    pub(crate) b: ArmOutcome,
+    pub(crate) c: ArmOutcome,
+    pub(crate) max_tick_diff: u64,
+    pub(crate) raw_ratio_b: f64,
+    pub(crate) raw_ratio_c: f64,
+    pub(crate) hist_ratio_b: f64,
+    pub(crate) hist_ratio_c: f64,
+    pub(crate) raw_eval_diff_c: i64,
+    pub(crate) i2_ok: bool,
+    pub(crate) common_stream_digest_identical: bool,
 }
 
-fn run_paired_episode(
+pub(crate) fn run_paired_episode(
     task: &M4aTaskSpec,
     spec: &FiniteStateSpec,
     oracle: &PortLanguageOracle,
@@ -1456,7 +1461,7 @@ pub struct ExploreM4bReport {
     pub controls: ControlsOutsideSpSummary,
 }
 
-fn task_stratum(task: &M4aTaskSpec) -> (&'static str, bool) {
+pub(crate) fn task_stratum(task: &M4aTaskSpec) -> (&'static str, bool) {
     match (task.regime, task.kind) {
         (M4aRegime::Clean, M4aTaskKind::SpChannelFault) => ("fault_stress_clean", true),
         (M4aRegime::Noisy, M4aTaskKind::SpChannelFault) => ("fault_stress_noisy", true),
@@ -1465,7 +1470,7 @@ fn task_stratum(task: &M4aTaskSpec) -> (&'static str, bool) {
     }
 }
 
-fn summarize_task_outcomes(
+pub(crate) fn summarize_task_outcomes(
     task: &M4aTaskSpec,
     outcomes: &[PairedEpisodeOutcome],
 ) -> TaskExploreSummary {
@@ -2100,7 +2105,7 @@ fn summarize_stratum(
     }
 }
 
-fn run_ct_paired_controls(seed: u64) -> Vec<CtPairedControlCheck> {
+pub(crate) fn run_ct_paired_controls(seed: u64) -> (Vec<CtPairedControlCheck>, bool) {
     let ct_ids = [
         "CT:CT1_ExogenousLfsr:k1:clean",
         "CT:CT2_RareEventCorrect:k1:clean",
@@ -2108,6 +2113,7 @@ fn run_ct_paired_controls(seed: u64) -> Vec<CtPairedControlCheck> {
     ];
     let registry = m4a0_task_registry();
     let mut out = Vec::with_capacity(ct_ids.len());
+    let mut all_strict_ok = true;
     for id in ct_ids {
         if let Some(task) = registry.iter().find(|t| t.id == id) {
             let spec = task.to_clean_finite_state_spec().expect("valid CT spec");
@@ -2117,11 +2123,40 @@ fn run_ct_paired_controls(seed: u64) -> Vec<CtPairedControlCheck> {
                 task.kind,
                 M4aTaskKind::Ct1ExogenousLfsr | M4aTaskKind::Ct3NoComparator
             );
-            let passed = ep.max_tick_diff == 0
-                && ep.raw_ratio_b <= 1.0 + 1e-12
-                && ep.raw_ratio_c <= 1.0 + 1e-12
-                && ep.c.conservation_err <= CONSERVATION_TOL
+            let max_cons_err =
+                ep.a.conservation_err
+                    .max(ep.b.conservation_err)
+                    .max(ep.c.conservation_err);
+            let g4b1_ok = ep.max_tick_diff == 0
+                && ep.b.raw_total_node_evals <= ep.a.raw_total_node_evals
+                && ep.c.raw_total_node_evals <= ep.a.raw_total_node_evals
+                && ep.raw_eval_diff_c <= 0
+                && ep.raw_ratio_b.is_finite()
+                && ep.raw_ratio_c.is_finite()
+                && ep.raw_ratio_b <= 1.0
+                && ep.raw_ratio_c <= 1.0
+                && ep.i2_ok
+                && ep.b.i6_ok
+                && ep.c.i6_ok
+                && ep.b.i7_ok
+                && ep.c.i7_ok
+                && !ep.a.guardrail_bound
+                && !ep.b.guardrail_bound
+                && !ep.c.guardrail_bound
+                && max_cons_err.is_finite()
+                && max_cons_err <= CONSERVATION_TOL;
+            let g4b2_ok = ep.c.archive_recheck_failed == 0
+                && ep.c.archive_count == ep.c.consolidation.promotions_committed as usize
+                && ep.c.archive_max_replay_mismatches == 0
+                && ep.c.common_horizons[1].atomic_vs_expanded_mismatches == 0
+                && ep.c.common_horizons[2].atomic_vs_expanded_mismatches == 0
+                && ep.c.sleep_lost_locks == 0
+                && ep.c.duplicated_support_violations == 0
+                && ep.c.state_map_violations == 0
+                && ep.common_stream_digest_identical
                 && (!expect_no_promo || ep.c.consolidation.promotions_committed == 0);
+            let passed = g4b1_ok && g4b2_ok;
+            all_strict_ok &= passed;
             out.push(CtPairedControlCheck {
                 task_id: task.id.clone(),
                 seed,
@@ -2137,24 +2172,15 @@ fn run_ct_paired_controls(seed: u64) -> Vec<CtPairedControlCheck> {
             });
         }
     }
-    out
+    let ok = out.len() == ct_ids.len() && all_strict_ok;
+    (out, ok)
 }
 
-/// Executes the Milestone M4b Phase 3 exploratory paired A/B/C harness (`arkhe explore-m4b`).
-///
-/// # Errors
-///
-/// Returns an error if `[seed_offset, seed_offset + seeds * banks)` overlaps any closed
-/// holdout or M4b-reserved bank, or if `seeds == 0 || banks == 0`.
-pub fn run_explore_m4b(
+pub(crate) fn run_sp_episodes_parallel(
     seed_offset: u64,
-    seeds: usize,
-    banks: usize,
+    total_seeds: usize,
     threads: Option<usize>,
-) -> Result<ExploreM4bReport, String> {
-    check_explore_m4b_seed_range(seed_offset, seeds, banks)?;
-    let total_seeds = seeds * banks;
-
+) -> (Vec<M4aTaskSpec>, Vec<Vec<PairedEpisodeOutcome>>, usize, f64) {
     let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
         .into_iter()
         .filter(|t| t.family == M4aTaskFamily::Sp)
@@ -2213,36 +2239,45 @@ pub fn run_explore_m4b(
                     );
                     *slots_ref[task_idx][seed_idx]
                         .lock()
-                        .expect("explore-m4b slot lock") = Some(res);
+                        .expect("m4b paired slot lock") = Some(res);
                 }
             });
         }
     });
     let wall_clock_seconds = start.elapsed().as_secs_f64();
 
-    let seconds_per_seed = wall_clock_seconds / (total_seeds as f64);
+    let per_task_outcomes: Vec<Vec<PairedEpisodeOutcome>> = slots
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|m| m.into_inner().expect("slot").expect("computed"))
+                .collect()
+        })
+        .collect();
+
+    (tasks, per_task_outcomes, threads_used, wall_clock_seconds)
+}
+
+pub(crate) fn build_runtime_projection(
+    total_seeds: usize,
+    wall_clock_seconds: f64,
+) -> ExploreRuntimeProjection {
+    let seconds_per_seed = wall_clock_seconds / (total_seeds.max(1) as f64);
     let projected_200_seeds_seconds = seconds_per_seed * 200.0;
-    let runtime_projection = ExploreRuntimeProjection {
+    ExploreRuntimeProjection {
         measured_seeds: total_seeds,
         wall_clock_seconds,
         seconds_per_seed,
         projected_200_seeds_seconds,
         within_30_min_gate: projected_200_seeds_seconds
             <= PHASE3_RUNTIME_GATE_200_SEEDS_MAX_SECONDS,
-    };
-
-    let mut per_task_outcomes: Vec<Vec<PairedEpisodeOutcome>> = Vec::with_capacity(tasks.len());
-    let mut task_rows = Vec::with_capacity(tasks.len());
-    for (task_idx, task) in tasks.iter().enumerate() {
-        let outcomes: Vec<PairedEpisodeOutcome> = slots[task_idx]
-            .iter()
-            .map(|m| m.lock().expect("slot").take().expect("computed"))
-            .collect();
-        let row = summarize_task_outcomes(task, &outcomes);
-        task_rows.push(row);
-        per_task_outcomes.push(outcomes);
     }
+}
 
+pub(crate) fn build_strata_and_horizon_sensitivity(
+    task_rows: &[TaskExploreSummary],
+    per_task_outcomes: &[Vec<PairedEpisodeOutcome>],
+) -> (Vec<StratumExploreSummary>, Vec<EvalHorizonSensitivityRow>) {
     let stratum_order = [
         ("clean_sp", false),
         ("noisy_sp", false),
@@ -2291,23 +2326,62 @@ pub fn run_explore_m4b(
             });
         }
     }
+    (strata, eval_horizon_sensitivity)
+}
 
+pub(crate) fn run_controls_outside_sp(seed_offset: u64) -> ControlsOutsideSpSummary {
     let phase1_controls = run_phase1_controls();
     let combinational_positive_control = run_combinational_positive_control();
     let adversarial_rejections = run_adversarial_rejection_checks();
-    let ct_paired_controls = run_ct_paired_controls(seed_offset);
+    let (ct_paired_controls, ct_ok) = run_ct_paired_controls(seed_offset);
     let comb_ok = combinational_positive_control.promoted
         && combinational_positive_control.b_savings_bits > 0.0
         && combinational_positive_control.data_terms_invariant
         && combinational_positive_control.atomic_vs_expanded_mismatches == 0
         && combinational_positive_control.archive_recheck_passed
         && combinational_positive_control.i4_energy_flux_err <= CONSERVATION_TOL;
-    let controls_all_passed = phase1_controls.all_passed
-        && comb_ok
+    let adv_ok = adversarial_rejections.len() == 6
         && adversarial_rejections
             .iter()
-            .all(|r| r.rejected && r.zero_learner_mutation)
-        && ct_paired_controls.iter().all(|c| c.passed);
+            .all(|r| r.rejected && r.zero_learner_mutation);
+    let all_passed = phase1_controls.all_passed && comb_ok && adv_ok && ct_ok;
+    ControlsOutsideSpSummary {
+        all_passed,
+        phase1_controls,
+        combinational_positive_control,
+        adversarial_rejections,
+        ct_paired_controls,
+    }
+}
+
+/// Executes the Milestone M4b Phase 3 exploratory paired A/B/C harness (`arkhe explore-m4b`).
+///
+/// # Errors
+///
+/// Returns an error if `[seed_offset, seed_offset + seeds * banks)` overlaps any closed
+/// holdout or M4b-reserved bank, or if `seeds == 0 || banks == 0`.
+pub fn run_explore_m4b(
+    seed_offset: u64,
+    seeds: usize,
+    banks: usize,
+    threads: Option<usize>,
+) -> Result<ExploreM4bReport, String> {
+    check_explore_m4b_seed_range(seed_offset, seeds, banks)?;
+    let total_seeds = seeds * banks;
+
+    let (tasks, per_task_outcomes, threads_used, wall_clock_seconds) =
+        run_sp_episodes_parallel(seed_offset, total_seeds, threads);
+    let runtime_projection = build_runtime_projection(total_seeds, wall_clock_seconds);
+
+    let task_rows: Vec<TaskExploreSummary> = tasks
+        .iter()
+        .zip(per_task_outcomes.iter())
+        .map(|(task, outcomes)| summarize_task_outcomes(task, outcomes))
+        .collect();
+
+    let (strata, eval_horizon_sensitivity) =
+        build_strata_and_horizon_sensitivity(&task_rows, &per_task_outcomes);
+    let controls = run_controls_outside_sp(seed_offset);
 
     let sp_invariants_ok = task_rows.iter().all(|r| {
         r.g4b1.raw_parity_pass_episodes == r.seeds_total
@@ -2339,17 +2413,11 @@ pub fn run_explore_m4b(
         total_seeds,
         threads_used,
         runtime_projection,
-        all_invariants_passed: sp_invariants_ok && controls_all_passed,
+        all_invariants_passed: sp_invariants_ok && controls.all_passed,
         strata,
         tasks: task_rows,
         eval_horizon_sensitivity,
-        controls: ControlsOutsideSpSummary {
-            all_passed: controls_all_passed,
-            phase1_controls,
-            combinational_positive_control,
-            adversarial_rejections,
-            ct_paired_controls,
-        },
+        controls,
     })
 }
 

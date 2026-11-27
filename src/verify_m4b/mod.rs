@@ -1,9 +1,10 @@
-//! Milestone M4b Phase 1: Opportunity Census, Uniquely-Decodable Palette Accounting,
-//! Bounded Interface Equivalence Checking, and Positive/Negative Controls.
+//! Milestone M4b: Theorem Discovery and Consolidation (`census-m4b`, `pilot-m4b`, `explore-m4b`,
+//! and registered confirmatory verifier `verify-m4b`).
 //!
-//! Strictly read-only instrumentation over M4a spontaneous tasks (`src/verify_m4a/tasks.rs`)
-//! under reference schedule **S-A** (`ConsistencyOnly`), preserving `ArkheLearner`, RNG,
-//! metabolic economy, and `golden_traces` 100% bit-identical.
+//! Shares the paired 3-arm (`A` = wake-only, `B` = canonical `S-A`, `C` = `S-A` + metered `1:1`
+//! consolidation) simulation engine over M4a spontaneous tasks (`src/verify_m4a/tasks.rs`) while
+//! preserving `ArkheLearner`, RNG, metabolic economy, and `golden_traces` 100% bit-identical when
+//! `consolidation_enabled = false`.
 
 pub mod census;
 pub mod controls;
@@ -11,6 +12,7 @@ pub mod explore;
 pub mod pilot;
 pub mod proof;
 pub mod subgraphs;
+pub mod verify;
 
 pub use census::{
     CensusM4bReport, CensusStratumSummary, CensusTaskRow, OccurrenceAccessibility,
@@ -41,4 +43,9 @@ pub use subgraphs::{
     ExtractedSubgraph, H7EquivalenceCandidate, InterfaceMetadata, InterfaceSensitivityRow,
     RepeatedConeCandidate, analyze_circuit_opportunities, verify_combinational_equivalence,
     verify_sequential_equivalence,
+};
+pub use verify::{
+    CleanH5ScopeBoundary, CleanH5ScopeBoundaryCell, FaultStressIsolationRow,
+    G4b3TaskPublicationRow, M4bGateReport, M4bVerificationReport, check_verify_m4b_seed_range,
+    run_verify_m4b,
 };

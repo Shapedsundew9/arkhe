@@ -13,7 +13,7 @@
 //! - [`verify_m2a`], [`verify_m2b`]: Pre-registered Milestone 2a (`G2A.1`–`G2A.5`) and Milestone 2b (`G2B.1`–`G2B.5`) verification batteries.
 //! - [`verify_m3`]: Milestone 3 (`H4`) free-rider detour library and verified local excision harness.
 //! - [`verify_m4a`]: Milestone 4a (`H5`/`H6`) sleep oracle instrumentation, planted spurious injections, and task registry.
-//! - [`verify_m4b`]: Milestone 4b Phase 1 read-only opportunity census, bounded equivalence verification, and controls.
+//! - [`verify_m4b`]: Milestone 4b theorem discovery & consolidation census, pilot, paired A/B/C exploration, and registered confirmatory verification (`G4B.1`–`G4B.4b`).
 
 pub mod baselines;
 pub mod config;
@@ -203,6 +203,27 @@ pub enum Commands {
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
         #[arg(long)]
         threads: Option<usize>,
+    },
+    /// Run Milestone 4b Phase 4 confirmatory verification gates (`G4B.1`–`G4B.4b`, `DR #53`).
+    VerifyM4b {
+        /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
+        #[arg(long, default_value_t = 0)]
+        seed_offset: u64,
+        /// Number of master seeds evaluated per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of consecutive seed banks to score.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Pre-registered M4b single-shot holdout bank (`60100..=60199`; requires exact `--seed-offset 60100 --seeds 20 --banks 5` and S3 authorization).
+        #[arg(long, alias = "allow-holdout", default_value_t = false)]
+        holdout: bool,
+        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Optional path to write the JSON `M4bVerificationReport` (prints to stdout when omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
     },
     /// Run Milestone 3 free-rider resistance and verified local excision verification gates (`G3.1`–`G3.5`).
     VerifyM3 {
@@ -471,6 +492,32 @@ where
                 Ok(())
             } else {
                 Err("Milestone 4b explore-m4b reported invariant or control failures".into())
+            }
+        }
+        Some(Commands::VerifyM4b {
+            seed_offset,
+            seeds,
+            banks,
+            holdout,
+            threads,
+            output,
+        }) => {
+            let report = verify_m4b::run_verify_m4b(seed_offset, seeds, banks, holdout, threads)?;
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(out_path, json)?;
+            } else {
+                println!("{json}");
+            }
+            if report.overall_passed {
+                Ok(())
+            } else {
+                Err("Milestone 4b verification failed one or more gates".into())
             }
         }
         Some(Commands::VerifyM3 {
