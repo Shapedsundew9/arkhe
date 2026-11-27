@@ -2875,7 +2875,7 @@ mod tests {
         assert!(check_m2a_seed_range_holdout(29_900, 101, false).is_err());
 
         // Disjoint dev and confirmation ranges succeed cleanly
-        for safe in [0u32, 20, 20_020, 49_980, 50_020, 50_200, 59_980, 60_100] {
+        for safe in [0u32, 20, 20_020, 49_980, 50_020, 50_200, 59_980, 60_200] {
             assert!(check_m2a_seed_range_holdout(safe, 20, false).is_ok());
         }
         assert!(check_m2a_seed_range_holdout(20, 1_000, false).is_ok());

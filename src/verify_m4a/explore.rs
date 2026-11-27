@@ -3355,7 +3355,7 @@ mod tests {
             assert!(check_explore_m4a_seed_range_holdout(interior, 1).is_err());
         }
         for safe in [
-            0u64, 20, 520, 9_980, 10_020, 20_180, 20_300, 29_980, 30_020, 59_980, 60_100,
+            0u64, 20, 520, 9_980, 10_020, 20_180, 20_300, 29_980, 30_020, 59_980, 60_200,
         ] {
             assert!(
                 check_explore_m4a_seed_range_holdout(safe, 20).is_ok(),
