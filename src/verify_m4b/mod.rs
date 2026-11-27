@@ -7,6 +7,8 @@
 
 pub mod census;
 pub mod controls;
+pub mod pilot;
+pub mod proof;
 pub mod subgraphs;
 
 pub use census::{
@@ -14,6 +16,18 @@ pub use census::{
     RuntimeProjection, check_census_m4b_seed_range, run_census_m4b,
 };
 pub use controls::{ControlVerdict, ControlsSuiteReport, run_phase1_controls};
+pub use pilot::{
+    AdversarialRejectionRow, PilotControlSummary, PilotM4bReport, PilotTaskSummary,
+    check_pilot_m4b_seed_range, run_adversarial_rejection_checks,
+    run_combinational_positive_control, run_pilot_m4b,
+};
+pub use proof::{
+    ArchiveRecheckReport, DerivationArchiveRecord, EquivalenceLatencySpec,
+    EquivalenceProofCertificate, ExplicitStateRelation, FactStatsRecord, FourTermMdlLedger,
+    HeldOriginArchive, LiveStatePairSpec, LoopbackGateEvidence, OriginCausalRole,
+    PortBijectionSpec, PromotionArchive, ProofBudget, ProofOutcome, ProofPhase,
+    check_equivalence_certificate, recheck_promotion_archive,
+};
 pub use subgraphs::{
     CandidateClass, CircuitOpportunityAnalysis, EquivalenceClassification, EquivalenceVerdict,
     ExtractedSubgraph, H7EquivalenceCandidate, InterfaceMetadata, InterfaceSensitivityRow,

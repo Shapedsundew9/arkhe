@@ -248,6 +248,12 @@ pub struct GrowthConfig {
     /// Optional M4a-0 descriptive sensitivity override for $W_{\text{sleep}}$ (`None` uses $W_{\text{obs}}$).
     #[serde(default)]
     pub sleep_window_override: Option<u64>,
+    /// Opt-in M4b macro consolidation during sleep (`false` by default for 100% pre-M4b parity).
+    #[serde(default)]
+    pub consolidation_enabled: bool,
+    /// Deterministic explorer/e-graph search and proof budget used when `consolidation_enabled` is `true`.
+    #[serde(default)]
+    pub explorer_config: crate::structural::egraph::ExplorerConfig,
 }
 
 const fn default_redundancy_sprouting() -> bool {
@@ -272,6 +278,8 @@ impl Default for GrowthConfig {
             excision_mode: ExcisionMode::VerifiedLocalExcision,
             sleep_schedule: SleepSchedule::None,
             sleep_window_override: None,
+            consolidation_enabled: false,
+            explorer_config: crate::structural::egraph::ExplorerConfig::default(),
         }
     }
 }

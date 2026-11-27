@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::baselines::{PredictorBaseline, TickBudget};
 use crate::env::{FiniteStateGenerator, NoisyEnvironment};
-use crate::metrics::{PointForecastScorer, circuit_code_bits_with_tax};
+use crate::metrics::PointForecastScorer;
 use crate::structural::economy::{
     EconomyConfig, RewardMode, channel_independence_weight, score_with_reward_mode,
 };
@@ -768,8 +768,9 @@ pub fn verify_epistemic_mdl_conservation(
         .iter()
         .map(|n| n.energy)
         .sum();
-    let final_code_bits =
-        circuit_code_bits_with_tax(learner.editable().circuit(), 0, audit.split_code_tax);
+    let final_code_bits = learner
+        .editable()
+        .active_code_bits_with_tax(audit.split_code_tax);
     let net_new_endowments = learner.cumulative_energy_endowed() - audit.initial_energy_endowed;
     let delta_pruned = learner.cumulative_energy_pruned() - audit.initial_energy_pruned;
     let delta_debt = learner.cumulative_debt_paid() - audit.initial_debt_paid;

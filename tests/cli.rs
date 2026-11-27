@@ -586,3 +586,70 @@ fn cli_census_m4b_refuses_closed_holdouts_and_reserved_m4b_banks() {
         .expect("spawn arkhe census-m4b with --holdout");
     assert!(!holdout_flag.status.success());
 }
+
+#[test]
+fn cli_pilot_m4b_refuses_closed_holdouts_and_reserved_m4b_banks() {
+    for seed_offset in [
+        "10000", "2220", "2350", "2419", "20300", "20350", "20399", "30000", "40000", "50000",
+        "50100", "60000", "60099", "60100", "60150", "60199",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+            .args(["pilot-m4b", "--seed-offset", seed_offset, "--seeds", "20"])
+            .output()
+            .expect("spawn arkhe pilot-m4b on blocked range");
+        assert!(
+            !output.status.success(),
+            "pilot-m4b must unconditionally refuse seed_offset={seed_offset}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("unconditionally forbidden under pilot-m4b"),
+            "stderr for pilot-m4b seed_offset={seed_offset} must cite unconditional refusal, got: {stderr}"
+        );
+    }
+
+    for args in [
+        vec!["pilot-m4b", "--seed-offset", "2215", "--seeds", "10"],
+        vec![
+            "pilot-m4b",
+            "--seed-offset",
+            "2120",
+            "--seeds",
+            "20",
+            "--banks",
+            "6",
+        ],
+        vec!["pilot-m4b", "--seed-offset", "20295", "--seeds", "10"],
+        vec!["pilot-m4b", "--seed-offset", "60095", "--seeds", "10"],
+        vec!["pilot-m4b", "--seed-offset", "2220", "--seeds", "0"],
+        vec!["pilot-m4b", "--seed-offset", "60100", "--seeds", "0"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+            .args(&args)
+            .output()
+            .expect("spawn arkhe pilot-m4b on boundary overlap");
+        assert!(
+            !output.status.success(),
+            "pilot-m4b must reject overlap {args:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("unconditionally forbidden under pilot-m4b"),
+            "missing unconditional refusal for {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let holdout_flag = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+        .args([
+            "pilot-m4b",
+            "--seed-offset",
+            "60100",
+            "--seeds",
+            "1",
+            "--holdout",
+        ])
+        .output()
+        .expect("spawn arkhe pilot-m4b with --holdout");
+    assert!(!holdout_flag.status.success());
+}

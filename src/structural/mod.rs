@@ -1,13 +1,23 @@
 //! Charter §3.1 Structural Layer (Coordinate-free dynamic graph development).
 
 pub mod economy;
+pub mod egraph;
 pub mod graph_edit;
 pub mod growth;
 pub mod learner;
 pub mod live;
+pub mod promotion;
+pub mod proof_checker;
 pub mod sensitivity;
 pub mod sleep;
 pub mod surgery;
+
+pub use egraph::{
+    AXIOM_SET_VERSION, AxiomRuleSpec, CANONICALISATION_RULES, DeterministicEGraph,
+    EGraphExplorationResult, EGraphMacroProposal, ELEMENTARY_REWRITE_RULES, ExplorerConfig,
+    ExplorerDerivationKind, ExplorerTelemetry, H7ExclusionReason, HostConeRole, PRIMITIVE_AXIOMS,
+    SeededHostCone, explore_h7_macro_proposals,
+};
 
 pub use economy::{
     ComparatorObservation, ComparatorSite, EconomyConfig, EconomyError, EconomyState, EconomyTick,
@@ -37,6 +47,10 @@ pub use live::{
     LiveCircuit, LiveError, LiveTick, node_output_values, well_mixed_description_debts,
     well_mixed_wire_steps,
 };
+pub use promotion::{
+    ConsolidationTelemetry, DerivationArchiveRecord, FactStatsRecord, FourTermMdlLedger,
+    HeldOriginArchive, LoopbackGateEvidence, OriginCausalRole, PromotionArchive,
+};
 pub use sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
     EXACT_SENSITIVITY_MAX_BITS, NodeActivity, SensitivityError, SensitivitySnapshot,
@@ -53,4 +67,6 @@ pub use sleep::{
     derived_wake_sleep_windows, run_wake_sleep_episode, run_wake_sleep_episode_audited,
     run_wake_sleep_episode_with_cap, two_sample_kt_match_test, verify_epistemic_mdl_conservation,
 };
-pub use surgery::{EditableCircuit, MarginalDebtLedger, SurgeryError};
+pub use surgery::{
+    ActivePaletteRuntime, EditableCircuit, MacroCallRuntime, MarginalDebtLedger, SurgeryError,
+};

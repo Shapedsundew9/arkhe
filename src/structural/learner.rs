@@ -30,6 +30,10 @@ use crate::structural::growth::{
     propose_sprout_band_scored_internal_audited,
 };
 use crate::structural::live::node_output_values;
+use crate::structural::promotion::{
+    ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
+    evaluate_charter_43_promotion,
+};
 use crate::structural::sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
     SensitivitySnapshot, SleepSensitivityMask, assemble_causal_ancestry,
@@ -302,6 +306,8 @@ pub struct ArkheLearner {
     episode_node_eval_envelope: Option<(u64, Option<u64>)>,
     last_wake_sens_evals: u64,
     sleep_port_consensus: Vec<(u64, u64, u64)>,
+    consolidation_telemetry: ConsolidationTelemetry,
+    promotion_archives: Vec<PromotionArchive>,
 }
 
 impl ArkheLearner {
@@ -409,6 +415,8 @@ impl ArkheLearner {
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); channels_usize],
+            consolidation_telemetry: ConsolidationTelemetry::default(),
+            promotion_archives: Vec::new(),
         })
     }
 
@@ -516,6 +524,8 @@ impl ArkheLearner {
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
+            consolidation_telemetry: ConsolidationTelemetry::default(),
+            promotion_archives: Vec::new(),
         })
     }
 
@@ -619,6 +629,18 @@ impl ArkheLearner {
     #[must_use]
     pub const fn compute_ledger(&self) -> ComputeLedger {
         self.compute_ledger
+    }
+
+    /// M4b Phase 2 explorer, Charter §4.3 gate rejection, and atomic wake macro telemetry.
+    #[must_use]
+    pub const fn consolidation_telemetry(&self) -> &ConsolidationTelemetry {
+        &self.consolidation_telemetry
+    }
+
+    /// Self-contained promotion archives produced cleanly during consolidation sleep segments.
+    #[must_use]
+    pub fn promotion_archives(&self) -> &[PromotionArchive] {
+        &self.promotion_archives
     }
 
     /// Cumulative net flux (in bits) credited across wake and sleep.
@@ -792,8 +814,18 @@ impl ArkheLearner {
             .saturating_add(count);
     }
 
-    pub(crate) fn set_sleep_schedule_for_fork(&mut self, schedule: SleepSchedule) {
+    /// Sets the active sleep schedule for an exploratory fork.
+    pub fn set_sleep_schedule_for_fork(&mut self, schedule: SleepSchedule) {
         self.growth_config.sleep_schedule = schedule;
+    }
+
+    /// Enables opt-in M4b Phase 2 macro consolidation and proof explorer for an exploratory fork.
+    pub fn enable_consolidation_for_fork(
+        &mut self,
+        explorer_config: crate::structural::egraph::ExplorerConfig,
+    ) {
+        self.growth_config.consolidation_enabled = true;
+        self.growth_config.explorer_config = explorer_config;
     }
 
     /// Returns `true` iff boundary channel `channel` is grounded at sleep entry (`R4`):
@@ -3488,6 +3520,8 @@ impl ArkheLearner {
         let mut escrowed_by_comp: Vec<Vec<EscrowedSleepAgreement>> =
             vec![Vec::new(); init_comp_count];
         let mut segment_loopback_disagreements = vec![0u64; init_comp_count];
+        let mut comp_audit_eval_counts: std::collections::BTreeMap<u64, (u64, u64)> =
+            std::collections::BTreeMap::new();
         let mut next_escrow_id = 0u64;
         let mut dropped_escrow_ids: Vec<u64> = Vec::new();
         let mut voided_agreement_flux_bits = 0.0f64;
@@ -3587,7 +3621,7 @@ impl ArkheLearner {
                 let mut pri_vals = Vec::with_capacity(comp_count);
                 let mut alt_vals = Vec::with_capacity(comp_count);
                 let mut eqz_vals = Vec::with_capacity(comp_count);
-                for comp in self.editable.economy().comparators() {
+                for (m, comp) in self.editable.economy().comparators().iter().enumerate() {
                     let sub_in =
                         &self.editable.compiled().node_input_wires()[comp.sub_node.index()];
                     pri_vals.push(width.normalize(wires[sub_in[0]]));
@@ -3595,6 +3629,9 @@ impl ArkheLearner {
                     eqz_vals.push(width.normalize(node_outs[comp.eqz_node.index()]));
                     self.sleep_telemetry.sleep_comparator_suspended_ungrounded += 1;
                     suspended_comparator_ticks += 1;
+                    if let Some(&cid) = self.comp_audit_ids.get(m) {
+                        comp_audit_eval_counts.entry(cid).or_default().1 += 1;
+                    }
                 }
                 let comp_obs = self
                     .editable
@@ -3785,6 +3822,9 @@ impl ArkheLearner {
                     if step2_tick_suspended[m] {
                         tick_comp_rewards[m] = 0.0;
                         tick_ancestry.comparator_shares[m].fill(0.0);
+                        if let Some(&cid) = self.comp_audit_ids.get(m) {
+                            comp_audit_eval_counts.entry(cid).or_default().1 += 1;
+                        }
                     } else if tick_comp_rewards[m] > 0.0
                         && matches!(
                             schedule,
@@ -3822,6 +3862,11 @@ impl ArkheLearner {
                         ) {
                             tick_comp_rewards[m] = 0.0;
                         }
+                    }
+                    if !step2_tick_suspended[m]
+                        && let Some(&cid) = self.comp_audit_ids.get(m)
+                    {
+                        comp_audit_eval_counts.entry(cid).or_default().0 += 1;
                     }
 
                     if has_audit {
@@ -4220,15 +4265,20 @@ impl ArkheLearner {
         // End of sleep loopback: R5(b) KT match test (S-B grounded ports) & R5(c) per-comparator escrow release/voiding (S-A & S-B).
         let mut match_failures = 0u64;
         let mut voided_ports = vec![false; num_out];
+        let mut sb_kt_match_required_any = false;
+        let mut sb_kt_match_passed_any: Option<bool> = None;
         if schedule == SleepSchedule::ConsistencyReplay {
             for p in 0..num_out {
                 if !grounded_channels.get(p).copied().unwrap_or(false) {
                     continue;
                 }
+                sb_kt_match_required_any = true;
                 let d_cone_port = port_cone_register_depth(self.editable.circuit(), p as u16);
                 let s1 = &free_run_preds[p];
                 let s2 = replayed_facts.get(p).map_or(&[][..], Vec::as_slice);
                 let kt_res = two_sample_kt_match_test(s1, s2, d_cone_port, width);
+                sb_kt_match_passed_any =
+                    Some(sb_kt_match_passed_any.unwrap_or(true) && kt_res.passed);
                 if !kt_res.passed {
                     voided_ports[p] = true;
                     match_failures += 1;
@@ -4285,16 +4335,13 @@ impl ArkheLearner {
         }
         if let Some(audit) = self.epistemic_audit.as_mut() {
             audit.push(EpistemicAuditEvent::SleepSegmentEnd {
-                voided_ports,
+                voided_ports: voided_ports.clone(),
                 dropped_escrow_ids,
             });
         }
 
-        // Sleep exit (R3, I3, I6): restore Wake phase, prev_observed_frame, and remapped wake registers.
-        self.editable
-            .economy_mut()
-            .set_pause_juvenile_countdown(false);
-        self.editable.economy_mut().set_phase(ExecutionPhase::Wake);
+        // Sleep exit register restoration (R3, I3, I6): apply pre-sleep / remapped wake registers
+        // BEFORE optional §4.3 macro consolidation so live state bisimulation verifies wake phase 1:1.
         self.prev_observed_frame = pre_sleep_prev_frame;
         if !sleep_edited {
             self.editable
@@ -4323,6 +4370,118 @@ impl ArkheLearner {
                 .restore_registers_preserving_epoch(&restored_regs)
                 .expect("remapped wake register snapshot matches post-sleep circuit");
         }
+
+        // Opt-in M4b Phase 2 Charter §4.3 macro exploration & verified transactional promotion.
+        if self.growth_config.consolidation_enabled
+            && matches!(
+                schedule,
+                SleepSchedule::ConsistencyOnly | SleepSchedule::ConsistencyReplay
+            )
+        {
+            self.sync_comp_audit_ids();
+            let comp_count = self.editable.economy().comparators().len();
+            let comp_active_ticks: Vec<u64> = (0..comp_count)
+                .map(|m| {
+                    self.comp_audit_ids
+                        .get(m)
+                        .and_then(|cid| comp_audit_eval_counts.get(cid))
+                        .map_or(0, |&(act, _)| act)
+                })
+                .collect();
+            let comp_susp_ticks: Vec<u64> = (0..comp_count)
+                .map(|m| {
+                    self.comp_audit_ids
+                        .get(m)
+                        .and_then(|cid| comp_audit_eval_counts.get(cid))
+                        .map_or(1, |&(_, susp)| susp)
+                })
+                .collect();
+            let label = format!("tick={}", self.tick);
+            let ctx = PromotionSegmentContext {
+                provenance_label: &label,
+                promotion_tick: self.tick,
+                segment_loopback_disagreements: &segment_loopback_disagreements,
+                comp_active_eval_ticks: &comp_active_ticks,
+                comp_suspended_ticks: &comp_susp_ticks,
+                voided_ports: &voided_ports,
+                sb_kt_match_required_any,
+                sb_kt_match_passed_any,
+                free_run_preds: &free_run_preds,
+                fact_buffer: &self.fact_buffer,
+                reward_mode: self.economy_config.reward_mode,
+                split_code_tax: self.economy_config.split_code_tax,
+                explorer_config: self.growth_config.explorer_config,
+            };
+            if let Some((archive, promo_old_to_new, post_promo_regs)) =
+                evaluate_charter_43_promotion(
+                    &self.editable,
+                    &ctx,
+                    &mut self.consolidation_telemetry,
+                )
+            {
+                let pre_energies: Vec<f64> = self
+                    .editable
+                    .economy()
+                    .nodes()
+                    .iter()
+                    .map(|n| n.energy)
+                    .collect();
+                let pre_sub_nodes: Vec<NodeId> = self
+                    .editable
+                    .economy()
+                    .comparators()
+                    .iter()
+                    .map(|c| c.sub_node)
+                    .collect();
+                let pre_node_debts = self.ledger.node_debts.clone();
+                let pre_debt_paid = self.ledger.debt_paid.clone();
+                if self
+                    .editable
+                    .apply_macro_promotion(
+                        archive.promoted_palette_circuit.clone(),
+                        &promo_old_to_new,
+                        &post_promo_regs,
+                    )
+                    .is_ok()
+                {
+                    self.record_structure_energy_delta(&pre_energies, &promo_old_to_new);
+                    self.remap_comp_audit_ids(&pre_sub_nodes, &promo_old_to_new);
+                    for win in &mut self.comparator_windows {
+                        if let Some(Some(new_sub)) =
+                            promo_old_to_new.get(win.sub_node.index()).copied()
+                        {
+                            win.sub_node = new_sub;
+                        }
+                    }
+                    let post_n = self.editable.circuit().node_count();
+                    let mut next_debts = vec![0.0; post_n];
+                    let mut next_paid = vec![true; post_n];
+                    for (old_i, mapped) in promo_old_to_new.iter().enumerate() {
+                        if let Some(new_id) = mapped {
+                            if let Some(&d) = pre_node_debts.get(old_i) {
+                                next_debts[new_id.index()] = d;
+                            }
+                            if let Some(&p) = pre_debt_paid.get(old_i) {
+                                next_paid[new_id.index()] = p;
+                            }
+                        }
+                    }
+                    self.ledger.node_debts = next_debts;
+                    self.ledger.debt_paid = next_paid;
+                    self.ledger.last_committed_code_bits = self
+                        .editable
+                        .active_code_bits_with_tax(self.economy_config.split_code_tax);
+                    compose_old_to_new(&mut composed_old_to_new, &promo_old_to_new);
+                    self.promotion_archives.push(archive);
+                }
+            }
+        }
+
+        // Complete transition back to Wake phase (R3, I6).
+        self.editable
+            .economy_mut()
+            .set_pause_juvenile_countdown(false);
+        self.editable.economy_mut().set_phase(ExecutionPhase::Wake);
 
         let comparator_agreement_ticks =
             self.editable.economy().comparator_agreement_ticks() - start_agree;
@@ -5710,10 +5869,16 @@ impl PredictorBaseline for ArkheLearner {
         let pre_registers = self.editable.state().registers().to_vec();
         let num_out = usize::from(self.editable.compiled().num_outputs());
         let mut predictions = vec![0u64; num_out];
+        let expanded_evals = self.editable.active_expanded_node_count() as u64;
         self.compute_ledger.live_step_node_evals = self
             .compute_ledger
             .live_step_node_evals
-            .saturating_add(self.editable.circuit().node_count() as u64);
+            .saturating_add(expanded_evals);
+        if self.editable.active_palette().is_some() {
+            self.consolidation_telemetry.atomic_wake_steps_executed += 1;
+            self.consolidation_telemetry
+                .expanded_primitive_evals_in_wake += expanded_evals;
+        }
         let _ = self
             .editable
             .step(&self.prev_observed_frame, &mut predictions);

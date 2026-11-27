@@ -170,6 +170,7 @@ pub struct BudgetConfig {
 /// Baseline selector and hyperparameters in [`ExperimentConfig`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
+#[allow(clippy::large_enum_variant)]
 pub enum BaselineConfig {
     /// Constructive random valid-circuit search.
     RandomSearch {

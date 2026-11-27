@@ -150,6 +150,24 @@ pub enum Commands {
         #[arg(long)]
         threads: Option<usize>,
     },
+    /// Run Milestone 4b Phase 2 Proof & Deployment Pilot (`pilot-m4b`, bounded exploratory seed banks).
+    PilotM4b {
+        /// Starting master seed offset (`seed_offset .. seed_offset + seeds * banks`).
+        #[arg(long, default_value_t = 0)]
+        seed_offset: u64,
+        /// Number of seeds per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of consecutive seed banks evaluated.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Optional path to write the JSON `PilotM4bReport` (prints to stdout when omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
+        #[arg(long)]
+        threads: Option<usize>,
+    },
     /// Run Milestone 4b Phase 1 read-only opportunity census across M4a spontaneous tasks (`S-A`).
     CensusM4b {
         /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
@@ -386,6 +404,31 @@ where
                 println!("{json}");
             }
             Ok(())
+        }
+        Some(Commands::PilotM4b {
+            seed_offset,
+            seeds,
+            banks,
+            output,
+            threads,
+        }) => {
+            let report = verify_m4b::run_pilot_m4b(seed_offset, seeds, banks, threads)?;
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(out_path, json)?;
+            } else {
+                println!("{json}");
+            }
+            if report.all_invariants_passed {
+                Ok(())
+            } else {
+                Err("Milestone 4b pilot-m4b reported invariant or rejection failures".into())
+            }
         }
         Some(Commands::VerifyM3 {
             seed_offset,

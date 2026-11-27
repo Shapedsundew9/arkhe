@@ -1597,6 +1597,15 @@ pub fn replace_disjoint_subgraphs_with_macro(
     Ok(pc)
 }
 
+/// Expands every `MacroNode::Call` in a [`PaletteCircuit`] back to flat Level-0 primitives.
+///
+/// # Errors
+///
+/// Returns [`PaletteMdlError`] if any macro definition or host wiring is invalid.
+pub fn expand_macros_to_primitives(pc: &PaletteCircuit) -> Result<Circuit, PaletteMdlError> {
+    pc.expand_to_circuit()
+}
+
 /// Evaluates exact whole-graph MDL re-encoding cost `L_before` vs `L(palette) + L(circuit | palette)`.
 ///
 /// # Errors
