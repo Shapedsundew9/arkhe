@@ -13,6 +13,7 @@
 //! - [`verify_m2a`], [`verify_m2b`]: Pre-registered Milestone 2a (`G2A.1`–`G2A.5`) and Milestone 2b (`G2B.1`–`G2B.5`) verification batteries.
 //! - [`verify_m3`]: Milestone 3 (`H4`) free-rider detour library and verified local excision harness.
 //! - [`verify_m4a`]: Milestone 4a (`H5`/`H6`) sleep oracle instrumentation, planted spurious injections, and task registry.
+//! - [`verify_m4b`]: Milestone 4b Phase 1 read-only opportunity census, bounded equivalence verification, and controls.
 
 pub mod baselines;
 pub mod config;
@@ -26,6 +27,7 @@ pub mod verify_m2a;
 pub mod verify_m2b;
 pub mod verify_m3;
 pub mod verify_m4a;
+pub mod verify_m4b;
 
 use std::fs;
 use std::path::PathBuf;
@@ -144,6 +146,24 @@ pub enum Commands {
         /// Include descriptive `W_sleep in {64, 128, 256}` and perturbed dream-lane sensitivity checks.
         #[arg(long, default_value_t = false)]
         include_sensitivity: bool,
+        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
+        #[arg(long)]
+        threads: Option<usize>,
+    },
+    /// Run Milestone 4b Phase 1 read-only opportunity census across M4a spontaneous tasks (`S-A`).
+    CensusM4b {
+        /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
+        #[arg(long, default_value_t = 0)]
+        seed_offset: u64,
+        /// Number of master seeds evaluated per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of consecutive seed banks evaluated.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Optional path to write the JSON `CensusM4bReport` (prints to stdout when omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
         #[arg(long)]
         threads: Option<usize>,
@@ -340,6 +360,27 @@ where
                 verify_m4a::run_explore_m4a(seed_offset, seeds, include_sensitivity, threads)?;
             let json = serde_json::to_string_pretty(&report)?;
             if let Some(out_path) = output {
+                fs::write(out_path, json)?;
+            } else {
+                println!("{json}");
+            }
+            Ok(())
+        }
+        Some(Commands::CensusM4b {
+            seed_offset,
+            seeds,
+            banks,
+            output,
+            threads,
+        }) => {
+            let report = verify_m4b::run_census_m4b(seed_offset, seeds, banks, threads)?;
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
                 fs::write(out_path, json)?;
             } else {
                 println!("{json}");

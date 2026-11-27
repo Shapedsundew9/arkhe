@@ -779,6 +779,54 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     },
 ];
 
+/// Reserved M4b seed banks (`locked dev`, `confirmation`, `proposed holdout`) that must
+/// remain unconditionally blocked in exploratory/census M4b commands.
+pub const M4B_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
+    HoldoutRangeSpec {
+        label: "M4b_LockedDev",
+        start: 2_220,
+        end_inclusive: 2_419,
+        allow_with_flag: false,
+        status_note: "reserved M4b locked development bank; unconditionally blocked in exploratory/census commands",
+    },
+    HoldoutRangeSpec {
+        label: "M4b_Confirmation",
+        start: 20_300,
+        end_inclusive: 20_399,
+        allow_with_flag: false,
+        status_note: "reserved M4b confirmation bank; unconditionally blocked in exploratory/census commands",
+    },
+    HoldoutRangeSpec {
+        label: "M4b_ProposedHoldout",
+        start: 60_100,
+        end_inclusive: 60_199,
+        allow_with_flag: false,
+        status_note: "proposed M4b single-shot holdout bank; unconditionally blocked in exploratory/census commands",
+    },
+];
+
+/// Validates `[seed_offset, seed_offset + total_seeds)` for M4b exploratory/census commands,
+/// unconditionally rejecting overlap with [`HOLDOUT_BANKS`] and [`M4B_EXPLORATORY_BLOCKED_BANKS`].
+///
+/// # Errors
+///
+/// Returns a descriptive refusal string on any bank overlap.
+pub fn check_m4b_exploratory_seed_range(
+    command_name: &str,
+    seed_offset: u64,
+    total_seeds: u64,
+) -> Result<(), String> {
+    let span = total_seeds.max(1);
+    check_seed_range_holdouts(command_name, seed_offset, span, false, HOLDOUT_BANKS)?;
+    check_seed_range_holdouts(
+        command_name,
+        seed_offset,
+        span,
+        false,
+        M4B_EXPLORATORY_BLOCKED_BANKS,
+    )
+}
+
 /// Validates `[seed_offset, seed_offset + seeds)` against guarded holdout ranges.
 ///
 /// # Errors
@@ -1319,5 +1367,41 @@ mod tests {
         assert!(!clean.pooled_multi_bank.passed);
         assert!(!clean.passed);
         assert!(!audit.passed);
+    }
+
+    #[test]
+    fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
+        for blocked in [
+            10_000u64, 2_220, 2_300, 2_419, 20_300, 20_350, 20_399, 30_000, 40_000, 50_000, 50_100,
+            60_000, 60_100, 60_150, 60_199,
+        ] {
+            assert!(
+                check_m4b_exploratory_seed_range("census-m4b", blocked, 1).is_err(),
+                "must reject blocked seed {blocked}"
+            );
+            assert!(
+                check_m4b_exploratory_seed_range("census-m4b", blocked, 0).is_err(),
+                "must reject 0-span on blocked seed {blocked}"
+            );
+        }
+        // Boundary overlaps from just below
+        for (start, len) in [(2_215u64, 10), (20_295, 10), (60_095, 10)] {
+            assert!(check_m4b_exploratory_seed_range("census-m4b", start, len).is_err());
+        }
+        // Safe exploratory banks
+        for (start, len) in [
+            (0u64, 20),
+            (20, 200),
+            (2_200, 20),
+            (2_420, 20),
+            (20_280, 20),
+            (20_400, 20),
+            (60_200, 20),
+        ] {
+            assert!(
+                check_m4b_exploratory_seed_range("census-m4b", start, len).is_ok(),
+                "expected safe exploratory range {start}..+{len}"
+            );
+        }
     }
 }
