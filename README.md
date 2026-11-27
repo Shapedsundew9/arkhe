@@ -2,7 +2,7 @@
 
 Deterministic variable-width modular circuit simulator, ground-truth yardstick, compute-matched baseline harness, and online neurogenesis learner implementing the [Foundational Research Charter v3](docs/foundational_research_charter_v3.md).
 
-**Status:** Milestones `M0`–`M3` are complete; `M4a` passed its single-shot holdout (`S4` disposition is recorded in [Milestone 4b](docs/milestone_4b_plan.md) Phase 0). The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
+**Status:** Milestones `M0`–`M4a` are complete (`M4a` `S4` approved under Charter `DR #52`; [docs/research_record.md §13](docs/research_record.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25)); `M4b` exploratory Phases 0b–2 are authorized ([docs/milestone_4b_plan.md](docs/milestone_4b_plan.md)). The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
 
 ## Overview
 
@@ -32,8 +32,6 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   ├── blocker_report.md
 │   │   └── milestone_plan_template.md
 │   ├── foundational_research_charter_v3.md
-│   ├── milestone_4a_independent_review.md
-│   ├── milestone_4a_plan.md
 │   ├── milestone_4b_plan.md
 │   ├── parameter_inventory.md
 │   ├── research_record.md
