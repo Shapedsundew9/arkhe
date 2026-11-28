@@ -110,6 +110,41 @@
           "artifact_name": "m4a_dev20.json"
         }
       }
+    },
+    "m4b": {
+      "subcommand": "verify-m4b",
+      "expected_gates": [
+        "G4B.1",
+        "G4B.2",
+        "G4B.3",
+        "G4B.4a",
+        "G4B.4b"
+      ],
+      "require_overall_passed": true,
+      "tiers": {
+        "standard": {
+          "args": [
+            "--banks",
+            "5",
+            "--seed-offset",
+            "2420",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m4b_dev100.json"
+        },
+        "fast": {
+          "args": [
+            "--banks",
+            "1",
+            "--seed-offset",
+            "0",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m4b_dev20.json"
+        }
+      }
     }
   },
   "requirements": {
@@ -214,6 +249,83 @@
           "sprout_blocked_max_nodes",
           "max_wrongful_excisions",
           "max_port_locks_lost"
+        ]
+      }
+    },
+    "m4b": {
+      "G4B.1": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4b1_max_tick_diff",
+          "g4b1_consolidation_excess_over_max_ab_max",
+          "g4b1_raw_ratio_b_max",
+          "g4b1_raw_ratio_c_max",
+          "g4b1_raw_ratio_c_p95",
+          "g4b1_raw_eval_diff_c_max",
+          "g4b1_raw_overrun_episodes",
+          "g4b1_max_conservation_err",
+          "g4b1_max_reserve_mismatch_floored",
+          "g4b1_max_i2_violations",
+          "g4b1_max_i6_violations",
+          "g4b1_max_i7_violations",
+          "g4b1_p95_facts_forgone_c",
+          "wake_total_node_evals_mean",
+          "arm_c_raw_total_node_evals_mean"
+        ]
+      },
+      "G4B.2": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4b2_max_cert_failures",
+          "g4b2_max_archive_replay_mismatches",
+          "g4b2_max_atomic_mismatches",
+          "g4b2_max_sleep_locks_lost_c",
+          "g4b2_max_duplicated_support_violations",
+          "g4b2_max_state_map_violations",
+          "g4b2_rejected_proof_count",
+          "g4b2_unknown_proof_count"
+        ]
+      },
+      "G4B.3": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4b3_eligible_onset_episodes",
+          "g4b3_proposed_episodes",
+          "g4b3_proved_episodes",
+          "g4b3_installed_episodes",
+          "g4b3_wake_used_episodes",
+          "g4b3_qualifying_h7_pass_episodes",
+          "g4b3_unconditional_h7_pass_rate",
+          "g4b3_peak_egraph_nodes",
+          "g4b3_peak_egraph_classes",
+          "g4b3_p95_proof_work",
+          "g4b3_uncond_net_bits_mean"
+        ]
+      },
+      "G4B.4a": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "min_g4b4_delta_ac",
+          "min_g4b4_delta_bc",
+          "g4b4_delta_bc_p05",
+          "g4b4_delta_bc_mean",
+          "g4b4_regret_ca_max",
+          "g4b4_regret_cb_p95",
+          "g4b4_regret_cb_max"
+        ]
+      },
+      "G4B.4b": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4b4b_already_correct_a_episodes",
+          "min_g4b4_delta_ac",
+          "g4b4_delta_ac_median",
+          "g4b4_delta_ac_mean",
+          "g4b4_regret_ca_p95",
+          "g4b4_regret_ca_max",
+          "g4b4_horizon_128_mean_delta_ac",
+          "g4b4_horizon_256_mean_delta_ac",
+          "g4b4_horizon_512_mean_delta_ac"
         ]
       }
     }

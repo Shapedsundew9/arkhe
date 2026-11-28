@@ -215,7 +215,7 @@ pub enum Commands {
         /// Number of consecutive seed banks to score.
         #[arg(long, default_value_t = 1)]
         banks: usize,
-        /// Pre-registered M4b single-shot holdout bank (`60100..=60199`; requires exact `--seed-offset 60100 --seeds 20 --banks 5` and S3 authorization).
+        /// Reserved holdout override flag; consumed M1–M4b holdout and confirmation banks (`60100..=60199`, `20500..=20599`, etc.) are permanently closed.
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).

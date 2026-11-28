@@ -7,13 +7,11 @@
 //! (`G4B.1`, `G4B.2`, `G4B.3`, `G4B.4a`, `G4B.4b`) via [`crate::stats::evaluate_stratified_from_bank_maps`]
 //! with finite Option D `tail_metrics`, and enforces strict holdout & partial-bank isolation.
 //!
-//! Holdout governance (`DR #53`, Plan §4):
-//! - Consumed `M1`–`M4a` holdout banks (`10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`,
-//!   `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`) remain permanently and unconditionally
-//!   closed (`allow_with_flag: false`), rejected even when `--holdout` is passed.
-//! - M4b single-shot holdout (`60_100..=60_199`) is rejected without `--holdout`, and when `--holdout`
-//!   is passed requires the exact `5 x 20` invocation `--seed-offset 60100 --seeds 20 --banks 5`
-//!   (refusing any partial slice or boundary overlap).
+//! Holdout governance (`DR #53`–`#56`, Phase 5):
+//! - Consumed `M1`–`M4b` holdout and confirmation banks (`10_000..=10_019`, `20_300..=20_599`,
+//!   `30_000..=30_019`, `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`,
+//!   and `60_100..=60_199`) are permanently and unconditionally closed (`allow_with_flag: false`),
+//!   rejected even when `--holdout` is passed.
 
 use std::collections::BTreeMap;
 
@@ -83,16 +81,16 @@ pub const M4B_HOLDOUT_SEEDS_PER_BANK: usize = 20;
 /// Exact single-shot M4b holdout bank count (`5`).
 pub const M4B_HOLDOUT_BANKS_COUNT: usize = 5;
 
-/// Shared holdout isolation table (`M1`–`M4a` closed, `M4b` gated behind `--holdout` + `S3`).
+/// Shared holdout isolation table (`M1`–`M4b` and consumed confirmation banks permanently closed).
 pub const VERIFY_M4B_HOLDOUT_BANKS: &[HoldoutRangeSpec] = crate::stats::HOLDOUT_BANKS;
 
-/// Guards `verify-m4b` runs against closed M1–M4a holdouts and partial/unauthorized M4b holdout slices.
+/// Guards `verify-m4b` runs against closed `M1`–`M4b` holdouts and consumed confirmation banks.
 ///
-/// - Without `allow_holdout`: rejects any overlap with `HOLDOUT_BANKS` (`10_000..=60_099` closed
-///   holdouts and `60_100..=60_199` M4b holdout).
-/// - With `allow_holdout`: unconditionally rejects all closed M1–M4a holdouts (`allow_with_flag: false`)
-///   and requires exact `(seed_offset, seeds, banks) == (60_100, 20, 5)` (`60_100..=60_199`), refusing
-///   partial slices or shifted overlapping windows.
+/// - Without `allow_holdout`: rejects any overlap with `HOLDOUT_BANKS` (`10_000..=10_019`,
+///   `20_300..=20_599`, `30_000..=60_199` closed ranges).
+/// - With `allow_holdout`: unconditionally rejects all closed ranges (`allow_with_flag: false`,
+///   including consumed `60_100..=60_199` and `20_500..=20_599`), and refuses non-exact `--holdout`
+///   calls.
 ///
 /// # Errors
 ///
@@ -1893,7 +1891,7 @@ mod tests {
     #[test]
     fn verify_m4b_holdout_and_partial_range_guards() {
         for closed in [
-            10_000u64, 20_300, 20_400, 30_000, 40_000, 50_000, 50_100, 60_000,
+            10_000u64, 20_300, 20_400, 20_500, 30_000, 40_000, 50_000, 50_100, 60_000, 60_100,
         ] {
             for allow in [false, true] {
                 assert!(check_verify_m4b_seed_range(closed, 20, 1, allow).is_err());
@@ -1901,43 +1899,49 @@ mod tests {
                 assert!(check_verify_m4b_seed_range(closed - 5, 10, 1, allow).is_err());
             }
         }
-        // Without --holdout: any overlap with 60_100..=60_199 is rejected.
+        // Consumed M4b holdout 60_100..=60_199 and confirmation 20_500..=20_599 are unconditionally
+        // rejected even when --holdout is passed (exact or partial overlaps).
         for (offset, seeds, banks) in [
             (60_100, 20, 5),
             (60_100, 5, 1),
             (60_150, 20, 1),
             (60_199, 1, 1),
             (60_095, 10, 1),
+            (60_195, 10, 1),
             (60_020, 20, 5),
             (60_100, 0, 5),
-        ] {
-            assert!(
-                check_verify_m4b_seed_range(offset, seeds, banks, false).is_err(),
-                "without --holdout must reject ({offset}, {seeds}, {banks})"
-            );
-        }
-        // With --holdout: ONLY exact (60_100, 20, 5) is allowed; partial/overlapping/non-holdout rejected.
-        assert!(check_verify_m4b_seed_range(60_100, 20, 5, true).is_ok());
-        for (offset, seeds, banks) in [
-            (60_100, 5, 1),
             (60_100, 20, 1),
             (60_100, 100, 1),
             (60_100, 25, 4),
             (60_100, 20, 6),
-            (60_100, 0, 5),
             (60_090, 20, 1),
             (60_110, 20, 1),
             (60_190, 20, 1),
-            (0, 20, 1),
-            (2_220, 20, 10),
-            (2_420, 20, 10),
             (20_300, 20, 5),
             (20_400, 20, 5),
             (20_500, 20, 5),
+            (20_500, 5, 1),
+            (20_495, 10, 1),
+            (20_595, 10, 1),
+            (20_500, 0, 5),
+        ] {
+            for allow in [false, true] {
+                assert!(
+                    check_verify_m4b_seed_range(offset, seeds, banks, allow).is_err(),
+                    "must unconditionally reject ({offset}, {seeds}, {banks}) with allow_holdout={allow}"
+                );
+            }
+        }
+        // With --holdout: non-holdout ranges are also rejected.
+        for (offset, seeds, banks) in [
+            (0, 20, 1),
+            (2_220, 20, 10),
+            (2_420, 20, 10),
+            (60_200, 20, 1),
         ] {
             assert!(
                 check_verify_m4b_seed_range(offset, seeds, banks, true).is_err(),
-                "with --holdout must reject non-exact ({offset}, {seeds}, {banks})"
+                "with --holdout must reject non-holdout ({offset}, {seeds}, {banks})"
             );
         }
         // Safe non-holdout banks without --holdout.
@@ -1945,7 +1949,7 @@ mod tests {
             (0, 20, 1),
             (2_220, 20, 10),
             (2_420, 20, 10),
-            (20_500, 20, 5),
+            (20_600, 20, 5),
             (60_200, 20, 1),
         ] {
             assert!(check_verify_m4b_seed_range(offset, seeds, banks, false).is_ok());

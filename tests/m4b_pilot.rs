@@ -760,3 +760,24 @@ fn pilot_m4b_single_seed_smoke_sanity_and_invariants() {
         "pilot invariants failed: {report:?}"
     );
 }
+
+#[test]
+fn archived_reusable_axiom_m4b_witness_replays_and_verifies_independently() {
+    let raw = include_str!("../docs/evidence/m4b/reusable_axiom_m4b_witness.json");
+    let archive: arkhe::structural::PromotionArchive =
+        serde_json::from_str(raw).expect("valid archived reusable M4b PromotionArchive");
+    let recheck = recheck_promotion_archive(&archive, ProofBudget::default());
+    assert!(
+        recheck.passed && recheck.errors.is_empty(),
+        "archived reusable M4b witness failed recheck_promotion_archive: {:?}",
+        recheck.errors
+    );
+    assert!(recheck.recomputed_circuit_b_bits > 0.0);
+    assert_eq!(recheck.replay_output_mismatches, 0);
+    assert!(recheck.replay_ticks_checked > 0);
+    assert!(archive.gate3_mdl_ledger.savings_b_bits > 0.0);
+    assert!(archive.gate3_mdl_ledger.data_terms_invariant);
+    assert!(archive.per_call_private_regs.len() >= 2);
+    assert_eq!(archive.derivation.axiom_set_version, "arkhe_level0_v1");
+    assert_ne!(archive.derivation.kind, "OneStepRewrite");
+}

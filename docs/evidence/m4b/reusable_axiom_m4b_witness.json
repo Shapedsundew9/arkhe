@@ -1,0 +1,2942 @@
+{
+  "schema_version": 1,
+  "provenance_label": "tick=768",
+  "promotion_tick": 768,
+  "original_circuit": {
+    "width": 1,
+    "num_inputs": 1,
+    "num_outputs": 1,
+    "wire_delay": "Combinational",
+    "nodes": [
+      "Add",
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      "Split",
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 1
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 1
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      "Split",
+      "Split",
+      "Sub",
+      "Eqz"
+    ],
+    "edges": [
+      {
+        "src": {
+          "NodeOut": {
+            "node": 1,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 0,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 2,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 1,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "BoundaryIn": 0
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 2,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 2,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 3,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 3,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 4,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 4,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 5,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 5,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 0,
+            "port": 1
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 6,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 7,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 7,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 8,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 8,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 9,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 9,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 10,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 10,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 11,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 11,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 12,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 12,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 6,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 13,
+            "port": 0
+          }
+        },
+        "dst": {
+          "BoundaryOut": 0
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 0,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 13,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 13,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 14,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 12,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 14,
+            "port": 1
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 14,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 15,
+            "port": 0
+          }
+        },
+        "hops": 0
+      }
+    ]
+  },
+  "comparator_sites_before": [
+    [
+      14,
+      15,
+      0
+    ]
+  ],
+  "comparator_sites_after": [
+    [
+      5,
+      6,
+      0
+    ]
+  ],
+  "macro_def": {
+    "name": "m4b_f0f7c250777c612d",
+    "input_arity": 1,
+    "output_arity": 2,
+    "wire_delay": "Combinational",
+    "body": {
+      "width": 1,
+      "num_inputs": 1,
+      "num_outputs": 2,
+      "wire_delay": "Combinational",
+      "nodes": [
+        {
+          "Delay": {
+            "init": 0
+          }
+        },
+        {
+          "Delay": {
+            "init": 0
+          }
+        },
+        {
+          "Delay": {
+            "init": 0
+          }
+        },
+        "Split"
+      ],
+      "edges": [
+        {
+          "src": {
+            "NodeOut": {
+              "node": 2,
+              "port": 0
+            }
+          },
+          "dst": {
+            "NodeIn": {
+              "node": 0,
+              "port": 0
+            }
+          },
+          "hops": 0
+        },
+        {
+          "src": {
+            "BoundaryIn": 0
+          },
+          "dst": {
+            "NodeIn": {
+              "node": 1,
+              "port": 0
+            }
+          },
+          "hops": 0
+        },
+        {
+          "src": {
+            "NodeOut": {
+              "node": 1,
+              "port": 0
+            }
+          },
+          "dst": {
+            "NodeIn": {
+              "node": 3,
+              "port": 0
+            }
+          },
+          "hops": 0
+        },
+        {
+          "src": {
+            "NodeOut": {
+              "node": 3,
+              "port": 0
+            }
+          },
+          "dst": {
+            "NodeIn": {
+              "node": 2,
+              "port": 0
+            }
+          },
+          "hops": 0
+        },
+        {
+          "src": {
+            "NodeOut": {
+              "node": 0,
+              "port": 0
+            }
+          },
+          "dst": {
+            "BoundaryOut": 0
+          },
+          "hops": 0
+        },
+        {
+          "src": {
+            "NodeOut": {
+              "node": 3,
+              "port": 1
+            }
+          },
+          "dst": {
+            "BoundaryOut": 1
+          },
+          "hops": 0
+        }
+      ]
+    }
+  },
+  "palette_macro_id": 0,
+  "held_origins": [
+    {
+      "instance_index": 0,
+      "host_nodes": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "input_edges": [
+        [
+          {
+            "BoundaryIn": 0
+          },
+          {
+            "NodeIn": {
+              "node": 2,
+              "port": 0
+            }
+          }
+        ]
+      ],
+      "output_edges": [
+        [
+          {
+            "NodeOut": {
+              "node": 1,
+              "port": 0
+            }
+          },
+          {
+            "NodeIn": {
+              "node": 0,
+              "port": 0
+            }
+          }
+        ],
+        [
+          {
+            "NodeOut": {
+              "node": 5,
+              "port": 0
+            }
+          },
+          {
+            "NodeIn": {
+              "node": 0,
+              "port": 1
+            }
+          }
+        ]
+      ],
+      "port_bijection": {
+        "in_perm_rhs_to_lhs": [
+          0
+        ],
+        "out_perm_rhs_to_lhs": [
+          1,
+          0
+        ]
+      },
+      "orig_body": {
+        "width": 1,
+        "num_inputs": 1,
+        "num_outputs": 2,
+        "wire_delay": "Combinational",
+        "nodes": [
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          "Split",
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "BoundaryIn": 0
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 1
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 4,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 0
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 4,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 1
+            },
+            "hops": 0
+          }
+        ]
+      },
+      "causal_role": "PrimaryOnly"
+    },
+    {
+      "instance_index": 1,
+      "host_nodes": [
+        6,
+        7,
+        11,
+        12
+      ],
+      "input_edges": [
+        [
+          {
+            "NodeOut": {
+              "node": 10,
+              "port": 0
+            }
+          },
+          {
+            "NodeIn": {
+              "node": 11,
+              "port": 0
+            }
+          }
+        ]
+      ],
+      "output_edges": [
+        [
+          {
+            "NodeOut": {
+              "node": 7,
+              "port": 0
+            }
+          },
+          {
+            "NodeIn": {
+              "node": 8,
+              "port": 0
+            }
+          }
+        ],
+        [
+          {
+            "NodeOut": {
+              "node": 12,
+              "port": 1
+            }
+          },
+          {
+            "NodeIn": {
+              "node": 14,
+              "port": 1
+            }
+          }
+        ]
+      ],
+      "port_bijection": {
+        "in_perm_rhs_to_lhs": [
+          0
+        ],
+        "out_perm_rhs_to_lhs": [
+          0,
+          1
+        ]
+      },
+      "orig_body": {
+        "width": 1,
+        "num_inputs": 1,
+        "num_outputs": 2,
+        "wire_delay": "Combinational",
+        "nodes": [
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          "Split"
+        ],
+        "edges": [
+          {
+            "src": {
+              "NodeOut": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "BoundaryIn": 0
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 0
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 1
+              }
+            },
+            "dst": {
+              "BoundaryOut": 1
+            },
+            "hops": 0
+          }
+        ]
+      },
+      "causal_role": {
+        "AltOnly": {
+          "comparator_index": 0
+        }
+      }
+    }
+  ],
+  "derivation": {
+    "kind": "SemanticSignatureJoin",
+    "axiom_set_version": "arkhe_level0_v1",
+    "derivation_trace": [
+      "semantic_join:k1:0:I1O2:v0=DLY[0](DLY[0](SPL(DLY[0](I0))#p0)),v1=DLY[0](I0),v2=DLY[0](SPL(DLY[0](I0))#p0),v3=SPL(DLY[0](I0)),|O0=v0.0@0;O1=v3.1@0;",
+      "held_alt:k1:0:I1O2:v0=DLY[0](DLY[0](DLY[0](SPL(I0)#p0))),v1=DLY[0](DLY[0](SPL(I0)#p0)),v2=DLY[0](SPL(I0)#p0),v3=DLY[0](SPL(I0)#p1),v4=SPL(I0),|O0=v0.0@0;O1=v3.0@0;"
+    ],
+    "canonical_key": "m4b_f0f7c250777c612d"
+  },
+  "promoted_palette_circuit": {
+    "width": 1,
+    "num_inputs": 1,
+    "num_outputs": 1,
+    "wire_delay": "Combinational",
+    "palette": [
+      {
+        "name": "m4b_f0f7c250777c612d",
+        "input_arity": 1,
+        "output_arity": 2,
+        "wire_delay": "Combinational",
+        "body": {
+          "width": 1,
+          "num_inputs": 1,
+          "num_outputs": 2,
+          "wire_delay": "Combinational",
+          "nodes": [
+            {
+              "Delay": {
+                "init": 0
+              }
+            },
+            {
+              "Delay": {
+                "init": 0
+              }
+            },
+            {
+              "Delay": {
+                "init": 0
+              }
+            },
+            "Split"
+          ],
+          "edges": [
+            {
+              "src": {
+                "NodeOut": {
+                  "node": 2,
+                  "port": 0
+                }
+              },
+              "dst": {
+                "NodeIn": {
+                  "node": 0,
+                  "port": 0
+                }
+              },
+              "hops": 0
+            },
+            {
+              "src": {
+                "BoundaryIn": 0
+              },
+              "dst": {
+                "NodeIn": {
+                  "node": 1,
+                  "port": 0
+                }
+              },
+              "hops": 0
+            },
+            {
+              "src": {
+                "NodeOut": {
+                  "node": 1,
+                  "port": 0
+                }
+              },
+              "dst": {
+                "NodeIn": {
+                  "node": 3,
+                  "port": 0
+                }
+              },
+              "hops": 0
+            },
+            {
+              "src": {
+                "NodeOut": {
+                  "node": 3,
+                  "port": 0
+                }
+              },
+              "dst": {
+                "NodeIn": {
+                  "node": 2,
+                  "port": 0
+                }
+              },
+              "hops": 0
+            },
+            {
+              "src": {
+                "NodeOut": {
+                  "node": 0,
+                  "port": 0
+                }
+              },
+              "dst": {
+                "BoundaryOut": 0
+              },
+              "hops": 0
+            },
+            {
+              "src": {
+                "NodeOut": {
+                  "node": 3,
+                  "port": 1
+                }
+              },
+              "dst": {
+                "BoundaryOut": 1
+              },
+              "hops": 0
+            }
+          ]
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "Primitive": "Add"
+      },
+      {
+        "Primitive": {
+          "Delay": {
+            "init": 1
+          }
+        }
+      },
+      {
+        "Primitive": {
+          "Delay": {
+            "init": 0
+          }
+        }
+      },
+      {
+        "Primitive": {
+          "Delay": {
+            "init": 1
+          }
+        }
+      },
+      {
+        "Primitive": "Split"
+      },
+      {
+        "Primitive": "Sub"
+      },
+      {
+        "Primitive": "Eqz"
+      },
+      {
+        "Call": {
+          "macro_id": 0
+        }
+      },
+      {
+        "Call": {
+          "macro_id": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "src": {
+          "NodeOut": {
+            "node": 7,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 0,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "BoundaryIn": 0
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 7,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 7,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 0,
+            "port": 1
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 8,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 1,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 1,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 2,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 2,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 3,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 3,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 8,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 4,
+            "port": 0
+          }
+        },
+        "dst": {
+          "BoundaryOut": 0
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 0,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 4,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 4,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 5,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 8,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 5,
+            "port": 1
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 5,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 6,
+            "port": 0
+          }
+        },
+        "hops": 0
+      }
+    ]
+  },
+  "expanded_after_circuit": {
+    "width": 1,
+    "num_inputs": 1,
+    "num_outputs": 1,
+    "wire_delay": "Combinational",
+    "nodes": [
+      "Add",
+      {
+        "Delay": {
+          "init": 1
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 1
+        }
+      },
+      "Split",
+      "Sub",
+      "Eqz",
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      "Split",
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      {
+        "Delay": {
+          "init": 0
+        }
+      },
+      "Split"
+    ],
+    "edges": [
+      {
+        "src": {
+          "NodeOut": {
+            "node": 9,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 7,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 8,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 10,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 10,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 9,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 13,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 11,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 12,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 14,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 14,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 13,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 10,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 0,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "BoundaryIn": 0
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 8,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 7,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 0,
+            "port": 1
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 11,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 1,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 1,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 2,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 2,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 3,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 3,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 12,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 4,
+            "port": 0
+          }
+        },
+        "dst": {
+          "BoundaryOut": 0
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 0,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 4,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 4,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 5,
+            "port": 0
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 14,
+            "port": 1
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 5,
+            "port": 1
+          }
+        },
+        "hops": 0
+      },
+      {
+        "src": {
+          "NodeOut": {
+            "node": 5,
+            "port": 0
+          }
+        },
+        "dst": {
+          "NodeIn": {
+            "node": 6,
+            "port": 0
+          }
+        },
+        "hops": 0
+      }
+    ]
+  },
+  "certificates": [
+    {
+      "width": 1,
+      "wire_delay": "Combinational",
+      "lhs_body": {
+        "width": 1,
+        "num_inputs": 1,
+        "num_outputs": 2,
+        "wire_delay": "Combinational",
+        "nodes": [
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          "Split"
+        ],
+        "edges": [
+          {
+            "src": {
+              "NodeOut": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "BoundaryIn": 0
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 0
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 1
+              }
+            },
+            "dst": {
+              "BoundaryOut": 1
+            },
+            "hops": 0
+          }
+        ]
+      },
+      "rhs_body": {
+        "width": 1,
+        "num_inputs": 1,
+        "num_outputs": 2,
+        "wire_delay": "Combinational",
+        "nodes": [
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          "Split",
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "BoundaryIn": 0
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 1
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 4,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 0
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 4,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 1
+            },
+            "hops": 0
+          }
+        ]
+      },
+      "interface": {
+        "in_perm_rhs_to_lhs": [
+          0
+        ],
+        "out_perm_rhs_to_lhs": [
+          1,
+          0
+        ]
+      },
+      "latency": {
+        "lhs_register_count": 3,
+        "rhs_register_count": 4,
+        "lhs_min_register_latency": 1,
+        "lhs_max_register_latency": 3,
+        "rhs_min_register_latency": 1,
+        "rhs_max_register_latency": 3
+      },
+      "state_relation": {
+        "lhs_reset_regs": [
+          0,
+          0,
+          0
+        ],
+        "rhs_reset_regs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "live_pairs": [
+          {
+            "instance_index": 0,
+            "lhs_live_regs": [
+              0,
+              0,
+              1
+            ],
+            "rhs_live_regs": [
+              0,
+              0,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      "outcome": {
+        "ProvenSequential": {
+          "reset_states_visited": 8,
+          "live_states_visited": [
+            8
+          ],
+          "total_transitions": 32
+        }
+      },
+      "checker_steps": 32,
+      "product_states_visited": 16,
+      "combinational_valuations_checked": 0
+    },
+    {
+      "width": 1,
+      "wire_delay": "Combinational",
+      "lhs_body": {
+        "width": 1,
+        "num_inputs": 1,
+        "num_outputs": 2,
+        "wire_delay": "Combinational",
+        "nodes": [
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          "Split"
+        ],
+        "edges": [
+          {
+            "src": {
+              "NodeOut": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "BoundaryIn": 0
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 0
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 1
+              }
+            },
+            "dst": {
+              "BoundaryOut": 1
+            },
+            "hops": 0
+          }
+        ]
+      },
+      "rhs_body": {
+        "width": 1,
+        "num_inputs": 1,
+        "num_outputs": 2,
+        "wire_delay": "Combinational",
+        "nodes": [
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          {
+            "Delay": {
+              "init": 0
+            }
+          },
+          "Split"
+        ],
+        "edges": [
+          {
+            "src": {
+              "NodeOut": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "BoundaryIn": 0
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 2,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 0
+              }
+            },
+            "dst": {
+              "NodeIn": {
+                "node": 0,
+                "port": 0
+              }
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 1,
+                "port": 0
+              }
+            },
+            "dst": {
+              "BoundaryOut": 0
+            },
+            "hops": 0
+          },
+          {
+            "src": {
+              "NodeOut": {
+                "node": 3,
+                "port": 1
+              }
+            },
+            "dst": {
+              "BoundaryOut": 1
+            },
+            "hops": 0
+          }
+        ]
+      },
+      "interface": {
+        "in_perm_rhs_to_lhs": [
+          0
+        ],
+        "out_perm_rhs_to_lhs": [
+          0,
+          1
+        ]
+      },
+      "latency": {
+        "lhs_register_count": 3,
+        "rhs_register_count": 3,
+        "lhs_min_register_latency": 1,
+        "lhs_max_register_latency": 3,
+        "rhs_min_register_latency": 1,
+        "rhs_max_register_latency": 3
+      },
+      "state_relation": {
+        "lhs_reset_regs": [
+          0,
+          0,
+          0
+        ],
+        "rhs_reset_regs": [
+          0,
+          0,
+          0
+        ],
+        "live_pairs": [
+          {
+            "instance_index": 1,
+            "lhs_live_regs": [
+              0,
+              0,
+              0
+            ],
+            "rhs_live_regs": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "outcome": {
+        "ProvenSequential": {
+          "reset_states_visited": 8,
+          "live_states_visited": [
+            8
+          ],
+          "total_transitions": 32
+        }
+      },
+      "checker_steps": 32,
+      "product_states_visited": 16,
+      "combinational_valuations_checked": 0
+    }
+  ],
+  "host_pre_promotion_regs": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0
+  ],
+  "host_post_promotion_regs": [
+    1,
+    0,
+    1,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0
+  ],
+  "per_call_private_regs": [
+    [
+      7,
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    [
+      8,
+      [
+        0,
+        0,
+        0
+      ]
+    ]
+  ],
+  "gate1_loopback": {
+    "segment_loopback_disagreements": 0,
+    "active_agreeing_comparators": 1,
+    "suspended_comparators_on_routes": 0,
+    "loopback_eval_ticks": 256
+  },
+  "gate2_fact_stats": {
+    "wake_buffer_frames": 128,
+    "wake_buffer_fact_means": [
+      0.328125
+    ],
+    "sleep_loopback_frames": 256,
+    "sleep_loopback_fact_means": [
+      0.3359375
+    ],
+    "sb_kt_match_required": false,
+    "sb_kt_match_passed": null
+  },
+  "gate3_mdl_ledger": {
+    "split_code_tax": true,
+    "l_palette_before_bits": 0.0,
+    "l_circuit_given_palette_before_bits": 234.18665656982654,
+    "l_facts_given_circuit_before_bits": 0.3616304805278796,
+    "l_corroboration_given_circuit_before_bits": 225.9688493694494,
+    "l_total_before_bits": 460.5171364198038,
+    "l_palette_after_bits": 64.3594000115385,
+    "l_circuit_given_palette_after_bits": 131.6910209248654,
+    "l_facts_given_circuit_after_bits": 0.3616304805278796,
+    "l_corroboration_given_circuit_after_bits": 225.9688493694494,
+    "l_total_after_bits": 422.3809007863812,
+    "savings_b_bits": 38.13623563342264,
+    "data_terms_invariant": true
+  },
+  "replay_inputs_and_facts": [
+    [
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ]
+    ],
+    [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ]
+    ]
+  ]
+}

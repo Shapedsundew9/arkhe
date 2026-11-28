@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mechanical gate for Arkhe retained baselines (golden_traces, verify-m2a, verify-m2b, verify-m4a)."""
+"""Mechanical gate for Arkhe retained baselines (golden_traces, verify-m2a, verify-m2b, verify-m4a, verify-m4b)."""
 
 from __future__ import annotations
 
@@ -1057,7 +1057,7 @@ def validate_suite_report(
     require_overall_passed: bool = False,
     require_h6_decision: bool = False,
 ) -> dict[str, Any]:
-    """Validate a verify-m2a, verify-m2b, or verify-m4a JSON report against strict gate invariants."""
+    """Validate a verify-m2a, verify-m2b, verify-m4a, or verify-m4b JSON report against strict gate invariants."""
     reqs: dict[str, Any] = {
         "require_all_passed": True,
         "max_excluded_cases": 0,
@@ -1298,7 +1298,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--suite",
-        choices=("all", "m2a", "m2b", "m4a"),
+        choices=("all", "m2a", "m2b", "m4a", "m4b"),
         default="all",
         help="Suite(s) to run and validate (default: all)",
     )
@@ -1839,11 +1839,199 @@ def _make_valid_m4a_report(
     }
 
 
+def _make_valid_m4b_report(git_dirty: bool = False) -> dict[str, Any]:
+    g1_tails = {
+        "sprout_blocked_max_nodes": 0.0,
+        "g4b1_max_tick_diff": 0.0,
+        "g4b1_consolidation_excess_over_max_ab_max": 0.0,
+        "g4b1_raw_ratio_b_max": 1.0,
+        "g4b1_raw_ratio_c_max": 1.0,
+        "g4b1_raw_ratio_c_p95": 1.0,
+        "g4b1_raw_eval_diff_c_max": 0.0,
+        "g4b1_raw_overrun_episodes": 0.0,
+        "g4b1_max_conservation_err": 1.31e-13,
+        "g4b1_max_reserve_mismatch_floored": 0.0,
+        "g4b1_max_i2_violations": 0.0,
+        "g4b1_max_i6_violations": 0.0,
+        "g4b1_max_i7_violations": 0.0,
+        "g4b1_p95_facts_forgone_c": 3584.0,
+        "wake_total_node_evals_mean": 1000000.0,
+        "arm_c_raw_total_node_evals_mean": 900000.0,
+    }
+    g2_tails = {
+        "sprout_blocked_max_nodes": 0.0,
+        "g4b2_max_cert_failures": 0.0,
+        "g4b2_max_archive_replay_mismatches": 0.0,
+        "g4b2_max_atomic_mismatches": 0.0,
+        "g4b2_max_sleep_locks_lost_c": 0.0,
+        "g4b2_max_duplicated_support_violations": 0.0,
+        "g4b2_max_state_map_violations": 0.0,
+        "g4b2_rejected_proof_count": 0.0,
+        "g4b2_unknown_proof_count": 0.0,
+    }
+    g3_tails = {
+        "sprout_blocked_max_nodes": 0.0,
+        "g4b3_eligible_onset_episodes": 100.0,
+        "g4b3_proposed_episodes": 15.0,
+        "g4b3_proved_episodes": 15.0,
+        "g4b3_installed_episodes": 12.0,
+        "g4b3_wake_used_episodes": 12.0,
+        "g4b3_qualifying_h7_pass_episodes": 12.0,
+        "g4b3_unconditional_h7_pass_rate": 0.12,
+        "g4b3_peak_egraph_nodes": 149.0,
+        "g4b3_peak_egraph_classes": 128.0,
+        "g4b3_p95_proof_work": 2605.0,
+        "g4b3_uncond_net_bits_mean": 20.0,
+    }
+    g4a_tails = {
+        "sprout_blocked_max_nodes": 0.0,
+        "min_g4b4_delta_ac": 0.0,
+        "min_g4b4_delta_bc": 0.0,
+        "g4b4_delta_bc_p05": 0.0,
+        "g4b4_delta_bc_mean": 10.0,
+        "g4b4_regret_ca_max": 0.0,
+        "g4b4_regret_cb_p95": 0.0,
+        "g4b4_regret_cb_max": 0.0,
+    }
+    g4b_tails = {
+        "sprout_blocked_max_nodes": 0.0,
+        "g4b4b_already_correct_a_episodes": 100.0,
+        "min_g4b4_delta_ac": 38.14,
+        "g4b4_delta_ac_median": 38.14,
+        "g4b4_delta_ac_mean": 38.14,
+        "g4b4_regret_ca_p95": 0.0,
+        "g4b4_regret_ca_max": 0.0,
+        "g4b4_horizon_128_mean_delta_ac": 38.14,
+        "g4b4_horizon_256_mean_delta_ac": 38.14,
+        "g4b4_horizon_512_mean_delta_ac": 38.14,
+    }
+
+    gates = []
+    # G4B.1: Clean 1.0, Noisy 0.98 (8 tasks x 100 trials = 800/800 -> CP99 = 0.9943 >= 0.98)
+    gates.append({
+        "gate": "G4B.1",
+        "passed": True,
+        "excluded_cases": 0,
+        "stratified": {
+            "passed": True,
+            "clean": _make_stratum(
+                [_make_task(f"SP:Task{i}:k1:clean", regime="clean", successes=100, trials=100, target_rate=1.0, task_count=8, tail_metrics=dict(g1_tails)) for i in range(8)],
+                regime="clean",
+                passed=True,
+                target_rate=1.0,
+            ),
+            "noisy": _make_stratum(
+                [_make_task(f"SP:Task{i}:k1:noisy", regime="noisy", successes=100, trials=100, target_rate=0.98, task_count=8, tail_metrics=dict(g1_tails)) for i in range(8)],
+                regime="noisy",
+                passed=True,
+                target_rate=0.98,
+            ),
+        },
+    })
+    # G4B.2: Clean 1.0, Noisy 1.0
+    gates.append({
+        "gate": "G4B.2",
+        "passed": True,
+        "excluded_cases": 0,
+        "stratified": {
+            "passed": True,
+            "clean": _make_stratum(
+                [_make_task("SP:Period6_LagRedundancy:k1:clean", regime="clean", successes=100, trials=100, target_rate=1.0, task_count=1, tail_metrics=dict(g2_tails))],
+                regime="clean",
+                passed=True,
+                target_rate=1.0,
+            ),
+            "noisy": _make_stratum(
+                [_make_task("SP:MV_Periodic:k2:noisy", regime="noisy", successes=100, trials=100, target_rate=1.0, task_count=1, tail_metrics=dict(g2_tails))],
+                regime="noisy",
+                passed=True,
+                target_rate=1.0,
+            ),
+        },
+    })
+    # G4B.3: Clean 0.90, Noisy 0.010
+    g3_clean_tails = dict(g3_tails, g4b3_installed_episodes=100.0, g4b3_wake_used_episodes=100.0, g4b3_qualifying_h7_pass_episodes=100.0, g4b3_unconditional_h7_pass_rate=1.0)
+    gates.append({
+        "gate": "G4B.3",
+        "passed": True,
+        "excluded_cases": 0,
+        "stratified": {
+            "passed": True,
+            "clean": _make_stratum(
+                [_make_task("SP:Period6_LagRedundancy:k1:clean", regime="clean", successes=100, trials=100, target_rate=0.90, task_count=1, tail_metrics=g3_clean_tails)],
+                regime="clean",
+                passed=True,
+                target_rate=0.90,
+            ),
+            "noisy": _make_stratum(
+                [_make_task("SP:MV_Periodic:k2:noisy", regime="noisy", successes=12, trials=100, target_rate=0.010, task_count=1, tail_metrics=dict(g3_tails))],
+                regime="noisy",
+                passed=True,
+                target_rate=0.010,
+            ),
+        },
+    })
+    # G4B.4a: Clean 1.0, Noisy 0.90
+    gates.append({
+        "gate": "G4B.4a",
+        "passed": True,
+        "excluded_cases": 0,
+        "stratified": {
+            "passed": True,
+            "clean": _make_stratum(
+                [_make_task("SP:Period6_LagRedundancy:k1:clean", regime="clean", successes=100, trials=100, target_rate=1.0, task_count=1, tail_metrics=dict(g4a_tails))],
+                regime="clean",
+                passed=True,
+                target_rate=1.0,
+            ),
+            "noisy": _make_stratum(
+                [_make_task("SP:MV_Periodic:k2:noisy", regime="noisy", successes=99, trials=100, target_rate=0.90, task_count=1, tail_metrics=dict(g4a_tails))],
+                regime="noisy",
+                passed=True,
+                target_rate=0.90,
+            ),
+        },
+    })
+    # G4B.4b: Clean 0.90
+    gates.append({
+        "gate": "G4B.4b",
+        "passed": True,
+        "excluded_cases": 0,
+        "stratified": {
+            "passed": True,
+            "clean": _make_stratum(
+                [_make_task("SP:Period6_LagRedundancy:k1:clean", regime="clean", successes=100, trials=100, target_rate=0.90, task_count=1, tail_metrics=dict(g4b_tails))],
+                regime="clean",
+                passed=True,
+                target_rate=0.90,
+            ),
+        },
+    })
+
+    return {
+        "provenance": {
+            "git_commit_sha": _SELF_TEST_PROV_A["git_commit_sha"],
+            "git_dirty": git_dirty,
+            "source_tree_fnv1a128": _SELF_TEST_PROV_A["source_tree_fnv1a128"],
+            "cargo_lock_fnv1a128": _SELF_TEST_PROV_A["cargo_lock_fnv1a128"],
+            "package_version": "0.1.0",
+            "rustc_version": "rustc 1.99.1",
+            "target_triple": "x86_64-unknown-linux-gnu",
+        },
+        "all_passed": True,
+        "overall_passed": True,
+        "excluded_cases": 0,
+        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        "gates": gates,
+    }
+
+
 def run_self_test() -> int:
     """Execute built-in adversarial validation and CLI guard tests."""
     m2a_gates = ["G2A.1", "G2A.2", "G2A.3", "G2A.4", "G2A.5"]
     m2b_gates = ["G2B.1", "G2B.2", "G2B.3", "G2B.4", "G2B.5"]
     m4a_gates = ["G4A.1", "G4A.2", "G4A.3", "G4A.4", "G4A.5", "G4A.6"]
+    m4b_gates = ["G4B.1", "G4B.2", "G4B.3", "G4B.4a", "G4B.4b"]
     checks: list[tuple[str, bool, str]] = []
 
     manifest_req_tails = (
@@ -2439,6 +2627,91 @@ def run_self_test() -> int:
                 required_tail_metrics=manifest_req_tails,
                 require_overall_passed=True,
                 require_h6_decision=True,
+            ),
+        )
+
+    # 11. M4b schema, overall_passed, G4B.1-G4B.4b stratified FWER, and tail checks
+    expect_pass(
+        "11a. valid m4b (require_clean=True, matching expected_provenance)",
+        lambda: validate_suite_report(
+            "m4b",
+            _make_valid_m4b_report(git_dirty=False),
+            m4b_gates,
+            True,
+            expected_provenance=_SELF_TEST_PROV_A,
+            required_tail_metrics=manifest_req_tails,
+            require_overall_passed=True,
+        ),
+    )
+
+    def m4b_overall_false() -> dict[str, Any]:
+        rep = _make_valid_m4b_report()
+        rep["overall_passed"] = False
+        return rep
+
+    def m4b_missing_g4b1_tail() -> dict[str, Any]:
+        rep = _make_valid_m4b_report()
+        del rep["gates"][0]["stratified"]["clean"]["tasks"][0]["tail_metrics"][
+            "g4b1_consolidation_excess_over_max_ab_max"
+        ]
+        return rep
+
+    def m4b_forged_g4b3_zero_noisy() -> dict[str, Any]:
+        rep = _make_valid_m4b_report()
+        stratum = rep["gates"][2]["stratified"]["noisy"]
+        task = stratum["tasks"][0]
+        task["total_successes"] = 0
+        task["empirical_rate"] = 0.0
+        task["lower_bound_99"] = 0.0
+        task["binomial_lower_tail_p"] = binomial_lower_tail_p_value(0, 100, 0.010)
+        task["passed"] = True
+        task["passes_fwer_binomial"] = True
+        stratum["worst_task_rate"] = 0.0
+        stratum["pooled_multi_bank"]["pooled"]["total_successes"] = 0
+        stratum["pooled_multi_bank"]["pooled"]["pooled_rate"] = 0.0
+        stratum["pooled_multi_bank"]["pooled"]["lower_bound_99"] = 0.0
+        return rep
+
+    def m4b_missing_g4b4b_tail() -> dict[str, Any]:
+        rep = _make_valid_m4b_report()
+        del rep["gates"][4]["stratified"]["clean"]["tasks"][0]["tail_metrics"][
+            "g4b4_horizon_256_mean_delta_ac"
+        ]
+        return rep
+
+    expect_reject(
+        "11b. m4b overall_passed=False rejected",
+        lambda: validate_suite_report(
+            "m4b", m4b_overall_false(), m4b_gates, False, require_overall_passed=True
+        ),
+    )
+    expect_reject(
+        "11c. m4b G4B.3 forged 0/100 noisy pass rejected",
+        lambda: validate_suite_report(
+            "m4b", m4b_forged_g4b3_zero_noisy(), m4b_gates, False, require_overall_passed=True
+        ),
+    )
+    if manifest_req_tails is not None:
+        expect_reject(
+            "11d. m4b missing G4B.1 required tail metric rejected",
+            lambda: validate_suite_report(
+                "m4b",
+                m4b_missing_g4b1_tail(),
+                m4b_gates,
+                False,
+                required_tail_metrics=manifest_req_tails,
+                require_overall_passed=True,
+            ),
+        )
+        expect_reject(
+            "11e. m4b missing G4B.4b required tail metric rejected",
+            lambda: validate_suite_report(
+                "m4b",
+                m4b_missing_g4b4b_tail(),
+                m4b_gates,
+                False,
+                required_tail_metrics=manifest_req_tails,
+                require_overall_passed=True,
             ),
         )
 

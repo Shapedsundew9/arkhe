@@ -792,11 +792,18 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         status_note: "consumed at 5103353 (DR #56) and permanently closed",
     },
     HoldoutRangeSpec {
+        label: "M4b_Conf_v3",
+        start: 20_500,
+        end_inclusive: 20_599,
+        allow_with_flag: false,
+        status_note: "consumed at d80ff19 (DR #56) and permanently closed",
+    },
+    HoldoutRangeSpec {
         label: "M4b",
         start: 60_100,
         end_inclusive: 60_199,
-        allow_with_flag: true,
-        status_note: "locked M4b single-shot holdout bank (DR #53; gated on S3 authorisation)",
+        allow_with_flag: false,
+        status_note: "consumed once at 65a6a2b under S3 #53 and permanently closed",
     },
 ];
 
@@ -836,14 +843,14 @@ pub const M4B_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
         start: 20_500,
         end_inclusive: 20_599,
         allow_with_flag: false,
-        status_note: "reserved post-DR #56 M4b fresh confirmation bank; unconditionally blocked in exploratory/census commands",
+        status_note: "consumed at d80ff19 (DR #56); permanently closed",
     },
     HoldoutRangeSpec {
         label: "M4b_ProposedHoldout",
         start: 60_100,
         end_inclusive: 60_199,
         allow_with_flag: false,
-        status_note: "proposed M4b single-shot holdout bank; unconditionally blocked in exploratory/census commands",
+        status_note: "consumed once at 65a6a2b under S3 #53; permanently closed",
     },
 ];
 
@@ -1453,15 +1460,16 @@ mod tests {
                 "expected safe exploratory range {start}..+{len}"
             );
         }
-        // DR #53 / DR #54 / DR #56: M4b holdout 60100..=60199 is registered in HOLDOUT_BANKS with allow_with_flag: true
-        // while 20300..=20399 and 20400..=20499 are permanently closed (`allow_with_flag: false`) and
-        // 2420..=2619 + 20500..=20599 are blocked in exploratory commands.
+        // DR #53 / DR #54 / DR #56 / Phase 5: M4b holdout 60100..=60199 and consumed confirmation
+        // 20300..=20599 are permanently unconditionally closed (`allow_with_flag: false`), and
+        // 2420..=2619 remains blocked in exploratory commands.
         assert!(
             check_seed_range_holdouts("verify-m4b", 60_100, 100, false, HOLDOUT_BANKS).is_err()
         );
-        assert!(check_seed_range_holdouts("verify-m4b", 60_100, 100, true, HOLDOUT_BANKS).is_ok());
+        assert!(check_seed_range_holdouts("verify-m4b", 60_100, 100, true, HOLDOUT_BANKS).is_err());
         assert!(check_seed_range_holdouts("verify-m4b", 60_000, 100, true, HOLDOUT_BANKS).is_err());
         assert!(check_seed_range_holdouts("verify-m4b", 20_300, 100, true, HOLDOUT_BANKS).is_err());
         assert!(check_seed_range_holdouts("verify-m4b", 20_400, 100, true, HOLDOUT_BANKS).is_err());
+        assert!(check_seed_range_holdouts("verify-m4b", 20_500, 100, true, HOLDOUT_BANKS).is_err());
     }
 }
