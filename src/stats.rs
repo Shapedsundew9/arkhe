@@ -785,6 +785,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         status_note: "consumed at d921621 (DR #54) and permanently closed",
     },
     HoldoutRangeSpec {
+        label: "M4b_Conf_v2",
+        start: 20_400,
+        end_inclusive: 20_499,
+        allow_with_flag: false,
+        status_note: "consumed at 5103353 (DR #56) and permanently closed",
+    },
+    HoldoutRangeSpec {
         label: "M4b",
         start: 60_100,
         end_inclusive: 60_199,
@@ -818,11 +825,18 @@ pub const M4B_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
         status_note: "consumed at d921621 (DR #54); unconditionally blocked",
     },
     HoldoutRangeSpec {
-        label: "M4b_Confirmation",
+        label: "M4b_Confirmation_v2",
         start: 20_400,
         end_inclusive: 20_499,
         allow_with_flag: false,
-        status_note: "reserved post-DR #54 M4b fresh confirmation bank; unconditionally blocked in exploratory/census commands",
+        status_note: "consumed at 5103353 (DR #56); unconditionally blocked",
+    },
+    HoldoutRangeSpec {
+        label: "M4b_Confirmation",
+        start: 20_500,
+        end_inclusive: 20_599,
+        allow_with_flag: false,
+        status_note: "reserved post-DR #56 M4b fresh confirmation bank; unconditionally blocked in exploratory/census commands",
     },
     HoldoutRangeSpec {
         label: "M4b_ProposedHoldout",
@@ -1401,7 +1415,8 @@ mod tests {
     fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
         for blocked in [
             10_000u64, 2_220, 2_300, 2_419, 2_420, 2_500, 2_619, 20_300, 20_350, 20_399, 20_400,
-            20_450, 20_499, 30_000, 40_000, 50_000, 50_100, 60_000, 60_100, 60_150, 60_199,
+            20_450, 20_499, 20_500, 20_550, 20_599, 30_000, 40_000, 50_000, 50_100, 60_000, 60_100,
+            60_150, 60_199,
         ] {
             assert!(
                 check_m4b_exploratory_seed_range("census-m4b", blocked, 1).is_err(),
@@ -1418,6 +1433,7 @@ mod tests {
             (2_415, 10),
             (20_295, 10),
             (20_395, 10),
+            (20_495, 10),
             (60_095, 10),
         ] {
             assert!(check_m4b_exploratory_seed_range("census-m4b", start, len).is_err());
@@ -1429,7 +1445,7 @@ mod tests {
             (2_200, 20),
             (2_620, 20),
             (20_280, 20),
-            (20_500, 20),
+            (20_600, 20),
             (60_200, 20),
         ] {
             assert!(
@@ -1437,14 +1453,15 @@ mod tests {
                 "expected safe exploratory range {start}..+{len}"
             );
         }
-        // DR #53 / DR #54: M4b holdout 60100..=60199 is registered in HOLDOUT_BANKS with allow_with_flag: true
-        // while 20300..=20399 is permanently closed (`allow_with_flag: false`) and 2420..=2619 + 20400..=20499
-        // are blocked in exploratory commands.
+        // DR #53 / DR #54 / DR #56: M4b holdout 60100..=60199 is registered in HOLDOUT_BANKS with allow_with_flag: true
+        // while 20300..=20399 and 20400..=20499 are permanently closed (`allow_with_flag: false`) and
+        // 2420..=2619 + 20500..=20599 are blocked in exploratory commands.
         assert!(
             check_seed_range_holdouts("verify-m4b", 60_100, 100, false, HOLDOUT_BANKS).is_err()
         );
         assert!(check_seed_range_holdouts("verify-m4b", 60_100, 100, true, HOLDOUT_BANKS).is_ok());
         assert!(check_seed_range_holdouts("verify-m4b", 60_000, 100, true, HOLDOUT_BANKS).is_err());
         assert!(check_seed_range_holdouts("verify-m4b", 20_300, 100, true, HOLDOUT_BANKS).is_err());
+        assert!(check_seed_range_holdouts("verify-m4b", 20_400, 100, true, HOLDOUT_BANKS).is_err());
     }
 }

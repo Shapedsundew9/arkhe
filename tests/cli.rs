@@ -32,7 +32,7 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     ];
     for (start, end) in [
         (10_000, 10_019),
-        (20_300, 20_399),
+        (20_300, 20_499),
         (30_000, 30_019),
         (40_000, 40_019),
         (50_000, 50_019),
@@ -69,6 +69,8 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(start.into(), 1).is_err());
         assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(end.into(), 1).is_err());
     }
+    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_399, 1).is_err());
+    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_400, 1).is_err());
     assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_200, 1).is_err());
     assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_299, 1).is_err());
 
@@ -79,6 +81,8 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         assert!(error.contains("consumed once at 0f62e2f under S3 #65 and permanently closed"));
         let error = check(20_300, 1, true).unwrap_err();
         assert!(error.contains("consumed at d921621 (DR #54) and permanently closed"));
+        let error = check(20_400, 1, true).unwrap_err();
+        assert!(error.contains("consumed at 5103353 (DR #56) and permanently closed"));
     }
     let m4a_err_m3 = arkhe::verify_m4a::check_m4a_seed_range_holdout(50_100, 1, true).unwrap_err();
     assert!(m4a_err_m3.contains("consumed at 2b62140; permanently closed"));
@@ -87,6 +91,9 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     let m4a_err_conf =
         arkhe::verify_m4a::check_m4a_seed_range_holdout(20_300, 1, true).unwrap_err();
     assert!(m4a_err_conf.contains("consumed at d921621 (DR #54) and permanently closed"));
+    let m4a_err_conf_v2 =
+        arkhe::verify_m4a::check_m4a_seed_range_holdout(20_400, 1, true).unwrap_err();
+    assert!(m4a_err_conf_v2.contains("consumed at 5103353 (DR #56) and permanently closed"));
 
     let m4b_spec = arkhe::stats::HOLDOUT_BANKS
         .iter()
@@ -121,9 +128,11 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_000, 20, 1, true).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(20_300, 20, 5, false).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(20_300, 20, 5, true).is_err());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(20_400, 20, 5, false).is_err());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(20_400, 20, 5, true).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(2_220, 20, 10, false).is_ok());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(2_420, 20, 10, false).is_ok());
-    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(20_400, 20, 5, false).is_ok());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(20_500, 20, 5, false).is_ok());
 }
 
 #[test]
@@ -565,8 +574,8 @@ fn assert_m4b_exploratory_subcommand_refuses_blocked_banks(subcmd: &str) {
     let expected_err = format!("unconditionally forbidden under {subcmd}");
     for seed_offset in [
         "10000", "2220", "2350", "2419", "2420", "2500", "2619", "20300", "20350", "20399",
-        "20400", "20450", "20499", "30000", "40000", "50000", "50100", "60000", "60099", "60100",
-        "60150", "60199",
+        "20400", "20450", "20499", "20500", "20550", "20599", "30000", "40000", "50000", "50100",
+        "60000", "60099", "60100", "60150", "60199",
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
             .args([subcmd, "--seed-offset", seed_offset, "--seeds", "20"])
@@ -596,10 +605,12 @@ fn assert_m4b_exploratory_subcommand_refuses_blocked_banks(subcmd: &str) {
         ],
         vec![subcmd, "--seed-offset", "20295", "--seeds", "10"],
         vec![subcmd, "--seed-offset", "20395", "--seeds", "10"],
+        vec![subcmd, "--seed-offset", "20495", "--seeds", "10"],
         vec![subcmd, "--seed-offset", "60095", "--seeds", "10"],
         vec![subcmd, "--seed-offset", "2220", "--seeds", "0"],
         vec![subcmd, "--seed-offset", "2420", "--seeds", "0"],
         vec![subcmd, "--seed-offset", "20400", "--seeds", "0"],
+        vec![subcmd, "--seed-offset", "20500", "--seeds", "0"],
         vec![subcmd, "--seed-offset", "60100", "--seeds", "0"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
@@ -648,10 +659,10 @@ fn cli_explore_m4b_refuses_closed_holdouts_and_reserved_m4b_banks() {
 
 #[test]
 fn cli_verify_m4b_refuses_holdout_and_partial_ranges() {
-    // 1. Without --holdout: refuse all 7 closed M1-M4a/M4b_Conf_v1 holdouts AND M4b 60100..=60199.
+    // 1. Without --holdout: refuse all 8 closed M1-M4a/M4b_Conf_v1..v2 holdouts AND M4b 60100..=60199.
     for seed_offset in [
-        "10000", "20300", "20350", "20399", "30000", "40000", "50000", "50100", "50150", "60000",
-        "60050", "60099", "60100", "60150", "60199",
+        "10000", "20300", "20350", "20399", "20400", "20450", "20499", "30000", "40000", "50000",
+        "50100", "50150", "60000", "60050", "60099", "60100", "60150", "60199",
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
             .args(["verify-m4b", "--seed-offset", seed_offset, "--seeds", "20"])
@@ -668,9 +679,10 @@ fn cli_verify_m4b_refuses_holdout_and_partial_ranges() {
         );
     }
 
-    // Boundary & multi-bank overlaps into closed 20300..=20399 / M4b 60100..=60199 without --holdout.
+    // Boundary & multi-bank overlaps into closed 20300..=20499 / M4b 60100..=60199 without --holdout.
     for args in [
         vec!["verify-m4b", "--seed-offset", "20295", "--seeds", "10"],
+        vec!["verify-m4b", "--seed-offset", "20395", "--seeds", "10"],
         vec!["verify-m4b", "--seed-offset", "60095", "--seeds", "10"],
         vec![
             "verify-m4b",
@@ -690,10 +702,10 @@ fn cli_verify_m4b_refuses_holdout_and_partial_ranges() {
         assert!(!output.status.success());
     }
 
-    // 2. With --holdout / --allow-holdout: unconditionally refuse all 7 closed holdouts.
+    // 2. With --holdout / --allow-holdout: unconditionally refuse all 8 closed holdouts.
     for seed_offset in [
-        "10000", "20300", "20350", "20399", "30000", "40000", "50000", "50100", "50150", "50199",
-        "60000", "60050", "60099",
+        "10000", "20300", "20350", "20399", "20400", "20450", "20499", "30000", "40000", "50000",
+        "50100", "50150", "50199", "60000", "60050", "60099",
     ] {
         for flag in ["--holdout", "--allow-holdout"] {
             let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))

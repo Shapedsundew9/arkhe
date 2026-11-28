@@ -636,7 +636,7 @@ fn build_arm_outcome(
                 }
             }
         }
-        if arch.per_call_private_regs.len() != arch.held_origins.len() {
+        if !archive_state_map_counts_ok(arch) {
             state_map_violations += 1;
         }
         let b = arch.gate3_mdl_ledger.savings_b_bits;
@@ -711,6 +711,20 @@ fn build_arm_outcome(
         common_digest,
         common_horizons,
     }
+}
+
+pub(crate) fn archive_state_map_counts_ok(arch: &crate::structural::PromotionArchive) -> bool {
+    let mut total_calls = 0usize;
+    let mut new_macro_calls = 0usize;
+    for node in &arch.promoted_palette_circuit.nodes {
+        if let MacroNode::Call { macro_id } = node {
+            total_calls += 1;
+            if *macro_id == arch.palette_macro_id {
+                new_macro_calls += 1;
+            }
+        }
+    }
+    arch.per_call_private_regs.len() == total_calls && new_macro_calls == arch.held_origins.len()
 }
 
 struct ForkSnapshot {
@@ -2490,5 +2504,112 @@ mod tests {
         let row = summarize_task_outcomes(&task, &[ep1]);
         let json = serde_json::to_string(&row).unwrap();
         assert!(!json.contains("null") && !json.contains("NaN") && !json.contains("Infinity"));
+    }
+
+    #[test]
+    fn archive_state_map_counts_ok_accepts_multi_macro_promotions_and_rejects_mismatches() {
+        use crate::structural::{
+            DerivationArchiveRecord, FactStatsRecord, FourTermMdlLedger, HeldOriginArchive,
+            LoopbackGateEvidence, OriginCausalRole, PromotionArchive,
+        };
+        use crate::substrate::{NodeId, Primitive, Width, WireDelayMode};
+        use crate::verify_m4b::{EquivalenceProofCertificate, PortBijectionSpec};
+
+        let mut base = Circuit::new(Width::BITS_1, 1, 1, WireDelayMode::Combinational);
+        let d0 = base.add_node(Primitive::Delay { init: 0 });
+        base.connect(
+            crate::substrate::SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: d0, port: 0 },
+        );
+        base.connect(
+            crate::substrate::SignalSource::NodeOut { node: d0, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+
+        let macro_def = crate::metrics::MacroDef {
+            name: "m".to_owned(),
+            body: base.clone(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay: WireDelayMode::Combinational,
+        };
+        let pc = crate::metrics::PaletteCircuit {
+            width: Width::BITS_1,
+            num_inputs: 1,
+            num_outputs: 1,
+            wire_delay: WireDelayMode::Combinational,
+            palette: vec![macro_def.clone(), macro_def.clone()],
+            nodes: vec![
+                MacroNode::Call { macro_id: 0 },
+                MacroNode::Call { macro_id: 1 },
+            ],
+            edges: vec![],
+        };
+        let dummy_origin = HeldOriginArchive {
+            instance_index: 0,
+            host_nodes: vec![NodeId(0)],
+            input_edges: vec![],
+            output_edges: vec![],
+            port_bijection: PortBijectionSpec {
+                in_perm_rhs_to_lhs: vec![0],
+                out_perm_rhs_to_lhs: vec![0],
+            },
+            orig_body: base.clone(),
+            causal_role: OriginCausalRole::PrimaryOnly,
+        };
+        let arch = PromotionArchive {
+            schema_version: 1,
+            provenance_label: "test".to_owned(),
+            promotion_tick: 100,
+            original_circuit: base.clone(),
+            comparator_sites_before: vec![],
+            comparator_sites_after: vec![],
+            macro_def,
+            palette_macro_id: 1,
+            held_origins: vec![dummy_origin.clone()],
+            derivation: DerivationArchiveRecord {
+                kind: "SemanticSignatureJoin".to_owned(),
+                axiom_set_version: AXIOM_SET_VERSION.to_owned(),
+                derivation_trace: vec![],
+                canonical_key: "k".to_owned(),
+            },
+            promoted_palette_circuit: pc,
+            expanded_after_circuit: base,
+            certificates: Vec::<EquivalenceProofCertificate>::new(),
+            host_pre_promotion_regs: vec![],
+            host_post_promotion_regs: vec![],
+            per_call_private_regs: vec![(0, vec![0]), (1, vec![0])],
+            gate1_loopback: LoopbackGateEvidence {
+                segment_loopback_disagreements: 0,
+                active_agreeing_comparators: 0,
+                suspended_comparators_on_routes: 0,
+                loopback_eval_ticks: 0,
+            },
+            gate2_fact_stats: FactStatsRecord {
+                wake_buffer_frames: 0,
+                wake_buffer_fact_means: vec![],
+                sleep_loopback_frames: 0,
+                sleep_loopback_fact_means: vec![],
+                sb_kt_match_required: false,
+                sb_kt_match_passed: None,
+            },
+            gate3_mdl_ledger: FourTermMdlLedger::from_components(
+                true, 0.0, 20.0, 10.0, 0.0, 5.0, 10.0, 10.0, 0.0,
+            ),
+            replay_inputs_and_facts: None,
+        };
+        // 2-macro promotion: total Call count == 2 == per_call_private_regs.len(),
+        // and Call count for palette_macro_id == 1 == held_origins.len().
+        assert!(archive_state_map_counts_ok(&arch));
+
+        // Missing private register entry must still fail.
+        let mut missing_priv = arch.clone();
+        missing_priv.per_call_private_regs.pop();
+        assert!(!archive_state_map_counts_ok(&missing_priv));
+
+        // Mismatch between new_macro_calls (1) and held_origins.len() (2) must fail.
+        let mut wrong_origins = arch;
+        wrong_origins.held_origins.push(dummy_origin);
+        assert!(!archive_state_map_counts_ok(&wrong_origins));
     }
 }
