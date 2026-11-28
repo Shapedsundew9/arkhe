@@ -1849,7 +1849,7 @@ mod tests {
 
     #[test]
     fn verify_m4b_holdout_and_partial_range_guards() {
-        for closed in [10_000u64, 30_000, 40_000, 50_000, 50_100, 60_000] {
+        for closed in [10_000u64, 20_300, 30_000, 40_000, 50_000, 50_100, 60_000] {
             for allow in [false, true] {
                 assert!(check_verify_m4b_seed_range(closed, 20, 1, allow).is_err());
                 assert!(check_verify_m4b_seed_range(closed, 0, 1, allow).is_err());
@@ -1885,7 +1885,9 @@ mod tests {
             (60_190, 20, 1),
             (0, 20, 1),
             (2_220, 20, 10),
+            (2_420, 20, 10),
             (20_300, 20, 5),
+            (20_400, 20, 5),
         ] {
             assert!(
                 check_verify_m4b_seed_range(offset, seeds, banks, true).is_err(),
@@ -1896,7 +1898,8 @@ mod tests {
         for (offset, seeds, banks) in [
             (0, 20, 1),
             (2_220, 20, 10),
-            (20_300, 20, 5),
+            (2_420, 20, 10),
+            (20_400, 20, 5),
             (60_200, 20, 1),
         ] {
             assert!(check_verify_m4b_seed_range(offset, seeds, banks, false).is_ok());
@@ -1910,7 +1913,7 @@ mod tests {
             .filter(|t| t.family == crate::verify_m4a::tasks::M4aTaskFamily::Sp)
             .collect();
         let conf_meta = VerifyRunMeta {
-            seed_offset: 20_300,
+            seed_offset: 20_400,
             seeds_per_bank: 20,
             banks: 5,
             threads_used: 1,

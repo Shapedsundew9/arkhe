@@ -267,8 +267,8 @@ fn shared_interior_overlap_rejected_without_double_counting() {
 #[test]
 fn census_m4b_seed_guards_block_closed_and_reserved_ranges() {
     for blocked in [
-        10_000u64, 2_220, 2_419, 20_300, 20_399, 30_000, 40_000, 50_000, 50_100, 60_000, 60_100,
-        60_199,
+        10_000u64, 2_220, 2_419, 2_420, 2_619, 20_300, 20_399, 20_400, 20_499, 30_000, 40_000,
+        50_000, 50_100, 60_000, 60_100, 60_199,
     ] {
         assert!(check_census_m4b_seed_range(blocked, 1, 1).is_err());
     }

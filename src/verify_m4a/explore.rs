@@ -3345,17 +3345,21 @@ mod tests {
 
     #[test]
     fn holdout_and_confirmation_guards_reject_blocked_ranges() {
-        for blocked in [10_000u64, 20_200, 30_000, 40_000, 50_000, 50_100, 60_000] {
+        for blocked in [
+            10_000u64, 20_200, 20_300, 30_000, 40_000, 50_000, 50_100, 60_000,
+        ] {
             assert!(check_explore_m4a_seed_range_holdout(blocked, 20).is_err());
             assert!(check_explore_m4a_seed_range_holdout(blocked + 19, 1).is_err());
             assert!(check_explore_m4a_seed_range_holdout(blocked - 5, 10).is_err());
             assert!(check_explore_m4a_seed_range_holdout(blocked, 0).is_err());
         }
-        for interior in [20_250u64, 20_299, 50_150, 50_199, 60_020, 60_099] {
+        for interior in [
+            20_250u64, 20_299, 20_350, 20_399, 50_150, 50_199, 60_020, 60_099,
+        ] {
             assert!(check_explore_m4a_seed_range_holdout(interior, 1).is_err());
         }
         for safe in [
-            0u64, 20, 520, 9_980, 10_020, 20_180, 20_300, 29_980, 30_020, 59_980, 60_200,
+            0u64, 20, 520, 9_980, 10_020, 20_180, 20_400, 29_980, 30_020, 59_980, 60_200,
         ] {
             assert!(
                 check_explore_m4a_seed_range_holdout(safe, 20).is_ok(),

@@ -22,7 +22,7 @@ use crate::metrics::{
 use crate::structural::economy::{ComparatorSite, RewardMode, score_with_reward_mode};
 use crate::structural::egraph::{
     AXIOM_SET_VERSION, ConsolidationWorkRates, ExplorerConfig, ExplorerDerivationKind,
-    ExplorerTelemetry, HostConeRole, explore_h7_macro_proposals_budgeted,
+    ExplorerTelemetry, HostConeRole, explore_h7_macro_proposals_budgeted_with_gate1,
 };
 use crate::structural::graph_edit::cone_channel_mask;
 use crate::structural::proof_checker::{
@@ -545,13 +545,45 @@ pub fn evaluate_charter_43_promotion_budgeted(
         })
         .unwrap_or_default();
 
-    let exploration = explore_h7_macro_proposals_budgeted(
+    let pre_graph_ops = (pre_circuit
+        .node_count()
+        .saturating_add(pre_circuit.edges().len()))
+    .max(1) as u64;
+    let pre_nodes_u64 = pre_circuit.node_count().max(1) as u64;
+    let replay_est = (replay_inputs.len() as u64)
+        .saturating_mul(pre_nodes_u64)
+        .saturating_mul(rates.mdl_replay_node_eval);
+    let comp_susp_or_voided: Vec<bool> = comparators
+        .iter()
+        .enumerate()
+        .map(|(c_idx, comp)| {
+            let susp = ctx.comp_suspended_ticks.get(c_idx).copied().unwrap_or(1);
+            let tp = usize::from(comp.target_port);
+            let voided = ctx.voided_ports.get(tp).copied().unwrap_or(false);
+            susp > 0 || voided
+        })
+        .collect();
+    // Deterministic Gate (iii)/(iv) downstream reserve: pre/post graph ops, pre/after 4-term replay,
+    // plus live-state search and independent reset+live proof+recheck headroom (`~8 * semantic_probe_ticks * pre_nodes`).
+    let live_and_proof_reserve = pre_nodes_u64
+        .saturating_mul(8)
+        .saturating_mul(ctx.explorer_config.semantic_probe_ticks.max(1) as u64)
+        .saturating_mul(rates.proof_checker_transition_node_eval);
+    let downstream_reserve_evals = pre_graph_ops
+        .saturating_mul(rates.extraction_reencoding_graph_op_eval)
+        .saturating_mul(2)
+        .saturating_add(replay_est.saturating_mul(2))
+        .saturating_add(live_and_proof_reserve);
+
+    let exploration = explore_h7_macro_proposals_budgeted_with_gate1(
         &pre_circuit,
         comparators,
         ctx.split_code_tax,
         &ctx.explorer_config,
         remaining_budget(evals_spent),
         rates,
+        Some(&comp_susp_or_voided),
+        downstream_reserve_evals,
     );
     let exp_evals = exploration.telemetry.charged_explorer_evals();
     evals_spent = evals_spent.saturating_add(exp_evals);
@@ -559,17 +591,15 @@ pub fn evaluate_charter_43_promotion_budgeted(
     if exploration.telemetry.budget_exhausted {
         telemetry.consolidation_budget_exhausted =
             telemetry.consolidation_budget_exhausted.saturating_add(1);
-        return finish_none(evals_spent, telemetry);
+        if exploration.proposals.is_empty() {
+            return finish_none(evals_spent, telemetry);
+        }
     }
     telemetry.proposals_generated += exploration.proposals.len() as u64;
     if exploration.proposals.is_empty() {
         return finish_none(evals_spent, telemetry);
     }
 
-    let pre_graph_ops = (pre_circuit
-        .node_count()
-        .saturating_add(pre_circuit.edges().len()))
-    .max(1) as u64;
     if !try_charge(
         &mut evals_spent,
         pre_graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
@@ -628,32 +658,10 @@ pub fn evaluate_charter_43_promotion_budgeted(
         })
         .collect();
 
-    let pre_replay_steps =
-        (replay_inputs.len() as u64).saturating_mul(pre_circuit.node_count().max(1) as u64);
-    if !try_charge(
-        &mut evals_spent,
-        pre_replay_steps.saturating_mul(rates.mdl_replay_node_eval),
-        telemetry,
-    ) {
-        return finish_none(evals_spent, telemetry);
-    }
-    telemetry.mdl_replay_node_steps = telemetry
-        .mdl_replay_node_steps
-        .saturating_add(pre_replay_steps);
-
     let initial_port_scorers = editable.economy().scorers();
     let initial_comp_scorers: Vec<PointForecastScorer> =
         comparators.iter().map(|c| c.scorer.clone()).collect();
-    let (l_facts_before, l_corr_before) = evaluate_replay_data_and_corroboration_bits(
-        &pre_circuit,
-        &pre_regs,
-        comparators,
-        initial_port_scorers,
-        &initial_comp_scorers,
-        ctx.reward_mode,
-        &replay_inputs,
-        &replay_facts,
-    );
+    let mut pre_replay_cache: Option<(f64, f64)> = None;
 
     let (l_palette_before, l_circuit_before) = match editable.active_palette() {
         Some(pc) => match palette_circuit_code_bits_with_tax(pc, ctx.split_code_tax) {
@@ -1193,6 +1201,34 @@ pub fn evaluate_charter_43_promotion_budgeted(
             telemetry.promotions_rejected_gate3_nonpositive_b += 1;
             continue;
         };
+        let (l_facts_before, l_corr_before) = if let Some(cached) = pre_replay_cache {
+            cached
+        } else {
+            let pre_replay_steps =
+                (replay_inputs.len() as u64).saturating_mul(pre_circuit.node_count().max(1) as u64);
+            if !try_charge(
+                &mut evals_spent,
+                pre_replay_steps.saturating_mul(rates.mdl_replay_node_eval),
+                telemetry,
+            ) {
+                return finish_none(evals_spent, telemetry);
+            }
+            telemetry.mdl_replay_node_steps = telemetry
+                .mdl_replay_node_steps
+                .saturating_add(pre_replay_steps);
+            let computed = evaluate_replay_data_and_corroboration_bits(
+                &pre_circuit,
+                &pre_regs,
+                comparators,
+                initial_port_scorers,
+                &initial_comp_scorers,
+                ctx.reward_mode,
+                &replay_inputs,
+                &replay_facts,
+            );
+            pre_replay_cache = Some(computed);
+            computed
+        };
         let after_replay_steps =
             (replay_inputs.len() as u64).saturating_mul(expanded_after.node_count().max(1) as u64);
         if !try_charge(
@@ -1560,6 +1596,8 @@ pub fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &Explorer
     dst.cones_seeded += src.cones_seeded;
     dst.cones_filtered_comparator += src.cones_filtered_comparator;
     dst.cones_filtered_causal_mix += src.cones_filtered_causal_mix;
+    dst.cones_filtered_gate1_route += src.cones_filtered_gate1_route;
+    dst.stopped_for_downstream_reserve |= src.stopped_for_downstream_reserve;
     dst.compositions_attempted += src.compositions_attempted;
     dst.compositions_inserted += src.compositions_inserted;
     dst.matches_attempted += src.matches_attempted;

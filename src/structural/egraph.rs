@@ -371,6 +371,12 @@ pub struct ExplorerTelemetry {
     pub cones_filtered_comparator: usize,
     /// Subgraph candidates skipped because they mixed primary and comparator `alt` arms.
     pub cones_filtered_causal_mix: usize,
+    /// Subgraph candidates skipped because a comparator on their causal route was suspended or voided (Gate (i)).
+    #[serde(default)]
+    pub cones_filtered_gate1_route: usize,
+    /// True iff optional larger-tier exploration halted early to preserve Gate (iii)/(iv) downstream reserve.
+    #[serde(default)]
+    pub stopped_for_downstream_reserve: bool,
     /// Adjacent compatible cone pairs considered for composition.
     pub compositions_attempted: usize,
     /// Valid composed cones inserted into the e-graph.
@@ -2266,14 +2272,109 @@ pub fn extract_seeded_host_cones(
     extract_seeded_host_cones_budgeted(circuit, comparators, config, telemetry, &mut budget)
 }
 
-fn extract_seeded_host_cones_budgeted(
+fn compute_suspended_comparator_reachability(
     circuit: &Circuit,
     comparators: &[ComparatorSite],
+    comp_susp_or_voided: &[bool],
+) -> (Vec<Vec<bool>>, Vec<Vec<bool>>) {
+    let n = circuit.node_count();
+    let k = comparators.len();
+    let mut reaches_sub = vec![Vec::new(); k];
+    let mut reaches_out = vec![Vec::new(); k];
+    if !comp_susp_or_voided.iter().any(|&v| v) {
+        return (reaches_sub, reaches_out);
+    }
+
+    let mut rev_adj = vec![Vec::new(); n];
+    for edge in circuit.edges() {
+        if let (SignalSource::NodeOut { node: s, .. }, SignalSink::NodeIn { node: d, .. }) =
+            (edge.src, edge.dst)
+        {
+            rev_adj[d.index()].push(s);
+        }
+    }
+
+    let bfs_from = |seeds: Vec<NodeId>| -> Vec<bool> {
+        let mut mark = vec![false; n];
+        let mut queue = Vec::new();
+        for s in seeds {
+            if !mark[s.index()] {
+                mark[s.index()] = true;
+                queue.push(s);
+            }
+        }
+        while let Some(cur) = queue.pop() {
+            for &prev in &rev_adj[cur.index()] {
+                if !mark[prev.index()] {
+                    mark[prev.index()] = true;
+                    queue.push(prev);
+                }
+            }
+        }
+        mark
+    };
+
+    for (c_idx, comp) in comparators.iter().enumerate() {
+        if !comp_susp_or_voided.get(c_idx).copied().unwrap_or(false) {
+            continue;
+        }
+        reaches_sub[c_idx] = bfs_from(vec![comp.sub_node]);
+        let out_seeds: Vec<NodeId> = circuit
+            .edges()
+            .iter()
+            .filter_map(|e| match (e.src, e.dst) {
+                (SignalSource::NodeOut { node, .. }, SignalSink::BoundaryOut(p))
+                    if p == comp.target_port =>
+                {
+                    Some(node)
+                }
+                _ => None,
+            })
+            .collect();
+        reaches_out[c_idx] = bfs_from(out_seeds);
+    }
+
+    (reaches_sub, reaches_out)
+}
+
+fn cone_touches_suspended_comparator(
+    set: &BTreeSet<NodeId>,
+    causal_role: HostConeRole,
+    comp_susp_or_voided: &[bool],
+    reaches_sub: &[Vec<bool>],
+    reaches_out: &[Vec<bool>],
+) -> bool {
+    match causal_role {
+        HostConeRole::AltOnly(c_idx) => comp_susp_or_voided.get(c_idx).copied().unwrap_or(false),
+        HostConeRole::InterfacePreserving => {
+            comp_susp_or_voided
+                .iter()
+                .enumerate()
+                .any(|(c_idx, &susp)| {
+                    susp && set
+                        .iter()
+                        .any(|&n| reaches_sub[c_idx].get(n.index()).copied().unwrap_or(false))
+                })
+        }
+        HostConeRole::PrimaryOnly => {
+            comp_susp_or_voided
+                .iter()
+                .enumerate()
+                .any(|(c_idx, &susp)| {
+                    susp && set.iter().any(|&n| {
+                        reaches_sub[c_idx].get(n.index()).copied().unwrap_or(false)
+                            || reaches_out[c_idx].get(n.index()).copied().unwrap_or(false)
+                    })
+                })
+        }
+    }
+}
+
+fn collect_candidate_sets_sorted(
+    circuit: &Circuit,
+    protected: &BTreeSet<NodeId>,
     config: &ExplorerConfig,
-    telemetry: &mut ExplorerTelemetry,
-    budget: &mut ExplorerBudget,
-) -> Vec<SeededHostCone> {
-    let (protected, primary_only, alt_only_list) = classify_causal_roles(circuit, comparators);
+) -> Vec<(usize, usize, BTreeSet<NodeId>)> {
     let n = circuit.node_count();
     let mut candidate_sets: BTreeSet<BTreeSet<NodeId>> = BTreeSet::new();
 
@@ -2424,7 +2525,6 @@ fn extract_seeded_host_cones_budgeted(
                     }
                     chain.push(node);
                     prefixes.push(chain.clone());
-                    // Advance uniquely along single forward consumer if acyclic fan-out=1.
                     let mut next_nodes: Vec<NodeId> = circuit
                         .edges()
                         .iter()
@@ -2514,8 +2614,55 @@ fn extract_seeded_host_cones_budgeted(
         .collect();
     candidate_sets.extend(split_closures);
 
+    let mut ordered: Vec<(usize, usize, BTreeSet<NodeId>)> = candidate_sets
+        .into_iter()
+        .map(|set| {
+            let delays = set
+                .iter()
+                .filter(|&&node| circuit.nodes()[node.index()].is_stateful())
+                .count();
+            (set.len(), delays, set)
+        })
+        .collect();
+    ordered.sort();
+    ordered
+}
+
+type Gate1RouteReach<'a> = (&'a [bool], &'a [Vec<bool>], &'a [Vec<bool>]);
+type ArityOrderKey = (usize, usize, usize, u16, u16, bool);
+
+#[allow(clippy::too_many_arguments)]
+fn extract_wave_cones_budgeted(
+    circuit: &Circuit,
+    config: &ExplorerConfig,
+    protected: &BTreeSet<NodeId>,
+    primary_only: &BTreeSet<NodeId>,
+    alt_only_list: &[BTreeSet<NodeId>],
+    route_susp_or_voided: Option<Gate1RouteReach<'_>>,
+    ordered_candidates: &[(usize, usize, BTreeSet<NodeId>)],
+    cand_cursor: &mut usize,
+    wave_max_nodes: usize,
+    reserve_active: bool,
+    downstream_reserve_evals: u64,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Vec<SeededHostCone> {
     let mut out = Vec::new();
-    for set in candidate_sets {
+    while *cand_cursor < ordered_candidates.len() {
+        let (set_len, _, ref set) = ordered_candidates[*cand_cursor];
+        if set_len > wave_max_nodes {
+            break;
+        }
+        if reserve_active
+            && downstream_reserve_evals > 0
+            && budget.remaining().is_some_and(|r| {
+                r.saturating_sub(budget.rates.cone_subset_visit_eval) < downstream_reserve_evals
+            })
+        {
+            telemetry.stopped_for_downstream_reserve = true;
+            telemetry.truncated = true;
+            break;
+        }
         if !budget.try_charge(
             &mut telemetry.charged_cone_seeding_evals,
             budget.rates.cone_subset_visit_eval,
@@ -2523,6 +2670,7 @@ fn extract_seeded_host_cones_budgeted(
         ) {
             break;
         }
+        *cand_cursor += 1;
         telemetry.cone_subsets_visited = telemetry.cone_subsets_visited.saturating_add(1);
         if set.is_empty() || set.len() > config.max_subgraph_nodes {
             continue;
@@ -2531,8 +2679,6 @@ fn extract_seeded_host_cones_budgeted(
             telemetry.cones_filtered_comparator += 1;
             continue;
         }
-        // Causal-arm separation guard: never fuse a primary-only node with an alt-only node,
-        // or two different comparators' exclusive alt arms.
         let touches_primary = set.iter().any(|n| primary_only.contains(n));
         let mut alt_indices_touched = BTreeSet::new();
         for (c_idx, alt_set) in alt_only_list.iter().enumerate() {
@@ -2551,6 +2697,19 @@ fn extract_seeded_host_cones_budgeted(
         } else {
             HostConeRole::InterfacePreserving
         };
+
+        if let Some((susp_flags, reaches_sub, reaches_out)) = route_susp_or_voided
+            && cone_touches_suspended_comparator(
+                set,
+                causal_role,
+                susp_flags,
+                reaches_sub,
+                reaches_out,
+            )
+        {
+            telemetry.cones_filtered_gate1_route += 1;
+            continue;
+        }
 
         let mut input_edges = Vec::new();
         let mut output_edges = Vec::new();
@@ -2578,13 +2737,23 @@ fn extract_seeded_host_cones_budgeted(
         {
             continue;
         }
-        // Check black-box macro combinational acyclicity: no host path exits an output of `set`
-        // and feeds back combinationally (without passing through Delay / hops > 0) into an input.
-        if !blackbox_acyclic(circuit, &set, &input_edges, &output_edges) {
+        if !blackbox_acyclic(circuit, set, &input_edges, &output_edges) {
             continue;
         }
 
         let cone_nodes_u64 = set.len() as u64;
+        if reserve_active
+            && downstream_reserve_evals > 0
+            && budget.remaining().is_some_and(|r| {
+                r.saturating_sub(
+                    cone_nodes_u64.saturating_mul(budget.rates.cone_extracted_node_eval),
+                ) < downstream_reserve_evals
+            })
+        {
+            telemetry.stopped_for_downstream_reserve = true;
+            telemetry.truncated = true;
+            break;
+        }
         if !budget.try_charge(
             &mut telemetry.charged_cone_seeding_evals,
             cone_nodes_u64.saturating_mul(budget.rates.cone_extracted_node_eval),
@@ -2620,8 +2789,54 @@ fn extract_seeded_host_cones_budgeted(
             causal_role,
         });
     }
-    telemetry.cones_seeded = out.len();
+    out.sort_by(|a, b| {
+        let ap = usize::from(a.canonical_body.num_inputs())
+            + usize::from(a.canonical_body.num_outputs());
+        let bp = usize::from(b.canonical_body.num_inputs())
+            + usize::from(b.canonical_body.num_outputs());
+        ap.cmp(&bp)
+            .then_with(|| {
+                a.canonical_body
+                    .node_count()
+                    .cmp(&b.canonical_body.node_count())
+            })
+            .then_with(|| {
+                a.canonical_body
+                    .delay_count()
+                    .cmp(&b.canonical_body.delay_count())
+            })
+            .then_with(|| a.canonical_key.cmp(&b.canonical_key))
+            .then_with(|| a.host_nodes.cmp(&b.host_nodes))
+    });
+    telemetry.cones_seeded = telemetry.cones_seeded.saturating_add(out.len());
     out
+}
+
+fn extract_seeded_host_cones_budgeted(
+    circuit: &Circuit,
+    comparators: &[ComparatorSite],
+    config: &ExplorerConfig,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Vec<SeededHostCone> {
+    let (protected, primary_only, alt_only_list) = classify_causal_roles(circuit, comparators);
+    let ordered_candidates = collect_candidate_sets_sorted(circuit, &protected, config);
+    let mut cand_cursor = 0usize;
+    extract_wave_cones_budgeted(
+        circuit,
+        config,
+        &protected,
+        &primary_only,
+        &alt_only_list,
+        None,
+        &ordered_candidates,
+        &mut cand_cursor,
+        config.max_subgraph_nodes,
+        false,
+        0,
+        telemetry,
+        budget,
+    )
 }
 
 fn blackbox_acyclic(
@@ -2719,532 +2934,862 @@ pub fn explore_h7_macro_proposals_budgeted(
     max_node_evals: Option<u64>,
     rates: ConsolidationWorkRates,
 ) -> EGraphExplorationResult {
-    let mut telemetry = ExplorerTelemetry::default();
-    let mut budget = ExplorerBudget::new(max_node_evals, rates);
-    let mut seeded = extract_seeded_host_cones_budgeted(
+    explore_h7_macro_proposals_budgeted_with_gate1(
         host_circuit,
         comparators,
+        split_code_tax,
         config,
-        &mut telemetry,
-        &mut budget,
-    );
-    if telemetry.budget_exhausted || seeded.is_empty() {
-        return EGraphExplorationResult {
-            proposals: Vec::new(),
-            telemetry,
-        };
-    }
+        max_node_evals,
+        rates,
+        None,
+        0,
+    )
+}
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn explore_h7_macro_proposals_budgeted_with_gate1(
+    host_circuit: &Circuit,
+    comparators: &[ComparatorSite],
+    split_code_tax: bool,
+    config: &ExplorerConfig,
+    max_node_evals: Option<u64>,
+    rates: ConsolidationWorkRates,
+    route_susp_or_voided: Option<&[bool]>,
+    downstream_reserve_evals: u64,
+) -> EGraphExplorationResult {
+    let mut telemetry = ExplorerTelemetry::default();
+    let mut budget = ExplorerBudget::new(max_node_evals, rates);
+    let (protected, primary_only, alt_only_list) = classify_causal_roles(host_circuit, comparators);
+
+    let reach_storage = if let Some(flags) = route_susp_or_voided
+        && flags.iter().any(|&v| v)
+    {
+        let graph_ops = (host_circuit
+            .node_count()
+            .saturating_add(host_circuit.edges().len()))
+        .max(1) as u64;
+        if !budget.try_charge(
+            &mut telemetry.charged_cone_seeding_evals,
+            graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
+            &mut telemetry.budget_exhausted,
+        ) {
+            return EGraphExplorationResult {
+                proposals: Vec::new(),
+                telemetry,
+            };
+        }
+        Some(compute_suspended_comparator_reachability(
+            host_circuit,
+            comparators,
+            flags,
+        ))
+    } else {
+        None
+    };
+    let gate1_filter = match (route_susp_or_voided, reach_storage.as_ref()) {
+        (Some(flags), Some((rsub, rout))) => Some((flags, rsub.as_slice(), rout.as_slice())),
+        _ => None,
+    };
+
+    let ordered_candidates = collect_candidate_sets_sorted(host_circuit, &protected, config);
+    let mut cand_cursor = 0usize;
+
+    let mut seeded: Vec<SeededHostCone> = Vec::new();
+    let mut existing_sets: BTreeSet<Vec<NodeId>> = BTreeSet::new();
     let mut egraph = DeterministicEGraph::new(config.max_egraph_nodes, config.max_egraph_classes);
     let mut form_eclass: BTreeMap<String, EClassId> = BTreeMap::new();
     let mut form_circuits: BTreeMap<String, Circuit> = BTreeMap::new();
     let mut seeded_by_form: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-
-    for (idx, cone) in seeded.iter().enumerate() {
-        if telemetry.budget_exhausted {
-            break;
-        }
-        seeded_by_form
-            .entry(cone.canonical_key.clone())
-            .or_default()
-            .push(idx);
-        if !form_eclass.contains_key(&cone.canonical_key)
-            && let Some(cid) = egraph.insert_circuit(
-                &cone.canonical_body,
-                &cone.canonical_key,
-                &mut telemetry,
-                &mut budget,
-            )
-        {
-            form_eclass.insert(cone.canonical_key.clone(), cid);
-            form_circuits.insert(cone.canonical_key.clone(), cone.canonical_body.clone());
-        }
-    }
-    if telemetry.budget_exhausted {
-        telemetry.egraph_nodes = egraph.total_enodes;
-        telemetry.egraph_classes = egraph.classes.len();
-        return EGraphExplorationResult {
-            proposals: Vec::new(),
-            telemetry,
-        };
-    }
-
-    // Bounded compatible-port composition of adjacent disjoint seeded cones inside host_circuit.
-    let initial_len = seeded.len();
-    let mut existing_sets: BTreeSet<Vec<NodeId>> =
-        seeded.iter().map(|c| c.host_nodes.clone()).collect();
-    let mut composed_extra: Vec<SeededHostCone> = Vec::new();
-    let mut composition_truncated = false;
-    'comp_outer: for i in 0..initial_len {
-        if telemetry.budget_exhausted {
-            break 'comp_outer;
-        }
-        if telemetry.compositions_attempted >= config.max_compositions {
-            composition_truncated = true;
-            break 'comp_outer;
-        }
-        let a = &seeded[i];
-        let a_set: BTreeSet<NodeId> = a.host_nodes.iter().copied().collect();
-        for j in (i + 1)..initial_len {
-            if telemetry.budget_exhausted {
-                break 'comp_outer;
-            }
-            if telemetry.compositions_attempted >= config.max_compositions {
-                composition_truncated = true;
-                break 'comp_outer;
-            }
-            let b = &seeded[j];
-            if a.host_nodes.len() + b.host_nodes.len() > config.max_subgraph_nodes {
-                continue;
-            }
-            if b.host_nodes.iter().any(|n| a_set.contains(n)) {
-                continue;
-            }
-            let connected_a_to_b = a.output_edges.iter().any(|oe| b.input_edges.contains(oe));
-            let connected_b_to_a = b.output_edges.iter().any(|oe| a.input_edges.contains(oe));
-            if !connected_a_to_b && !connected_b_to_a {
-                continue;
-            }
-            if !roles_compatible_for_composition(a.causal_role, b.causal_role) {
-                continue;
-            }
-            if !budget.try_charge(
-                &mut telemetry.charged_cone_seeding_evals,
-                rates.composition_attempt_eval,
-                &mut telemetry.budget_exhausted,
-            ) {
-                break 'comp_outer;
-            }
-            telemetry.compositions_attempted += 1;
-
-            let mut union_nodes = a_set.clone();
-            union_nodes.extend(b.host_nodes.iter().copied());
-            let mut in_edges = Vec::new();
-            let mut out_edges = Vec::new();
-            for &edge in host_circuit.edges() {
-                let s_in = matches!(edge.src, SignalSource::NodeOut { node, .. } if union_nodes.contains(&node));
-                let d_in = matches!(edge.dst, SignalSink::NodeIn { node, .. } if union_nodes.contains(&node));
-                if !s_in && d_in {
-                    in_edges.push((edge.src, edge.dst));
-                } else if s_in && !d_in {
-                    out_edges.push((edge.src, edge.dst));
-                }
-            }
-            if in_edges.len() <= config.max_inputs
-                && !out_edges.is_empty()
-                && out_edges.len() <= config.max_outputs
-                && in_edges.len() + out_edges.len() <= config.max_total_ports
-                && blackbox_acyclic(host_circuit, &union_nodes, &in_edges, &out_edges)
-            {
-                let ordered: Vec<NodeId> = union_nodes.into_iter().collect();
-                if !existing_sets.insert(ordered.clone()) {
-                    continue;
-                }
-                let comp_nodes_u64 = ordered.len() as u64;
-                if !budget.try_charge(
-                    &mut telemetry.charged_cone_seeding_evals,
-                    comp_nodes_u64.saturating_mul(rates.cone_extracted_node_eval),
-                    &mut telemetry.budget_exhausted,
-                ) {
-                    break 'comp_outer;
-                }
-                telemetry.cone_extracted_nodes = telemetry
-                    .cone_extracted_nodes
-                    .saturating_add(comp_nodes_u64);
-                let Ok((body, _)) = extract_subcircuit_with_crossing_edges(
-                    host_circuit,
-                    &ordered,
-                    &in_edges,
-                    &out_edges,
-                ) else {
-                    continue;
-                };
-                let (ckey, cbody, in_perm, out_perm) = canonicalize_body_up_to_ports(&body);
-                if !form_eclass.contains_key(&ckey)
-                    && let Some(cid) =
-                        egraph.insert_circuit(&cbody, &ckey, &mut telemetry, &mut budget)
-                {
-                    form_eclass.insert(ckey.clone(), cid);
-                    form_circuits.insert(ckey.clone(), cbody.clone());
-                    telemetry.compositions_inserted += 1;
-                }
-                if telemetry.budget_exhausted {
-                    break 'comp_outer;
-                }
-                let new_idx = seeded.len() + composed_extra.len();
-                composed_extra.push(SeededHostCone {
-                    host_nodes: ordered,
-                    input_edges: in_edges,
-                    output_edges: out_edges,
-                    body,
-                    canonical_key: ckey.clone(),
-                    canonical_body: cbody,
-                    in_perm_rhs_to_canon: in_perm,
-                    out_perm_rhs_to_canon: out_perm,
-                    causal_role: merge_roles(a.causal_role, b.causal_role),
-                });
-                seeded_by_form.entry(ckey).or_default().push(new_idx);
-            }
-        }
-    }
-    seeded.extend(composed_extra);
-    if telemetry.budget_exhausted {
-        telemetry.egraph_nodes = egraph.total_enodes;
-        telemetry.egraph_classes = egraph.classes.len();
-        return EGraphExplorationResult {
-            proposals: Vec::new(),
-            telemetry,
-        };
-    }
-
-    // Run bounded local rewrite saturation over elementary algebraic rules R1..=R10.
-    egraph.run_elementary_rewrites(
-        host_circuit.width(),
-        config.max_rewrite_steps,
-        &mut telemetry,
-        &mut budget,
-    );
-    telemetry.truncated |= composition_truncated;
-    if telemetry.budget_exhausted {
-        telemetry.egraph_nodes = egraph.total_enodes;
-        telemetry.egraph_classes = egraph.classes.len();
-        return EGraphExplorationResult {
-            proposals: Vec::new(),
-            telemetry,
-        };
-    }
-
-    // Group held canonical forms by typed interface `(m, p, tph)` first and skip semantic probing
-    // on singleton arity classes that have zero potential join partners.
-    let mut by_arity: BTreeMap<(u16, u16, bool), Vec<String>> = BTreeMap::new();
-    for (ckey, cbody) in &form_circuits {
-        by_arity
-            .entry((
-                cbody.num_inputs(),
-                cbody.num_outputs(),
-                cbody.wire_delay() == WireDelayMode::TicksPerHop,
-            ))
-            .or_default()
-            .push(ckey.clone());
-    }
-
-    // Bounded exhaustive semantic-signature join proposals between distinct held canonical forms.
-    // For m >= 2, Stage 1 evaluates an exact S_m-invariant diagonal stream (1 rollout per form)
-    // and Stage 2 only refines colliding multi-form diagonal buckets via full input permutations.
-    let mut sig_buckets: BTreeMap<(u16, u16, Vec<u64>), Vec<String>> = BTreeMap::new();
-    for ((m, p, _), keys) in by_arity {
-        if keys.len() < 2 {
-            continue;
-        }
-        if m <= 1 {
-            for ckey in keys {
-                let cbody = &form_circuits[&ckey];
-                let Some(sig) = compute_semantic_probe_signature_budgeted(
-                    cbody,
-                    config.semantic_probe_ticks,
-                    &mut telemetry,
-                    &mut budget,
-                ) else {
-                    telemetry.egraph_nodes = egraph.total_enodes;
-                    telemetry.egraph_classes = egraph.classes.len();
-                    return EGraphExplorationResult {
-                        proposals: Vec::new(),
-                        telemetry,
-                    };
-                };
-                if !sig.is_empty() {
-                    sig_buckets.entry((m, p, sig)).or_default().push(ckey);
-                }
-            }
-        } else {
-            let mut diag_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
-            for ckey in keys {
-                let cbody = &form_circuits[&ckey];
-                let Some(dsig) = compute_diagonal_probe_signature_budgeted(
-                    cbody,
-                    config.semantic_probe_ticks,
-                    &mut telemetry,
-                    &mut budget,
-                ) else {
-                    telemetry.egraph_nodes = egraph.total_enodes;
-                    telemetry.egraph_classes = egraph.classes.len();
-                    return EGraphExplorationResult {
-                        proposals: Vec::new(),
-                        telemetry,
-                    };
-                };
-                if !dsig.is_empty() {
-                    diag_buckets.entry(dsig).or_default().push(ckey);
-                }
-            }
-            for (_, bucket_keys) in diag_buckets {
-                if bucket_keys.len() < 2 {
-                    continue;
-                }
-                for ckey in bucket_keys {
-                    let cbody = &form_circuits[&ckey];
-                    let Some(sig) = compute_semantic_probe_signature_budgeted(
-                        cbody,
-                        config.semantic_probe_ticks,
-                        &mut telemetry,
-                        &mut budget,
-                    ) else {
-                        telemetry.egraph_nodes = egraph.total_enodes;
-                        telemetry.egraph_classes = egraph.classes.len();
-                        return EGraphExplorationResult {
-                            proposals: Vec::new(),
-                            telemetry,
-                        };
-                    };
-                    if !sig.is_empty() {
-                        sig_buckets.entry((m, p, sig)).or_default().push(ckey);
-                    }
-                }
-            }
-        }
-    }
-
+    let mut diag_sig_cache: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut probe_sig_cache: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut checked_join_pairs: BTreeSet<(String, String)> = BTreeSet::new();
     let mut verified_pair_certs: BTreeMap<
         (String, String),
         (EquivalenceProofCertificate, PortBijectionSpec),
     > = BTreeMap::new();
     let mut class_derivations: BTreeMap<EClassId, (ExplorerDerivationKind, Vec<String>)> =
         BTreeMap::new();
+    let mut proposals_by_class: BTreeMap<EClassId, EGraphMacroProposal> = BTreeMap::new();
+    let mut extracted_class_sigs: BTreeMap<EClassId, (usize, usize)> = BTreeMap::new();
 
-    // Check pairs that ALREADY unified via multi-step local rewrites inside the e-graph first.
-    let mut keys_by_class: BTreeMap<EClassId, Vec<String>> = BTreeMap::new();
-    for (ckey, &raw_cid) in &form_eclass {
-        let root_cid = egraph.find(raw_cid);
-        keys_by_class
-            .entry(root_cid)
-            .or_default()
-            .push(ckey.clone());
-    }
-    for (root_cid, form_keys) in &keys_by_class {
-        if form_keys.len() >= 2 {
-            let tags = egraph
-                .classes
-                .get(root_cid)
-                .map(|d| d.derivation_tags.clone())
-                .unwrap_or_default();
-            if !tags.iter().any(|t| t.starts_with('R')) {
+    let half_cap = (config.max_subgraph_nodes / 2).max(1);
+    let wave_caps: Vec<usize> = vec![config.max_subgraph_nodes];
+
+    'waves: for &wave_max_nodes in &wave_caps {
+        if telemetry.budget_exhausted
+            || speculative_reserve_reached(
+                !proposals_by_class.is_empty(),
+                downstream_reserve_evals,
+                &budget,
+                0,
+                &mut telemetry,
+            )
+        {
+            break 'waves;
+        }
+
+        let wave_cones = extract_wave_cones_budgeted(
+            host_circuit,
+            config,
+            &protected,
+            &primary_only,
+            &alt_only_list,
+            gate1_filter,
+            &ordered_candidates,
+            &mut cand_cursor,
+            wave_max_nodes,
+            !proposals_by_class.is_empty(),
+            downstream_reserve_evals,
+            &mut telemetry,
+            &mut budget,
+        );
+
+        for cone in wave_cones {
+            if !existing_sets.insert(cone.host_nodes.clone()) {
                 continue;
             }
-            let lhs = &form_circuits[&form_keys[0]];
-            let rhs = &form_circuits[&form_keys[1]];
-            if is_trivial_h7(lhs, rhs) {
-                telemetry.excluded_trivial_identities += 1;
-            } else if is_one_step_supplied_rewrite(lhs, rhs) {
-                telemetry.excluded_one_step_rewrites += 1;
-            } else {
-                class_derivations
-                    .insert(*root_cid, (ExplorerDerivationKind::MultiStepRewrite, tags));
+            if speculative_reserve_reached(
+                !proposals_by_class.is_empty(),
+                downstream_reserve_evals,
+                &budget,
+                rates.egraph_insert_eval,
+                &mut telemetry,
+            ) {
+                break;
             }
+            if !form_eclass.contains_key(&cone.canonical_key) {
+                if telemetry.budget_exhausted {
+                    break;
+                }
+                if let Some(cid) = egraph.insert_circuit(
+                    &cone.canonical_body,
+                    &cone.canonical_key,
+                    &mut telemetry,
+                    &mut budget,
+                ) {
+                    form_eclass.insert(cone.canonical_key.clone(), cid);
+                    form_circuits.insert(cone.canonical_key.clone(), cone.canonical_body.clone());
+                } else {
+                    break;
+                }
+            }
+            let idx = seeded.len();
+            seeded_by_form
+                .entry(cone.canonical_key.clone())
+                .or_default()
+                .push(idx);
+            seeded.push(cone);
         }
-    }
 
-    for ((m, p, _), mut keys) in sig_buckets {
-        if keys.len() < 2 {
+        if seeded.is_empty() {
             continue;
         }
-        // Sort simplest canonical body first (`node_count`, `delay_count`, `key`).
-        keys.sort_by(|a, b| {
-            let ca = &form_circuits[a];
-            let cb = &form_circuits[b];
-            ca.node_count()
-                .cmp(&cb.node_count())
-                .then(ca.delay_count().cmp(&cb.delay_count()))
-                .then(a.cmp(b))
-        });
 
-        // Prioritize form pairs with >= 1 disjoint host occurrence pair before overlapping-only pairs.
-        let mut pair_order: Vec<(bool, usize, usize)> = Vec::new();
-        for i in 0..keys.len() {
-            for j in (i + 1)..keys.len() {
-                let lhs_cones = seeded_by_form
-                    .get(&keys[i])
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                let rhs_cones = seeded_by_form
-                    .get(&keys[j])
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                let has_disjoint = lhs_cones.iter().any(|&ia| {
-                    rhs_cones.iter().any(|&ib| {
-                        let ha = &seeded[ia].host_nodes;
-                        let hb = &seeded[ib].host_nodes;
-                        ha.iter().all(|n| !hb.contains(n))
-                    })
-                });
-                pair_order.push((has_disjoint, i, j));
+        // Compose adjacent disjoint seeded cones up to `wave_max_nodes` in Occam size order.
+        if !telemetry.budget_exhausted {
+            compose_wave_cones_budgeted(
+                host_circuit,
+                config,
+                wave_max_nodes,
+                rates,
+                !proposals_by_class.is_empty(),
+                downstream_reserve_evals,
+                &mut seeded,
+                &mut existing_sets,
+                &mut egraph,
+                &mut form_eclass,
+                &mut form_circuits,
+                &mut seeded_by_form,
+                &mut telemetry,
+                &mut budget,
+            );
+        }
+
+        if !telemetry.budget_exhausted
+            && !speculative_reserve_reached(
+                !proposals_by_class.is_empty(),
+                downstream_reserve_evals,
+                &budget,
+                0,
+                &mut telemetry,
+            )
+        {
+            egraph.run_elementary_rewrites(
+                host_circuit.width(),
+                config.max_rewrite_steps,
+                &mut telemetry,
+                &mut budget,
+            );
+        }
+        if !telemetry.budget_exhausted {
+            egraph.rebuild(&mut telemetry, &mut budget);
+        }
+        remap_derivation_and_proposal_roots(
+            &egraph,
+            &mut class_derivations,
+            &mut proposals_by_class,
+        );
+
+        // Immediately extract any multi-step algebraic rewrite discoveries already unified.
+        let mut keys_by_class: BTreeMap<EClassId, Vec<String>> = BTreeMap::new();
+        for (ckey, &raw_cid) in &form_eclass {
+            let root_cid = egraph.find(raw_cid);
+            keys_by_class
+                .entry(root_cid)
+                .or_default()
+                .push(ckey.clone());
+        }
+        let mut rewrite_roots: Vec<EClassId> = Vec::new();
+        for (root_cid, form_keys) in &keys_by_class {
+            if form_keys.len() >= 2 {
+                let tags = egraph
+                    .classes
+                    .get(root_cid)
+                    .map(|d| d.derivation_tags.clone())
+                    .unwrap_or_default();
+                if !tags.iter().any(|t| t.starts_with('R')) {
+                    continue;
+                }
+                let lhs = &form_circuits[&form_keys[0]];
+                let rhs = &form_circuits[&form_keys[1]];
+                if is_trivial_h7(lhs, rhs) {
+                    telemetry.excluded_trivial_identities += 1;
+                } else if is_one_step_supplied_rewrite(lhs, rhs) {
+                    telemetry.excluded_one_step_rewrites += 1;
+                } else {
+                    class_derivations
+                        .insert(*root_cid, (ExplorerDerivationKind::MultiStepRewrite, tags));
+                    rewrite_roots.push(*root_cid);
+                }
             }
         }
-        pair_order.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        if !rewrite_roots.is_empty() && !telemetry.budget_exhausted {
+            extract_updated_eclasses(
+                host_circuit,
+                split_code_tax,
+                config,
+                rates,
+                &rewrite_roots,
+                &egraph,
+                &seeded,
+                &form_eclass,
+                &form_circuits,
+                &verified_pair_certs,
+                &class_derivations,
+                &mut extracted_class_sigs,
+                &mut proposals_by_class,
+                downstream_reserve_evals,
+                &mut telemetry,
+                &mut budget,
+            );
+        }
 
-        'outer: for (_, i, j) in pair_order {
-            if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
-                telemetry.truncated = true;
-                break 'outer;
-            }
-            let lhs_key = &keys[i];
-            let rhs_key = &keys[j];
-            if lhs_key == rhs_key {
-                telemetry.excluded_class_a_repeats += 1;
-                continue;
-            }
-            let Some(&lhs_cid) = form_eclass.get(lhs_key) else {
-                continue;
-            };
-            let Some(&rhs_cid) = form_eclass.get(rhs_key) else {
-                continue;
-            };
-            if egraph.find(lhs_cid) == egraph.find(rhs_cid) {
-                continue;
-            }
-            let lhs_body = &form_circuits[lhs_key];
-            let rhs_body = &form_circuits[rhs_key];
+        // Group canonical forms by typed interface `(m, p, tph)` and process in Occam `(m + p, min_nodes)` order.
+        let mut by_arity: BTreeMap<(u16, u16, bool), Vec<String>> = BTreeMap::new();
+        for (ckey, cbody) in &form_circuits {
+            by_arity
+                .entry((
+                    cbody.num_inputs(),
+                    cbody.num_outputs(),
+                    cbody.wire_delay() == WireDelayMode::TicksPerHop,
+                ))
+                .or_default()
+                .push(ckey.clone());
+        }
+        let mut arity_groups: Vec<(ArityOrderKey, Vec<String>)> = by_arity
+            .into_iter()
+            .filter(|(_, keys)| keys.len() >= 2)
+            .map(|((m, p, tph), mut keys)| {
+                keys.sort_by(|a, b| occam_circuit_cmp(&form_circuits[a], a, &form_circuits[b], b));
+                let first = &form_circuits[&keys[0]];
+                let order_key = (
+                    usize::from(m) + usize::from(p),
+                    first.node_count(),
+                    first.delay_count(),
+                    m,
+                    p,
+                    tph,
+                );
+                (order_key, keys)
+            })
+            .collect();
+        arity_groups.sort_by_key(|a| a.0);
 
-            if is_trivial_h7(lhs_body, rhs_body) {
-                telemetry.excluded_trivial_identities += 1;
-                continue;
-            }
-            if is_one_step_supplied_rewrite(lhs_body, rhs_body) {
-                telemetry.excluded_one_step_rewrites += 1;
-                continue;
+        'arity: for ((_, _, _, m, p, _), keys) in arity_groups {
+            if telemetry.budget_exhausted
+                || speculative_reserve_reached(
+                    !proposals_by_class.is_empty(),
+                    downstream_reserve_evals,
+                    &budget,
+                    0,
+                    &mut telemetry,
+                )
+            {
+                break 'arity;
             }
 
-            // Exhaustively search typed port bijections up to m <= 4, p <= 2 cleanly via independent proof checker.
             let in_perms = all_permutations(usize::from(m));
             let out_perms = all_permutations(usize::from(p));
-            let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
-                continue;
-            };
-            let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
-                continue;
+            let mut diag_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
+            let mut sig_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
+            let split_idx = keys.partition_point(|k| form_circuits[k].node_count() <= half_cap);
+            let tier_slices: [&[String]; 2] = if split_idx > 0 && split_idx < keys.len() {
+                [&keys[..split_idx], &keys[split_idx..]]
+            } else {
+                [&keys[..], &[][..]]
             };
 
-            let pair_nodes = (lhs_body.node_count().max(1) as u64)
-                .saturating_add(rhs_body.node_count().max(1) as u64)
-                .saturating_mul(rates.proof_checker_transition_node_eval);
+            for tier_keys in tier_slices {
+                if tier_keys.is_empty()
+                    || telemetry.budget_exhausted
+                    || speculative_reserve_reached(
+                        !proposals_by_class.is_empty(),
+                        downstream_reserve_evals,
+                        &budget,
+                        0,
+                        &mut telemetry,
+                    )
+                {
+                    break;
+                }
 
-            'pair_perm: for ip in &in_perms {
-                for op in &out_perms {
-                    if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
-                        telemetry.truncated = true;
-                        break 'outer;
-                    }
-                    let clamped_proof_budget = match budget.remaining() {
-                        Some(rem) => {
-                            let min_needed = pair_nodes.saturating_add(rates.egraph_union_eval);
-                            if rem < min_needed {
-                                telemetry.budget_exhausted = true;
-                                telemetry.egraph_nodes = egraph.total_enodes;
-                                telemetry.egraph_classes = egraph.classes.len();
-                                return EGraphExplorationResult {
-                                    proposals: Vec::new(),
-                                    telemetry,
-                                };
+                if m <= 1 {
+                    for ckey in tier_keys {
+                        if let Some(cached) = probe_sig_cache.get(ckey) {
+                            if !cached.is_empty() {
+                                sig_buckets
+                                    .entry(cached.clone())
+                                    .or_default()
+                                    .push(ckey.clone());
                             }
-                            let max_steps = usize::try_from(
-                                rem.saturating_sub(rates.egraph_union_eval) / pair_nodes.max(1),
-                            )
-                            .unwrap_or(usize::MAX);
-                            config.proof_budget.clamp_step_allowance(max_steps)
+                            continue;
                         }
-                        None => config.proof_budget,
-                    };
-                    telemetry.semantic_joins_attempted += 1;
-                    let iface = PortBijectionSpec {
-                        in_perm_rhs_to_lhs: ip.clone(),
-                        out_perm_rhs_to_lhs: op.clone(),
-                    };
-                    let Ok(cert) = certify_and_seal_equivalence(
-                        host_circuit.width(),
-                        host_circuit.wire_delay(),
-                        lhs_body.clone(),
-                        rhs_body.clone(),
-                        iface.clone(),
-                        ExplicitStateRelation {
-                            lhs_reset_regs: lhs_reset.clone(),
-                            rhs_reset_regs: rhs_reset.clone(),
-                            live_pairs: vec![],
-                        },
-                        false,
-                        clamped_proof_budget,
-                    ) else {
-                        continue;
-                    };
-                    telemetry.checker_steps += cert.checker_steps;
-                    let step_eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
-                    telemetry.proof_checker_node_steps = telemetry
-                        .proof_checker_node_steps
-                        .saturating_add(step_eval_cost);
-                    budget
-                        .charge_actual(&mut telemetry.charged_proof_checker_evals, step_eval_cost);
-                    match cert.outcome {
-                        ProofOutcome::ProvenCombinational { .. }
-                        | ProofOutcome::ProvenSequential { .. } => {
-                            telemetry.semantic_joins_verified += 1;
-                            let Some(merged) = egraph.union(
-                                lhs_cid,
-                                rhs_cid,
-                                &format!("semantic_join:{lhs_key}=={rhs_key}"),
+                        if speculative_reserve_reached(
+                            !proposals_by_class.is_empty(),
+                            downstream_reserve_evals,
+                            &budget,
+                            0,
+                            &mut telemetry,
+                        ) {
+                            break;
+                        }
+                        let cbody = &form_circuits[ckey];
+                        let Some(sig) = compute_semantic_probe_signature_budgeted(
+                            cbody,
+                            config.semantic_probe_ticks,
+                            &mut telemetry,
+                            &mut budget,
+                        ) else {
+                            break;
+                        };
+                        probe_sig_cache.insert(ckey.clone(), sig.clone());
+                        if !sig.is_empty() {
+                            sig_buckets.entry(sig).or_default().push(ckey.clone());
+                        }
+                    }
+                } else {
+                    for ckey in tier_keys {
+                        if let Some(cached) = diag_sig_cache.get(ckey) {
+                            if !cached.is_empty() {
+                                diag_buckets
+                                    .entry(cached.clone())
+                                    .or_default()
+                                    .push(ckey.clone());
+                            }
+                            continue;
+                        }
+                        if telemetry.budget_exhausted
+                            || speculative_reserve_reached(
+                                !proposals_by_class.is_empty(),
+                                downstream_reserve_evals,
+                                &budget,
+                                0,
+                                &mut telemetry,
+                            )
+                        {
+                            break;
+                        }
+                        let cbody = &form_circuits[ckey];
+                        let Some(dsig) = compute_diagonal_probe_signature_budgeted(
+                            cbody,
+                            config.semantic_probe_ticks,
+                            &mut telemetry,
+                            &mut budget,
+                        ) else {
+                            break;
+                        };
+                        diag_sig_cache.insert(ckey.clone(), dsig.clone());
+                        if !dsig.is_empty() {
+                            diag_buckets.entry(dsig).or_default().push(ckey.clone());
+                        }
+                    }
+                    let mut diag_groups: Vec<Vec<String>> = diag_buckets
+                        .values()
+                        .filter(|bk| bk.len() >= 2)
+                        .cloned()
+                        .map(|mut bk| {
+                            bk.sort_by(|a, b| {
+                                occam_circuit_cmp(&form_circuits[a], a, &form_circuits[b], b)
+                            });
+                            bk
+                        })
+                        .collect();
+                    diag_groups.sort_by(|a, b| {
+                        occam_circuit_cmp(
+                            &form_circuits[&a[0]],
+                            &a[0],
+                            &form_circuits[&b[0]],
+                            &b[0],
+                        )
+                    });
+                    'diag: for bucket_keys in diag_groups {
+                        for ckey in bucket_keys {
+                            if let Some(cached) = probe_sig_cache.get(&ckey) {
+                                if !cached.is_empty() {
+                                    let entry = sig_buckets.entry(cached.clone()).or_default();
+                                    if !entry.contains(&ckey) {
+                                        entry.push(ckey);
+                                    }
+                                }
+                                continue;
+                            }
+                            if telemetry.budget_exhausted
+                                || speculative_reserve_reached(
+                                    !proposals_by_class.is_empty(),
+                                    downstream_reserve_evals,
+                                    &budget,
+                                    0,
+                                    &mut telemetry,
+                                )
+                            {
+                                break 'diag;
+                            }
+                            let cbody = &form_circuits[&ckey];
+                            let Some(sig) = compute_semantic_probe_signature_budgeted(
+                                cbody,
+                                config.semantic_probe_ticks,
                                 &mut telemetry,
                                 &mut budget,
                             ) else {
-                                telemetry.egraph_nodes = egraph.total_enodes;
-                                telemetry.egraph_classes = egraph.classes.len();
-                                return EGraphExplorationResult {
-                                    proposals: Vec::new(),
-                                    telemetry,
-                                };
+                                break 'diag;
                             };
-                            verified_pair_certs
-                                .insert((lhs_key.clone(), rhs_key.clone()), (cert, iface));
-                            class_derivations.insert(
-                                merged,
-                                (
-                                    ExplorerDerivationKind::SemanticSignatureJoin,
-                                    vec![
-                                        format!("semantic_join:{lhs_key}"),
-                                        format!("held_alt:{rhs_key}"),
-                                    ],
-                                ),
-                            );
-                            break 'pair_perm;
-                        }
-                        ProofOutcome::Unknown { .. } => {
-                            telemetry.proof_unknown_count += 1;
-                            if budget.remaining().is_some_and(|r| r < pair_nodes) {
-                                telemetry.budget_exhausted = true;
-                                telemetry.egraph_nodes = egraph.total_enodes;
-                                telemetry.egraph_classes = egraph.classes.len();
-                                return EGraphExplorationResult {
-                                    proposals: Vec::new(),
-                                    telemetry,
-                                };
+                            probe_sig_cache.insert(ckey.clone(), sig.clone());
+                            if !sig.is_empty() {
+                                sig_buckets.entry(sig).or_default().push(ckey);
                             }
                         }
-                        ProofOutcome::Refuted { .. } | ProofOutcome::Incompatible { .. } => {
-                            telemetry.proof_refuted_count += 1;
+                    }
+                }
+
+                let mut sorted_sig_buckets: Vec<Vec<String>> = sig_buckets
+                    .values()
+                    .filter(|bkeys| bkeys.len() >= 2)
+                    .cloned()
+                    .map(|mut bkeys| {
+                        bkeys.sort_by(|a, b| {
+                            occam_circuit_cmp(&form_circuits[a], a, &form_circuits[b], b)
+                        });
+                        bkeys
+                    })
+                    .collect();
+                sorted_sig_buckets.sort_by(|a, b| {
+                    occam_circuit_cmp(&form_circuits[&a[0]], &a[0], &form_circuits[&b[0]], &b[0])
+                });
+
+                for bkeys in sorted_sig_buckets {
+                    if telemetry.budget_exhausted
+                        || speculative_reserve_reached(
+                            !proposals_by_class.is_empty(),
+                            downstream_reserve_evals,
+                            &budget,
+                            0,
+                            &mut telemetry,
+                        )
+                    {
+                        break 'arity;
+                    }
+                    let mut pair_order: Vec<(bool, usize, usize, usize, usize)> = Vec::new();
+                    for i in 0..bkeys.len() {
+                        for j in (i + 1)..bkeys.len() {
+                            let pair_norm = if bkeys[i] <= bkeys[j] {
+                                (bkeys[i].clone(), bkeys[j].clone())
+                            } else {
+                                (bkeys[j].clone(), bkeys[i].clone())
+                            };
+                            if checked_join_pairs.contains(&pair_norm) {
+                                continue;
+                            }
+                            let lhs_cones = seeded_by_form
+                                .get(&bkeys[i])
+                                .map(Vec::as_slice)
+                                .unwrap_or(&[]);
+                            let rhs_cones = seeded_by_form
+                                .get(&bkeys[j])
+                                .map(Vec::as_slice)
+                                .unwrap_or(&[]);
+                            let has_disjoint = lhs_cones.iter().any(|&ia| {
+                                rhs_cones.iter().any(|&ib| {
+                                    let ha = &seeded[ia].host_nodes;
+                                    let hb = &seeded[ib].host_nodes;
+                                    ha.iter().all(|n| !hb.contains(n))
+                                })
+                            });
+                            let na = form_circuits[&bkeys[i]].node_count();
+                            let nb = form_circuits[&bkeys[j]].node_count();
+                            pair_order.push((has_disjoint, na.max(nb), na + nb, i, j));
                         }
+                    }
+                    pair_order.sort_by(|a, b| {
+                        b.0.cmp(&a.0)
+                            .then(a.1.cmp(&b.1))
+                            .then(a.2.cmp(&b.2))
+                            .then(a.3.cmp(&b.3))
+                            .then(a.4.cmp(&b.4))
+                    });
+
+                    let mut newly_merged_roots = Vec::new();
+                    'outer: for (has_disjoint, _, _, i, j) in pair_order {
+                        if telemetry.budget_exhausted
+                            || speculative_reserve_reached(
+                                !proposals_by_class.is_empty(),
+                                downstream_reserve_evals,
+                                &budget,
+                                0,
+                                &mut telemetry,
+                            )
+                        {
+                            break 'outer;
+                        }
+                        if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
+                            telemetry.truncated = true;
+                            break 'outer;
+                        }
+                        let lhs_key = &bkeys[i];
+                        let rhs_key = &bkeys[j];
+                        if lhs_key == rhs_key {
+                            telemetry.excluded_class_a_repeats += 1;
+                            continue;
+                        }
+                        let pair_norm = if lhs_key <= rhs_key {
+                            (lhs_key.clone(), rhs_key.clone())
+                        } else {
+                            (rhs_key.clone(), lhs_key.clone())
+                        };
+                        if !checked_join_pairs.insert(pair_norm) {
+                            continue;
+                        }
+                        let Some(&lhs_cid) = form_eclass.get(lhs_key) else {
+                            continue;
+                        };
+                        let Some(&rhs_cid) = form_eclass.get(rhs_key) else {
+                            continue;
+                        };
+                        if egraph.find(lhs_cid) == egraph.find(rhs_cid) {
+                            continue;
+                        }
+                        let lhs_body = &form_circuits[lhs_key];
+                        let rhs_body = &form_circuits[rhs_key];
+
+                        if is_trivial_h7(lhs_body, rhs_body) {
+                            telemetry.excluded_trivial_identities += 1;
+                            continue;
+                        }
+                        if is_one_step_supplied_rewrite(lhs_body, rhs_body) {
+                            telemetry.excluded_one_step_rewrites += 1;
+                            continue;
+                        }
+
+                        let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
+                            continue;
+                        };
+                        let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
+                            continue;
+                        };
+                        let pair_nodes = (lhs_body.node_count().max(1) as u64)
+                            .saturating_add(rhs_body.node_count().max(1) as u64)
+                            .saturating_mul(rates.proof_checker_transition_node_eval);
+
+                        'pair_perm: for ip in &in_perms {
+                            for op in &out_perms {
+                                if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
+                                    telemetry.truncated = true;
+                                    break 'outer;
+                                }
+                                let clamped_proof_budget = match budget.remaining() {
+                                    Some(rem) => {
+                                        let min_needed =
+                                            pair_nodes.saturating_add(rates.egraph_union_eval);
+                                        if !proposals_by_class.is_empty()
+                                            && downstream_reserve_evals > 0
+                                        {
+                                            let avail =
+                                                rem.saturating_sub(downstream_reserve_evals);
+                                            if avail < min_needed {
+                                                telemetry.stopped_for_downstream_reserve = true;
+                                                telemetry.truncated = true;
+                                                break 'outer;
+                                            }
+                                            let max_steps = usize::try_from(
+                                                avail.saturating_sub(rates.egraph_union_eval)
+                                                    / pair_nodes.max(1),
+                                            )
+                                            .unwrap_or(usize::MAX);
+                                            config.proof_budget.clamp_step_allowance(max_steps)
+                                        } else {
+                                            if rem < min_needed {
+                                                telemetry.budget_exhausted = true;
+                                                break 'outer;
+                                            }
+                                            let max_steps = usize::try_from(
+                                                rem.saturating_sub(rates.egraph_union_eval)
+                                                    / pair_nodes.max(1),
+                                            )
+                                            .unwrap_or(usize::MAX);
+                                            config.proof_budget.clamp_step_allowance(max_steps)
+                                        }
+                                    }
+                                    None => config.proof_budget,
+                                };
+                                telemetry.semantic_joins_attempted += 1;
+                                let iface = PortBijectionSpec {
+                                    in_perm_rhs_to_lhs: ip.clone(),
+                                    out_perm_rhs_to_lhs: op.clone(),
+                                };
+                                let Ok(cert) = certify_and_seal_equivalence(
+                                    host_circuit.width(),
+                                    host_circuit.wire_delay(),
+                                    lhs_body.clone(),
+                                    rhs_body.clone(),
+                                    iface.clone(),
+                                    ExplicitStateRelation {
+                                        lhs_reset_regs: lhs_reset.clone(),
+                                        rhs_reset_regs: rhs_reset.clone(),
+                                        live_pairs: vec![],
+                                    },
+                                    false,
+                                    clamped_proof_budget,
+                                ) else {
+                                    continue;
+                                };
+                                telemetry.checker_steps += cert.checker_steps;
+                                let step_eval_cost =
+                                    (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                                telemetry.proof_checker_node_steps = telemetry
+                                    .proof_checker_node_steps
+                                    .saturating_add(step_eval_cost);
+                                budget.charge_actual(
+                                    &mut telemetry.charged_proof_checker_evals,
+                                    step_eval_cost,
+                                );
+                                match cert.outcome {
+                                    ProofOutcome::ProvenCombinational { .. }
+                                    | ProofOutcome::ProvenSequential { .. } => {
+                                        telemetry.semantic_joins_verified += 1;
+                                        let Some(merged) = egraph.union(
+                                            lhs_cid,
+                                            rhs_cid,
+                                            &format!("semantic_join:{lhs_key}=={rhs_key}"),
+                                            &mut telemetry,
+                                            &mut budget,
+                                        ) else {
+                                            break 'outer;
+                                        };
+                                        verified_pair_certs.insert(
+                                            (lhs_key.clone(), rhs_key.clone()),
+                                            (cert, iface),
+                                        );
+                                        class_derivations.insert(
+                                            merged,
+                                            (
+                                                ExplorerDerivationKind::SemanticSignatureJoin,
+                                                vec![
+                                                    format!("semantic_join:{lhs_key}"),
+                                                    format!("held_alt:{rhs_key}"),
+                                                ],
+                                            ),
+                                        );
+                                        newly_merged_roots.push(merged);
+                                        break 'pair_perm;
+                                    }
+                                    ProofOutcome::Unknown { .. } => {
+                                        telemetry.proof_unknown_count += 1;
+                                        if budget.remaining().is_some_and(|r| r < pair_nodes) {
+                                            telemetry.budget_exhausted = true;
+                                            break 'outer;
+                                        }
+                                    }
+                                    ProofOutcome::Refuted { .. }
+                                    | ProofOutcome::Incompatible { .. } => {
+                                        telemetry.proof_refuted_count += 1;
+                                    }
+                                }
+                            }
+                        }
+                        if has_disjoint
+                            && !newly_merged_roots.is_empty()
+                            && !telemetry.budget_exhausted
+                        {
+                            egraph.rebuild(&mut telemetry, &mut budget);
+                            remap_derivation_and_proposal_roots(
+                                &egraph,
+                                &mut class_derivations,
+                                &mut proposals_by_class,
+                            );
+                            let extract_roots: Vec<EClassId> = newly_merged_roots
+                                .drain(..)
+                                .map(|c| egraph.find(c))
+                                .collect();
+                            extract_updated_eclasses(
+                                host_circuit,
+                                split_code_tax,
+                                config,
+                                rates,
+                                &extract_roots,
+                                &egraph,
+                                &seeded,
+                                &form_eclass,
+                                &form_circuits,
+                                &verified_pair_certs,
+                                &class_derivations,
+                                &mut extracted_class_sigs,
+                                &mut proposals_by_class,
+                                downstream_reserve_evals,
+                                &mut telemetry,
+                                &mut budget,
+                            );
+                            if speculative_reserve_reached(
+                                !proposals_by_class.is_empty(),
+                                downstream_reserve_evals,
+                                &budget,
+                                0,
+                                &mut telemetry,
+                            ) {
+                                break 'outer;
+                            }
+                        }
+                    }
+                    if !newly_merged_roots.is_empty() && !telemetry.budget_exhausted {
+                        egraph.rebuild(&mut telemetry, &mut budget);
+                        remap_derivation_and_proposal_roots(
+                            &egraph,
+                            &mut class_derivations,
+                            &mut proposals_by_class,
+                        );
+                        let extract_roots: Vec<EClassId> = newly_merged_roots
+                            .into_iter()
+                            .map(|c| egraph.find(c))
+                            .collect();
+                        extract_updated_eclasses(
+                            host_circuit,
+                            split_code_tax,
+                            config,
+                            rates,
+                            &extract_roots,
+                            &egraph,
+                            &seeded,
+                            &form_eclass,
+                            &form_circuits,
+                            &verified_pair_certs,
+                            &class_derivations,
+                            &mut extracted_class_sigs,
+                            &mut proposals_by_class,
+                            downstream_reserve_evals,
+                            &mut telemetry,
+                            &mut budget,
+                        );
                     }
                 }
             }
         }
+
+        // Sweep any derived classes whose forms or disjoint occurrences grew in this wave.
+        if !telemetry.budget_exhausted
+            && !speculative_reserve_reached(
+                !proposals_by_class.is_empty(),
+                downstream_reserve_evals,
+                &budget,
+                0,
+                &mut telemetry,
+            )
+        {
+            remap_derivation_and_proposal_roots(
+                &egraph,
+                &mut class_derivations,
+                &mut proposals_by_class,
+            );
+            let all_derived: Vec<EClassId> = class_derivations.keys().copied().collect();
+            extract_updated_eclasses(
+                host_circuit,
+                split_code_tax,
+                config,
+                rates,
+                &all_derived,
+                &egraph,
+                &seeded,
+                &form_eclass,
+                &form_circuits,
+                &verified_pair_certs,
+                &class_derivations,
+                &mut extracted_class_sigs,
+                &mut proposals_by_class,
+                downstream_reserve_evals,
+                &mut telemetry,
+                &mut budget,
+            );
+        }
     }
 
-    egraph.rebuild(&mut telemetry, &mut budget);
-    if telemetry.budget_exhausted {
-        telemetry.egraph_nodes = egraph.total_enodes;
-        telemetry.egraph_classes = egraph.classes.len();
-        return EGraphExplorationResult {
-            proposals: Vec::new(),
-            telemetry,
-        };
+    telemetry.egraph_nodes = egraph.total_enodes;
+    telemetry.egraph_classes = egraph.classes.len();
+
+    remap_derivation_and_proposal_roots(&egraph, &mut class_derivations, &mut proposals_by_class);
+    let mut proposals: Vec<EGraphMacroProposal> = proposals_by_class.into_values().collect();
+    proposals.sort_by(|a, b| {
+        b.structural_cost
+            .net_savings_bits
+            .total_cmp(&a.structural_cost.net_savings_bits)
+            .then_with(|| a.macro_name.cmp(&b.macro_name))
+    });
+
+    EGraphExplorationResult {
+        proposals,
+        telemetry,
     }
-    // Remap derivations onto final union-find roots after congruence rebuild.
-    let prev_derivations = std::mem::take(&mut class_derivations);
+}
+
+fn occam_circuit_cmp(ca: &Circuit, ka: &str, cb: &Circuit, kb: &str) -> std::cmp::Ordering {
+    ca.node_count()
+        .cmp(&cb.node_count())
+        .then(ca.delay_count().cmp(&cb.delay_count()))
+        .then(ka.cmp(kb))
+}
+
+fn speculative_reserve_reached(
+    has_proposal: bool,
+    downstream_reserve_evals: u64,
+    budget: &ExplorerBudget,
+    next_cost: u64,
+    telemetry: &mut ExplorerTelemetry,
+) -> bool {
+    if downstream_reserve_evals > 0
+        && has_proposal
+        && budget
+            .remaining()
+            .is_some_and(|r| r.saturating_sub(next_cost) < downstream_reserve_evals)
+    {
+        telemetry.stopped_for_downstream_reserve = true;
+        telemetry.truncated = true;
+        return true;
+    }
+    false
+}
+
+fn remap_derivation_and_proposal_roots(
+    egraph: &DeterministicEGraph,
+    class_derivations: &mut BTreeMap<EClassId, (ExplorerDerivationKind, Vec<String>)>,
+    proposals_by_class: &mut BTreeMap<EClassId, EGraphMacroProposal>,
+) {
+    let prev_derivations = std::mem::take(class_derivations);
     for (old_cid, (kind, trace)) in prev_derivations {
         let root = egraph.find(old_cid);
         class_derivations
@@ -3258,20 +3803,213 @@ pub fn explore_h7_macro_proposals_budgeted(
             })
             .or_insert((kind, trace));
     }
-    telemetry.egraph_nodes = egraph.total_enodes;
-    telemetry.egraph_classes = egraph.classes.len();
+    let prev_props = std::mem::take(proposals_by_class);
+    for (old_cid, prop) in prev_props {
+        let root = egraph.find(old_cid);
+        proposals_by_class
+            .entry(root)
+            .and_modify(|cur| {
+                if prop.structural_cost.net_savings_bits > cur.structural_cost.net_savings_bits {
+                    *cur = prop.clone();
+                }
+            })
+            .or_insert(prop);
+    }
+}
 
-    // Group all seeded occurrences by current canonical e-class root.
+#[allow(clippy::too_many_arguments)]
+fn compose_wave_cones_budgeted(
+    host_circuit: &Circuit,
+    config: &ExplorerConfig,
+    wave_max_nodes: usize,
+    rates: ConsolidationWorkRates,
+    has_proposal: bool,
+    downstream_reserve_evals: u64,
+    seeded: &mut Vec<SeededHostCone>,
+    existing_sets: &mut BTreeSet<Vec<NodeId>>,
+    egraph: &mut DeterministicEGraph,
+    form_eclass: &mut BTreeMap<String, EClassId>,
+    form_circuits: &mut BTreeMap<String, Circuit>,
+    seeded_by_form: &mut BTreeMap<String, Vec<usize>>,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) {
+    let cur_len = seeded.len();
+    let mut pairs: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for (i, a) in seeded.iter().enumerate().take(cur_len) {
+        for (j, b) in seeded.iter().enumerate().take(cur_len).skip(i + 1) {
+            let total_nodes = a.host_nodes.len() + b.host_nodes.len();
+            if total_nodes > wave_max_nodes {
+                continue;
+            }
+            if b.host_nodes.iter().any(|n| a.host_nodes.contains(n)) {
+                continue;
+            }
+            let connected_a_to_b = a.output_edges.iter().any(|oe| b.input_edges.contains(oe));
+            let connected_b_to_a = b.output_edges.iter().any(|oe| a.input_edges.contains(oe));
+            if !connected_a_to_b && !connected_b_to_a {
+                continue;
+            }
+            if !roles_compatible_for_composition(a.causal_role, b.causal_role) {
+                continue;
+            }
+            let total_delays = a.body.delay_count() + b.body.delay_count();
+            pairs.push((total_nodes, total_delays, i, j));
+        }
+    }
+    pairs.sort();
+
+    let mut composed_extra: Vec<SeededHostCone> = Vec::new();
+    for (total_nodes, _, i, j) in pairs {
+        if telemetry.budget_exhausted
+            || speculative_reserve_reached(
+                has_proposal,
+                downstream_reserve_evals,
+                budget,
+                rates.composition_attempt_eval,
+                telemetry,
+            )
+        {
+            break;
+        }
+        if telemetry.compositions_attempted >= config.max_compositions {
+            telemetry.truncated = true;
+            break;
+        }
+        let mut union_nodes: BTreeSet<NodeId> = seeded[i].host_nodes.iter().copied().collect();
+        union_nodes.extend(seeded[j].host_nodes.iter().copied());
+        let ordered: Vec<NodeId> = union_nodes.iter().copied().collect();
+        if existing_sets.contains(&ordered) {
+            continue;
+        }
+
+        if !budget.try_charge(
+            &mut telemetry.charged_cone_seeding_evals,
+            rates.composition_attempt_eval,
+            &mut telemetry.budget_exhausted,
+        ) {
+            break;
+        }
+        telemetry.compositions_attempted += 1;
+
+        let mut in_edges = Vec::new();
+        let mut out_edges = Vec::new();
+        for &edge in host_circuit.edges() {
+            let s_in = matches!(edge.src, SignalSource::NodeOut { node, .. } if union_nodes.contains(&node));
+            let d_in =
+                matches!(edge.dst, SignalSink::NodeIn { node, .. } if union_nodes.contains(&node));
+            if !s_in && d_in {
+                in_edges.push((edge.src, edge.dst));
+            } else if s_in && !d_in {
+                out_edges.push((edge.src, edge.dst));
+            }
+        }
+        if in_edges.len() <= config.max_inputs
+            && !out_edges.is_empty()
+            && out_edges.len() <= config.max_outputs
+            && in_edges.len() + out_edges.len() <= config.max_total_ports
+            && blackbox_acyclic(host_circuit, &union_nodes, &in_edges, &out_edges)
+        {
+            existing_sets.insert(ordered.clone());
+            let comp_nodes_u64 = total_nodes as u64;
+            if speculative_reserve_reached(
+                has_proposal,
+                downstream_reserve_evals,
+                budget,
+                comp_nodes_u64.saturating_mul(rates.cone_extracted_node_eval),
+                telemetry,
+            ) {
+                break;
+            }
+            if !budget.try_charge(
+                &mut telemetry.charged_cone_seeding_evals,
+                comp_nodes_u64.saturating_mul(rates.cone_extracted_node_eval),
+                &mut telemetry.budget_exhausted,
+            ) {
+                break;
+            }
+            telemetry.cone_extracted_nodes = telemetry
+                .cone_extracted_nodes
+                .saturating_add(comp_nodes_u64);
+            let Ok((body, _)) = extract_subcircuit_with_crossing_edges(
+                host_circuit,
+                &ordered,
+                &in_edges,
+                &out_edges,
+            ) else {
+                continue;
+            };
+            let (ckey, cbody, in_perm, out_perm) = canonicalize_body_up_to_ports(&body);
+            if !form_eclass.contains_key(&ckey)
+                && let Some(cid) = egraph.insert_circuit(&cbody, &ckey, telemetry, budget)
+            {
+                form_eclass.insert(ckey.clone(), cid);
+                form_circuits.insert(ckey.clone(), cbody.clone());
+                telemetry.compositions_inserted += 1;
+            }
+            if telemetry.budget_exhausted {
+                break;
+            }
+            let new_idx = seeded.len() + composed_extra.len();
+            let role = merge_roles(seeded[i].causal_role, seeded[j].causal_role);
+            composed_extra.push(SeededHostCone {
+                host_nodes: ordered,
+                input_edges: in_edges,
+                output_edges: out_edges,
+                body,
+                canonical_key: ckey.clone(),
+                canonical_body: cbody,
+                in_perm_rhs_to_canon: in_perm,
+                out_perm_rhs_to_canon: out_perm,
+                causal_role: role,
+            });
+            seeded_by_form.entry(ckey).or_default().push(new_idx);
+        }
+    }
+    seeded.extend(composed_extra);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn extract_updated_eclasses(
+    host_circuit: &Circuit,
+    split_code_tax: bool,
+    config: &ExplorerConfig,
+    rates: ConsolidationWorkRates,
+    roots_to_check: &[EClassId],
+    egraph: &DeterministicEGraph,
+    seeded: &[SeededHostCone],
+    form_eclass: &BTreeMap<String, EClassId>,
+    form_circuits: &BTreeMap<String, Circuit>,
+    verified_pair_certs: &BTreeMap<
+        (String, String),
+        (EquivalenceProofCertificate, PortBijectionSpec),
+    >,
+    class_derivations: &BTreeMap<EClassId, (ExplorerDerivationKind, Vec<String>)>,
+    extracted_class_sigs: &mut BTreeMap<EClassId, (usize, usize)>,
+    proposals_by_class: &mut BTreeMap<EClassId, EGraphMacroProposal>,
+    downstream_reserve_evals: u64,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) {
+    let target_set: BTreeSet<EClassId> = roots_to_check.iter().map(|c| egraph.find(*c)).collect();
+    if target_set.is_empty() {
+        return;
+    }
+
     let mut cones_by_class: BTreeMap<EClassId, Vec<usize>> = BTreeMap::new();
     for (s_idx, cone) in seeded.iter().enumerate() {
         if let Some(&raw_cid) = form_eclass.get(&cone.canonical_key) {
             let root_cid = egraph.find(raw_cid);
-            cones_by_class.entry(root_cid).or_default().push(s_idx);
+            if target_set.contains(&root_cid) {
+                cones_by_class.entry(root_cid).or_default().push(s_idx);
+            }
         }
     }
 
-    let mut proposals = Vec::new();
     for (root_cid, cone_indices) in cones_by_class {
+        if telemetry.budget_exhausted {
+            break;
+        }
         let mut distinct_forms: BTreeSet<String> = cone_indices
             .iter()
             .map(|&idx| seeded[idx].canonical_key.clone())
@@ -3280,6 +4018,11 @@ pub fn explore_h7_macro_proposals_budgeted(
         if let Some(data) = eclass_data {
             distinct_forms.extend(data.cone_forms.keys().cloned());
         }
+        let sig = (cone_indices.len(), distinct_forms.len());
+        if extracted_class_sigs.get(&root_cid) == Some(&sig) {
+            continue;
+        }
+        extracted_class_sigs.insert(root_cid, sig);
 
         let (derivation_kind, derivation_trace) = match class_derivations.get(&root_cid) {
             Some((k, t)) => (k.clone(), t.clone()),
@@ -3294,7 +4037,6 @@ pub fn explore_h7_macro_proposals_budgeted(
             continue;
         }
 
-        // Gather all distinct candidate macro bodies inside this e-class sorted simplest-first.
         let mut candidate_bodies: Vec<(String, Circuit)> = distinct_forms
             .iter()
             .filter_map(|k| form_circuits.get(k).map(|c| (k.clone(), c.clone())))
@@ -3306,12 +4048,7 @@ pub fn explore_h7_macro_proposals_budgeted(
                 }
             }
         }
-        candidate_bodies.sort_by(|(ka, ca), (kb, cb)| {
-            ca.node_count()
-                .cmp(&cb.node_count())
-                .then(ca.delay_count().cmp(&cb.delay_count()))
-                .then(ka.cmp(kb))
-        });
+        candidate_bodies.sort_by(|(ka, ca), (kb, cb)| occam_circuit_cmp(ca, ka, cb, kb));
 
         let Some((best_key, best_body)) = candidate_bodies.first() else {
             continue;
@@ -3325,11 +4062,13 @@ pub fn explore_h7_macro_proposals_budgeted(
             body: best_body.clone(),
         };
 
-        // Evaluate bounded disjoint instance packings cleanly (preferring full disjoint H7 coverage).
         let candidate_packings =
-            select_candidate_disjoint_packings(&seeded, &cone_indices, best_key, &distinct_forms);
+            select_candidate_disjoint_packings(seeded, &cone_indices, best_key, &distinct_forms);
         let mut best_proposal_for_class: Option<EGraphMacroProposal> = None;
         for packed_cones in candidate_packings {
+            if telemetry.budget_exhausted {
+                break;
+            }
             if packed_cones.len() < 2
                 && (packed_cones.is_empty()
                     || packed_cones[0].body.node_count() <= best_body.node_count())
@@ -3349,7 +4088,6 @@ pub fn explore_h7_macro_proposals_budgeted(
                 }
             }
 
-            // Compose exact bijection `rhs_orig -> best_body (lhs)` for each packed cone and build SubgraphInstances.
             let mut instances = Vec::with_capacity(packed_cones.len());
             let mut bijections = Vec::with_capacity(packed_cones.len());
             let mut reset_certificates = Vec::new();
@@ -3365,7 +4103,6 @@ pub fn explore_h7_macro_proposals_budgeted(
                 } else if let Some((_, join_iface)) =
                     verified_pair_certs.get(&(best_key.clone(), cone.canonical_key.clone()))
                 {
-                    // Compose rhs -> cone_canon -> best_body
                     let composed_in: Vec<usize> = cone
                         .in_perm_rhs_to_canon
                         .iter()
@@ -3381,13 +4118,12 @@ pub fn explore_h7_macro_proposals_budgeted(
                         out_perm_rhs_to_lhs: composed_out,
                     }
                 } else {
-                    // Verify directly against best_body when multi-step rewritten or inverse direction.
                     match find_proven_bijection_budgeted(
                         best_body,
                         &cone.body,
                         config.proof_budget,
-                        &mut telemetry,
-                        &mut budget,
+                        telemetry,
+                        budget,
                     ) {
                         Some((cert, found_iface)) => {
                             if seen_rhs_keys.insert(cone.canonical_key.clone()) {
@@ -3402,10 +4138,7 @@ pub fn explore_h7_macro_proposals_budgeted(
                     }
                 };
                 if telemetry.budget_exhausted {
-                    return EGraphExplorationResult {
-                        proposals: Vec::new(),
-                        telemetry,
-                    };
+                    break;
                 }
 
                 if seen_rhs_keys.insert(cone.canonical_key.clone()) {
@@ -3426,10 +4159,7 @@ pub fn explore_h7_macro_proposals_budgeted(
                                 usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
                             if max_steps == 0 {
                                 telemetry.budget_exhausted = true;
-                                return EGraphExplorationResult {
-                                    proposals: Vec::new(),
-                                    telemetry,
-                                };
+                                break;
                             }
                             config.proof_budget.clamp_step_allowance(max_steps)
                         }
@@ -3468,10 +4198,7 @@ pub fn explore_h7_macro_proposals_budgeted(
                             telemetry.proof_unknown_count += 1;
                             if budget.remaining().is_some_and(|r| r < pair_nodes) {
                                 telemetry.budget_exhausted = true;
-                                return EGraphExplorationResult {
-                                    proposals: Vec::new(),
-                                    telemetry,
-                                };
+                                break;
                             }
                         }
                         all_proven = false;
@@ -3483,12 +4210,12 @@ pub fn explore_h7_macro_proposals_budgeted(
                 let m = usize::from(macro_def.input_arity);
                 let p = usize::from(macro_def.output_arity);
                 let mut input_edges =
-                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0),); m];
+                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); m];
                 for (rhs_in, &lhs_in) in iface.in_perm_rhs_to_lhs.iter().enumerate() {
                     input_edges[lhs_in] = cone.input_edges[rhs_in];
                 }
                 let mut output_edges =
-                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0),); p];
+                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); p];
                 for (rhs_out, &lhs_out) in iface.out_perm_rhs_to_lhs.iter().enumerate() {
                     output_edges[lhs_out] = cone.output_edges[rhs_out];
                 }
@@ -3500,6 +4227,9 @@ pub fn explore_h7_macro_proposals_budgeted(
                 bijections.push(iface);
             }
 
+            if telemetry.budget_exhausted {
+                break;
+            }
             if !all_proven || instances.is_empty() {
                 continue;
             }
@@ -3508,15 +4238,24 @@ pub fn explore_h7_macro_proposals_budgeted(
                 .node_count()
                 .saturating_add(host_circuit.edges().len()))
             .max(1) as u64;
+            let extract_cost = graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval);
+            if !proposals_by_class.is_empty()
+                && speculative_reserve_reached(
+                    true,
+                    downstream_reserve_evals,
+                    budget,
+                    extract_cost,
+                    telemetry,
+                )
+            {
+                break;
+            }
             if !budget.try_charge(
                 &mut telemetry.charged_extraction_mdl_evals,
-                graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
+                extract_cost,
                 &mut telemetry.budget_exhausted,
             ) {
-                return EGraphExplorationResult {
-                    proposals: Vec::new(),
-                    telemetry,
-                };
+                break;
             }
             telemetry.extraction_graph_ops =
                 telemetry.extraction_graph_ops.saturating_add(graph_ops);
@@ -3552,20 +4291,17 @@ pub fn explore_h7_macro_proposals_budgeted(
             }
         }
         if let Some(best_prop) = best_proposal_for_class {
-            proposals.push(best_prop);
+            proposals_by_class
+                .entry(root_cid)
+                .and_modify(|cur| {
+                    if best_prop.structural_cost.net_savings_bits
+                        > cur.structural_cost.net_savings_bits
+                    {
+                        *cur = best_prop.clone();
+                    }
+                })
+                .or_insert(best_prop);
         }
-    }
-
-    proposals.sort_by(|a, b| {
-        b.structural_cost
-            .net_savings_bits
-            .total_cmp(&a.structural_cost.net_savings_bits)
-            .then_with(|| a.macro_name.cmp(&b.macro_name))
-    });
-
-    EGraphExplorationResult {
-        proposals,
-        telemetry,
     }
 }
 
@@ -4600,6 +5336,246 @@ mod tests {
                     "tight cap={cap} must halt before proposing"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn gate1_prefilter_and_occam_reserve_preserve_active_small_proposal() {
+        // Two comparators on `host`: comparator 0 (`port 1`) active/eligible, comparator 1 (`port 0` if
+        // cloned or distinct) suspended. We reuse the dual-form host at `4440..` and wire comparator 0
+        // as active and mark it NOT suspended (`false`), vs suspended (`true`).
+        let mut host = Circuit::new(Width::BITS_1, 1, 2, WireDelayMode::Combinational);
+        let a_sp = host.add_node(Primitive::Split);
+        let a_d0 = host.add_node(Primitive::delay_zero());
+        let a_d1 = host.add_node(Primitive::delay_zero());
+        let a_d2 = host.add_node(Primitive::delay_zero());
+        host.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn {
+                node: a_sp,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_sp,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: a_d0,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_sp,
+                port: 1,
+            },
+            SignalSink::NodeIn {
+                node: a_d1,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d1,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: a_d2,
+                port: 0,
+            },
+        );
+        let comp_sub = host.add_node(Primitive::Sub);
+        let comp_eqz = host.add_node(Primitive::Eqz);
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d2,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp_sub,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d0,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp_sub,
+                port: 1,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: comp_sub,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp_eqz,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: a_d0,
+                port: 0,
+            },
+            SignalSink::BoundaryOut(0),
+        );
+
+        let b_sp = host.add_node(Primitive::Split);
+        let b_d0 = host.add_node(Primitive::delay_zero());
+        let b_d1 = host.add_node(Primitive::delay_zero());
+        let b_d2 = host.add_node(Primitive::delay_zero());
+        let b_d3 = host.add_node(Primitive::delay_zero());
+        host.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn {
+                node: b_sp,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_sp,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: b_d0,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_sp,
+                port: 1,
+            },
+            SignalSink::NodeIn {
+                node: b_d1,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d1,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: b_d2,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d2,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: b_d3,
+                port: 0,
+            },
+        );
+        let comp2_sub = host.add_node(Primitive::Sub);
+        let comp2_eqz = host.add_node(Primitive::Eqz);
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d3,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp2_sub,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d0,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp2_sub,
+                port: 1,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: comp2_sub,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: comp2_eqz,
+                port: 0,
+            },
+        );
+        host.connect(
+            SignalSource::NodeOut {
+                node: b_d0,
+                port: 0,
+            },
+            SignalSink::BoundaryOut(1),
+        );
+
+        let mut econ = crate::structural::EconomyState::new(
+            crate::structural::EconomyConfig::default(),
+            Width::BITS_1,
+            host.node_count(),
+            usize::from(host.num_outputs()),
+            0,
+            64,
+        )
+        .unwrap();
+        econ.register_comparator(comp_sub, comp_eqz, 0, 1, 1)
+            .unwrap();
+        econ.register_comparator(comp2_sub, comp2_eqz, 1, 1, 1)
+            .unwrap();
+        let comps = econ.comparators().to_vec();
+        let rates = ConsolidationWorkRates::canonical_v1();
+
+        // When comparator 1 is suspended/voided, Gate (i) prefilter skips its exclusive cones cleanly.
+        let filtered = explore_h7_macro_proposals_budgeted_with_gate1(
+            &host,
+            &comps,
+            true,
+            &ExplorerConfig::default(),
+            None,
+            rates,
+            Some(&[false, true]),
+            0,
+        );
+        assert!(filtered.telemetry.cones_filtered_gate1_route > 0);
+        assert!(filtered.proposals.is_empty());
+
+        // Under partial budget with downstream reserve, anytime reserve stops before wiping proposals.
+        let unfilt = explore_h7_macro_proposals_budgeted_with_gate1(
+            &host,
+            &comps[..1],
+            true,
+            &ExplorerConfig::default(),
+            None,
+            rates,
+            Some(&[false]),
+            0,
+        );
+        if !unfilt.proposals.is_empty() {
+            let full_evals = unfilt.telemetry.charged_explorer_evals();
+            let reserve = 250u64;
+            let anytime = explore_h7_macro_proposals_budgeted_with_gate1(
+                &host,
+                &comps[..1],
+                true,
+                &ExplorerConfig::default(),
+                Some(full_evals.saturating_add(reserve)),
+                rates,
+                Some(&[false]),
+                reserve,
+            );
+            assert!(
+                anytime.telemetry.charged_explorer_evals() <= full_evals,
+                "reserve must preserve downstream budget headroom"
+            );
         }
     }
 }

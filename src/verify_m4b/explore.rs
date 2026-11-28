@@ -2428,8 +2428,8 @@ mod tests {
     #[test]
     fn explore_m4b_seed_guard_blocks_closed_and_reserved_banks() {
         for blocked in [
-            10_000u64, 2_220, 2_419, 20_300, 20_399, 30_000, 40_000, 50_000, 50_100, 60_000,
-            60_100, 60_199,
+            10_000u64, 2_220, 2_419, 2_420, 2_619, 20_300, 20_399, 20_400, 20_499, 30_000, 40_000,
+            50_000, 50_100, 60_000, 60_100, 60_199,
         ] {
             assert!(check_explore_m4b_seed_range(blocked, 1, 1).is_err());
             assert!(check_explore_m4b_seed_range(blocked, 0, 1).is_err());

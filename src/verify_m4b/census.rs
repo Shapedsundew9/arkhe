@@ -1,7 +1,7 @@
 //! Phase 1 read-only snapshot opportunity census over M4a spontaneous tasks (`S-A`).
 //!
-//! Enforces strict seed-bank isolation (`HOLDOUT_BANKS`, `2220..=2419`, `20300..=20399`,
-//! `60100..=60199`), zero mutation of `ArkheLearner`/RNG/economy, evaluator-only oracle labeling,
+//! Enforces strict seed-bank isolation (`HOLDOUT_BANKS`, `2220..=2419`, `2420..=2619`,
+//! `20300..=20399`, `20400..=20499`, `60100..=60199`), zero mutation of `ArkheLearner`/RNG/economy, evaluator-only oracle labeling,
 //! deduplication of structural occurrences across snapshots, actual-onset vs skipped-onset
 //! accessibility tracking, and strict separation of `Clean`, `Noisy`, `fault_stress`, and controls.
 
