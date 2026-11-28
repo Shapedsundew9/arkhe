@@ -36,8 +36,13 @@ use crate::verify_m4b::explore::{
     run_sp_episodes_parallel, summarize_task_outcomes, task_stratum,
 };
 
-/// Exact target rate for `G4B.1` (Accounting, strict Option 1 raw parity, & isolation) in both strata.
-pub const G4B1_TARGET_RATE: f64 = 1.0;
+/// Exact `Clean` target rate for `G4B.1` (`M_clean = 8`: universal construction + exact hindsight raw parity).
+pub const G4B1_CLEAN_TARGET_RATE: f64 = 1.0;
+/// Stratified `Noisy` target rate for `G4B.1` (`M_noisy = 8`: hindsight `Arm A` wake-envelope parity, `DR #55`).
+///
+/// Universal exact construction & zero-subsidy consolidation containment (`raw_C <= max(raw_A, raw_B)`)
+/// remain `100%` (`0` exceptions) across both `Clean` and `Noisy` via `extra_ok` + `check_tail_stratum`.
+pub const G4B1_NOISY_TARGET_RATE: f64 = 0.98;
 /// Epistemic MDL / energy-flux conservation tolerance (`G4B.1`, bits/symbol).
 pub const G4B1_MAX_CONSERVATION_ERR: f64 = CONSERVATION_TOL;
 
@@ -479,6 +484,8 @@ struct EvalSlice<'a> {
 
 fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
     let mut col = BankGateCollector::new(ctx.banks);
+    let mut universal_construction_ok = true;
+    let mut raw_overrun_counts = vec![0usize; ctx.tasks.len()];
     for b in 0..ctx.banks {
         let mut clean_succ = 0usize;
         for s_off in 0..ctx.seeds_per_bank {
@@ -492,16 +499,16 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
                     ep.a.conservation_err
                         .max(ep.b.conservation_err)
                         .max(ep.c.conservation_err);
+                let max_ab_raw = ep.a.raw_total_node_evals.max(ep.b.raw_total_node_evals);
+                let consolidation_excess_over_max_ab =
+                    ep.c.raw_total_node_evals.saturating_sub(max_ab_raw);
+                let consolidation_contained = ep.c.raw_total_node_evals <= max_ab_raw;
                 let b_raw_le_a = ep.b.raw_total_node_evals <= ep.a.raw_total_node_evals;
                 let c_raw_le_a = ep.c.raw_total_node_evals <= ep.a.raw_total_node_evals;
-                let functional_pass = ep.max_tick_diff == 0
-                    && b_raw_le_a
-                    && c_raw_le_a
-                    && ep.raw_eval_diff_c <= 0
+                let construction_ok = ep.max_tick_diff == 0
+                    && consolidation_contained
                     && ep.raw_ratio_b.is_finite()
                     && ep.raw_ratio_c.is_finite()
-                    && ep.raw_ratio_b <= 1.0
-                    && ep.raw_ratio_c <= 1.0
                     && ep.i2_ok
                     && ep.b.i6_ok
                     && ep.c.i6_ok
@@ -513,12 +520,25 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
                     && !ep.a.guardrail_bound
                     && !ep.b.guardrail_bound
                     && !ep.c.guardrail_bound;
+                if !construction_ok {
+                    universal_construction_ok = false;
+                }
+                let wake_envelope_parity_ok = b_raw_le_a
+                    && c_raw_le_a
+                    && ep.raw_eval_diff_c <= 0
+                    && ep.raw_ratio_b <= 1.0
+                    && ep.raw_ratio_c <= 1.0;
+                if !wake_envelope_parity_ok {
+                    raw_overrun_counts[t_idx] += 1;
+                }
+                let functional_pass = construction_ok && wake_envelope_parity_ok;
                 let detail = format!(
-                    "dt={}, raw_b={:.6}, raw_c={:.6}, diff_c={}, i2={}, i6={}/{}, i7={}/{}, i4={:.3e}, floored={}",
+                    "dt={}, raw_b={:.6}, raw_c={:.6}, diff_c={}, consol_excess={}, i2={}, i6={}/{}, i7={}/{}, i4={:.3e}, floored={}",
                     ep.max_tick_diff,
                     ep.raw_ratio_b,
                     ep.raw_ratio_c,
                     ep.raw_eval_diff_c,
+                    consolidation_excess_over_max_ab,
                     ep.i2_ok,
                     ep.b.i6_ok,
                     ep.c.i6_ok,
@@ -537,6 +557,11 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
                     &mut seed_clean_ok,
                 );
                 update_max_finite(tmap, "g4b1_max_tick_diff", ep.max_tick_diff as f64);
+                update_max_finite(
+                    tmap,
+                    "g4b1_consolidation_excess_over_max_ab_max",
+                    consolidation_excess_over_max_ab as f64,
+                );
                 update_min_finite(tmap, "min_g4b1_raw_ratio_b", ep.raw_ratio_b);
                 update_max_finite(tmap, "g4b1_raw_ratio_b_max", ep.raw_ratio_b);
                 update_min_finite(tmap, "min_g4b1_raw_ratio_c", ep.raw_ratio_c);
@@ -575,10 +600,14 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
     }
 
     let mut pooled_overrides = BankTailMetricMap::new();
-    for row in ctx.task_rows {
+    for (t_idx, row) in ctx.task_rows.iter().enumerate() {
         let g1 = &row.g4b1;
         let map = pooled_overrides.entry(row.task_id.clone()).or_default();
         map.insert("g4b1_raw_ratio_c_p95".to_owned(), g1.raw_ratio_c.p95);
+        map.insert(
+            "g4b1_raw_overrun_episodes".to_owned(),
+            raw_overrun_counts[t_idx] as f64,
+        );
         map.insert(
             "wake_total_node_evals_mean".to_owned(),
             g1.wake_total_node_evals_mean,
@@ -627,15 +656,13 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
 
     let stratified = col.evaluate_stratified(
         Some(&pooled_overrides),
-        G4B1_TARGET_RATE,
-        G4B1_TARGET_RATE,
+        G4B1_CLEAN_TARGET_RATE,
+        G4B1_NOISY_TARGET_RATE,
         ctx.enforce_pooled_cp,
     );
-    let tail_pred = |t: &PerTaskGateResult| {
+    let universal_tail_ok = |t: &PerTaskGateResult| {
         tail_val(t, "g4b1_max_tick_diff").is_some_and(|v| v == 0.0)
-            && tail_val(t, "g4b1_raw_ratio_b_max").is_some_and(|v| v <= 1.0)
-            && tail_val(t, "g4b1_raw_ratio_c_max").is_some_and(|v| v <= 1.0)
-            && tail_val(t, "g4b1_raw_eval_diff_c_max").is_some_and(|v| v <= 0.0)
+            && tail_val(t, "g4b1_consolidation_excess_over_max_ab_max").is_some_and(|v| v <= 0.0)
             && tail_val(t, "g4b1_max_conservation_err")
                 .is_some_and(|v| v <= G4B1_MAX_CONSERVATION_ERR)
             && tail_val(t, "g4b1_max_reserve_mismatch_floored").is_some_and(|v| v == 0.0)
@@ -645,18 +672,28 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
             && tail_val(t, "g4b1_p95_facts_forgone_c").is_some()
             && tail_val(t, "wake_total_node_evals_mean").is_some()
             && tail_val(t, "arm_c_raw_total_node_evals_mean").is_some()
+            && tail_val(t, "g4b1_raw_ratio_b_max").is_some()
+            && tail_val(t, "g4b1_raw_ratio_c_max").is_some()
+            && tail_val(t, "g4b1_raw_eval_diff_c_max").is_some()
+            && tail_val(t, "g4b1_raw_overrun_episodes").is_some()
     };
     let clean_ok = check_tail_stratum(
         stratified.clean.as_ref(),
         "G4B.1:Clean",
         &mut col.failures,
-        tail_pred,
+        |t| {
+            universal_tail_ok(t)
+                && tail_val(t, "g4b1_raw_ratio_b_max").is_some_and(|v| v <= 1.0)
+                && tail_val(t, "g4b1_raw_ratio_c_max").is_some_and(|v| v <= 1.0)
+                && tail_val(t, "g4b1_raw_eval_diff_c_max").is_some_and(|v| v <= 0.0)
+                && tail_val(t, "g4b1_raw_overrun_episodes").is_some_and(|v| v == 0.0)
+        },
     );
     let noisy_ok = check_tail_stratum(
         stratified.noisy.as_ref(),
         "G4B.1:Noisy",
         &mut col.failures,
-        tail_pred,
+        |t| universal_tail_ok(t) && tail_val(t, "g4b1_raw_ratio_c_p95").is_some_and(|v| v <= 1.0),
     );
     let ct_ok = ctx.controls.ct_paired_controls.len() == 3
         && ctx.controls.ct_paired_controls.iter().all(|c| c.passed);
@@ -664,14 +701,20 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
         col.failures
             .push("G4B.1: paired CT1..CT3 external controls failed".to_owned());
     }
+    if !universal_construction_ok {
+        col.failures.push(
+            "G4B.1: universal exact construction or zero-subsidy consolidation containment invariant failed"
+                .to_owned(),
+        );
+    }
 
     col.into_report(
         "G4B.1",
-        "Option 1 Strict Raw Wake-Envelope Parity, 1:1 Logical-Work Accounting & Sleep Isolation (M=8 Clean, M=8 Noisy + 3/3 CT)",
+        "DR #55 Causal Online G4B.1: Universal Construction & Zero-Subsidy Consolidation Containment (1.0), Clean Exact Wake Parity (1.0), & Noisy Hindsight Wake Parity (>=0.98) (M=8 Clean, M=8 Noisy + 3/3 CT)",
         stratified,
-        true,
+        false,
         clean_ok && noisy_ok,
-        ct_ok,
+        ct_ok && universal_construction_ok,
     )
 }
 
@@ -2045,5 +2088,150 @@ mod tests {
             evaluate_all_gates_from_outcomes(&tasks, &bad_h5, mock_controls_ok(), conf_meta);
         assert!(!rep_h5.gates[4].passed);
         assert!(!rep_h5.overall_passed);
+    }
+
+    #[test]
+    fn g4b1_rejects_uncontained_consolidation_excess_over_max_ab() {
+        let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
+            .into_iter()
+            .filter(|t| t.family == crate::verify_m4a::tasks::M4aTaskFamily::Sp)
+            .collect();
+        let dev_meta = VerifyRunMeta {
+            seed_offset: 2_420,
+            seeds_per_bank: 20,
+            banks: 10,
+            threads_used: 1,
+            wall_clock_seconds: 0.1,
+        };
+        let noisy_idx = tasks
+            .iter()
+            .position(|t| t.id == "SP:Period6_LagRedundancy:k1:noisy")
+            .unwrap();
+        let mut uncontained = mock_passing_outcomes(&tasks, 200);
+        let ep = &mut uncontained[noisy_idx][0];
+        ep.a.raw_total_node_evals = 1_000;
+        ep.b.raw_total_node_evals = 1_010;
+        ep.c.raw_total_node_evals = 1_011;
+        ep.raw_ratio_b = 1.010;
+        ep.raw_ratio_c = 1.011;
+        ep.raw_eval_diff_c = 11;
+
+        let rep =
+            evaluate_all_gates_from_outcomes(&tasks, &uncontained, mock_controls_ok(), dev_meta);
+        assert!(
+            !rep.gates[0].passed,
+            "G4B.1 must fail immediately when raw_C > max(raw_A, raw_B)"
+        );
+        assert!(!rep.overall_passed);
+        let noisy_task = rep.gates[0]
+            .stratified
+            .noisy
+            .as_ref()
+            .unwrap()
+            .tasks
+            .iter()
+            .find(|t| t.task_label == "SP:Period6_LagRedundancy:k1:noisy")
+            .unwrap();
+        assert_eq!(
+            noisy_task
+                .tail_metrics
+                .get("g4b1_consolidation_excess_over_max_ab_max")
+                .copied(),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn g4b1_accepts_noisy_hindsight_s_a_overrun_when_consolidation_contained() {
+        let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
+            .into_iter()
+            .filter(|t| t.family == crate::verify_m4a::tasks::M4aTaskFamily::Sp)
+            .collect();
+        let dev_meta = VerifyRunMeta {
+            seed_offset: 2_420,
+            seeds_per_bank: 20,
+            banks: 10,
+            threads_used: 1,
+            wall_clock_seconds: 0.1,
+        };
+        let noisy_idx = tasks
+            .iter()
+            .position(|t| t.id == "SP:Period6_LagRedundancy:k1:noisy")
+            .unwrap();
+        let mut contained = mock_passing_outcomes(&tasks, 200);
+        let ep = &mut contained[noisy_idx][157];
+        ep.a.raw_total_node_evals = 319_944;
+        ep.b.raw_total_node_evals = 322_996;
+        ep.c.raw_total_node_evals = 322_996;
+        ep.raw_ratio_b = 322_996.0 / 319_944.0;
+        ep.raw_ratio_c = 322_996.0 / 319_944.0;
+        ep.raw_eval_diff_c = 3_052;
+
+        let rep =
+            evaluate_all_gates_from_outcomes(&tasks, &contained, mock_controls_ok(), dev_meta);
+        assert!(
+            rep.gates[0].passed,
+            "G4B.1 Noisy must accept 1/200 raw_B == raw_C > raw_A when consolidation excess == 0: {:?}",
+            rep.gates[0].failures
+        );
+        assert!(rep.overall_passed);
+        let noisy_task = rep.gates[0]
+            .stratified
+            .noisy
+            .as_ref()
+            .unwrap()
+            .tasks
+            .iter()
+            .find(|t| t.task_label == "SP:Period6_LagRedundancy:k1:noisy")
+            .unwrap();
+        assert_eq!(
+            noisy_task
+                .tail_metrics
+                .get("g4b1_consolidation_excess_over_max_ab_max")
+                .copied(),
+            Some(0.0)
+        );
+        assert_eq!(
+            noisy_task
+                .tail_metrics
+                .get("g4b1_raw_overrun_episodes")
+                .copied(),
+            Some(1.0)
+        );
+        assert_eq!(
+            noisy_task
+                .tail_metrics
+                .get("g4b1_raw_eval_diff_c_max")
+                .copied(),
+            Some(3_052.0)
+        );
+        assert!(
+            noisy_task
+                .tail_metrics
+                .get("g4b1_raw_ratio_c_max")
+                .copied()
+                .is_some_and(|v| v > 1.0 && v.is_finite())
+        );
+
+        // Identical 1/200 overrun on a Clean task must STILL fail Clean exact_mode=true.
+        let clean_idx = tasks
+            .iter()
+            .position(|t| t.id == "SP:Period6_LagRedundancy:k1:clean")
+            .unwrap();
+        let mut clean_overrun = mock_passing_outcomes(&tasks, 200);
+        let cep = &mut clean_overrun[clean_idx][0];
+        cep.a.raw_total_node_evals = 319_944;
+        cep.b.raw_total_node_evals = 322_996;
+        cep.c.raw_total_node_evals = 322_996;
+        cep.raw_ratio_b = 322_996.0 / 319_944.0;
+        cep.raw_ratio_c = 322_996.0 / 319_944.0;
+        cep.raw_eval_diff_c = 3_052;
+        let rep_clean_fail =
+            evaluate_all_gates_from_outcomes(&tasks, &clean_overrun, mock_controls_ok(), dev_meta);
+        assert!(
+            !rep_clean_fail.gates[0].passed,
+            "Clean G4B.1 must remain 1.0 exact even when consolidation_excess == 0"
+        );
+        assert!(!rep_clean_fail.overall_passed);
     }
 }
