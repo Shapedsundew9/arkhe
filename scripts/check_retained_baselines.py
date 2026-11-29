@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mechanical gate for Arkhe retained baselines (golden_traces, verify-m2a, verify-m2b, verify-m4a, verify-m4b)."""
+"""Mechanical gate for Arkhe golden traces and retained milestone baselines."""
 
 from __future__ import annotations
 
