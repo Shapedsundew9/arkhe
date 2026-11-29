@@ -11,7 +11,7 @@
 
 - **Constant:** `reserve_cap` ($E_{\max}$)
 - **Value:** `ReserveCap::HorizonDerived`, $W_{\text{obs}} = t_{\text{juv}} + 2 W_{\text{diag}}$ (`256` at defaults), `trace_discount`-smoothed `smoothed_drain_rate` retention
-- **Config / code path:** `EconomyConfig::reserve_cap`, `NodeEconomy::smoothed_drain_rate` ([`economy.rs`](../../src/structural/economy.rs)), `observation_horizon` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `EconomyConfig::reserve_cap`, `NodeEconomy::smoothed_drain_rate` ([`economy.rs`](../../src/structural/economy.rs)), `observation_horizon` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Derived
 - **Derivation / justification:** [Charter §3.1.2](../foundational_research_charter_v3.md#312-metabolism), DR #31 (`Q1(a)`), M2a `3-a` ($\max(\text{drain\_rate}, \gamma \cdot \text{smoothed\_drain\_rate})$)
 - **Telemetry counter:** `ReserveClippedCount` (`reserve_clipped_count`), `ReserveClippedBits` (`reserve_clipped_bits`)
@@ -35,7 +35,7 @@
 
 - **Constant:** `max_nodes` / `effective_max_nodes`
 - **Value:** `GrowthConfig::max_nodes` (`32`) for $K \le 1$; $K \cdot \max(N_{\max}, (2\tau_{\text{deep}} + 8) + \mathbb{I}\{\text{redundancy\_sprouting}\}(\tau_{\text{deep}} + \text{COMPARATOR\_PRIMITIVE\_COUNT} + 2))$ (`32 K` when `!redundancy_sprouting`; `48 K` = `144` at $K=3$ when `redundancy_sprouting`) for $K > 1$
-- **Config / code path:** `GrowthConfig::max_nodes`, `effective_max_nodes` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::max_nodes`, `effective_max_nodes` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Derived / Compute guardrail
 - **Derivation / justification:** [§2.1 Guardrail derivation](#21-parameter-scaling-derivations--deferred-rules), DR #33 (`Q3`), M2a `1-a`, M3 `Option 4B` (`#46`)
 - **Telemetry counter:** `SproutBlockedMaxNodes` (`sprout_blocked_max_nodes`, once per failed band proposal when `best_circuit.is_none()`; per-period in `evaluate_ring_period`; marks case `Excluded`)
@@ -47,7 +47,7 @@
 
 - **Constant:** `obs_capacity` ($W_{\text{obs}}$)
 - **Value:** `juvenile_ticks + 2 * diagnostic_window` (`256` at defaults)
-- **Config / code path:** `observation_horizon` ([`growth.rs`](../../src/structural/growth.rs), used in [`economy.rs`](../../src/structural/economy.rs), [`learner.rs`](../../src/structural/learner.rs), [`regime_shift.rs`](../../tests/regime_shift.rs))
+- **Config / code path:** `observation_horizon` ([`growth/mod.rs`](../../src/structural/growth/mod.rs), used in [`economy.rs`](../../src/structural/economy.rs), [`learner/mod.rs`](../../src/structural/learner/mod.rs), [`regime_shift.rs`](../../tests/regime_shift.rs))
 - **Class:** Derived
 - **Derivation / justification:** [§2.1 Horizon derivation](#21-parameter-scaling-derivations--deferred-rules), DR #31
 - **Telemetry counter:** `CandidateUndecidable` (`candidate_undecidable`)
@@ -59,7 +59,7 @@
 
 - **Constant:** `max_reactive_lag` ($\tau_{\max}$)
 - **Value:** `3`
-- **Config / code path:** `GrowthConfig::max_reactive_lag` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::max_reactive_lag` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Search bound
 - **Derivation / justification:** Reclassified per DR #32 (`Q2(a)`); Stage-0 base lag before `deepening_max_lag` (`12`)
 - **Telemetry counter:** `LagHorizonBound` (`lag_horizon_bound`)
@@ -71,7 +71,7 @@
 
 - **Constant:** `candidate_feature_cap`
 - **Value:** `6`
-- **Config / code path:** `GrowthConfig::candidate_feature_cap` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::candidate_feature_cap` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Search bound
 - **Derivation / justification:** Reclassified per DR #32 (`Q2(a)`); bounds ranked passing features evaluated per sprout band
 - **Telemetry counter:** `CandidateListTruncated` (`candidate_list_truncated`)
@@ -83,7 +83,7 @@
 
 - **Constant:** `min_ring_period`, `max_ring_period`
 - **Value:** `2..=6`
-- **Config / code path:** `GrowthConfig::min_ring_period`, `GrowthConfig::max_ring_period` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::min_ring_period`, `GrowthConfig::max_ring_period` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Search bound
 - **Derivation / justification:** Reclassified per DR #32 (`Q2(a)`); Nyquist ceiling $W_{\text{diag}}/2 = 32$, bounded to `2..=6`
 - **Telemetry counter:** `RingPeriodBound` (`ring_period_bound`)
@@ -95,19 +95,19 @@
 
 - **Constant:** `mdl_tie_break_eps`
 - **Value:** `1e-9`
-- **Config / code path:** `MDL_TIE_BREAK_EPS` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `MDL_TIE_BREAK_EPS` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Numerical guard
 - **Derivation / justification:** Deterministic tie-breaking on $\Delta J$ within floating-point rounding
 - **Telemetry counter:** None (order-preserving determinism)
-- **Sensitivity / empirical evidence:** Audited non-test literal in `src/structural/growth.rs`
+- **Sensitivity / empirical evidence:** Audited non-test literal in `src/structural/growth/mod.rs`
 - **Implementation status:** Implemented
-- **Evidence:** Commit `a47ff8d`; [`growth.rs`](../../src/structural/growth.rs)
+- **Evidence:** Commit `a47ff8d`; [`growth/mod.rs`](../../src/structural/growth/mod.rs)
 
 ### Parameter 009
 
 - **Constant:** `sensitivity_sample_count`
 - **Value:** `8`
-- **Config / code path:** `GrowthConfig::sensitivity_sample_count` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::sensitivity_sample_count` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Pre-registered
 - **Derivation / justification:** Sampled counterfactual perturbations per tick when $k > 4$ (`EXACT_SENSITIVITY_MAX_BITS`); exact below ([Charter §3.1.3](../foundational_research_charter_v3.md#313-credit-assignment-retrograde-activity-gated-flow))
 - **Telemetry counter:** Deterministic budgeted trace (exact at $k \le 4$)
@@ -131,7 +131,7 @@
 
 - **Constant:** `RING_SIM_SENSITIVITY_SAMPLES`
 - **Value:** `4`
-- **Config / code path:** `RING_SIM_SENSITIVITY_SAMPLES` ([`growth.rs`](../../src/structural/growth.rs), [`mod.rs`](../../src/structural/mod.rs))
+- **Config / code path:** `RING_SIM_SENSITIVITY_SAMPLES` ([`growth/mod.rs`](../../src/structural/growth/mod.rs), [`mod.rs`](../../src/structural/mod.rs))
 - **Class:** Search bound
 - **Derivation / justification:** Counterfactual sensitivity sample budget during `simulate_ring_juvenile_survival`
 - **Telemetry counter:** Deterministic internal replay
@@ -143,11 +143,11 @@
 
 - **Constant:** `SMALL_CONST_CANDIDATE_CAP`
 - **Value:** `3`
-- **Config / code path:** `SMALL_CONST_CANDIDATE_CAP` ([`growth.rs`](../../src/structural/growth.rs), [`mod.rs`](../../src/structural/mod.rs))
+- **Config / code path:** `SMALL_CONST_CANDIDATE_CAP` ([`growth/mod.rs`](../../src/structural/growth/mod.rs), [`mod.rs`](../../src/structural/mod.rs))
 - **Class:** Search bound
 - **Derivation / justification:** Caps distinct synthetic nonzero constant candidates per sparse discrete residual
 - **Telemetry counter:** Candidate enumeration bound
-- **Sensitivity / empirical evidence:** Audited non-test literal in [`growth.rs`](../../src/structural/growth.rs)
+- **Sensitivity / empirical evidence:** Audited non-test literal in [`growth/mod.rs`](../../src/structural/growth/mod.rs)
 - **Implementation status:** Implemented
 - **Evidence:** Commit `a47ff8d` (promoted from literal `3`); `cargo test --locked`
 
@@ -167,7 +167,7 @@
 
 - **Constant:** `diagnostic_window` ($W_{\text{diag}}$)
 - **Value:** `64`
-- **Config / code path:** `GrowthConfig::diagnostic_window` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::diagnostic_window` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Milestone-scoped scaffolding (M1)
 - **Derivation / justification:** [§2.1 M5 estimator scaling](#21-parameter-scaling-derivations--deferred-rules), M5 scaling planned
 - **Telemetry counter:** Per-port `DiagnosticBuffer`
@@ -179,7 +179,7 @@
 
 - **Constant:** `sprout_interval`
 - **Value:** `32`
-- **Config / code path:** `GrowthConfig::sprout_interval` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::sprout_interval` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Milestone-scoped scaffolding (M1)
 - **Derivation / justification:** Cadence between per-port residual diagnosis attempts
 - **Telemetry counter:** N/A (per-port cadence)
@@ -191,7 +191,7 @@
 
 - **Constant:** `mi_threshold_bits`, `min_match_gain`
 - **Value:** `0.05`, `4`
-- **Config / code path:** `GrowthConfig::mi_threshold_bits`, `GrowthConfig::min_match_gain` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::mi_threshold_bits`, `GrowthConfig::min_match_gain` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Milestone-scoped scaffolding (M1)
 - **Derivation / justification:** Residual diagnosis gate; M5 prequential replacement planned
 - **Telemetry counter:** `CandidateUndecidable` / below-threshold rejections
@@ -227,7 +227,7 @@
 
 - **Constant:** Miller–Madow alphabet support
 - **Value:** Empirical support
-- **Config / code path:** [`score_feature_group`](../../src/structural/growth.rs)
+- **Config / code path:** [`score_feature_group`](../../src/structural/growth/mod.rs)
 - **Class:** Derived
 - **Derivation / justification:** Empirical joint & residual support (M1b hardening)
 - **Telemetry counter:** None (analytic bias subtraction)
@@ -275,7 +275,7 @@
 
 - **Constant:** `effective_juvenile_ticks` (`d2-A`)
 - **Value:** `juvenile_ticks` ($d_{\text{cone}} \le \tau_{\max}$); $d_{\text{cone}} + \lceil t_{\text{juv}} \gamma^{-(d_{\text{cone}}-\tau_{\max})} \frac{1-\gamma^{d_{\text{cone}}}}{1-\gamma^{\tau_{\max}}} \rceil$ ($d_{\text{cone}} > \tau_{\max}$)
-- **Config / code path:** `effective_juvenile_ticks`, `port_cone_register_depth` ([`growth.rs`](../../src/structural/growth.rs)), [`learner.rs`](../../src/structural/learner.rs)
+- **Config / code path:** `effective_juvenile_ticks`, `port_cone_register_depth` ([`growth/mod.rs`](../../src/structural/growth/mod.rs)), [`learner/mod.rs`](../../src/structural/learner/mod.rs)
 - **Class:** Derived
 - **Derivation / justification:** Retrograde $\gamma^{d}$ credit & pipeline-fill compensation for node maturation & survival (`185` at $d=4$, `244` at $d=5$, `128` at $d \le 3$)
 - **Telemetry counter:** N/A (per-node `juvenile_ticks`, `CandidateUndecidable`)
@@ -287,7 +287,7 @@
 
 - **Constant:** `J_mat` amortization & `rank_scale` (`2-a`)
 - **Value:** $\max(1, \text{juvenile\_ticks} / W_{\text{diag}})$ (`2.0` at defaults for $K > 1$ or $d_{\text{cone}} > \tau_{\max}$; `1.0` at $K=1, d \le 3$)
-- **Config / code path:** `evaluate_sprout_motif` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `evaluate_sprout_motif` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Derived
 - **Derivation / justification:** Depth-invariant MDL amortization over base maturation horizon (`juvenile_ticks / W_diag`), unified with `rank_scale`; prevents exponential $\gamma^{-d}$ noise overfitting while admitting 5%-noise patterns over `W_diag=64`
 - **Telemetry counter:** Candidate MDL rejection (`e_cand > 0`, `!epoch1_scaffold_bypass`)
@@ -311,7 +311,7 @@
 
 - **Constant:** Sibling-port non-regression guard (`4-a`)
 - **Value:** Reject candidate if any driven sibling port $q \ne p_{\text{out}}$ has $e_{\text{cand}}[q] > e_{\text{curr}}[q]$
-- **Config / code path:** `BaselineReplayMetrics`, `evaluate_sprout_motif` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `BaselineReplayMetrics`, `evaluate_sprout_motif` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Derived
 - **Derivation / justification:** Structural preservation over shared wires (e.g. `TicksPerHop` `Split` insertion shifting locked sibling cone depth)
 - **Telemetry counter:** Candidate MDL/regression rejection
@@ -323,7 +323,7 @@
 
 - **Constant:** `deepening_max_lag` ($\tau_{\text{deep}}$)
 - **Value:** `12` (progressive bands `(3..=6] -> (6..=12]`, $\le W_{\text{diag}}/2$)
-- **Config / code path:** `GrowthConfig::deepening_max_lag` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::deepening_max_lag` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Search bound
 - **Derivation / justification:** [Research Record §8.2](research_record_m0_m4b.md#82-m2a-architectural-mechanisms-baseline-metering--gate-definitions), `S2`, `C2-a`
 - **Telemetry counter:** `LagDeepeningSteps` (`lag_deepening_steps`), `LagHorizonBound` (`lag_horizon_bound`)
@@ -335,7 +335,7 @@
 
 - **Constant:** Per-port replay budget slice
 - **Value:** Cumulative fair share `total_budget / num_ports` + bounded idle-port surplus pool, clamped to `budget.remaining()`
-- **Config / code path:** `ArkheLearner::observe` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `ArkheLearner::observe` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived
 - **Derivation / justification:** [Research Record §8.2](research_record_m0_m4b.md#82-m2a-architectural-mechanisms-baseline-metering--gate-definitions), `S2`
 - **Telemetry counter:** `SproutBudgetExhausted` (`sprout_budget_exhausted`)
@@ -347,7 +347,7 @@
 
 - **Constant:** `CandidateMotif::NegAddConst(u, c)`
 - **Value:** Materialized as `Sub(ConstLoop(c), u)` for $k > 1$ over existing `SMALL_CONST_CANDIDATE_CAP` + `constant_offset`
-- **Config / code path:** `CandidateMotif::NegAddConst` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `CandidateMotif::NegAddConst` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Primitive motif expansion (zero new numeric constants)
 - **Derivation / justification:** [Research Record §8.2](research_record_m0_m4b.md#82-m2a-architectural-mechanisms-baseline-metering--gate-definitions), `S3-A`
 - **Telemetry counter:** Existing sprout / `L(C)` accounting
@@ -359,7 +359,7 @@
 
 - **Constant:** Cross-channel Epoch-1 selection (`C1-a`)
 - **Value:** `best_same` (`c == out_port`, `is_1_op` priority) vs. `best_cross` (`c != out_port`, pure `j_cand`), compared by `j_cand`
-- **Config / code path:** `evaluate_sprout_motif`, `propose_sprout_scored_with_telemetry` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `evaluate_sprout_motif`, `propose_sprout_scored_with_telemetry` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Pre-registered structural policy
 - **Derivation / justification:** [Research Record §8.2](research_record_m0_m4b.md#82-m2a-architectural-mechanisms-baseline-metering--gate-definitions), `C1-a`
 - **Telemetry counter:** Existing sprout / M1 golden traces
@@ -371,7 +371,7 @@
 
 - **Constant:** `TicksPerHop` causal arm-lag rule
 - **Value:** Strict `edge.hops == 1` everywhere; exact arm lag $d_{\text{arm}} = 1 + h_{\text{arm}} + 2 n_{\text{delay}}$ with hop-skew compensation
-- **Config / code path:** [`growth.rs`](../../src/structural/growth.rs), [`verify_m2a/mod.rs`](../../src/verify_m2a/mod.rs)
+- **Config / code path:** [`growth/mod.rs`](../../src/structural/growth/mod.rs), [`verify_m2a/mod.rs`](../../src/verify_m2a/mod.rs)
 - **Class:** Derived
 - **Derivation / justification:** [Research Record §8.2](research_record_m0_m4b.md#82-m2a-architectural-mechanisms-baseline-metering--gate-definitions), `G2A.2(b)`
 - **Telemetry counter:** Existing sprout / `wire_hop_register_count`
@@ -383,7 +383,7 @@
 
 - **Constant:** Deferred lossy Stage-0 sprout across deepening
 - **Value:** When `can_deepen_eligible`, lossy Stage-0 (`e_cand > 0`) defers across `Stage 2b` + `Stage 2c`; `e_cand == 0` commits immediately; `lag_horizon_bound` fires only if `!sprouted`
-- **Config / code path:** `ArkheLearner::observe` ([`learner.rs`](../../src/structural/learner.rs)), [`growth.rs`](../../src/structural/growth.rs)
+- **Config / code path:** `ArkheLearner::observe` ([`learner/mod.rs`](../../src/structural/learner/mod.rs)), [`growth/mod.rs`](../../src/structural/growth/mod.rs)
 - **Class:** Derived structural selection
 - **Derivation / justification:** [Research Record §9.1](research_record_m0_m4b.md#91-statistical-homogeneity--g2a4bg2a5-resolution), M2a Blocker 2 Option (a)
 - **Telemetry counter:** `LagHorizonBound`, `LagDeepeningSteps`
@@ -479,7 +479,7 @@
 
 - **Constant:** `redundancy_sprouting`
 - **Value:** `true` (default; `false` for Charter §8 ablation)
-- **Config / code path:** `GrowthConfig::redundancy_sprouting` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `GrowthConfig::redundancy_sprouting` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Pre-registered structural policy
 - **Derivation / justification:** [Charter DR #42](../foundational_research_charter_v3.md#appendix-a-decision-record), `M2B-D3`, [research_record.md §§10–11](research_record_m0_m4b.md#10-stage-m2b-comparator-economics-theoretical-analysis-2026-11-14-charter-dr-4043)
 - **Telemetry counter:** `redundancy_sprout_events`, `active_comparator_count`
@@ -491,7 +491,7 @@
 
 - **Constant:** `COMPARATOR_PRIMITIVE_COUNT`, `effective_comparator_juvenile_ticks` & two-clause per-node debt amortization (`M2B-B1` & `M2B-C1`)
 - **Value:** `2` (`\|[Sub, Eqz]\|`); uniform Stage-2/3 $t_{\text{juv}}(V_{\text{new}}) = \max(t_{\text{base}}, d_{\text{cone}} + \max_{v \in V_{\text{new}}} \lceil \Delta L_v / \hat{r}_v^+ \rceil)$ subject to $t_{\text{cone}} \le 2 W_{\text{obs}}$ (`512`) and $t_{\text{juv}} \le \lceil 2 W_{\text{obs}} \max(t_{\text{base}} / t_{\text{juv,min}}, Z_{\text{tot}}) \rceil$ (`endowment = new_nodes * initial_energy`, `amort_scale = 2.0`, `obs_full` guard on `stage3_exhausted`)
-- **Config / code path:** `effective_comparator_juvenile_ticks`, `compute_debt_amortization_juvenile_ticks`, `evaluate_sprout_motif` ([`growth.rs`](../../src/structural/growth.rs)), [`learner.rs`](../../src/structural/learner.rs)
+- **Config / code path:** `effective_comparator_juvenile_ticks`, `compute_debt_amortization_juvenile_ticks`, `evaluate_sprout_motif` ([`growth/mod.rs`](../../src/structural/growth/mod.rs)), [`learner/mod.rs`](../../src/structural/learner/mod.rs)
 - **Class:** Derived scaling law (zero free parameters)
 - **Derivation / justification:** [Charter DR #40](../foundational_research_charter_v3.md#appendix-a-decision-record), `M2B-D1`, `M2B-B1`, `M2B-C1`, [research_record.md §10 & §11.1](research_record_m0_m4b.md#10-stage-m2b-comparator-economics-theoretical-analysis-2026-11-14-charter-dr-4043)
 - **Telemetry counter:** `CandidateUndecidable` (`candidate_undecidable`, forwarded across Pass 1 & Pass 2)
@@ -515,7 +515,7 @@
 
 - **Constant:** Strict causal-support disjointness, clean-port exactness & single-backup trigger
 - **Value:** $\mathcal{V}_{\text{alt}} \cap \mathcal{V}_{\text{excl}} = \emptyset$, $\mathcal{L}_{\text{alt}} \cap \mathcal{L}_{\text{excl}} = \emptyset$; Tier 1 ($C_{\text{alt}} \cap C_{\text{primary}} = \emptyset$) > Tier 2; triggers at `derivations == 1` (`== 2` only on persistent disagreement); `∀ q: e_cand[q] <= e_curr[q]` & (`e_curr[p] == 0 => e_alt_diag == 0`)
-- **Config / code path:** `propose_redundancy_sprout` ([`growth.rs`](../../src/structural/growth.rs)), `ArkheLearner::observe` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `propose_redundancy_sprout` ([`growth/mod.rs`](../../src/structural/growth/mod.rs)), `ArkheLearner::observe` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived structural policy (zero new constants)
 - **Derivation / justification:** [Charter DR #41](../foundational_research_charter_v3.md#appendix-a-decision-record), `M2B-D2`, `M2B-A3`, [research_record.md §11.1](research_record_m0_m4b.md#111-implemented-architecture--derived-amendments-8ca68a2220349f--phase-4)
 - **Telemetry counter:** `redundancy_sprout_events`, `SproutBlockedMaxNodes`, `SproutBudgetExhausted`
@@ -527,7 +527,7 @@
 
 - **Constant:** Dual-timescale wake handoff, `W_obs` refutation & 1-sided bankruptcy excision
 - **Value:** Step A handoff (`W_diag = 64`): `e_alt < e_primary` & $\sum_{W_{\text{diag}}} (r_{\text{alt}} - r_{\text{primary}}) > \Delta L_{\text{comp}}$; Step B prune $d$ over `W_obs` (`256`) **or** 1-sided comparator bankruptcy (`len >= W_diag`, `disagree(W_diag) >= min_match_gain`, `flux_worse <= 0 < flux_peer(W_diag)`, unstarved peer)
-- **Config / code path:** `ArkheLearner::observe` ([`learner.rs`](../../src/structural/learner.rs)), `EditableCircuit::excise_port_comparator` ([`surgery/mod.rs`](../../src/structural/surgery/mod.rs))
+- **Config / code path:** `ArkheLearner::observe` ([`learner/mod.rs`](../../src/structural/learner/mod.rs)), `EditableCircuit::excise_port_comparator` ([`surgery/mod.rs`](../../src/structural/surgery/mod.rs))
 - **Class:** Derived (reuses `W_diag`, `W_obs`, `min_match_gain`, `Delta L_comp`)
 - **Derivation / justification:** `M2B-D1`, `M2B-A1`, `M2B-B2`, [research_record.md §11.1](research_record_m0_m4b.md#111-implemented-architecture--derived-amendments-8ca68a2220349f--phase-4)
 - **Telemetry counter:** `driver_handoff_events`, `disagreement_prune_events`
@@ -539,7 +539,7 @@
 
 - **Constant:** `ExcisionMode` & `M3-E1` target-anchored causal reachability + `W_diag` ring-identity bypass
 - **Value:** `ExcisionMode::{VerifiedLocalExcision, BaselineD1b1}`; frame sensitivity requires backward reachability from `BoundaryOut` or `ComparatorSite::eqz_node` with non-zero `ring_identity_input_weights`; mature nodes emitting `0` (`Add`, `Sub.in(1)`, `Mul`) or `1` (`Mul`) over `W_diag` (`64`) frames (or recency $\le \gamma^{W_{\text{diag}}}$) trigger operator bypass in `build_pruned_circuit`
-- **Config / code path:** `ExcisionMode` ([`growth.rs`](../../src/structural/growth.rs)), `ArkheLearner::observe` ([`learner.rs`](../../src/structural/learner.rs)), `build_pruned_circuit` ([`surgery/mod.rs`](../../src/structural/surgery/mod.rs))
+- **Config / code path:** `ExcisionMode` ([`growth/mod.rs`](../../src/structural/growth/mod.rs)), `ArkheLearner::observe` ([`learner/mod.rs`](../../src/structural/learner/mod.rs)), `build_pruned_circuit` ([`surgery/mod.rs`](../../src/structural/surgery/mod.rs))
 - **Class:** Derived structural law / ablation toggle (reuses `W_diag = 64`, `gamma = 0.90`)
 - **Derivation / justification:** `M3-E1`, [research_record.md §12.1](research_record_m0_m4b.md#121-implemented-architecture--adjudicated-amendments-9b5b950a24ea1a)
 - **Telemetry counter:** `idle_prune_events`, `starvation_prune_events`, `local_excision_events`
@@ -563,7 +563,7 @@
 
 - **Constant:** `exogenous_injection_bits` (`M3-E3`) & `port_scored_last_observe`
 - **Value:** Cumulative prepaid marginal code bits $\Delta L_{\text{inj}} = L(C_{\text{post}}) - L(C_{\text{pre}})$ credited for `InjectionMode::Established` edits (`0.0` in `Juvenile` & normal runs); `port_scored_last_observe(p)` mirrors active `is_driven && has_causal_ancestry` scoring in `observe`
-- **Config / code path:** `ArkheLearner::apply_external_edit`, `port_scored_last_observe` ([`learner.rs`](../../src/structural/learner.rs)), `ArkheM1Telemetry::exogenous_injection_bits` ([`config.rs`](../../src/config.rs))
+- **Config / code path:** `ArkheLearner::apply_external_edit`, `port_scored_last_observe` ([`learner/mod.rs`](../../src/structural/learner/mod.rs)), `ArkheM1Telemetry::exogenous_injection_bits` ([`config.rs`](../../src/config.rs))
 - **Class:** Derived conservation telemetry
 - **Derivation / justification:** `M3-E3`, Chief Scientist `#46`, [research_record.md §12.1](research_record_m0_m4b.md#121-implemented-architecture--adjudicated-amendments-9b5b950a24ea1a)
 - **Telemetry counter:** `exogenous_injection_bits` (`#[serde(default)]`)
@@ -575,7 +575,7 @@
 
 - **Constant:** `stage2_exhausted` post-settlement preservation invariants
 - **Value:** Preserves `stage2_exhausted` whenever a driven null-beating primary predictor remains (`clear_changed_ports_internal` when `!reset_scorer_counts && is_port_driven`; `commit_redundancy_sprout` `autonomous_ring.is_none()`; `apply_external_edit` driven ports; `surviving_driver_beats_null` across `perform_comparator_handoff` & `excise_port_comparator`); reopens only if driver is lost or `q_hat <= p_null`
-- **Config / code path:** `ArkheLearner` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `ArkheLearner` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived state-machine invariant (`#13.1`, `#15`, `#17`, `#35`)
 - **Derivation / justification:** [§6 Milestone 3 Additions](#6-milestone-3-additions--m3-v2-remediation-verified--completed-2026-11-22), [research_record.md §12.1](research_record_m0_m4b.md#121-implemented-architecture--adjudicated-amendments-9b5b950a24ea1a)
 - **Telemetry counter:** `SproutBlockedMaxNodes`, `lag_deepening_steps`
@@ -587,7 +587,7 @@
 
 - **Constant:** `SleepSchedule`
 - **Value:** `None` (default), `ConsistencyOnly` (`S-A`), `ConsistencyReplay` (`S-B`)
-- **Config / code path:** `SleepSchedule`, `GrowthConfig` ([`sleep.rs`](../../src/structural/sleep.rs), [`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `SleepSchedule`, `GrowthConfig` ([`sleep.rs`](../../src/structural/sleep.rs), [`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Configuration
 - **Derivation / justification:** [Charter §4.2](../foundational_research_charter_v3.md#42-sleep-deduction-in-isolation), DR #49 (`R1`)
 - **Telemetry counter:** `sleep_segments_executed`, `sleep_segment_skipped_no_scoreable_comparator`
@@ -599,7 +599,7 @@
 
 - **Constant:** `W_wake`, `W_sleep`
 - **Value:** $W_{\text{wake}} = W_{\text{obs}}$, $W_{\text{sleep}} = W_{\text{obs}}$ (`256` at defaults; `sleep_window_override` descriptive-only in `M4a-0`)
-- **Config / code path:** `derived_wake_sleep_windows` ([`sleep.rs`](../../src/structural/sleep.rs)), `GrowthConfig::sleep_window_override` ([`growth.rs`](../../src/structural/growth.rs))
+- **Config / code path:** `derived_wake_sleep_windows` ([`sleep.rs`](../../src/structural/sleep.rs)), `GrowthConfig::sleep_window_override` ([`growth/mod.rs`](../../src/structural/growth/mod.rs))
 - **Class:** Derived
 - **Derivation / justification:** Reuses $W_{\text{obs}} = t_{\text{juv}} + 2 W_{\text{diag}}$ (`R7`, DR #49): `S-A` spends $W_{\text{obs}}$ in loopback, `S-B` splits $W_{\text{obs}}/2$ replay + $W_{\text{obs}}/2$ loopback; segment onset requires $\ge 1$ mature, grounded, scoreable comparator
 - **Telemetry counter:** `sleep_segments_executed`, `sleep_segment_skipped_no_scoreable_comparator`, `facts_forgone`
@@ -623,7 +623,7 @@
 
 - **Constant:** `R3` prediction-consistent sleep entry (`consistent_len`)
 - **Value:** $d_{\text{cone}} + 1$ (reactive) or $d_{\text{closed\_loop}} + 1$ (cross-channel or lone 2-route comparator) over same-epoch `FactBuffer` frames, with metered warmup and `I3` wake snapshot restore
-- **Config / code path:** `FactBuffer::find_latest_consistent_window_start`, `consistent_len_for_comp`, `closed_loop_delay_count`, `ArkheLearner::run_sleep_segment` ([`sleep.rs`](../../src/structural/sleep.rs), [`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `FactBuffer::find_latest_consistent_window_start`, `consistent_len_for_comp`, `closed_loop_delay_count`, `ArkheLearner::run_sleep_segment` ([`sleep.rs`](../../src/structural/sleep.rs), [`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived (zero free constants)
 - **Derivation / justification:** Prevents noisy mismatch transients at segment end from corrupting deterministic loopback entry state while metering warmup evaluations under `R2` (`R3`, DR #50)
 - **Telemetry counter:** `live_step_node_evals`, `sleep_comparator_suspended_ungrounded`
@@ -635,7 +635,7 @@
 
 - **Constant:** `R4` transitive closed-loop grounding & cross-port homogeneity
 - **Value:** `(full_closure & !grounded_mask) == 0` via `closed_loop_channel_closure` ($\hat{q}_c > p_{\text{null},c}$), two-sided zero-bit `two_sample_kt_match_test` cross-port consistency homogeneity guard, and `S-B` loopback suspension of ungrounded comparators
-- **Config / code path:** `closed_loop_channel_closure`, `comparator_is_suspended_for_sleep`, `ArkheLearner::run_sleep_segment` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `closed_loop_channel_closure`, `comparator_is_suspended_for_sleep`, `ArkheLearner::run_sleep_segment` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived (reuses $\hat{q}_c > p_{\text{null},c}$ & zero-bit KT)
 - **Derivation / justification:** Blocks hallucinated exogenous/ungrounded drivers across transitive closed loops in both `S-A` and `S-B` loopback (`R4`, `I7`, DR #49–#50)
 - **Telemetry counter:** `SleepComparatorSuspendedUngrounded` (`sleep_comparator_suspended_ungrounded`), `max_suspended_comparator_ticks`
@@ -647,7 +647,7 @@
 
 - **Constant:** `R5(a)` fact-support solvency, `alt` exoneration & reference immunity
 - **Value:** Primary excision requires `buffer_net_bits_primary <= 0.0 && buffer_net_bits_alt > 0.0`; `alt` exoneration suspends comparator when `ones_alt > ones_pri && buffer_net_bits_alt > buffer_net_bits_primary`; `r5a_primary_at_fault` gates reference-branch drain immunity
-- **Config / code path:** `ArkheLearner::run_sleep_segment`, `r5a_primary_at_fault`, `r5a_alt_exonerated` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `ArkheLearner::run_sleep_segment`, `r5a_primary_at_fault`, `r5a_alt_exonerated` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived (zero-bit MDL solvency)
 - **Derivation / justification:** Stops `S-B` noisy binomial tiebreaks from excising fact-supported primaries and protects reference branches when an ungrounded/wrong `alt` starves (`R5(a)`, DR #50)
 - **Telemetry counter:** `sleep_excisions`, `sleep_starvation_excisions`
@@ -671,7 +671,7 @@
 
 - **Constant:** `R5(c)` Popperian deterministic loopback refutation
 - **Value:** Escrows positive sleep agreement flux per comparator in `S-A`/`S-B` and voids it whenever `segment_loopback_disagreements[m] > 0` ($\ge 1$ deterministic disagreement); `S-B` adds retroactive `Step 3` replay disagreement debits and persistent `sleep_port_consensus`
-- **Config / code path:** `EscrowedSleepAgreement`, `segment_loopback_disagreements`, `sleep_port_consensus`, `ArkheLearner::run_sleep_segment` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `EscrowedSleepAgreement`, `segment_loopback_disagreements`, `sleep_port_consensus`, `ArkheLearner::run_sleep_segment` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived (Popperian asymmetry; zero threshold)
 - **Derivation / justification:** Eliminates spurious survival when wake-calibrated $p_{\text{null}} = 2^{-k}$ grants positive net agreement on partial deterministic mismatches (e.g., $5/6 > 1/4$ at $k=2$) while conserving `I4` (`R5(c)`, DR #50)
 - **Telemetry counter:** `sleep_excisions`, `sleep_starvation_excisions`, `I4` audit trace
@@ -683,7 +683,7 @@
 
 - **Constant:** `I6` sleep pause of `juvenile_ticks` & `smoothed_drain_rate`
 - **Value:** Freezes `juvenile_ticks` countdown (`pause_juvenile_countdown = true`) and `smoothed_drain_rate` updates during `run_sleep_segment`
-- **Config / code path:** `EconomyState::pause_juvenile_countdown`, `set_pause_juvenile_countdown` ([`economy.rs`](../../src/structural/economy.rs)), [`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `EconomyState::pause_juvenile_countdown`, `set_pause_juvenile_countdown` ([`economy.rs`](../../src/structural/economy.rs)), [`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived (`I6` corollary)
 - **Derivation / justification:** Prevents sleep segments from aging juvenile cones or distorting wake `ReserveCap::HorizonDerived` reserve ceilings (`I6`, DR #50)
 - **Telemetry counter:** `i6_violations`
@@ -695,7 +695,7 @@
 
 - **Constant:** `R2` paired wake envelope & zero-flux sleep sensitivity skip
 - **Value:** Equal substrate ticks ($T_{\text{total}}$) + paired wake-only node-eval cap `max_episode_node_evals` across growth and surgery (`can_afford_extra_node_evals`), plus `counterfactual_sensitivity_sleep_masked_audited` skipping zero-flux outputs/latches/comparators
-- **Config / code path:** `ComputeLedger`, `run_wake_sleep_episode_with_cap` ([`sleep.rs`](../../src/structural/sleep.rs)), `ArkheLearner::max_episode_node_evals` ([`learner.rs`](../../src/structural/learner.rs)), `counterfactual_sensitivity_sleep_masked_audited` ([`sensitivity.rs`](../../src/structural/sensitivity.rs)), `sleep_over_wake_node_eval_ratio` ([`sleep_runner.rs`](../../src/harness/sleep_runner.rs))
+- **Config / code path:** `ComputeLedger`, `run_wake_sleep_episode_with_cap` ([`sleep.rs`](../../src/structural/sleep.rs)), `ArkheLearner::max_episode_node_evals` ([`learner/mod.rs`](../../src/structural/learner/mod.rs)), `counterfactual_sensitivity_sleep_masked_audited` ([`sensitivity.rs`](../../src/structural/sensitivity.rs)), `sleep_over_wake_node_eval_ratio` ([`sleep_runner.rs`](../../src/harness/sleep_runner.rs))
 - **Class:** Pre-registered accounting & Derived budget cap
 - **Derivation / justification:** Guarantees sleep never wins by consuming more node evaluations than wake-only (`node_eval_ratio <= 1.0`, `R2`, `I5`, DR #49–#50, DR #52)
 - **Telemetry counter:** `ComputeLedger` (`live_step_node_evals`, `candidate_replay_node_evals`, `sensitivity_node_evals`)
@@ -703,7 +703,7 @@
 - **Implementation status:** Implemented
 - **Evidence:** Commits `d053aea`, `089ed72`; `i5_equal_compute_substrate_tick_equality_and_node_eval_audit_ledger`; `r2_wake_envelope_cap_bounds_sleep_episode_node_evals_under_i4`; `r2_dev_ledger_comparison.json`
 
-| `ExplorerConfig` (`max_inputs`, `max_outputs`, `max_total_ports`, `max_subgraph_nodes`, `max_cones_per_root`, `max_egraph_nodes`, `max_egraph_classes`, `max_rewrite_steps`, `max_compositions`, `max_semantic_joins`, `semantic_probe_ticks`, `require_nontrivial_h7`) | `4`, `2`, `4`, `12`, `48`, `512`, `256`, `32`, `32`, `64`, `24`, `true`; `consolidation_enabled = false` default ([`growth.rs`](../../src/structural/growth.rs)) | `GrowthConfig::consolidation_enabled`, `GrowthConfig::explorer_config`, `ExplorerConfig` ([`egraph/mod.rs`](../../src/structural/egraph/mod.rs)) | Search bound / Opt-in toggle | Derived from Phase 1 sensitivity (`max_total_ports <= 4` covers `99.7%` of H7) & `AXIOM_SET_VERSION = "arkhe_level0_v1"` canonical H7 rubric (`C1..C4`, `R1..R10`) | `ExplorerTelemetry` (`cones_seeded`, `matches_*`, `egraph_*`, `semantic_joins_*`, `checker_steps`, `proof_unknown_count`, `excluded_*`, `saturated`, `truncated`), `ConsolidationTelemetry` | Verified on `0..=19` `pilot-m4b` (`t_20 = 31.13s`, `90,630` Class (a) repeats / `95` trivial / `6` 1-step excluded; `29` spontaneous H7 promotions at `B = +38.14b`, `0` atomic mismatches) | Implemented (`Phase 2`, opt-in) | [`phase2_proof_deployment_pilot.md`](../evidence/m4b/phase2_proof_deployment_pilot.md); `pilot_smoke_0_19.json`; [`tests/m4b_pilot.rs`](../../tests/m4b_pilot.rs) |
+| `ExplorerConfig` (`max_inputs`, `max_outputs`, `max_total_ports`, `max_subgraph_nodes`, `max_cones_per_root`, `max_egraph_nodes`, `max_egraph_classes`, `max_rewrite_steps`, `max_compositions`, `max_semantic_joins`, `semantic_probe_ticks`, `require_nontrivial_h7`) | `4`, `2`, `4`, `12`, `48`, `512`, `256`, `32`, `32`, `64`, `24`, `true`; `consolidation_enabled = false` default ([`growth/mod.rs`](../../src/structural/growth/mod.rs)) | `GrowthConfig::consolidation_enabled`, `GrowthConfig::explorer_config`, `ExplorerConfig` ([`egraph/mod.rs`](../../src/structural/egraph/mod.rs)) | Search bound / Opt-in toggle | Derived from Phase 1 sensitivity (`max_total_ports <= 4` covers `99.7%` of H7) & `AXIOM_SET_VERSION = "arkhe_level0_v1"` canonical H7 rubric (`C1..C4`, `R1..R10`) | `ExplorerTelemetry` (`cones_seeded`, `matches_*`, `egraph_*`, `semantic_joins_*`, `checker_steps`, `proof_unknown_count`, `excluded_*`, `saturated`, `truncated`), `ConsolidationTelemetry` | Verified on `0..=19` `pilot-m4b` (`t_20 = 31.13s`, `90,630` Class (a) repeats / `95` trivial / `6` 1-step excluded; `29` spontaneous H7 promotions at `B = +38.14b`, `0` atomic mismatches) | Implemented (`Phase 2`, opt-in) | [`phase2_proof_deployment_pilot.md`](../evidence/m4b/phase2_proof_deployment_pilot.md); `pilot_smoke_0_19.json`; [`tests/m4b_pilot.rs`](../../tests/m4b_pilot.rs) |
 | `ProofBudget` (`max_input_valuations`, `max_sequential_input_valuations`, `max_product_states`, `max_transitions`) | `65_536`, `256`, `4_096`, `131_072` | `ProofBudget` ([`proof_checker.rs`](../../src/structural/proof_checker.rs)) | Compute guardrail / Soundness bound | Exhaustive `2^(k*m)` combinational sweep and reset+live finite product-state bisimulation (covering `Delay` + `TicksPerHop` edge regs); `ProofOutcome::Unknown` aborts promotion with zero mutation | `checker_steps`, `proof_unknown_count`, `promotions_rejected_proof_unknown` | Exercised at default (`29/29` archive rechecks passed) and tight `ProofBudget(1, 1, 1, 1)` adversarial exhaustion (`adv_f_proof_budget_exhaustion_unknown`: `0` mutation) | Implemented (`Phase 2`) | `structural::proof_checker::tests::*`; `adversarial_a_to_f_rejections_and_zero_learner_mutation`; `pilot_smoke_0_19.json` |
 
 ### 1.1 Verification & Profiler Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, & retired `verify_m1`)
@@ -866,8 +866,8 @@ Milestone 3 (`H4`) architectural additions (`M3-E1` target-anchored causal reach
 
 Following the post-closeout review in [the retired M3 review and remediation record](research_record_m0_m4b.md#125-milestone-3-v2-remediation--statistical-policy-upgrade-pre-s3-evidence-packet) (which uncovered a retained `verify-m2b` `G2B.2` `MV_AddEqz_k2_Comb` `0/20` / `0/100` regression masked by heterogeneous task pooling), **M3 v1 (`dd13839`, holdout `50_000..=50_019`) was superseded** and **M3 v2 remediation** ([Charter §2.8](../foundational_research_charter_v3.md#28-statistical-policy-holdout-governance-and-retained-baseline-regression-gate), DR #47–#48) landed the following mechanistic and statistical updates:
 
-- **Acyclic-register priming (`new_acyclic_register_depth`, `prime_non_surviving_registers`, `non_surviving_depends_on_surviving_cyclic` in [`src/structural/growth.rs`](../../src/structural/growth.rs), `G2B.2` + `R1` + `R1 Residual` fix):** When `eval_start_idx - start_idx < d_new && start_idx > 0` in `evaluate_sprout_motif` and `evaluate_stage3_candidate_pre`, restores surviving-state snapshots at `prime_start_new` or primes non-surviving acyclic `Delay` pipelines from prior `ObservationWindow` frames (`d_full` fallback when strictly acyclic), while returning `PrimingPlanOutcome::Unavailable` and incrementing `telemetry.candidate_undecidable` before consuming `TickBudget` when `has_new_snapshot == false` and any non-surviving acyclic register site has a directed acyclic path from a surviving cyclic node (`a826f02`, `2b62140`; [`tests/m2b_comparators.rs`](../../tests/m2b_comparators.rs)).
-- **Stage-3 high-disagreement mismatch refutation (`disagree_diag` in [`src/structural/growth.rs`](../../src/structural/growth.rs); `process_wake_comparator_events` in [`src/structural/learner.rs`](../../src/structural/learner.rs), `G3.4` fix):** `evaluate_stage3_candidate_pre` rejects candidates with `e_alt_diag > baseline.e_curr_by_port[out_idx] && 2 * disagree_diag >= eval_len`, and `process_wake_comparator_events` refutes high-disagreement (`2 * disagreements >= win_after.disagree.len()`) wake comparators when error count and rolling flux strictly favor the surviving derivation over `delta_l_comp`.
+- **Acyclic-register priming (`new_acyclic_register_depth`, `prime_non_surviving_registers`, `non_surviving_depends_on_surviving_cyclic` in [`src/structural/growth/mod.rs`](../../src/structural/growth/mod.rs), `G2B.2` + `R1` + `R1 Residual` fix):** When `eval_start_idx - start_idx < d_new && start_idx > 0` in `evaluate_sprout_motif` and `evaluate_stage3_candidate_pre`, restores surviving-state snapshots at `prime_start_new` or primes non-surviving acyclic `Delay` pipelines from prior `ObservationWindow` frames (`d_full` fallback when strictly acyclic), while returning `PrimingPlanOutcome::Unavailable` and incrementing `telemetry.candidate_undecidable` before consuming `TickBudget` when `has_new_snapshot == false` and any non-surviving acyclic register site has a directed acyclic path from a surviving cyclic node (`a826f02`, `2b62140`; [`tests/m2b_comparators.rs`](../../tests/m2b_comparators.rs)).
+- **Stage-3 high-disagreement mismatch refutation (`disagree_diag` in [`src/structural/growth/mod.rs`](../../src/structural/growth/mod.rs); `process_wake_comparator_events` in [`src/structural/learner/mod.rs`](../../src/structural/learner/mod.rs), `G3.4` fix):** `evaluate_stage3_candidate_pre` rejects candidates with `e_alt_diag > baseline.e_curr_by_port[out_idx] && 2 * disagree_diag >= eval_len`, and `process_wake_comparator_events` refutes high-disagreement (`2 * disagreements >= win_after.disagree.len()`) wake comparators when error count and rolling flux strictly favor the surviving derivation over `delta_l_comp`.
 - **Registered comparator fan-out `Split` accounting (`comparator_tap_split_nodes`, `primary_cone_nodes_without_comparator_taps` in [`src/structural/surgery/mod.rs`](../../src/structural/surgery/mod.rs), `tests/m3_free_riders.rs`):** Used in `G3.4` (`run_spontaneous_case`, [`src/verify_m3/mod.rs`](../../src/verify_m3/mod.rs)) so pure registered-comparator fan-out `Split` taps are not penalized as primary-cone bloat, while `G3.2` and `G3.3` retain unmodified `primary_cone_nodes`.
 - **Statistical Policy Option A+B+D, Retained-Baseline Gate, & S3/S4 Verification (`src/stats.rs`, `docs/evidence/m3_v2/`):** Enforces `StratifiedGateAudit` (`Clean` vs. `Noisy` separation, per-task FWER at `0.01 / M_stratum`, per-seed `Clean` conjunction; `G2A.4` 9 tasks classified `GateRegime::Noisy` at `G2A4_EPSILON = 0.05`), finite `tail_metrics` (`update_max_finite` / `update_min_finite`), permanent unconditional CLI closure (`allow_with_flag: false`) of consumed `10_000..=10_019` (`M1`), `30_000..=30_019` (`M2a`), `40_000..=40_019` (`M2b`), `50_000..=50_019` (`M3 v1`), **`50_100..=50_199` (`M3 v2`, consumed once at `2b62140` under `S3` `#32` / `S4` `#36`)**, and **`60_000..=60_099` (`M4a`, consumed once at `0f62e2f` under `S3` `#65`)**. Re-review findings `R1`–`R5` and `R1 Residual` were resolved across `0c6112a`–`2b62140` (`source_tree_fnv1a128 = bf22516980817549723269218e209d56`), passing `scripts/check_retained_baselines.py --require-clean` (`42/42` self-test, `golden_traces` `1/1`, `m2a_dev100` `5297/5300`, `m2b_dev100` `4286/4300`, `G2B.2` `1000/1000`), `verify-m3` dev (`0..20`, `20..120`), 100-seed confirmation (`20_100..=20_199`, `46844/46900`), and single-shot 100-seed holdout (`50_100..=50_199`, `46842/46900`, `6/6` gates, `0` exclusions, `0` `SproutBlockedMaxNodes`; archived in [`docs/evidence/m3_v2/`](../evidence/m3_v2/)), with the redundant 50-bank `20..1020` dev sweep formally waived at `#32`.
 
@@ -886,7 +886,7 @@ Characterisation on `0..20` (`55.20s`, 16 threads) and `20..220` (`550.98s = 9.1
 
 ## 8. Milestone 4b Phases 1–2 Exploratory Bounds (`2026-11-27`)
 
-- **Opt-in Macro Consolidation & Frozen Axiom Set ([`src/structural/egraph/mod.rs`](../../src/structural/egraph/mod.rs), [`src/structural/growth.rs`](../../src/structural/growth.rs)):** `GrowthConfig::consolidation_enabled` defaults to `false` (100% bit-identical to pre-M4b runs and `tests/golden_traces.rs`). When enabled on exploratory forks, the bounded explorer freezes `AXIOM_SET_VERSION = "arkhe_level0_v1"` (`A_Add`..`A_TicksPerHop`, `C1`..`C4`, `R1`..`R10`), operates under `ExplorerConfig` (`max_inputs = 4`, `max_outputs = 2`, `max_total_ports = 4`, `max_subgraph_nodes = 12`, `max_cones_per_root = 48`, `max_egraph_nodes = 512`, `max_egraph_classes = 256`, `max_rewrite_steps = 32`, `max_compositions = 32`, `max_semantic_joins = 64`, `semantic_probe_ticks = 24`, `require_nontrivial_h7 = true`), and enforces independent reset+live product-state verification under `ProofBudget` (`65_536`, `256`, `4_096`, `131_072` in [`src/structural/proof_checker.rs`](../../src/structural/proof_checker.rs)).
+- **Opt-in Macro Consolidation & Frozen Axiom Set ([`src/structural/egraph/mod.rs`](../../src/structural/egraph/mod.rs), [`src/structural/growth/mod.rs`](../../src/structural/growth/mod.rs)):** `GrowthConfig::consolidation_enabled` defaults to `false` (100% bit-identical to pre-M4b runs and `tests/golden_traces.rs`). When enabled on exploratory forks, the bounded explorer freezes `AXIOM_SET_VERSION = "arkhe_level0_v1"` (`A_Add`..`A_TicksPerHop`, `C1`..`C4`, `R1`..`R10`), operates under `ExplorerConfig` (`max_inputs = 4`, `max_outputs = 2`, `max_total_ports = 4`, `max_subgraph_nodes = 12`, `max_cones_per_root = 48`, `max_egraph_nodes = 512`, `max_egraph_classes = 256`, `max_rewrite_steps = 32`, `max_compositions = 32`, `max_semantic_joins = 64`, `semantic_probe_ticks = 24`, `require_nontrivial_h7 = true`), and enforces independent reset+live product-state verification under `ProofBudget` (`65_536`, `256`, `4_096`, `131_072` in [`src/structural/proof_checker.rs`](../../src/structural/proof_checker.rs)).
 - **Exploratory CLI Guards (`census-m4b`, `pilot-m4b` in [`src/stats.rs`](../../src/stats.rs)):** `check_m4b_exploratory_seed_range` seals all closed ranges in `HOLDOUT_BANKS` (including consumed M4b v1 confirmation `20300..=20399` under `DR #54`) plus M4b retired/fresh locked dev (`2220..=2419`, `2420..=2619`), fresh confirmation (`20400..=20499`), and proposed holdout (`60100..=60199`) unconditionally (`allow_with_flag: false`), verified by `cli_census_m4b_refuses_closed_holdouts_and_reserved_m4b_banks` and `cli_pilot_m4b_refuses_closed_holdouts_and_reserved_m4b_banks`. Evidence is archived in [`docs/evidence/m4b/phase1_opportunity_census.md`](../evidence/m4b/phase1_opportunity_census.md) and [`docs/evidence/m4b/phase2_proof_deployment_pilot.md`](../evidence/m4b/phase2_proof_deployment_pilot.md).
 
 ---
@@ -897,7 +897,7 @@ Characterisation on `0..20` (`55.20s`, 16 threads) and `20..220` (`550.98s = 9.1
 
 - **Constant:** `ConsolidationWorkRates::canonical_v1`
 - **Value:** Unit `1:1` simulator/graph-op equivalence across all 12 consolidation operation rates
-- **Config / code path:** `ConsolidationWorkRates`, `ArkheLearner::raw_total_node_evals` ([`egraph/mod.rs`](../../src/structural/egraph/mod.rs), [`promotion.rs`](../../src/structural/promotion.rs), [`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `ConsolidationWorkRates`, `ArkheLearner::raw_total_node_evals` ([`egraph/mod.rs`](../../src/structural/egraph/mod.rs), [`promotion.rs`](../../src/structural/promotion.rs), [`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Pre-registered accounting (`G4B.1`, `DR #52`, `DR #53` Option 1)
 - **Derivation / justification:** Conservatively debits every cone/e-graph/probe/bisimulation/extraction/replay/gate-op step from `Arm C`'s paired wake allowance (`raw_ratio <= 1.0`, `0` uncharged work) while keeping `ComputeLedger` bit-identical when consolidation is disabled
 - **Telemetry counter:** `consolidation_node_evals`, `consolidation_budget_exhausted`, `charged_*`, `live_state_search_node_steps`, `mdl_replay_node_steps`, `gate_check_graph_ops`
@@ -921,7 +921,7 @@ Characterisation on `0..20` (`55.20s`, 16 threads) and `20..220` (`550.98s = 9.1
 
 - **Constant:** `last_completed_consolidation_key`
 - **Value:** `(structure_epoch, comp_count, active_palette.len(), promotions_committed, comp_elig_sig)`
-- **Config / code path:** `ArkheLearner::run_sleep_segment` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `ArkheLearner::run_sleep_segment` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived memoization invariant (zero free parameters)
 - **Derivation / justification:** Deterministic exploration & Gate (i)/(iii)/(iv) outcomes depend purely on topology, palette, and comparator Gate-(i) state (`comp_elig_sig`, FNV-1a of per-comparator voided/suspended/active/disagree flags, added under `DR #54`) once prior check completes cleanly
 - **Telemetry counter:** `consolidation_node_evals`
@@ -981,7 +981,7 @@ Characterisation on `0..20` (`55.20s`, 16 threads) and `20..220` (`550.98s = 9.1
 
 - **Constant:** `ExhaustedConsolidationBackoff` (`last_exhausted_consolidation_budget`)
 - **Value:** Derived exact shortfall (`used_evals + (postS - preS)*(2*rem_ticks + 1) + extra_r3`) or `2x` previous tried cap floored by one Gate-(iii) replay
-- **Config / code path:** `ArkheLearner::last_exhausted_consolidation_budget`, `ArkheLearner::compute_post_edit_shortfall` ([`learner.rs`](../../src/structural/learner.rs))
+- **Config / code path:** `ArkheLearner::last_exhausted_consolidation_budget`, `ArkheLearner::compute_post_edit_shortfall` ([`learner/mod.rs`](../../src/structural/learner/mod.rs))
 - **Class:** Derived exact budget/reserve algebra (`DR #54`, zero magic numbers)
 - **Derivation / justification:** Prevents segments from repeatedly burning sub-viable `~2K` margins when a candidate needs accumulated wake headroom or post-edit sensitivity reserve (`postS > preS`), allowing headroom to accrue for successful commit on a later wake segment
 - **Telemetry counter:** `consolidation_budget_exhausted`, `consolidation_node_evals`

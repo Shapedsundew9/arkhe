@@ -1,0 +1,649 @@
+use super::*;
+
+/// Evaluates candidates from $\mathcal{K}(u_1, u_2)$ on `obs_window` and returns the best staged circuit if admissible (§4.3).
+#[allow(clippy::too_many_arguments)]
+pub fn propose_sprout(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+) -> Result<Option<Circuit>, GrowthError> {
+    propose_sprout_with_telemetry(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        growth_config.max_reactive_lag,
+        &mut SproutTelemetry::default(),
+    )
+}
+
+fn for_each_u1_deeper_motif(
+    u1: &SourceFeature,
+    width: Width,
+    mut f: impl FnMut(CandidateMotif) -> bool,
+) -> bool {
+    if f(CandidateMotif::Identity(u1.clone())) || f(CandidateMotif::Eqz(u1.clone())) {
+        return true;
+    }
+    if width.bits() > 1 && f(CandidateMotif::AddSelf(u1.clone())) {
+        return true;
+    }
+    let max_c = width.mask().min(SMALL_CONST_CANDIDATE_CAP);
+    for k in 1..=max_c {
+        if f(CandidateMotif::AddConst(u1.clone(), k)) {
+            return true;
+        }
+        if width.bits() > 1
+            && (f(CandidateMotif::EqzAddConst(u1.clone(), k))
+                || f(CandidateMotif::NegAddConst(u1.clone(), k)))
+        {
+            return true;
+        }
+        if width.bits() > 1 && k > 1 && f(CandidateMotif::ScaleEqz(u1.clone(), k)) {
+            return true;
+        }
+    }
+    f(CandidateMotif::Neg(u1.clone()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn has_admissible_deeper_lag(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    residuals: &[u64],
+    max_tau: u8,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    out_port: u16,
+    is_epoch_1: bool,
+    baseline: &BaselineReplayMetrics,
+    audit: &mut GrowthEvalAudit,
+) -> bool {
+    if audit.budget_cap_hit {
+        return false;
+    }
+    let probe_max = (growth_config.diagnostic_window / 2)
+        .min(obs_window.len().saturating_sub(1))
+        .min(usize::from(u8::MAX));
+    let start_tau = usize::from(max_tau).saturating_add(1);
+    if start_tau > probe_max || residuals.is_empty() {
+        return false;
+    }
+    let width = editable.circuit().width();
+    let norm_residuals: Vec<u64> = residuals.iter().map(|&v| width.normalize(v)).collect();
+    let res_ctx = ResidualContext::new(&norm_residuals, width, growth_config.min_match_gain);
+    let mut val_buf = Vec::with_capacity(norm_residuals.len());
+    let mut scratch_1: Vec<(u64, u64)> = Vec::new();
+    let len = norm_residuals.len();
+    let start_in_window = obs_window.len().saturating_sub(len);
+    let num_channels = editable.circuit().num_inputs();
+    let cross_only = max_tau > growth_config.max_reactive_lag;
+    for tau in start_tau..=probe_max {
+        if audit.budget_cap_hit {
+            return false;
+        }
+        for c in 0..usize::from(num_channels) {
+            if audit.budget_cap_hit {
+                return false;
+            }
+            if cross_only && c == usize::from(out_port) {
+                continue;
+            }
+            fill_lagged_boundary_values(obs_window, start_in_window, len, c, tau, &mut val_buf);
+            for slot in &mut val_buf {
+                *slot = width.normalize(*slot);
+            }
+            let score =
+                score_singleton_normalized(&res_ctx, &norm_residuals, 0, &val_buf, &mut scratch_1);
+            if score.corrected_mutual_information_bits > growth_config.mi_threshold_bits
+                && score.match_gain >= growth_config.min_match_gain
+            {
+                let u1 = SourceFeature::LagIn {
+                    channel: c as u16,
+                    tau: tau as u8,
+                };
+                if for_each_u1_deeper_motif(&u1, width, |motif| {
+                    if audit.budget_cap_hit {
+                        return false;
+                    }
+                    matches!(
+                        evaluate_sprout_motif(
+                            editable,
+                            obs_window,
+                            growth_config,
+                            economy_config,
+                            out_port,
+                            &motif,
+                            is_epoch_1,
+                            num_channels == 1,
+                            baseline,
+                            None,
+                            None,
+                            audit,
+                        ),
+                        SproutMotifOutcome::Accepted { .. }
+                    )
+                }) {
+                    return true;
+                }
+                if audit.budget_cap_hit {
+                    return false;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn sprout_rank_scale(
+    num_channels: u16,
+    w_diag: usize,
+    economy_config: &EconomyConfig,
+) -> f64 {
+    if economy_config.juvenile_ticks > 0 && num_channels > 1 {
+        (f64::from(economy_config.juvenile_ticks) / (w_diag as f64)).max(1.0)
+    } else {
+        1.0
+    }
+}
+
+pub(super) fn is_better_mdl(j_cand: f64, delta_flux: f64, prev_j: f64, prev_flux: f64) -> bool {
+    j_cand < prev_j || ((j_cand - prev_j).abs() < MDL_TIE_BREAK_EPS && delta_flux > prev_flux)
+}
+
+/// Evaluates candidates from $\mathcal{K}(u_1, u_2)$ on `obs_window` with telemetry collection.
+#[allow(clippy::too_many_arguments)]
+pub fn propose_sprout_with_telemetry(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+) -> Result<Option<Circuit>, GrowthError> {
+    propose_sprout_scored_with_telemetry(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        max_tau,
+        telemetry,
+    )
+    .map(|opt| opt.map(|p| p.circuit))
+}
+
+/// Evaluates candidates up to `max_tau` and returns the winning proposal with `(e_cand, j_cand)`.
+#[allow(clippy::too_many_arguments)]
+pub fn propose_sprout_scored_with_telemetry(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+) -> Result<Option<ScoredSproutProposal>, GrowthError> {
+    propose_sprout_band_scored_with_telemetry(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        1,
+        max_tau,
+        telemetry,
+    )
+}
+
+/// Evaluates candidates whose lag features lie in incremental band `min_tau..=max_tau` (C2-a).
+///
+/// When `min_tau <= 1`, evaluates all reactive features `1..=max_tau` identically to
+/// [`propose_sprout_with_telemetry`]. When `min_tau > 1`, builds the signal pool up to `max_tau`
+/// and scores only singletons inside `min_tau..=max_tau` and pairs with at least one member in `min_tau..=max_tau`.
+#[allow(clippy::too_many_arguments)]
+pub fn propose_sprout_band_with_telemetry(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    min_tau: u8,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+) -> Result<Option<Circuit>, GrowthError> {
+    propose_sprout_band_scored_with_telemetry(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        min_tau,
+        max_tau,
+        telemetry,
+    )
+    .map(|opt| opt.map(|p| p.circuit))
+}
+
+/// Evaluates candidates in incremental band `min_tau..=max_tau` and returns `(circuit, e_cand, j_cand)`.
+#[allow(clippy::too_many_arguments)]
+pub fn propose_sprout_band_scored_with_telemetry(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    min_tau: u8,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+) -> Result<Option<ScoredSproutProposal>, GrowthError> {
+    propose_sprout_band_scored_internal(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        min_tau,
+        max_tau,
+        telemetry,
+        true,
+    )
+    .map(|(proposal, _)| proposal)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn propose_sprout_band_scored_internal_audited(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    min_tau: u8,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+    compute_lag_bound: bool,
+    audit: &mut GrowthEvalAudit,
+) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
+    let len = diag.len();
+    if len < growth_config.diagnostic_window {
+        return Ok((None, false));
+    }
+    let residuals: Vec<u64> = diag
+        .residuals
+        .iter()
+        .map(|f| f[usize::from(out_port)])
+        .collect();
+
+    let features = diag.build_signal_pool(
+        editable.circuit(),
+        obs_window,
+        out_port,
+        max_tau,
+        Some(editable.economy()),
+    );
+
+    let is_epoch_1 = !editable
+        .circuit()
+        .edges()
+        .iter()
+        .any(|edge| edge.dst == SignalSink::BoundaryOut(out_port));
+
+    let diagnostics = diagnose_residual_with_band(
+        editable.circuit().width(),
+        &residuals,
+        &features,
+        *growth_config,
+        min_tau,
+        max_tau,
+        out_port,
+    )?;
+    if diagnostics.candidate_list_truncated {
+        telemetry.candidate_list_truncated += 1;
+    }
+    if diagnostics.zero_error {
+        return Ok((None, false));
+    }
+
+    let baseline = replay_current_baseline(
+        editable,
+        obs_window,
+        growth_config,
+        economy_config,
+        out_port,
+        is_epoch_1,
+        audit,
+    );
+    if audit.budget_cap_hit {
+        telemetry.sprout_budget_exhausted += 1;
+        return Ok((None, false));
+    }
+
+    if !diagnostics.growth_criterion_met {
+        if !compute_lag_bound {
+            return Ok((None, true));
+        }
+        if has_admissible_deeper_lag(
+            editable,
+            obs_window,
+            &residuals,
+            max_tau,
+            growth_config,
+            economy_config,
+            out_port,
+            is_epoch_1,
+            &baseline,
+            audit,
+        ) {
+            telemetry.lag_horizon_bound += 1;
+        }
+        return Ok((None, false));
+    }
+
+    let mut feature_pairs: Vec<(SourceFeature, Option<SourceFeature>)> = Vec::new();
+    if let Some(first) = diagnostics.candidate_features.first() {
+        let u1_name = &features[first.feature_indices[0]].name;
+        if let Some(u1) = SourceFeature::parse(u1_name) {
+            let u2 = if first.feature_indices.len() > 1 {
+                let u2_name = &features[first.feature_indices[1]].name;
+                SourceFeature::parse(u2_name)
+            } else {
+                diagnostics.secondary_feature.as_ref().and_then(|sec| {
+                    let u2_name = &features[sec.feature_indices[0]].name;
+                    SourceFeature::parse(u2_name)
+                })
+            };
+            feature_pairs.push((u1, u2));
+        }
+    }
+
+    for feat in &diagnostics.candidate_features {
+        let u1_name = &features[feat.feature_indices[0]].name;
+        if let Some(u1) = SourceFeature::parse(u1_name) {
+            let u2 = if feat.feature_indices.len() > 1 {
+                let u2_name = &features[feat.feature_indices[1]].name;
+                SourceFeature::parse(u2_name)
+            } else {
+                None
+            };
+            if !feature_pairs.contains(&(u1.clone(), u2.clone())) {
+                feature_pairs.push((u1, u2));
+            }
+        }
+    }
+
+    let num_channels = editable.circuit().num_inputs();
+    let boundary_in_diagnosed = feature_pairs.iter().any(|(u1, u2)| {
+        *u1 == SourceFeature::BoundaryIn(out_port)
+            || u2.as_ref() == Some(&SourceFeature::BoundaryIn(out_port))
+    });
+    let allow_epoch1_1op_bypass = num_channels == 1 || boundary_in_diagnosed;
+    let mut candidates = Vec::new();
+    if feature_pairs.is_empty() {
+        if min_tau <= 1
+            && let Some((c_off, _)) = diagnostics.constant_offset
+        {
+            let norm_c = editable.circuit().width().normalize(c_off);
+            if norm_c != 0 {
+                candidates.push(CandidateMotif::ConstLoop(norm_c));
+            }
+        }
+    } else {
+        for (u1_feat, u2_feat) in &feature_pairs {
+            let cands = generate_candidate_motifs(
+                u1_feat,
+                u2_feat.as_ref(),
+                editable.circuit().width(),
+                diagnostics.constant_offset,
+                is_epoch_1,
+                num_channels,
+            );
+            for c in cands {
+                if min_tau > 1 && !motif_has_band_cross_feature(&c, out_port, min_tau, max_tau) {
+                    continue;
+                }
+                if !candidates.contains(&c) {
+                    candidates.push(c);
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        if !feature_pairs.is_empty() {
+            telemetry.lag_horizon_bound += 1;
+        }
+        return Ok((None, false));
+    }
+
+    let mut best_same: Option<(Circuit, usize, f64, f64, bool, u32)> = None;
+    let mut best_cross: Option<(Circuit, usize, f64, f64, u32)> = None;
+    let mut best_other: Option<(Circuit, usize, f64, f64, u32)> = None;
+    let mut blocked_by_max_nodes = 0u64;
+    for motif in &candidates {
+        match evaluate_sprout_motif(
+            editable,
+            obs_window,
+            growth_config,
+            economy_config,
+            out_port,
+            motif,
+            is_epoch_1,
+            allow_epoch1_1op_bypass,
+            &baseline,
+            Some(budget),
+            Some(telemetry),
+            audit,
+        ) {
+            SproutMotifOutcome::Accepted {
+                circuit: staged,
+                e_cand,
+                j_cand,
+                delta_flux,
+                is_1_op,
+                effective_juvenile_ticks,
+            } => {
+                if is_epoch_1 {
+                    if motif_is_cross_channel(motif, out_port) {
+                        let is_better = match &best_cross {
+                            None => true,
+                            Some((_, _, prev_j, prev_flux, _)) => {
+                                is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
+                            }
+                        };
+                        if is_better {
+                            best_cross = Some((
+                                staged,
+                                e_cand,
+                                j_cand,
+                                delta_flux,
+                                effective_juvenile_ticks,
+                            ));
+                        }
+                    } else {
+                        let is_better = match &best_same {
+                            None => true,
+                            Some((_, _, prev_j, prev_flux, prev_1_op, _)) => {
+                                if is_1_op && !prev_1_op {
+                                    true
+                                } else if !is_1_op && *prev_1_op {
+                                    false
+                                } else {
+                                    is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
+                                }
+                            }
+                        };
+                        if is_better {
+                            best_same = Some((
+                                staged,
+                                e_cand,
+                                j_cand,
+                                delta_flux,
+                                is_1_op,
+                                effective_juvenile_ticks,
+                            ));
+                        }
+                    }
+                } else {
+                    let is_better = match &best_other {
+                        None => true,
+                        Some((_, _, prev_j, prev_flux, _)) => {
+                            is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
+                        }
+                    };
+                    if is_better {
+                        best_other =
+                            Some((staged, e_cand, j_cand, delta_flux, effective_juvenile_ticks));
+                    }
+                }
+            }
+            SproutMotifOutcome::BlockedMaxNodes => {
+                blocked_by_max_nodes += 1;
+            }
+            SproutMotifOutcome::Rejected => {}
+            SproutMotifOutcome::OutOfBudget => break,
+        }
+    }
+
+    let best_proposal = if is_epoch_1 {
+        match (best_same, best_cross) {
+            (None, None) => None,
+            (Some(same), None) => Some(ScoredSproutProposal {
+                circuit: same.0,
+                e_cand: same.1,
+                j_cand: same.2,
+                effective_juvenile_ticks: same.5,
+            }),
+            (None, Some(cross)) => Some(ScoredSproutProposal {
+                circuit: cross.0,
+                e_cand: cross.1,
+                j_cand: cross.2,
+                effective_juvenile_ticks: cross.4,
+            }),
+            (Some(same), Some(cross)) => {
+                if is_better_mdl(cross.2, cross.3, same.2, same.3) {
+                    Some(ScoredSproutProposal {
+                        circuit: cross.0,
+                        e_cand: cross.1,
+                        j_cand: cross.2,
+                        effective_juvenile_ticks: cross.4,
+                    })
+                } else {
+                    Some(ScoredSproutProposal {
+                        circuit: same.0,
+                        e_cand: same.1,
+                        j_cand: same.2,
+                        effective_juvenile_ticks: same.5,
+                    })
+                }
+            }
+        }
+    } else {
+        best_other.map(|(circuit, e_cand, j_cand, _, effective_juvenile_ticks)| {
+            ScoredSproutProposal {
+                circuit,
+                e_cand,
+                j_cand,
+                effective_juvenile_ticks,
+            }
+        })
+    };
+
+    let mut pending_deeper_check = false;
+    if best_proposal.is_none() {
+        if blocked_by_max_nodes > 0 {
+            telemetry.sprout_blocked_max_nodes += 1;
+        } else if audit.budget_cap_hit {
+            // Wake-envelope node eval cap already tripped during search; skip diagnostic deeper-lag probe.
+        } else if !compute_lag_bound {
+            pending_deeper_check = true;
+        } else if has_admissible_deeper_lag(
+            editable,
+            obs_window,
+            &residuals,
+            max_tau,
+            growth_config,
+            economy_config,
+            out_port,
+            is_epoch_1,
+            &baseline,
+            audit,
+        ) {
+            telemetry.lag_horizon_bound += 1;
+        }
+    }
+
+    Ok((best_proposal, pending_deeper_check))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_deeper_lag_for_port_audited(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    out_port: u16,
+    max_tau: u8,
+    audit: &mut GrowthEvalAudit,
+) -> bool {
+    let residuals: Vec<u64> = diag
+        .residuals
+        .iter()
+        .map(|f| f[usize::from(out_port)])
+        .collect();
+    let is_epoch_1 = !editable
+        .circuit()
+        .edges()
+        .iter()
+        .any(|edge| edge.dst == SignalSink::BoundaryOut(out_port));
+    let baseline = replay_current_baseline(
+        editable,
+        obs_window,
+        growth_config,
+        economy_config,
+        out_port,
+        is_epoch_1,
+        audit,
+    );
+    if audit.budget_cap_hit {
+        return false;
+    }
+    has_admissible_deeper_lag(
+        editable,
+        obs_window,
+        &residuals,
+        max_tau,
+        growth_config,
+        economy_config,
+        out_port,
+        is_epoch_1,
+        &baseline,
+        audit,
+    )
+}

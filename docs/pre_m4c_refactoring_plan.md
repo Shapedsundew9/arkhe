@@ -146,6 +146,10 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
 3. **Update Skill File Pointers:** Update module path examples in [`docs/instructions/repo-common.md`](instructions/repo-common.md) and `.agents/skills/*/SKILL.md` to reference `src/structural/{learner,growth,egraph,surgery}/` and `src/harness/`.
 4. **Gate:** `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --locked`, `codegraph index`.
 
+**R4 verification (2026-11-29):** Formatting and Clippy passed; `cargo test --locked` passed all `283` tests, including the unchanged golden trace. The `22` learner and `22` growth test names and their ordering were preserved. Included test fragments also passed standalone formatting checks.
+
+All `learner/` and `growth/` files are at most `1,483` lines. The section 5 projection of a repository-wide maximum of `1,500` lines is not met: [`verify_m3/mod.rs`](../src/verify_m3/mod.rs) remains `4,858` lines, outside the R3/R4 decomposition scope.
+
 ---
 
 ### Phase `R5` — Full Bit-Identical Golden & Retained-Baseline Re-Certification Gate
@@ -155,10 +159,14 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
    - `cargo test --locked --test golden_traces` (**must pass 100% bit-identically with zero golden re-blessing**, proving `R1`–`R4` are strictly behavior-preserving!)
    - `python3 scripts/check_retained_baselines.py --require-clean --rebuild --json-out docs/evidence/m4b/retained_baselines_pre_m4c_refactor.json` (verifying `m2a`, `m2b`, `m3`, `m4a`, `m4b` all pass with `git_dirty: false`, `excluded_cases == 0`, `sprout_blocked_max_nodes == 0`, and finite `tail_metrics` under the new `source_tree_fnv1a128`!)
    - `python3 scripts/inspect_verify_json.py docs/evidence/m4b/retained_baselines_pre_m4c_refactor.json`
-   - `python3 scripts/check_doc_links.py` & `npx markdownlint-cli2`
+   - `python3 scripts/check_doc_links.py` & `npx --no-install markdownlint-cli2 '**/*.md' '.shared/**/*.md' '.agents/**/*.md'`
    - `codegraph index`
 
 **R5 acceptance blocker found during R2:** The clean historical [non-holdout baseline receipt](evidence/m4b/retained_baselines_closeout.json) records nonzero `sprout_budget_exhausted` counts for M2a (`391,564`), M2b (`100,044`), M4a (`90,386`), and M4b (`52,827`); the [non-holdout M3 closeout](evidence/m4b/verify_m3_closeout.json) records `771,249`. All report `excluded_cases = 0` and passing gates. The current `guardrail_bound` classifies only `sprout_blocked_max_nodes`; the exhausted counter can include skipped per-port opportunities, so its scientific impact remains unresolved. Mechanical refactoring may proceed without changing limits or counters, but a passing checker alone must not be presented as Rule-4 guardrail-free recertification until this conflict is resolved. No holdout may be reopened.
+
+During read-only triage, a documentation search incidentally surfaced archived holdout-summary lines. The triage agent reported that it did not use them for diagnosis or calibration and did not open any holdout JSON; no holdout was run.
+
+Full-tree Markdown lint also reports four pre-existing `MD060` errors in [shared Mermaid guidance](../.shared/ai/core/mermaid.instructions.md); scoped project-documentation lint passes.
 
 ---
 

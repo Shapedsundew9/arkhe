@@ -1,0 +1,635 @@
+//! Finite-ring residual diagnostics for bounded corrector growth.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::baselines::{ObservationWindow, TickBudget};
+use crate::metrics::mdl::StrippedRingCodeBase;
+use crate::metrics::{PointForecastScorer, circuit_code_bits_with_tax, facts_code_bits};
+use crate::rng::SeedBank;
+use crate::structural::economy::{
+    ComparatorSite, EconomyConfig, EconomyState, score_with_reward_mode,
+};
+use crate::structural::graph_edit::{
+    build_autonomous_ring, build_autonomous_ring_source, cone_channel_mask, derivation_cone_info,
+    is_pure_boundary_split, materialize_const_loop, source_has_cycle, source_register_depth,
+    splice_comparator_onto_port, stack_output_binary_op, swap_comparator_driver, tap_source,
+};
+use crate::structural::live::node_output_values;
+use crate::structural::sensitivity::{
+    ComparatorTarget, assemble_causal_ancestry, assemble_causal_ancestry_with_comparators,
+    counterfactual_sensitivity_audited, counterfactual_sensitivity_with_comparators_audited,
+    exact_wake_sensitivity_node_evals,
+};
+use crate::structural::sleep::SleepSchedule;
+use crate::structural::surgery::{
+    EditableCircuit, MarginalDebtLedger, explicit_delay_register_index, port_cone_changed,
+    port_upstream_cone_and_edges, port_uses_boundary_in, register_mapping,
+};
+use crate::substrate::{
+    Circuit, CompiledCircuit, Edge, NodeId, Primitive, ScalarState, SignalSink, SignalSource,
+    Width, WireDelayMode,
+};
+
+mod diagnostics;
+mod features;
+mod motifs;
+mod priming;
+mod redundancy;
+mod redundancy_eval;
+mod replay;
+mod ring;
+mod sprout;
+mod sprout_comb;
+#[cfg(test)]
+mod tests;
+
+pub use diagnostics::diagnose_residual;
+pub use motifs::{generate_candidate_motifs, materialize_candidate, motif_is_cross_channel};
+pub use redundancy::propose_redundancy_sprout;
+pub use ring::{
+    propose_autonomous_delay_ring, propose_autonomous_delay_ring_scored_with_telemetry,
+    propose_autonomous_delay_ring_with_telemetry,
+};
+pub use sprout::{
+    propose_sprout, propose_sprout_band_scored_with_telemetry, propose_sprout_band_with_telemetry,
+    propose_sprout_scored_with_telemetry, propose_sprout_with_telemetry,
+};
+
+pub(crate) use redundancy::{
+    evaluate_comparator_ring_promotion_audited, propose_redundancy_sprout_audited,
+};
+pub(crate) use redundancy_eval::{assign_stage3_juvenile_ticks, port_primary_cone_is_mature};
+pub(crate) use ring::propose_autonomous_delay_ring_scored_audited;
+pub(crate) use sprout::{
+    check_deeper_lag_for_port_audited, propose_sprout_band_scored_internal_audited,
+};
+
+use diagnostics::{
+    ResidualContext, diagnose_residual_with_band, feature_lag, frequencies, score_pair_normalized,
+    score_singleton_normalized,
+};
+use features::fill_lagged_boundary_values;
+use motifs::{materialize_motif_with_stack, motif_has_band_cross_feature, source_is_cross_channel};
+#[cfg(test)]
+use priming::{PrimingOutcome, prime_non_surviving_registers};
+use priming::{
+    PrimingPlanOutcome, map_snapshot_regs_into, plan_non_surviving_register_priming,
+    prime_non_surviving_registers_with_plan,
+};
+use redundancy_eval::{
+    EvaluatedStage3Pre, build_masked_stage3_pool, diagnose_stage3_values,
+    evaluate_stage3_candidate_pre, feature_channel_mask, port_comparator_root_sinks,
+    stage3_measure_z_alt_and_survive,
+};
+use replay::{
+    BaselineReplayMetrics, compute_debt_amortization_juvenile_ticks, replay_causal_tick,
+    replay_current_baseline, verify_stage2_debt_amortization_and_survival,
+};
+use sprout::{is_better_mdl, sprout_rank_scale};
+use sprout_comb::{SproutMotifOutcome, evaluate_sprout_motif};
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn propose_sprout_band_scored_internal(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    min_tau: u8,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+    compute_lag_bound: bool,
+) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
+    propose_sprout_band_scored_internal_audited(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        min_tau,
+        max_tau,
+        telemetry,
+        compute_lag_bound,
+        &mut GrowthEvalAudit::default(),
+    )
+}
+
+/// Numerical tolerance for deterministic candidate $\Delta J$ tie-breaking.
+pub const MDL_TIE_BREAK_EPS: f64 = 1e-9;
+
+/// Bounded sensitivity sample count during autonomous delay-ring juvenile simulation.
+pub const RING_SIM_SENSITIVITY_SAMPLES: usize = 4;
+
+/// Maximum small nonzero constant literal enumerated unconditionally in motif generation
+/// (supplemented dynamically by any detected dominant `constant_offset`).
+pub const SMALL_CONST_CANDIDATE_CAP: u64 = 3;
+
+/// Derived unified observation horizon $W_{\text{obs}} = t_{\text{juv}} + 2 W_{\text{diag}}$ (ticks).
+#[must_use]
+pub const fn observation_horizon(economy: &EconomyConfig, growth: &GrowthConfig) -> usize {
+    (economy.juvenile_ticks as usize).saturating_add(growth.diagnostic_window.saturating_mul(2))
+}
+
+/// Derived causal-depth-scaled statistical maturation floor (`d2-A`, §4.3; `M2B-B1`).
+///
+/// Reduces identically to `economy_config.juvenile_ticks` ($t_{\text{juv,min}}$; `0` in
+/// conservation tests) when `juvenile_ticks == 0` or `d_cone <= max_reactive_lag`. For deeper
+/// register chains, compensates for `d_cone` ticks of pipeline fill, retrograde discount
+/// $\gamma^{-(d_{\text{cone}} - \tau_{\max})}$, and chain-sum normalization
+/// $\frac{1 - \gamma^{d_{\text{cone}}}}{1 - \gamma^{\tau_{\max}}}$. Stage-2 and Stage-3 sprouts
+/// extend above this floor whenever per-node debt amortization $\lceil \Delta L_v / \hat{r}_v^+ \rceil$
+/// requires additional ticks within $2 W_{\text{obs}}$ (`M2B-B1`).
+#[must_use]
+pub fn effective_juvenile_ticks(
+    d_cone: usize,
+    economy_config: &EconomyConfig,
+    growth_config: &GrowthConfig,
+) -> u32 {
+    let tau_max = usize::from(growth_config.max_reactive_lag);
+    if economy_config.juvenile_ticks == 0 || d_cone <= tau_max {
+        return economy_config.juvenile_ticks;
+    }
+    let gamma = economy_config.trace_discount;
+    let discount_factor = gamma.powi(-((d_cone - tau_max) as i32));
+    let chain_sum_ratio = (1.0 - gamma.powi(d_cone as i32)) / (1.0 - gamma.powi(tau_max as i32));
+    let scaled = (d_cone as f64)
+        + (f64::from(economy_config.juvenile_ticks) * discount_factor * chain_sum_ratio).ceil();
+    scaled.min(f64::from(u32::MAX)) as u32
+}
+
+/// Number of unit-sensitivity combinational primitives (`Sub`, `Eqz`) in a comparator site.
+pub const COMPARATOR_PRIMITIVE_COUNT: usize = 2;
+
+/// Zero-free-parameter comparator maturation scaling law parameterized by comparator primitive count.
+///
+/// Reduces identically to [`effective_juvenile_ticks`] when `comp_primitive_count == 0` or `z_alt <= 0.0`.
+#[must_use]
+pub fn effective_comparator_juvenile_ticks_with_primitives(
+    d_alt: usize,
+    z_alt: f64,
+    comp_primitive_count: usize,
+    economy_config: &EconomyConfig,
+    growth_config: &GrowthConfig,
+) -> u32 {
+    let base = effective_juvenile_ticks(d_alt, economy_config, growth_config);
+    if base == 0 || comp_primitive_count == 0 || z_alt <= 0.0 || !z_alt.is_finite() {
+        return base;
+    }
+    let scaled = (f64::from(base) * ((z_alt + comp_primitive_count as f64) / z_alt)).ceil();
+    scaled.min(f64::from(u32::MAX)) as u32
+}
+
+/// Zero-free-parameter comparator maturation grace scaling law (Charter DR #40, `M2B-D1`).
+///
+/// Scales [`effective_juvenile_ticks`] by $\lceil \cdot (Z_{\text{alt}} + 2) / Z_{\text{alt}} \rceil$
+/// to compensate exact share dilution caused by `Sub` and `Eqz` (`COMPARATOR_PRIMITIVE_COUNT = 2`).
+#[must_use]
+pub fn effective_comparator_juvenile_ticks(
+    d_alt: usize,
+    z_alt: f64,
+    economy_config: &EconomyConfig,
+    growth_config: &GrowthConfig,
+) -> u32 {
+    effective_comparator_juvenile_ticks_with_primitives(
+        d_alt,
+        z_alt,
+        COMPARATOR_PRIMITIVE_COUNT,
+        economy_config,
+        growth_config,
+    )
+}
+
+/// Derives the coordinate-free per-circuit node guardrail scaled linearly by channel count.
+///
+/// Reduces identically to `growth_config.max_nodes` when `num_channels <= 1`. For multi-channel
+/// circuits (`num_channels > 1`), guarantees `(2 * deepening_max_lag + 8)` nodes per channel for
+/// Stage-2 lag-deepened binary pairings, plus `(deepening_max_lag + COMPARATOR_PRIMITIVE_COUNT + 2)`
+/// nodes per channel when `redundancy_sprouting` is enabled so Stage 3 can evaluate and maintain a
+/// causal-disjoint backup derivation and comparator (`Sub`, `Eqz`, fan-out `Split`s) without
+/// starving siblings.
+#[must_use]
+pub const fn effective_max_nodes(num_channels: u16, growth_config: &GrowthConfig) -> usize {
+    if num_channels <= 1 {
+        return growth_config.max_nodes;
+    }
+    let tau_deep = growth_config.deepening_max_lag as usize;
+    let stage3_allowance = if growth_config.redundancy_sprouting {
+        tau_deep + COMPARATOR_PRIMITIVE_COUNT + 2
+    } else {
+        0
+    };
+    let floor = (2 * tau_deep + 8) + stage3_allowance;
+    let per_channel = if growth_config.max_nodes > floor {
+        growth_config.max_nodes
+    } else {
+        floor
+    };
+    (num_channels as usize).saturating_mul(per_channel)
+}
+
+fn port_cone_register_depth_rec(circuit: &Circuit, node: NodeId, on_path: &mut [bool]) -> usize {
+    if on_path[node.index()] {
+        return 0;
+    }
+    on_path[node.index()] = true;
+    let self_reg = usize::from(matches!(
+        circuit.nodes()[node.index()],
+        Primitive::Delay { .. }
+    ));
+    let is_tph = circuit.wire_delay() == WireDelayMode::TicksPerHop;
+    let mut max_upstream = 0usize;
+    for edge in circuit.edges() {
+        if let SignalSink::NodeIn { node: dst_node, .. } = edge.dst
+            && dst_node == node
+        {
+            let hop_regs = if is_tph { usize::from(edge.hops) } else { 0 };
+            let upstream = match edge.src {
+                SignalSource::BoundaryIn(_) => hop_regs,
+                SignalSource::NodeOut { node: src_node, .. } => {
+                    if on_path[src_node.index()] {
+                        0
+                    } else {
+                        hop_regs + port_cone_register_depth_rec(circuit, src_node, on_path)
+                    }
+                }
+            };
+            max_upstream = max_upstream.max(upstream);
+        }
+    }
+    on_path[node.index()] = false;
+    self_reg + max_upstream
+}
+
+/// Computes the maximum number of synchronous registers (`Primitive::Delay`, plus `edge.hops` in
+/// `WireDelayMode::TicksPerHop`) along any simple path in `out_port`'s upstream cone.
+#[must_use]
+pub fn port_cone_register_depth(circuit: &Circuit, out_port: u16) -> usize {
+    let is_tph = circuit.wire_delay() == WireDelayMode::TicksPerHop;
+    let mut on_path = vec![false; circuit.node_count()];
+    let mut max_depth = 0usize;
+    for edge in circuit.edges() {
+        if edge.dst == SignalSink::BoundaryOut(out_port) {
+            let hop_regs = if is_tph { usize::from(edge.hops) } else { 0 };
+            let depth = match edge.src {
+                SignalSource::BoundaryIn(_) => hop_regs,
+                SignalSource::NodeOut { node, .. } => {
+                    hop_regs + port_cone_register_depth_rec(circuit, node, &mut on_path)
+                }
+            };
+            max_depth = max_depth.max(depth);
+        }
+    }
+    max_depth
+}
+
+/// Wake structural excision mode (`M3-E1` + `M3-E2` vs. unamended `M2b` baseline ablation).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ExcisionMode {
+    /// Unified zero-free-parameter wake excision (`M3-E1` target-anchored reachability &
+    /// `W_diag` ring-identity bypass + `M3-E2` verified local pass-through excision).
+    #[default]
+    VerifiedLocalExcision,
+    /// Unamended `M2b` D1b.1 single-node zero-sensitivity and `Delay{init:0}` `!ever_nonzero`
+    /// bypass (retained solely for `G3.5(a)` paired comparative ablation).
+    BaselineD1b1,
+}
+
+/// Growth thresholds and resource bounds used by an online M1 learner.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct GrowthConfig {
+    /// Number of post-juvenile symbols used for residual diagnostics.
+    pub diagnostic_window: usize,
+    /// Minimum number of ticks between structural growth attempts.
+    pub sprout_interval: u64,
+    /// Bias-corrected mutual-information threshold in bits.
+    pub mi_threshold_bits: f64,
+    /// Minimum discrete exact-match gain over predicting residual zero.
+    pub min_match_gain: usize,
+    /// Maximum number of live substrate nodes (compute guardrail).
+    pub max_nodes: usize,
+    /// Pre-registered upper bound on reactive causal input/output lags $\tau_{\max}$.
+    pub max_reactive_lag: u8,
+    /// Pre-registered upper bound on progressive deepening lag search (default `12`).
+    pub deepening_max_lag: u8,
+    /// Pre-registered cap on ranked passing candidate feature groups evaluated per sprout.
+    pub candidate_feature_cap: usize,
+    /// Pre-registered minimum autonomous delay-ring period.
+    pub min_ring_period: usize,
+    /// Pre-registered maximum autonomous delay-ring period.
+    pub max_ring_period: usize,
+    /// Counterfactual sensitivity sample budget per tick when $k > 4$ (exact below).
+    pub sensitivity_sample_count: usize,
+    /// Enable Stage 3 causal-disjoint redundancy sprouting and comparator formation (`M2b`).
+    #[serde(default = "default_redundancy_sprouting")]
+    pub redundancy_sprouting: bool,
+    /// Wake structural excision policy (`M3-E1` + `M3-E2` vs. `BaselineD1b1` ablation).
+    #[serde(default)]
+    pub excision_mode: ExcisionMode,
+    /// Wake–sleep schedule (`SleepSchedule::None` by default for backward-identical `I1` runs).
+    #[serde(default)]
+    pub sleep_schedule: SleepSchedule,
+    /// Optional M4a-0 descriptive sensitivity override for $W_{\text{sleep}}$ (`None` uses $W_{\text{obs}}$).
+    #[serde(default)]
+    pub sleep_window_override: Option<u64>,
+    /// Opt-in M4b macro consolidation during sleep (`false` by default for 100% pre-M4b parity).
+    #[serde(default)]
+    pub consolidation_enabled: bool,
+    /// Deterministic explorer/e-graph search and proof budget used when `consolidation_enabled` is `true`.
+    #[serde(default)]
+    pub explorer_config: crate::structural::egraph::ExplorerConfig,
+}
+
+const fn default_redundancy_sprouting() -> bool {
+    true
+}
+
+impl Default for GrowthConfig {
+    fn default() -> Self {
+        Self {
+            diagnostic_window: 64,
+            sprout_interval: 32,
+            mi_threshold_bits: 0.05,
+            min_match_gain: 4,
+            max_nodes: 32,
+            max_reactive_lag: 3,
+            deepening_max_lag: 12,
+            candidate_feature_cap: 6,
+            min_ring_period: 2,
+            max_ring_period: 6,
+            sensitivity_sample_count: 8,
+            redundancy_sprouting: true,
+            excision_mode: ExcisionMode::VerifiedLocalExcision,
+            sleep_schedule: SleepSchedule::None,
+            sleep_window_override: None,
+            consolidation_enabled: false,
+            explorer_config: crate::structural::egraph::ExplorerConfig::default(),
+        }
+    }
+}
+
+impl GrowthConfig {
+    /// Returns whether all growth limits and search bounds are usable.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        self.diagnostic_window >= 2
+            && self.sprout_interval > 0
+            && self.mi_threshold_bits.is_finite()
+            && self.mi_threshold_bits >= 0.0
+            && self.min_match_gain > 0
+            && self.max_nodes > 0
+            && self.max_reactive_lag >= 1
+            && self.deepening_max_lag >= self.max_reactive_lag
+            && usize::from(self.deepening_max_lag) <= self.diagnostic_window / 2
+            && self.candidate_feature_cap >= 1
+            && self.min_ring_period >= 2
+            && self.max_ring_period >= self.min_ring_period
+            && self.sensitivity_sample_count >= 1
+            && self.sleep_window_override.is_none_or(|w| w > 0)
+    }
+}
+
+/// A time-aligned causal feature considered for predicting the residual.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResidualFeature {
+    /// Stable source label, used for deterministic tie-breaking and reports.
+    pub name: String,
+    /// Symbol trace aligned with `residuals`.
+    pub values: Vec<u64>,
+}
+
+/// Mutual information and discrete correction gain for one feature or feature pair.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeatureScore {
+    /// Indices into the supplied feature list.
+    pub feature_indices: Vec<usize>,
+    /// Uncorrected plug-in mutual information.
+    pub mutual_information_bits: f64,
+    /// Miller–Madow corrected mutual information.
+    pub corrected_mutual_information_bits: f64,
+    /// Match-count gain over predicting residual zero independently per feature value.
+    pub match_gain: usize,
+    /// Number of ticks on which this feature directly matches the residual.
+    pub direct_matches: usize,
+}
+
+/// Summary of residual bias, entropy, autocorrelation, and predictive features.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResidualDiagnostics {
+    /// Number of symbols in the analyzed window.
+    pub sample_count: usize,
+    /// Empirical residual entropy in bits.
+    pub residual_entropy_bits: f64,
+    /// Most frequent non-zero residual and its excess count over zero, when significant.
+    pub constant_offset: Option<(u64, usize)>,
+    /// Whether all residuals are zero.
+    pub zero_error: bool,
+    /// Mutual information between the residual and its lags `1..=config.max_reactive_lag`.
+    pub lagged_mutual_information_bits: Vec<f64>,
+    /// Best singleton or pair candidate, selected deterministically.
+    pub best_feature: Option<FeatureScore>,
+    /// Secondary candidate (second index of pair, or highest-scoring distinct singleton).
+    pub secondary_feature: Option<FeatureScore>,
+    /// Top candidate feature groups clearing the growth guards.
+    pub candidate_features: Vec<FeatureScore>,
+    /// Whether candidate features were truncated by the candidate cap.
+    pub candidate_list_truncated: bool,
+    /// Whether a non-zero constant offset or feature clears the growth guards.
+    pub growth_criterion_met: bool,
+}
+
+/// Audited node-evaluation counters recorded during candidate growth replay and survival checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GrowthEvalAudit {
+    pub candidate_replay_node_evals: u64,
+    pub sensitivity_node_evals: u64,
+    pub max_additional_node_evals: Option<u64>,
+    pub budget_cap_hit: bool,
+}
+
+impl GrowthEvalAudit {
+    #[must_use]
+    pub fn total_evals(&self) -> u64 {
+        self.candidate_replay_node_evals
+            .saturating_add(self.sensitivity_node_evals)
+    }
+
+    #[must_use]
+    pub fn can_afford(&self, additional: u64) -> bool {
+        self.max_additional_node_evals
+            .is_none_or(|cap| self.total_evals().saturating_add(additional) <= cap)
+    }
+
+    pub fn try_reserve_replay(&mut self, additional: u64) -> bool {
+        if !self.can_afford(additional) {
+            self.budget_cap_hit = true;
+            return false;
+        }
+        self.candidate_replay_node_evals =
+            self.candidate_replay_node_evals.saturating_add(additional);
+        true
+    }
+}
+
+/// Telemetry counters for structural growth guardrails and search horizons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SproutTelemetry {
+    /// Count of sprout or ring proposals blocked by `max_nodes`.
+    pub sprout_blocked_max_nodes: u64,
+    /// Count of rejected candidates whose required observation window exceeded `obs_window`.
+    pub candidate_undecidable: u64,
+    /// Count of candidate feature lists truncated by `candidate_feature_cap`.
+    pub candidate_list_truncated: u64,
+    /// Count of diagnostic checks where `max_reactive_lag` excluded a predictive longer lag or yielded no motif.
+    pub lag_horizon_bound: u64,
+    /// Count of autonomous ring checks where `max_ring_period` excluded an MDL-improving longer ring.
+    pub ring_period_bound: u64,
+    /// Count of progressive lag-deepening band evaluations entered.
+    pub lag_deepening_steps: u64,
+    /// Count of replay evaluation proposals stopped because `TickBudget` ran out.
+    pub sprout_budget_exhausted: u64,
+}
+
+/// Invalid or dimensionally inconsistent residual diagnostics input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GrowthError {
+    /// Residual or feature traces are empty.
+    EmptyTrace,
+    /// At least one feature trace does not align with the residual trace.
+    TraceLengthMismatch,
+    /// Growth thresholds or node limits are invalid.
+    InvalidConfig,
+}
+
+impl std::fmt::Display for GrowthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyTrace => write!(f, "residual diagnostic traces must not be empty"),
+            Self::TraceLengthMismatch => {
+                write!(f, "residual and feature traces must have equal lengths")
+            }
+            Self::InvalidConfig => write!(f, "residual growth configuration is invalid"),
+        }
+    }
+}
+
+impl std::error::Error for GrowthError {}
+
+/// A causal signal source considered for residual prediction.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SourceFeature {
+    /// Direct boundary input `in:c`.
+    BoundaryIn(u16),
+    /// Live internal node output `node:{id}:{port}`.
+    NodeOut { node: NodeId, port: u8 },
+    /// Virtual causal delay of boundary input `lag_in:{c}:{tau}`.
+    LagIn { channel: u16, tau: u8 },
+    /// Virtual causal delay of current prediction `lag_yhat:{p}:{tau}`.
+    LagYhat { port: u16, tau: u8 },
+    /// Virtual causal delay of residual `lag_res:{p}:{tau}`.
+    LagRes { port: u16, tau: u8 },
+}
+
+/// A candidate micro-motif in Level-0 bank $\mathcal{K}(u_1, u_2)$ (Charter §3.3 & M1b §4.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CandidateMotif {
+    // 1. Unary / Direct Receptors
+    Identity(SourceFeature),
+    Eqz(SourceFeature),
+    // 2. Binary & Self-Interaction
+    AddSelf(SourceFeature),
+    AddPair(SourceFeature, SourceFeature),
+    SubPair(SourceFeature, SourceFeature),
+    MulPair(SourceFeature, SourceFeature),
+    // 3. Constant-Loop & Shifted/Scaled Motifs
+    ConstLoop(u64),
+    AddConst(SourceFeature, u64),
+    EqzAddConst(SourceFeature, u64),
+    NegAddConst(SourceFeature, u64),
+    Neg(SourceFeature),
+    ScaleEqz(SourceFeature, u64),
+    // 4. Nonlinear Interaction Motifs
+    AddEqz(SourceFeature, SourceFeature),
+    MulEqz(SourceFeature, SourceFeature),
+    MulEqzPair(SourceFeature, SourceFeature),
+}
+
+/// Rolling buffer of post-juvenile frames for residual diagnosis and feature extraction.
+#[derive(Clone, Debug)]
+pub struct DiagnosticBuffer {
+    pub capacity: usize,
+    pub inputs: Vec<Vec<u64>>,
+    pub truth: Vec<Vec<u64>>,
+    pub predictions: Vec<Vec<u64>>,
+    pub residuals: Vec<Vec<u64>>,
+    pub node_outputs: Vec<Vec<u64>>,
+    pub counterfactual_sensitivity: Vec<Vec<bool>>,
+    pub pre_step_snapshots: Vec<Option<(u64, Vec<u64>)>>,
+}
+
+/// Accepted candidate circuit paired with its diagnostic-window mismatch count and ranking score.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScoredSproutProposal {
+    /// Staged circuit containing the proposed motif.
+    pub circuit: Circuit,
+    /// Replay mismatch count on `out_port` over the diagnostic window.
+    pub e_cand: usize,
+    /// Uniform horizon-adjusted MDL ranking score (`l_cand + rank_scale * facts_cand`).
+    pub j_cand: f64,
+    /// Unified per-node debt-amortization juvenile maturation horizon (`M2B-B1`).
+    pub effective_juvenile_ticks: u32,
+}
+
+/// Autonomous delay ring proposal under channel noise (§4.5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutonomousRingProposal {
+    /// Staged circuit containing the autonomous delay ring.
+    pub candidate_circuit: Circuit,
+    /// Node survival map from pre-edit circuit nodes (`None` for replaced `out_port` cone nodes).
+    pub old_to_new: Vec<Option<NodeId>>,
+    /// Explicit `Delay` node IDs in `candidate_circuit` forming the period-`p` ring (`0..period`).
+    pub ring_delay_nodes: Vec<NodeId>,
+    /// Period of the delay ring.
+    pub period: usize,
+    /// Learned clean symbol template for the cycle.
+    pub template: Vec<u64>,
+}
+
+/// Admissible Stage 3 causal-disjoint redundancy proposal (`M2B-D2`).
+#[derive(Clone, Debug)]
+pub struct RedundancySproutProposal {
+    /// Complete staged circuit containing `alt`, `SUB`, `EQZ`, and comparator fan-out `Split`.
+    pub circuit: Circuit,
+    /// Node identity mapping from pre-sprout circuit (`0..old_node_count`) to `circuit`.
+    pub old_to_new: Vec<Option<NodeId>>,
+    /// Newly added `Primitive::Sub` node (`in(0) = primary`, `in(1) = alt`).
+    pub sub_node: NodeId,
+    /// Newly added `Primitive::Eqz` node (`in(0) = sub_node`).
+    pub eqz_node: NodeId,
+    /// Non-comparator nodes newly added for `alt` (plus any inserted `Split`).
+    pub new_nodes: Vec<NodeId>,
+    /// Register depth $d_{\text{alt}}$ of the `alt` cone feeding `sub_node.in(1)`.
+    pub d_alt: usize,
+    /// Mean Wake causal share sum $Z_{\text{alt}}$ over settled diagnostic ticks.
+    pub z_alt: f64,
+    /// Derived comparator juvenile maturation ticks from [`effective_comparator_juvenile_ticks`].
+    pub effective_juvenile_ticks: u32,
+    /// Channel bitmask of the primary derivation feeding `BoundaryOut(target_port)`.
+    pub primary_channel_mask: u64,
+    /// Channel bitmask of the newly proposed `alt` derivation (`0` if autonomous).
+    pub alt_channel_mask: u64,
+    /// Non-comparator diagnostic mismatches of `alt` over `W_diag`.
+    pub e_alt_diag: usize,
+    /// Objective MDL score $J_{\text{cand}}$ of `alt` over the replay window.
+    pub j_cand: f64,
+    /// Tier (`1` = channel-disjoint $C_{\text{alt}} \cap C_{\text{primary}} = \emptyset$, `2` = disjoint lag/state).
+    pub tier: u8,
+    /// Populated when `alt` is an autonomous delay-ring backup: `(period, template, delay_nodes)`.
+    pub autonomous_ring: Option<(usize, Vec<u64>, Vec<NodeId>)>,
+    /// Populated when splicing a comparator in `TicksPerHop` inserted a `Split` on an autonomous primary cycle.
+    pub primary_tph_split: Option<NodeId>,
+}
