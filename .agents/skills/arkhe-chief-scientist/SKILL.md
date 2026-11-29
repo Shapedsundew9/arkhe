@@ -42,7 +42,7 @@ While you have full authority to amend Charter §§2–3 and restructure milesto
 
 ### 2.2 Adjudicating Limits & Guardrails (`max_nodes`, `TickBudget`, `W_diag`, `juvenile_ticks`)
 
-Hard limits and scaffolding bounds are **diagnostic tripwires** set as boundary estimates to trigger flags. When a limit binds, always distinguish:
+Hard limits and scaffolding bounds are **diagnostic tripwires** set as boundary estimates to trigger flags. Under Rule 5 (DR #58) **every** binding of a compute guardrail, derived compute allocation (the four `sprout_budget_exhausted` source counters, `consolidation_budget_exhausted`), search bound, or scaffolding constant is a **discovery** you must triage. Triage is non-blocking for ongoing work unless you rule otherwise, but `S4` closeout is blocked until the milestone plan's **Binding dispositions** table records, for each counter in the `check_retained_baselines.py` `bindings_requiring_disposition` list, disposition **(a)** (Case A below: pathology, limit retained, rationale written) or **(b)** (Case B below: Derived Scaling Law required, owner and milestone named). Use per-task/port/arm attribution and, where needed, paired relaxed-limit reruns on non-holdout seeds (DR #58 item 4) to decide. Case-level scoring is unchanged: only `SproutBlockedMaxNodes` excludes a case. When a limit binds, always distinguish:
 
 1. **Case A — Substantively Suboptimal Learner, Worker, or Harness Behavior (Fix the Behavior, Keep the Limit):**
    - *Symptom:* The circuit or budget is inflated by substantively suboptimal behavior (e.g., running Stage-2/Stage-3 sprouts on unpredictable exogenous LFSR driver channels that aren't prediction targets, or evaluating deep 15-node lag motifs on an output port already locked at the comparator-certified noise floor).
@@ -50,7 +50,7 @@ Hard limits and scaffolding bounds are **diagnostic tripwires** set as boundary 
 2. **Case B — The Problem Class Genuinely Expands the Boundary (Reasoned Derived Scaling Law or Milestone/Architecture Restructure):**
    - *Symptom:* Even under optimal or near-optimal learner behavior, the problem class or expanded scale axis ($\tau, K, k, N$) legitimately exceeds the early milestone's boundary estimate.
    - *Action:* Exercise your Level-2 authority to either (i) replace the bound with a **reasoned Derived Scaling Law** (updating [`docs/parameter_inventory.md`](../../../docs/parameter_inventory.md) with the reasoned explanation and authorizing Rule-4 golden re-blessing if needed), or (ii) amend Charter §§2–3 or restructure/split the milestone approach so the problem is tractable.
-3. **FORBIDDEN Case C — Silencing or Masking the Guardrail Counter:**
+3. **FORBIDDEN Case C — Silencing or Masking Any Binding Counter:**
    - **NEVER** route around a binding guardrail by simulating oversized candidates past `max_nodes` without charging `TickBudget` just to return `Rejected` instead of `BlockedMaxNodes`, or by suppressing `SproutBlockedMaxNodes` / `CaseOutcome::Excluded`.
 
 ---

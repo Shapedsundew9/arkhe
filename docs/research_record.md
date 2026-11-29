@@ -15,7 +15,15 @@ behavior-preserving refactoring.
 ## 2. Retained Invariants and Verification
 
 - Preserve the golden traces and all retained milestone verification suites.
-- Treat limits and guardrails as observable; accepted runs must not bind them.
+- Treat every limit as observable. Compute guardrails (`max_nodes`) must not bind in an accepted
+  run: a binding excludes the case. Every other binding (derived compute allocations, search
+  bounds, scaffolding constants) is a discovery that needs a recorded Chief Scientist disposition
+  before `S4` ([DR #58](decision_records.md)).
+- **Guardrail-telemetry drift (found 2026-11-29):** Rule 5 has required escalation of search-bound
+  and guardrail bindings since `5a7c27d` (2026-11-13), but `M2a`–`M4b` published their binding
+  totals and closed without triage. Gate attainment stands, because these bindings only turn cases
+  into failures. Retrospective triage and the candidate-cap sensitivity study are tracked in the
+  [remediation plan](guardrail_telemetry_remediation_plan.md).
 - Keep clean and noisy strata separate, preserve per-task FWER and finite tail metrics,
   and never reopen consumed single-shot holdouts.
 - The [canonical holdout registry](../src/stats.rs) unconditionally closes all consumed

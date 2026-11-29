@@ -184,6 +184,12 @@ These are observable counters for limits classified as search bounds in the [par
 
 **R5 additional one-time authorization:** The user authorized continuing R5 once despite these search-bound hits, with full disclosure. This does not resolve their scientific impact or authorize changing limits, counters, other gates, or holdout isolation; a passing run cannot establish guardrail-free acceptance.
 
+**Superseded by DR #58 (2026-11-29):** The two one-time authorizations above are superseded by
+[DR #58](decision_records.md) and the
+[guardrail telemetry remediation plan](guardrail_telemetry_remediation_plan.md). These bindings are
+discoveries for Chief Scientist triage, not run blockers. Their retrospective dispositions are
+pending.
+
 **R5 execution under the one-time authorizations:** The full standard-tier [retained-baseline verdict](evidence/m4b/retained_baselines_pre_m4c_refactor.json) passed all `27` gates, with clean provenance at commit `1951a61`, zero exclusions, and zero max-node blocks. The rebuild and golden trace passed; all per-task and arm tail maps in the five raw non-holdout reports were inspected and finite. The suite summaries for M2a, M2b, M4a, and M4b matched the historical non-holdout receipt apart from provenance, as did the complete M3 report. No holdout was run.
 
 | Suite | `sprout_budget_exhausted` | `candidate_list_truncated` | `lag_horizon_bound` | `ring_period_bound` |

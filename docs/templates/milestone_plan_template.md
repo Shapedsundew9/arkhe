@@ -63,6 +63,17 @@ Record finite per-task extrema and 95th-percentile bounds emitted via `update_ma
 
 List every constant added, reclassified (e.g., **Milestone-Scoped Scaffolding** evolved into a reasoned **Derived Scaling Law**—with no magic numbers—as scale axes $\tau, K, k, N$ expand), derived, or bounded in [`docs/parameter_inventory.md`](../parameter_inventory.md), with its classification, config path, telemetry counter, backward-reduction behavior on golden traces, and sensitivity sweep plan.
 
+### 6.1 Binding Dispositions (Rule 5, DR #58; required before `S4`)
+
+Copy every `(suite, counter)` entry from the `bindings_requiring_disposition` list in the
+`check_retained_baselines.py --require-clean` verdict, plus any binding seen in dev or confirmation
+banks. The Chief Scientist records one disposition per entry. An empty or incomplete table blocks
+`S4`.
+
+| Suite / bank | Counter | Total | Attribution (task × port × arm; solved/unsolved) | Disposition | Rationale or Derived Scaling Law owner + milestone |
+| :--- | :--- | ---: | :--- | :---: | :--- |
+| ... | `candidate_list_truncated` | ... | ... | (a) pathology, limit retained / (b) scaling law required | ... |
+
 ## 7. Phased Implementation Plan
 
 | Phase | Scope | Golden-Trace Gate / Rationale | Expected Commit Unit |
@@ -75,6 +86,7 @@ List every constant added, reclassified (e.g., **Milestone-Scoped Scaffolding** 
 - **Retained-baseline gate (`python3 scripts/check_retained_baselines.py --require-clean`):** `<To be filled from clean-tree JSON output>`
 - **Dev bank & 100-seed confirmation (`5 × 20`) summary:** `<To be filled post-implementation with StratifiedGateAudit + Option D tail_metrics>`
 - **100-seed single-shot holdout (`5 × 20`) outcome:** `<To be filled once after confirmation + retained-baseline gate pass>`
+- **Binding dispositions (§6.1) complete:** `<Chief Scientist DR # / commit hash>`
 - **Consumed holdout closure commit (`allow_with_flag: false`):** `<To be filled at S4 closeout>`
 - **Source digest (`source_tree_fnv1a128`):** `<To be filled>`
 - **Independent review status:** `<Open / Reviewed>`

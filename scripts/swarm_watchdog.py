@@ -62,6 +62,15 @@ GUARDRAIL_MASK_PATTERNS = (
     "SproutBlockedMaxNodes",
     "BlockedMaxNodes",
     "SproutBudgetExhausted",
+    "sprout_budget_exhausted",
+    "replay_budget_exhausted",
+    "eval_cap_exhausted",
+    "episode_envelope_exhausted",
+    "surgery_cap_exhausted",
+    "consolidation_budget_exhausted",
+    "candidate_list_truncated",
+    "lag_horizon_bound",
+    "ring_period_bound",
     "CaseOutcome::Excluded",
 )
 

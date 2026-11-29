@@ -77,7 +77,9 @@ Read `.shared/ai/core/common-instructions.md`.
    for why it is what it is)—never weakening the benchmark task, narrowing a gate, or tuning an
    arbitrary magic number.
 3. **Every limit is observable.** Any cap, guardrail, clip, or window truncation must emit a named
-   telemetry counter when it binds. Guardrails must never bind in an accepted run.
+   telemetry counter when it binds. Compute guardrails (`SproutBlockedMaxNodes`) must never bind in
+   an accepted run: a binding excludes the case. Every other binding is triaged under Rule 5
+   (DR #58).
 4. **Golden traces serve the science and never block derived scaling laws.** Behavior-preserving
    refactors and backward-reducing extensions are proven by golden traces (`tests/golden_traces.rs`).
    Golden traces guard against accidental regressions; they must **never** block replacing a
@@ -87,16 +89,28 @@ Read `.shared/ai/core/common-instructions.md`.
    fundamental derivation legitimately changes earlier-milestone trajectories while passing the
    retained scientific regression suites (`verify-m2a`, `verify-m2b`), re-blessing
    `tests/golden_traces.rs` with the written mathematical derivation is the expected scientific path.
-5. **Stop and escalate** through the **two-level escalation hierarchy** (Rule 7) when any of these
-   occur:
-   - a structural limit, guardrail (`SproutBlockedMaxNodes`, `SproutBudgetExhausted`), starvation
-     cliff, search bound, or milestone-scoped scaffolding constant binds;
-   - a pre-registered gate fails on development, confirmation, or holdout seeds and the cause is not
-     an implementation bug with a demonstrable fix within 2 attempts;
-   - a fix would add, remove, or re-derive a constant, a threshold, a gate, a **retained invariant** test assertion (note: deleting obsolete exploratory CLI subcommands/wrappers from already-closed `S4` milestones during authorized pre-milestone cleanup is expected hygiene, provided all retained `verify-m*`, golden, and unit invariant checks remain intact), or a golden fixture;
-   - two consecutive fix attempts for the same failure brought no new diagnostic understanding;
-   - the charter, a milestone plan, the inventory, and the code disagree;
-   - a theoretical argument suggests the target is unreachable under the current rules.
+5. **Escalate limit bindings for strategic triage; stop and escalate for everything else** (DR #58).
+   - **Bindings are discoveries, not blockers.** Most limits were guessed in advance only to
+     constrain the initial research space. When a structural limit, compute guardrail
+     (`SproutBlockedMaxNodes`), derived compute allocation (`replay_budget_exhausted`,
+     `eval_cap_exhausted`, `episode_envelope_exhausted`, `surgery_cap_exhausted`, summed as
+     `SproutBudgetExhausted`; `consolidation_budget_exhausted`), search bound
+     (`CandidateListTruncated`, `LagHorizonBound`, `RingPeriodBound`), starvation cliff, or
+     milestone-scoped scaffolding constant binds, escalate it to the Chief Scientist for triage.
+     Ongoing work continues unless the Chief Scientist rules otherwise. Milestone closeout (`S4`) is
+     **blocked** until each binding counter has a recorded disposition: **(a)** pathology (learner,
+     harness, or bug) with the limit retained and a written rationale, or **(b)** a genuine arbitrary
+     limit that needs a Derived Scaling Law, with a named owner and milestone. Case-level scoring is
+     separate: only compute guardrails exclude a case; every other binding counts as a failure,
+     never an exclusion or a pass.
+   - **Stop and escalate** through the **two-level escalation hierarchy** (Rule 7) when any of these
+     occur:
+     - a pre-registered gate fails on development, confirmation, or holdout seeds and the cause is not
+       an implementation bug with a demonstrable fix within 2 attempts;
+     - a fix would add, remove, or re-derive a constant, a threshold, a gate, a **retained invariant** test assertion (note: deleting obsolete exploratory CLI subcommands/wrappers from already-closed `S4` milestones during authorized pre-milestone cleanup is expected hygiene, provided all retained `verify-m*`, golden, and unit invariant checks remain intact), or a golden fixture;
+     - two consecutive fix attempts for the same failure brought no new diagnostic understanding;
+     - the charter, a milestone plan, the inventory, and the code disagree;
+     - a theoretical argument suggests the target is unreachable under the current rules.
 6. **Multi-bank acceptance uses regime-stratified, per-task FWER statistics plus tail telemetry (Charter §2.8, `src/stats.rs`),** never compound per-bank hurdles and never cross-regime or cross-task pooling that masks a zero-pass task:
    - `Clean` ($\varepsilon = 0.0$) and `Noisy` ($\varepsilon > 0.0$) tasks are stratified separately (`StratifiedGateAudit`);
    - Each stratum enforces pooled 99% Clopper–Pearson + 1% homogeneity, per-task FWER binomial lower-tail & homogeneity at $\alpha = 0.01 / M_{\text{stratum}}$, per-seed `Clean` task conjunction, and finite per-task Option D `tail_metrics`;
@@ -121,11 +135,12 @@ Read `.shared/ai/core/common-instructions.md`.
      Always spawned fresh (**never** `fork: "coordinator"`). Strictly bound to the parameters,
      formulas, file scope, and test specifications in their brief (and the canonical **Worker
      Contract** below):
-     1. **2-Strike & Guardrail Stop:** Maximum **2 fix attempts** on any failing test, and stop
-        immediately when any limit/guardrail counter binds (`SproutBlockedMaxNodes`,
-        `SproutBudgetExhausted`, `juvenile_ticks`, `W_diag`). **Never** weaken test assertions,
-        alter generator parameters (`add_b`, `lag`, `Width`), mask or suppress guardrail counters,
-        or edit out-of-scope files to make a test pass.
+     1. **2-Strike & Binding Escalation:** Maximum **2 fix attempts** on any failing test. Stop
+        immediately when a compute guardrail binds (`SproutBlockedMaxNodes`). Report every other
+        limit binding (budget split counters, search bounds, `juvenile_ticks`, `W_diag`) to the
+        coordinator for Rule 5 triage with per-task/port attribution. **Never** weaken test
+        assertions, alter generator parameters (`add_b`, `lag`, `Width`), mask or suppress **any**
+        binding counter, or edit out-of-scope files to make a test pass.
      2. **Non-Truncating CodeGraph & `<= 120K` Pre-Code Exploration Cap:** Use **CodeGraph-first**
         navigation via Lazy MCP (`call_mcp_tool{ServerName: "codegraph", ToolName: "codegraph_explore", Arguments: {"query": "<1-3 symbols>", "maxFiles": 4}}`) or shell `codegraph explore --max-files 3 "<1-3 symbols>"` (never default 12-file shell dumps that `run_command` middle-truncates) before reading large Rust modules (`src/structural/{learner,growth,egraph,surgery}/` and `src/harness/`). Keep pre-implementation exploration **`<= 120K` context tokens** (never full-scan multi-thousand-line `.rs` files from line 1), and for wide-line Markdown docs (`docs/research_record.md`, `docs/foundational_research_charter_v3.md`, `docs/parameter_inventory.md`), locate target headings/rows with `rg -n` first and read `<= 40`-line slices to avoid `46,080`-byte truncation loops.
      3. **Deduplicated Pre-Commit & Verifier Testing:** Before committing `src/` changes, workers

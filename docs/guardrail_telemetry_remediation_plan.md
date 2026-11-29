@@ -1,8 +1,9 @@
 # Guardrail Telemetry Discrepancy: Origin Analysis and Remediation Plan
 
-Status: **Proposed (awaiting Chief Scientist ruling).** Investigation performed 2026-11-29 from the
-git record, tracked non-holdout documents, and source only. No holdout bank or holdout JSON was
-opened, and no new experiments were run. Revised 2026-11-29 after a git-history cross-check
+Status: **In progress.** R-G1 (DR #58), R-G2 (governance text), and R-G3 (counter split and
+tooling) are implemented. R-G4 (attribution study) and the retrospective dispositions are pending.
+Investigation performed 2026-11-29 from the git record, tracked non-holdout documents, and source
+only. No holdout bank or holdout JSON was opened. Revised 2026-11-29 after a git-history cross-check
 corrected the origin of the Rule 5 conflict (F6) and found a counter conflation (F10). The User has
 confirmed the intent of Rule 5 (§3.0).
 
