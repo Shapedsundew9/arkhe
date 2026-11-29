@@ -121,6 +121,38 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("SUITE m4b: passed=True excl=0 blocked_max_nodes=0 budget_exhausted=10 gates=1/1", out)
             self.assertIn("TAIL_METRICS: ALL_FINITE", out)
 
+    def test_inspects_nested_task_and_arm_tail_metrics(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            vpath = Path(td) / "verify_sample.json"
+            task = {"task_label": "clean-task", "tail_metrics": {"max_error": 1.0}}
+            arm_task = {"task_label": "arm-task", "tail_metrics": {"min_gain": 2.0}}
+            report = {
+                "gates": [{
+                    "gate": "G4A.5",
+                    "stratified": {"clean": {"tasks": [task]}},
+                    "sa_audit": {"stratified": {"noisy": {"tasks": [arm_task]}}},
+                }],
+            }
+            vpath.write_text(json.dumps(report), encoding="utf-8")
+            out = ivj.summarize_artifact(vpath, show_tails=True)
+            self.assertIn("TAIL_METRICS: ALL_FINITE (2 map(s), 2 top-level keys)", out)
+            self.assertIn("max_error=1", out)
+            self.assertIn("min_gain=2", out)
+
+            for invalid in (None, True, "not numeric"):
+                with self.subTest(invalid=invalid):
+                    arm_task["tail_metrics"]["min_gain"] = invalid
+                    vpath.write_text(json.dumps(report), encoding="utf-8")
+                    out_bad = ivj.summarize_artifact(vpath)
+                    self.assertIn("TAIL_METRICS: NON-FINITE/NULL", out_bad)
+                    self.assertIn("min_gain", out_bad)
+
+            arm_task["tail_metrics"] = None
+            vpath.write_text(json.dumps(report), encoding="utf-8")
+            out_bad = ivj.summarize_artifact(vpath)
+            self.assertIn("TAIL_METRICS: NON-FINITE/NULL", out_bad)
+            self.assertIn("tail_metrics=None", out_bad)
+
 
 if __name__ == "__main__":
     unittest.main()

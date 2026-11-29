@@ -27,12 +27,10 @@ def _is_finite_number(val: Any) -> bool:
 
 
 def _check_tails_finite(obj: Any, prefix: str = "") -> list[str]:
-    """Recursively find any non-finite or None numeric entries inside tail_metrics."""
+    """Recursively find non-finite, null, or non-numeric tail-metric entries."""
     bad: list[str] = []
-    if obj is None:
-        return [prefix or "<root>=null"]
-    if isinstance(obj, bool):
-        return []
+    if obj is None or isinstance(obj, bool):
+        return [f"{prefix or '<root>'}={obj!r}"]
     if isinstance(obj, (int, float)):
         if not math.isfinite(obj):
             bad.append(f"{prefix}={obj}")
@@ -45,12 +43,14 @@ def _check_tails_finite(obj: Any, prefix: str = "") -> list[str]:
         for i, v in enumerate(obj):
             sub = f"{prefix}[{i}]"
             bad.extend(_check_tails_finite(v, sub))
+    else:
+        bad.append(f"{prefix or '<root>'}={obj!r}")
     return bad
 
 
-def _collect_tail_maps(doc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Collect (label, tail_metrics_dict) pairs across top-level, gates, strata, or suites."""
-    found: list[tuple[str, dict[str, Any]]] = []
+def _collect_tail_maps(doc: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Collect tail metrics throughout the report, including per-task audits."""
+    found: list[tuple[str, Any]] = []
     if isinstance(doc.get("tail_metrics"), dict):
         found.append(("root", doc["tail_metrics"]))
     for g in doc.get("gates") or []:
@@ -72,6 +72,24 @@ def _collect_tail_maps(doc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
             if isinstance(sdoc, dict):
                 for sub_lbl, sub_tm in _collect_tail_maps(sdoc):
                     found.append((f"suite:{sname}/{sub_lbl}", sub_tm))
+
+    seen = {id(metrics) for _, metrics in found if isinstance(metrics, dict)}
+
+    def collect_nested(value: Any, label: str) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == "tail_metrics":
+                    if not isinstance(child, dict) or id(child) not in seen:
+                        found.append((label, child))
+                        if isinstance(child, dict):
+                            seen.add(id(child))
+                elif not (value is doc and key == "suites" and isinstance(child, dict)):
+                    collect_nested(child, f"{label}.{key}")
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                collect_nested(child, f"{label}[{index}]")
+
+    collect_nested(doc, "root")
     return found
 
 
@@ -186,6 +204,9 @@ def summarize_artifact(path: Path, *, show_tails: bool = False) -> str:
         bad_tails: list[str] = []
         total_keys = 0
         for lbl, tmap in tail_maps:
+            if not isinstance(tmap, dict) or not tmap:
+                bad_tails.append(f"{lbl}.tail_metrics={tmap!r}")
+                continue
             total_keys += len(tmap)
             bad_tails.extend(_check_tails_finite(tmap, lbl))
         if bad_tails:
@@ -194,9 +215,13 @@ def summarize_artifact(path: Path, *, show_tails: bool = False) -> str:
             lines.append(f"TAIL_METRICS: ALL_FINITE ({len(tail_maps)} map(s), {total_keys} top-level keys)")
         if show_tails:
             for lbl, tmap in tail_maps[:8]:
-                preview = ", ".join(
-                    f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
-                    for k, v in list(tmap.items())[:6]
+                preview = (
+                    ", ".join(
+                        f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
+                        for k, v in list(tmap.items())[:6]
+                    )
+                    if isinstance(tmap, dict)
+                    else repr(tmap)
                 )
                 lines.append(f"  TAIL [{lbl}]: {preview}")
 
