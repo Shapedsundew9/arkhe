@@ -101,6 +101,8 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
    - Add `m3` (`G3.1`–`G3.5`) to `docs/retained_baselines.json` (`standard` and `fast` tiers) so `python3 scripts/check_retained_baselines.py --require-clean` validates **all** retained milestones (`m2a`, `m2b`, `m3`, `m4a`, `m4b`) in one deterministic command instead of requiring ad-hoc manual `verify-m3` runs.
 4. **Gate:** `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --locked`, `python3 -m unittest discover -s scripts -p "test_*.py"`.
 
+**R2 verification:** Formatting, Clippy, the full Rust suite (`282` tests, including `golden_traces`), and Python discovery (`22` tests) passed. After preserving the legacy public guard APIs as thin forwards to the canonical policy, focused Rust tests passed (`216` tests). One-seed non-holdout M4a and M4b reports matched their pre-extraction scientific results exactly after excluding provenance and runtime fields; their underpowered statistical gates were not expected to pass. Legacy guard names and table aliases remain available for API compatibility, without duplicating guard policy.
+
 ---
 
 ### Phase `R3` — Extract Inline `#[cfg(test)] mod tests` & Modularize `src/structural/{egraph,surgery}.rs`
@@ -121,6 +123,8 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
 3. **Isolate `#[cfg(test)]` Blocks in Medium `src/structural/` Modules:**
    - Move `#[cfg(test)] mod tests` (`500–720L` each) in `economy.rs`, `sensitivity.rs`, `proof_checker.rs`, `live.rs`, and `src/metrics/mdl.rs` into sibling `*_tests.rs` (`#[cfg(test)] #[path = "economy_tests.rs"] mod tests;`) so production files shrink by `30–55%` with zero visibility changes.
 4. **Gate:** `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --locked --lib`, `cargo test --locked --test golden_traces`, `codegraph index`.
+
+**R3 verification:** Formatting, Clippy, documentation links, and scoped Markdown lint passed. Focused Rust validation passed `257` tests, including all `206` library tests, the golden trace, and the affected CLI, M2b, M3, M4a, and M4b integration tests. All e-graph and surgery module files are at most `1,200` lines; the five extracted test bodies were checked against their originals before formatting.
 
 ---
 
