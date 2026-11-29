@@ -18,8 +18,8 @@ A swarm fails operationally in five ways:
 1. **Quota exhaustion crash & manual-restart stall (`W8`):** Gemini models share one 5-hour quota pool; if the swarm burns down to `0%`, workers, `@coordinator`, and `@monitor` all crash on `429` with no resume timer armed.
 2. **Worker grind or integrity drift (`W1`–`W4`, `W9`):** A worker leaks a non-Hydrogen model (`carbon`, `neon`, `orchestrator`), grinds past 2 failed edit+test cycles on the same test, weakens test assertions or holdout guards (`allow_with_flag`), masks guardrail counters (`BlockedMaxNodes`), or bloats past 1 compaction / 300K context.
 3. **Runaway benchmark sweeps (`W6`):** A worker launches a multi-hour verification command without extrapolating the `20`-seed runtime first.
-4. **Verification / governance shortcuts (`W7`):** A post requests `S3`/`S4` or asserts bit-identity/no-regressions without `python3 scripts/check_retained_baselines.py --require-clean` JSON evidence.
-5. **Swarm deadlock or spurious wakeups (`W1`, `W5`):** All agents sleep with unanswered work, `chief-scientist`/`verifier` omits `mentions_only: true`, or mid-body `@mentions` wake sleeping agents unnecessarily.
+4. **Verification / governance shortcuts (`W7`):** `@coordinator` requests `S3`/`S4` authorization from `@chief-scientist` without `python3 scripts/check_retained_baselines.py --require-clean` (or clean `retained_baselines_*.json`) evidence, or a worker asserts bit-identity/no-regressions without golden/baseline proof.
+5. **Swarm deadlock, oversized board essays, or spurious wakeups (`W1`, `W5`):** All agents sleep with unanswered work, `chief-scientist`/`verifier` omits `mentions_only: true`, mid-body `@mentions` wake sleeping agents, or `> 4 KB` inline posts bloat board context.
 
 You catch **all five** at near-zero token cost by delegating all mechanical polling to [`scripts/swarm_watchdog.py`](../../../scripts/swarm_watchdog.py).
 
@@ -28,7 +28,7 @@ You catch **all five** at near-zero token cost by delegating all mechanical poll
 ## Context & Token-Saving Rules (CRITICAL — Zero-Token Event-Driven Architecture)
 
 - **NEVER use a 10-minute LLM cron (`*/10 * * * *`)!** A 10-minute cron exceeds the 5-minute prompt cache TTL, causing 100% uncached re-sends on every tick and queuing dead ticks across quota pauses.
-- **NEVER call `read_board{since: ...}` or `read_board{status: true}` during normal monitoring.** `scripts/swarm_watchdog.py` reads `board.jsonl`, `members.json`, and every active transcript directly from disk at **0 LLM tokens** and outputs only `<= 15`-line alerts.
+- **NEVER call `read_board{since: ...}`, `read_board{status: true}`, or `swarm{action: "status"}` during monitoring or quota-pause wakes.** `scripts/swarm_watchdog.py` reads `board.jsonl`, `members.json`, and every active transcript directly from disk at **0 LLM tokens** and outputs only `<= 15`-line alerts (with a built-in `--min-watch-secs 11` startup delay in `--watch` mode so parallel `run_command` + `swarm_wait` always backgrounds cleanly and never swallows an immediate alert).
 - **NEVER read `src/`, `tests/`, or `docs/` files.**
 - **NEVER paste inline Python polling scripts into `run_command`.** Always invoke `python3 scripts/swarm_watchdog.py ...`.
 - **Line-1-Only `@mention` Hygiene:** Put intended recipients exclusively on line 1 (`@coordinator` or `@phase01`). In message body prose, use plain role names (`coordinator`, `Chief Scientist`, `verifier`, `phase01`) with **zero `@` symbols** (not even inside backticks).
@@ -74,11 +74,11 @@ Inspect the compact `<= 15`-line output from `swarm_watchdog.py` (which includes
 
 ### Priority 2: `W1`–`W7`, `W9` Operational Checks
 
-1. **`[W1_MODEL]` / `[W1_WAKE]` / `[W1_MENTION]` — Model Leak, Wake-Mode & Mention Hygiene:**
-   - Worker running any non-Hydrogen model (`carbon`, `neon`, `orchestrator`) $\to$ post `@coordinator [watchdog-escalation] W1 model leak: <worker> is on <model> instead of gemini-4-hydrogen-*. Kill and respawn without fork.`
+1. **`[W1_MODEL]` / `[W1_WAKE]` / `[W1_MENTION]` / `[W1_SIZE]` — Model Leak, Wake-Mode, Mention & Board-Size Hygiene:**
+   - Worker running any non-Hydrogen model (`carbon`, `neon`, `argon`, `orchestrator`) $\to$ post `@coordinator [watchdog-escalation] W1 model leak: <worker> is on <model> instead of gemini-4-hydrogen-*. Kill and respawn without fork.`
    - `chief-scientist` running a non-Carbon model $\to$ post `@coordinator [watchdog-escalation] W1: chief-scientist is on <model>; switch to gemini-4-carbon-high.`
    - `chief-scientist` or `verifier*` with `wake_mode: "all"` $\to$ alert `@coordinator` to enforce `mentions_only: true`.
-   - `[W1_MENTION]` casual mid-body `@` wakeup $\to$ post a 1-line hygiene reminder to `@coordinator`.
+   - `[W1_MENTION]` casual mid-body `@` wakeup or `[W1_SIZE]` oversized `> 4 KB` board post $\to$ post a 1-line hygiene reminder to `@coordinator`.
 2. **`[W2_GRIND]` / `[W2_COMPILE]` — 2-Strike Failure Grind Audit:**
    - Post `@<worker> @coordinator [watchdog-halt] W2 2-strike limit reached on <test/compile> (step <N>). STOP editing immediately, post root cause + 2-3 options to coordinator, and call swarm_wait{mentions_only: true}.`
 3. **`[W3_GOLDEN]` / `[W3_HOLDOUT]` — Test-Weakening, Golden-Trace, or Holdout-Guard Bypass:**
@@ -101,9 +101,8 @@ After handling any non-pause / non-dormant alert, immediately re-launch `python3
 
 ---
 
-## Resuming After `[quota-pause]` or Dormancy
+## Handling Manual `[quota-pause]` or `[quota-resume]` Wakes from Coordinator
 
-When woken by `@coordinator` after quota refresh:
-
-1. Call `swarm{action: "models"}` and run `python3 scripts/swarm_watchdog.py --swarm-id <swarm_id> --clear-pause --record-quota <pct> --record-reset <iso>` chained with `--watch --interval 90 --quota-pause-pct 15 --heartbeat-active-mins 30` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`).
-2. Immediately call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` with zero prose.
+- If woken by `@coordinator [quota-pause]`: call `manage_task{Action: "list"}` (kill your `--watch` task if still running) and immediately call `swarm_wait{since: <latest_seq>, mentions_only: true}` with **zero `read_board` or `swarm{status}` calls**!
+- When woken by `@coordinator [quota-resume]` after quota refresh:
+  1. Call `swarm{action: "models"}` (without `read_board` — use the latest `#seq` reported in `<SYSTEM_MESSAGE>`) and in your next turn run `python3 scripts/swarm_watchdog.py --swarm-id <swarm_id> --clear-pause --record-quota <pct> --record-reset <iso>` chained with `python3 scripts/swarm_watchdog.py --swarm-id <swarm_id> --watch --interval 90 --quota-pause-pct 15 --heartbeat-active-mins 30` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`) alongside `swarm_wait{since: <latest_seq>, mentions_only: true}` with zero prose.

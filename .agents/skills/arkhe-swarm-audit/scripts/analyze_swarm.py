@@ -273,6 +273,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         unc_in = 0
         cache = 0
         out = 0
+        cp_unc_in = 0
+        cp_cache = 0
+        cp_out = 0
         peak_ctx = 0
         compactions = 0
         models_used: Counter[str] = Counter()
@@ -293,7 +296,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
 
         # Wakeup segmentation for no-op waste calculation
         wakes: list[dict[str, Any]] = []
-        cur_wake: dict[str, Any] = {"calls": 0, "unc": 0, "cache": 0, "out": 0, "tools": []}
+        cur_wake: dict[str, Any] = {"calls": 0, "unc": 0, "cache": 0, "out": 0, "tools": [], "watchdog_cmd": False}
 
         # 2-strike Rust failure tracking
         saw_edit = False
@@ -395,6 +398,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                         cmds += 1
                         cmd_s = str(args.get("CommandLine") or args.get("command") or "")
                         last_cmd_str = cmd_s
+                        if "swarm_watchdog.py" in cmd_s:
+                            cur_wake["watchdog_cmd"] = True
                         if "codegraph" in cmd_s:
                             cg_cli += 1
                         if "cargo test" in cmd_s and "ps -eo" not in cmd_s and "swarm_watchdog" not in cmd_s:
@@ -410,14 +415,21 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
 
                 if "swarm_wait" in [str(tc.get("name") or "") for tc in tcs]:
                     wakes.append(cur_wake)
-                    cur_wake = {"calls": 0, "unc": 0, "cache": 0, "out": 0, "tools": []}
+                    cur_wake = {"calls": 0, "unc": 0, "cache": 0, "out": 0, "tools": [], "watchdog_cmd": False}
 
             elif rtype == "CHECKPOINT":
                 compactions += 1
+                cu = int(r.get("input_tokens") or 0)
+                cc = int(r.get("cache_read_tokens") or 0)
+                co = int(r.get("output_tokens") or 0)
+                cp_unc_in += cu
+                cp_cache += cc
+                cp_out += co
+                peak_ctx = max(peak_ctx, cu + cc)
                 compaction_totals["count"] += 1
-                compaction_totals["unc_in"] += int(r.get("input_tokens") or 0)
-                compaction_totals["cache"] += int(r.get("cache_read_tokens") or 0)
-                compaction_totals["out"] += int(r.get("output_tokens") or 0)
+                compaction_totals["unc_in"] += cu
+                compaction_totals["cache"] += cc
+                compaction_totals["out"] += co
 
             elif rtype in ("GENERIC", "SYSTEM_MESSAGE"):
                 if r.get("status") == "ERROR" and "target content not found" in content:
@@ -457,7 +469,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         if cur_wake["calls"]:
             wakes.append(cur_wake)
 
-        # Classify no-op wakes (no post_message, no edits, and for verifier no run_command)
+        # Classify no-op wakes (no post_message, no edits, for verifier no run_command, for monitor no swarm_watchdog.py)
         noop_wakes = [
             w
             for w in wakes
@@ -465,6 +477,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             and "edit_file" not in w["tools"]
             and "write_file" not in w["tools"]
             and (not name.startswith("verifier") or "run_command" not in w["tools"])
+            and (name != "monitor" or not w.get("watchdog_cmd"))
         ]
         # Exclude single-turn implementation workers that didn't use swarm_wait repeatedly
         is_sleep_role = name in ("monitor", "chief-scientist") or name.startswith("verifier")
@@ -482,6 +495,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 "model": primary_model,
                 "calls": calls,
                 "compactions": compactions,
+                "cp_unc_in": cp_unc_in,
+                "cp_cache": cp_cache,
+                "cp_out": cp_out,
                 "peak_ctx": peak_ctx,
                 "unc_in": unc_in,
                 "cache": cache,
@@ -620,8 +636,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                     pass
         top_read_files.append(entry)
 
-    # Sort agents by uncached input descending
-    agent_stats.sort(key=lambda a: -a["unc_in"])
+    # Sort agents by total uncached input (planner + compactions) descending
+    agent_stats.sort(key=lambda a: -(a["unc_in"] + a.get("cp_unc_in", 0)))
     tot_unc = sum(a["unc_in"] for a in agent_stats) + compaction_totals["unc_in"]
     tot_cache = sum(a["cache"] for a in agent_stats) + compaction_totals["cache"]
     tot_out = sum(a["out"] for a in agent_stats) + compaction_totals["out"]
@@ -754,9 +770,10 @@ def render_markdown(rep: dict[str, Any]) -> str:
     for a in rep["agents"]:
         noop_str = f"{a['noop_wakes']}/{a['wakes']} ({a['noop_unc']:,})" if a["wakes"] else "-"
         cg_str = f"{a['cg_mcp']}+{a['cg_cli']} / {a['reads']} / {a['edits']}({a['edit_errs']})"
+        unc_str = f"{a['unc_in']:,} (+{a['cp_unc_in']:,} CP)" if a.get("cp_unc_in") else f"{a['unc_in']:,}"
         lines.append(
             f"| `{a['name']}` | `{a['model']}` | {a['calls']} | {a['compactions']} | {a['peak_ctx']:,} | "
-            f"{a['unc_in']:,} | {a['hit_pct']:.1f}% | {a['out']:,} ({a['avg_out']}) | {noop_str} | {cg_str} | {a['cargo_tests']} |"
+            f"{unc_str} | {a['hit_pct']:.1f}% | {a['out']:,} ({a['avg_out']}) | {noop_str} | {cg_str} | {a['cargo_tests']} |"
         )
 
     lines.append("")
@@ -768,6 +785,12 @@ def render_markdown(rep: dict[str, Any]) -> str:
         hp = (100.0 * d["cache"] / (d["unc_in"] + d["cache"])) if (d["unc_in"] + d["cache"]) else 0.0
         lines.append(
             f"| `{m}` | {d['calls']} | {d['unc_in']:,} | {d['cache']:,} | {hp:.1f}% | {d['out']:,} |"
+        )
+    cp_tot = tot["compactions"]
+    if cp_tot["count"]:
+        cp_hp = (100.0 * cp_tot["cache"] / (cp_tot["unc_in"] + cp_tot["cache"])) if (cp_tot["unc_in"] + cp_tot["cache"]) else 0.0
+        lines.append(
+            f"| `[CHECKPOINT compactions]` | {cp_tot['count']} | {cp_tot['unc_in']:,} | {cp_tot['cache']:,} | {cp_hp:.1f}% | {cp_tot['out']:,} |"
         )
 
     lines.append("")

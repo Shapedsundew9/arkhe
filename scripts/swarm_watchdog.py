@@ -43,9 +43,16 @@ ERR_429_RE = re.compile(
 TEST_FAIL_RE = re.compile(r"^test\s+(?P<name>\S+)\s+\.\.\.\s+FAILED\b", re.MULTILINE)
 EXIT_CODE_RE = re.compile(r"Command exited with code\s+(?P<code>\d+)")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
-
-NON_HYDROGEN_LEAK_SUBSTRS = ("carbon", "neon", "orchestrator", "claude", "gpt")
 RG_GREP_PREFIX_RE = re.compile(r'^\s*"?(?:rg|grep)\b')
+SWARM_DONE_LINE1_RE = re.compile(
+    r"^(?:@all\b\s*)?\[done\](?!\w).*\b(?:officially\s+closed|milestone\b.*\b(?:closed|completed|complete|done|finished))\b",
+    re.IGNORECASE,
+)
+S3_S4_REQUEST_RE = re.compile(
+    r"\b(?:s3|s4)\b[^\n]{0,120}\b(?:sign-off|authorization|request)\b",
+    re.IGNORECASE,
+)
+RETAINED_JSON_RE = re.compile(r"retained_baselines[a-z0-9_.-]*\.json", re.IGNORECASE)
 PROTECTED_HOLDOUT_PATTERNS = (
     "allow_with_flag",
     "HOLDOUT_BANKS",
@@ -118,6 +125,8 @@ class WatchdogConfig:
     swarm_id: str
     state_file: Path
     interval: int = 90
+    min_watch_secs: float = 11.0
+    board_post_warn_bytes: int = 4096
     quota_pause_pct: int = 15
     heartbeat_active_mins: int = 30
     heartbeat_uncached_tokens: int = 2_500_000
@@ -160,6 +169,7 @@ def init_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("quota_paused_reset", None)
     state.setdefault("authorized_tokens", [])
     state.setdefault("hygiene_last_seq", 0)
+    state.setdefault("size_last_seq", 0)
     return state
 
 
@@ -307,8 +317,11 @@ def inspect_once(
         text = str(msg.get("text") or "")
         seq = int(msg.get("seq", 0))
         low = text.lower()
+        line1 = text.splitlines()[0].lstrip() if text.splitlines() else ""
+        line1_low = line1.lower()
+        blen = len(text.encode("utf-8"))
 
-        if author == "coordinator" and "[done]" in low and ("officially closed" in low or "milestone" in low and "closed" in low):
+        if author == "coordinator" and SWARM_DONE_LINE1_RE.search(line1):
             res.swarm_done = True
         if author in ("coordinator", "chief-scientist"):
             for kw in ("golden_traces", "allow_with_flag", "holdout_banks", "seal ", "closeout", "tests/m4a"):
@@ -321,13 +334,15 @@ def inspect_once(
                 state["quota_paused_reset"] = None
 
         if not init_only:
-            # Reset worker strike counter if worker escalated or finished
+            # Reset worker strike counter if worker escalated or finished (preserve compactions count!)
             if "[escalation]" in low or "[done]" in low:
                 if author in state["worker_strikes"]:
+                    prev_cp = int(state["worker_strikes"][author].get("compactions", 0))
                     state["worker_strikes"][author] = {
                         "saw_edit": False,
                         "test_streaks": {},
                         "compile_streak": 0,
+                        "compactions": prev_cp,
                     }
 
             # W1 hygiene: detect casual mid-body @mentions waking chief-scientist / verifier
@@ -339,16 +354,31 @@ def inspect_once(
                     f"[W1_MENTION] #{seq} ({author}) mid-body @{',@'.join(casual)} wakes sleeping agent; use plain role names outside line 1."
                 )
 
-            # W7: unverified prose-only S3/S4 or regression/bit-identity claims
+            # W1 board size guard: flag >4KB inline essays/briefs (rate-limited)
+            if (
+                author != "monitor"
+                and blen > cfg.board_post_warn_bytes
+                and seq - int(state.get("size_last_seq", 0)) >= 5
+            ):
+                state["size_last_seq"] = seq
+                res.alerts.append(
+                    f"[W1_SIZE] #{seq} ({author}) is {blen:,}B (>{cfg.board_post_warn_bytes}B); offload long briefs/specs to scratch or docs/ files."
+                )
+
+            # W7: unverified prose-only S3/S4 authorization request or regression/bit-identity claims
             if author != "monitor":
-                requests_gate = bool(re.search(r"\b(s3|s4)\b.*(sign-off|authorization|request)", low))
+                addressed_to_cs = line1_low.startswith("@chief-scientist")
+                requests_gate = addressed_to_cs and bool(S3_S4_REQUEST_RE.search(text))
                 claims_noreg = any(p in low for p in ("bit-identical", "no regressions", "no regression"))
-                has_script = "check_retained_baselines.py" in low and "--require-clean" in low
+                has_script = ("check_retained_baselines.py" in low and "--require-clean" in low) or (
+                    bool(RETAINED_JSON_RE.search(low))
+                    and any(k in low for k in ("require_clean", "git_dirty=false", "git_dirty = false"))
+                )
                 if requests_gate and not has_script:
                     res.alerts.append(
                         f"[W7_BASELINE] #{seq} ({author}) requests S3/S4 without check_retained_baselines.py --require-clean evidence."
                     )
-                elif claims_noreg and not has_script and "golden_traces" not in low and author != "coordinator":
+                elif claims_noreg and not has_script and "golden_traces" not in low and author not in ("coordinator", "chief-scientist"):
                     res.alerts.append(
                         f"[W7_PROSE] #{seq} ({author}) asserts regression/bit-identity without golden_traces or check_retained_baselines.py evidence."
                     )
@@ -743,6 +773,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true", help="Run a single inspection pass and exit.")
     parser.add_argument("--watch", action="store_true", help="Loop silently until any alert fires, then exit.")
     parser.add_argument("--interval", type=int, default=90, help="Polling interval in seconds for --watch.")
+    parser.add_argument(
+        "--min-watch-secs",
+        type=float,
+        default=11.0,
+        help="Initial delay before first --watch check (>10s max WaitMsBeforeAsync so swarm_wait never swallows synchronous alerts).",
+    )
+    parser.add_argument("--board-warn-bytes", type=int, default=4096, help="W1_SIZE board post byte warning threshold.")
     parser.add_argument("--quota-pause-pct", type=int, default=15, help="W8 pre-emptive pause percentage.")
     parser.add_argument("--heartbeat-active-mins", type=int, default=30, help="Active minutes between quota heartbeats.")
     parser.add_argument("--record-quota", type=int, help="Persist authoritative quota % from swarm{action:'models'}.")
@@ -763,6 +800,8 @@ def main(argv: list[str] | None = None) -> int:
         swarm_id=swarm_id,
         state_file=state_file,
         interval=max(10, args.interval),
+        min_watch_secs=max(0.0, float(args.min_watch_secs)),
+        board_post_warn_bytes=max(1024, int(args.board_warn_bytes)),
         quota_pause_pct=args.quota_pause_pct,
         heartbeat_active_mins=args.heartbeat_active_mins,
     )
@@ -811,7 +850,10 @@ def main(argv: list[str] | None = None) -> int:
         print(format_output(res, cfg.max_output_lines))
         return 0
 
-    # Event-driven watch loop: zero LLM tokens while healthy; exit immediately on alert
+    # Event-driven watch loop: delay >10s before first check so parallel run_command + swarm_wait
+    # always backgrounds cleanly and delivers a reactive <SYSTEM_MESSAGE> wakeup on alert exit.
+    if cfg.min_watch_secs > 0.0:
+        time.sleep(cfg.min_watch_secs)
     while True:
         res = inspect_once(cfg, state, init_only=False)
         save_json_atomic(state_file, state)

@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swarm_watchdog as sw  # noqa: E402
@@ -249,6 +252,15 @@ class SwarmWatchdogTests(unittest.TestCase):
         self.assertTrue(any("[W9_COMPACT]" in a and "phase1" in a for a in res.alerts))
         self.assertTrue(any("[W9_CTX]" in a and "verifier" in a for a in res.alerts))
 
+        # Worker posting [escalation] must NOT reset its cumulative compaction counter
+        self._write_board([{"seq": 2, "agent": "phase1", "text": "@coordinator [escalation] Need ruling."}])
+        self._append_transcript(
+            "w-0001",
+            [{"step_index": 250, "type": "CHECKPOINT", "content": "# Second compaction"}],
+        )
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W9_COMPACT]" in a and "compaction #2" in a for a in res2.alerts))
+
     def test_w7_and_w3_and_w6_and_w8_429(self) -> None:
         state = sw.init_state_dict({"last_board_seq": 1})
         self._write_board(
@@ -282,6 +294,108 @@ class SwarmWatchdogTests(unittest.TestCase):
         self.assertIn("[W3_HOLDOUT]", joined)
         self.assertIn("[W4_GUARDRAIL]", joined)
         self.assertIn("[W6_RUNAWAY]", joined)
+
+    def test_swarm_done_line1_precision_and_no_false_positive_on_briefs(self) -> None:
+        state = sw.init_state_dict({"last_board_seq": 1})
+        self._write_board(
+            [
+                {"seq": 1, "agent": "coordinator", "text": "@phase1 Start"},
+                {
+                    "seq": 4,
+                    "agent": "coordinator",
+                    "text": (
+                        "@chief-scientist You are Level 2 Chief Scientist for Milestone M4b.\n"
+                        "Reply with `@coordinator [done]` on line 1; holdout `60000..=60099` stays permanently closed."
+                    ),
+                },
+                {
+                    "seq": 28,
+                    "agent": "coordinator",
+                    "text": "@verifier You verify Milestone M4b; post `[done]` and check closed banks.",
+                },
+            ]
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(res.swarm_done)
+        self.assertFalse(any("[SWARM_DONE]" in a for a in res.alerts))
+
+        # Actual line-1 [done] Milestone completed post MUST trigger swarm_done
+        self._write_board(
+            [
+                {
+                    "seq": 62,
+                    "agent": "coordinator",
+                    "text": "[done] Milestone M4b completed at commit ddf9c74: holdout passed all gates.",
+                }
+            ]
+        )
+        res_done = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(res_done.swarm_done)
+        self.assertTrue(any("[SWARM_DONE]" in a for a in res_done.alerts))
+
+    def test_w7_baseline_precision_and_w1_size_alert(self) -> None:
+        state = sw.init_state_dict({"last_board_seq": 1})
+        self._write_board(
+            [
+                {"seq": 1, "agent": "coordinator", "text": "@phase1 Start"},
+                {
+                    "seq": 5,
+                    "agent": "chief-scientist",
+                    "text": "@coordinator [done] Binding Ruling: M4a S4 Sign-Off Approved (`retained_baselines_closeout.json`, `require_clean=true`).",
+                },
+                {
+                    "seq": 6,
+                    "agent": "coordinator",
+                    "text": "@phase1 Oversized brief\n" + ("a" * 4500),
+                },
+                {
+                    "seq": 47,
+                    "agent": "phase1",
+                    "text": "@coordinator [done] Phase 4 complete; ready for pre-S3 verifier and S3 authorization request.",
+                },
+                {
+                    "seq": 52,
+                    "agent": "coordinator",
+                    "text": "@chief-scientist Formal S3 Authorization Request: `docs/evidence/m4b/retained_baselines_pre_s3.json` (`git_dirty=false`).",
+                },
+                {
+                    "seq": 60,
+                    "agent": "coordinator",
+                    "text": "@phase1 Record final DR #57 Milestone M4b S4 Closeout & Progression Sign-Off in docs.",
+                },
+            ]
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        joined = "\n".join(res.alerts)
+        self.assertNotIn("[W7_BASELINE]", joined)
+        self.assertIn("[W1_SIZE] #6 (coordinator)", joined)
+
+    def test_watch_sleeps_min_watch_secs_before_first_inspect_to_prevent_swallowed_alerts(self) -> None:
+        # Queue an immediate W9 compaction alert before launching --watch
+        self._append_transcript(
+            "w-0001",
+            [{"step_index": 10, "type": "CHECKPOINT", "content": "# Compaction"}],
+        )
+        sleeps: list[float] = []
+        buf = io.StringIO()
+        with mock.patch.object(sw.time, "sleep", side_effect=lambda s: sleeps.append(s)), contextlib.redirect_stdout(buf):
+            rc = sw.main(
+                [
+                    "--brain-dir",
+                    str(self.brain),
+                    "--repo",
+                    str(self.repo),
+                    "--swarm-id",
+                    self.swarm_id,
+                    "--state-file",
+                    str(self.state_file),
+                    "--watch",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(len(sleeps), 1)
+        # Must exceed Antigravity's 10,000ms max WaitMsBeforeAsync so swarm_wait never swallows synchronous exit
+        self.assertGreater(sleeps[0], 10.0)
 
 
 if __name__ == "__main__":

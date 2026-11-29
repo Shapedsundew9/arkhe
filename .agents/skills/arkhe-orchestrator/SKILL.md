@@ -27,11 +27,11 @@ Your job is **not** to be a passive router that forwards every worker escalation
 
 1. **Clean-Tree Check:** Run `git status --short`. If pre-existing unstaged edits exist (e.g., in `docs/*`), resolve, commit, or stash them upfront (or ask the User) — **never** carry dirty files across multiple phases.
 2. **Watchdog Startup:** Spawn `@monitor` on `gemini-4-hydrogen-high` (fresh, never `fork`) loading [`.agents/skills/arkhe-watchdog/SKILL.md`](../arkhe-watchdog/SKILL.md) so zero-token 90-second `scripts/swarm_watchdog.py --watch` polling is active from Turn 1.
-3. **CodeGraph Freshness:** If `.codegraph/` exists and many files changed since the last milestone, refresh the index once (`codegraph index`) before launching core implementation workers.
+3. **CodeGraph Freshness:** Refresh `.codegraph/` (`codegraph index`) at startup before Phase 1 **and** after every phase commit that adds or moves symbols (`src/` or `tests/`).
 
-### 1.2 Worker Brief Contract (What Every Implementation Worker Must Be Told)
+### 1.2 Worker Brief Contract (`<= 3 KB` Board Brief + Scratch Offload)
 
-When spawning any Implementation Worker (fresh — **never** `fork: "coordinator"`), include these **seven rules** in its brief:
+Never paste 6–8 KB inline specs onto the board. Point every spawned Implementation Worker (fresh — **never** `fork: "coordinator"`) to [`docs/instructions/repo-common.md`](../../../docs/instructions/repo-common.md) Rule 7 (**Implementation Workers** 1–4) and offload detailed phase tables/formulas `> 2.5 KB` to `<artifact-dir>/scratch/brief_<phase>.md`, reinforcing these seven invariants concisely:
 
 1. **2-Strike & Guardrail Stop Rule:** Stop after at most **2 consecutive failed fix attempts** on the same test/gate, or immediately when any limit/guardrail counter binds (`SproutBlockedMaxNodes`, `SproutBudgetExhausted`, `juvenile_ticks`, `W_diag`). Never weaken a test, alter generator parameters, or mask/suppress a guardrail counter.
 2. **Structured Escalation Format (`@coordinator [escalation]`):** Every escalation post to coordinator must be **`<= 3 KB`** and state:
@@ -39,10 +39,10 @@ When spawning any Implementation Worker (fresh — **never** `fork: "coordinator
    - **Options (2–3):** Concrete candidate fixes with pros/cons aimed at an optimal or near-optimal solution.
    - **Limit Classification (if a bound/guardrail tripped):** Whether the bound was hit due to *substantively suboptimal learner/harness behavior* vs. *the problem class genuinely needing a wider boundary*.
 3. **Benchmark Runtime Extrapolation Gate:** Before running any sweep with `seeds > 20`, measure the exact wall-clock runtime of the `20`-seed run (`t_20`) and report extrapolated wall-clock time. If extrapolated runtime exceeds **30 minutes**, **STOP and escalate** to coordinator to share/hoist per-seed trajectory evaluations before launching the full sweep.
-4. **Deduplicated Verification & Retained-Baseline Gate (Charter §2.8):** During development, workers run **targeted tests** (e.g., `cargo test --locked --test <target>`), `cargo fmt --check`, and `cargo clippy --all-targets --all-features -- -D warnings`; leave the single authoritative full `cargo test --locked && cargo test --locked --test golden_traces` audit to the verifier so identical suites are not executed back-to-back on the same tree. Before `S3`/`S4`, require `python3 scripts/check_retained_baselines.py --require-clean` JSON evidence (`git_dirty: false`, `excluded_cases == 0`, regime-stratified `Clean`/`Noisy` FWER, and finite Option D `tail_metrics`), and permanently set consumed holdout ranges to `allow_with_flag: false` in the closeout commit.
+4. **Deduplicated Verification, `--lib` Pre-Commit Gate & `inspect_verify_json.py` (Charter §2.8):** Before committing `src/` edits, workers **must** run fast `cargo test --locked --lib`, targeted `--test <phase_target>`, `cargo fmt --check`, and `cargo clippy --all-targets --all-features -- -D warnings` **once** — leaving the single authoritative full `cargo test --locked && cargo test --locked --test golden_traces` pass to the verifier (and never re-running standalone `golden_traces` right after `check_retained_baselines.py --require-clean`, which already runs it). Inspect JSON artifacts via `python3 scripts/inspect_verify_json.py <path.json> [--tails]` instead of inline Python heredocs. Before `S3`/`S4`, require `python3 scripts/check_retained_baselines.py --require-clean` JSON evidence (`git_dirty: false`, `excluded_cases == 0`, regime-stratified `Clean`/`Noisy` FWER, and finite Option D `tail_metrics`), and permanently set consumed holdout ranges to `allow_with_flag: false` in the closeout commit.
 5. **Worker Self-Pause on Low Quota (`<= 12%`):** If you receive a `[quota]` system message with **`<= 12%` remaining** OR a `[quota-pause]` post, **do NOT start a new edit/test cycle or sweep**. Finish your current atomic tool call, keep WIP cleanly in the working tree (never commit broken code), post `@coordinator [quota-checkpoint]` with a 2-line WIP summary + exact next step, and sleep with `swarm_wait{mentions_only: true}`.
-6. **CodeGraph-First Navigation Mandate:** This repo has `.codegraph/`. Before reading large files (`src/structural/learner.rs`, `growth.rs`, `surgery.rs`, `explore.rs`) with `read_file` or running `rg`, call `codegraph_explore` (MCP) or `codegraph explore "<symbols>"` to retrieve exact definitions and call paths. Never read huge multi-hundred-line slices when a targeted symbol lookup suffices.
-7. **Line-1-Only `@mention` & Board Conciseness (`<= 3 KB`):** Put intended recipients **exclusively on line 1** (`@coordinator` or `@verifier`). **NEVER write `@<member>` anywhere in body prose, quotes, or backticks** (any `@name` anywhere wakes sleeping agents with `mentions_only: true`, burning hundreds of thousands of cold-cache tokens!). Refer to roles in plain text (`verifier`, `Chief Scientist`, `monitor`). Offload specs/tables `> 3 KB` to a scratch or `docs/` file and link the path.
+6. **Non-Truncating CodeGraph, `<= 120K` Pre-Code Read Cap & Wide-Doc Slice Rule:** Use Lazy MCP (`call_mcp_tool{ServerName: "codegraph", ToolName: "codegraph_explore", Arguments: {"query": "<1-3 symbols>", "maxFiles": 4}}`) or CLI `codegraph explore --max-files 3 "<1-3 symbols>"` (never default 12-file CLI dumps that `run_command` middle-truncates!). Keep pre-code exploration **`<= 120K` context tokens** (never read `learner.rs`, `growth.rs`, `egraph.rs`, `surgery.rs`, or `explore.rs` from line 1 to EOF). For wide-line Markdown files (`docs/research_record.md`, `docs/foundational_research_charter_v3.md`, `docs/parameter_inventory.md`), find line numbers via `rg -n` first and read `<= 40`-line slices.
+7. **Line-1-Only `@mention` & Board Conciseness (`<= 3 KB`):** Put intended recipients **exclusively on line 1** (`@coordinator` or `@verifier-pX`). **NEVER write `@<member>` anywhere in body prose, quotes, or backticks**. Refer to roles in plain text (`verifier`, `Chief Scientist`, `monitor`) and offload specs/tables `> 3 KB` to `<artifact-dir>/scratch/` or `docs/` files.
 
 ---
 
@@ -55,7 +55,7 @@ When woken by `@coordinator [escalation]` or `[watchdog-escalation]`, execute th
 - Read the worker's escalation message carefully.
 - If the worker has **already identified the exact file, line, and mechanism** and presented concrete options: **do NOT re-run their analysis** and **do NOT wake Chief Scientist to re-derive what the worker already solved**.
 - Inspect at most the **1–2 specific line ranges** cited by the worker (using `codegraph_explore` or targeted `read_file`) to verify their diagnosis before deciding.
-- **Delegation rule:** Never spend orchestrator turns running multi-step inline `python3` data-exploration scripts over `/tmp/*.json` benchmark outputs; require workers to emit compact summary tables or delegate ad-hoc JSON summarization to a `gemini-4-hydrogen-high` worker.
+- **Delegation & JSON inspection rule:** Never spend orchestrator turns running multi-step inline `python3` data-exploration scripts over `/tmp/*.json` benchmark outputs; use `python3 scripts/inspect_verify_json.py <path.json> [--tails]` for instant SHA-256 / `StratifiedGateAudit` / `tail_metrics` checks or delegate deeper summarization to a `gemini-4-hydrogen-high` worker.
 
 ### Step B — Classify as Level 1 (You Decide Now) vs. Level 2 (Escalate to Chief Scientist)
 
@@ -80,7 +80,11 @@ All Gemini models share one 5-hour quota pool. Burning to `0%` kills active work
    - If the currently active worker can finish its current phase in `<= 2–3` minutes, let it finish; otherwise proceed directly to Step 2.
 2. **`<= 15%` Remaining (or `[quota-pause]` from monitor) — Coordinated Pause & Timer Arming:**
    - Call `swarm{action: "models"}` to obtain the authoritative `quota_remaining` and `quota_resets` ISO-8601 UTC timestamp.
-   - If any implementation worker is still `working`, post a line-1-only `@<worker> [quota-pause]` directive instructing it to finish its current atomic step, post `[quota-checkpoint]`, and sleep (`mentions_only: true`). Confirm monitor has stopped its watcher (if not, mention `@monitor` on line 1 to stop `--watch` and sleep).
+   - If any implementation worker is still `working`, post a line-1-only `@<worker> [quota-pause]` directive instructing it to finish its current atomic step, post `[quota-checkpoint]`, and sleep (`mentions_only: true`).
+   - **Pre-Pause Cold-Cache Cleanup (CRITICAL):** Waking a bloated conversation after a 5-hour pause pays a 100% cache-cold penalty (`250K–514K` uncached tokens in 1 call):
+     - Immediately `swarm{action: "kill"}` any worker whose phase commit is already on `main` (or whose context is `>= 200K` on a clean checkpoint); if a post-pause verifier later finds a defect, spawn a fresh `gemini-4-hydrogen-high` fixer at `~14K` context.
+     - If `@chief-scientist` has reached **`>= 180K` context**, `swarm{action: "kill"}` it before cooldown so the next post-pause Level-2 escalation spawns a fresh `@chief-scientist` reading committed `DR #` truth from `docs/` + `board.jsonl`.
+     - If `@monitor` already emitted `[quota-pause]`, its watcher has already exited — do **not** send a redundant `@monitor` board post during pause entry; if you initiated pause first, tell `@monitor` on line 1 to stop `--watch` and sleep without calling `read_board`.
    - Compute exact cooldown duration:
      `wait_secs = max(60, int(reset_epoch - now_epoch) + 180)` *(+3-minute refresh/clock-skew safety margin)*.
    - Arm a single one-shot timer on yourself with **`TimerCondition: "never"`** (critical so trailing `[quota-checkpoint]` posts cannot cancel the timer!):
@@ -98,19 +102,20 @@ All Gemini models share one 5-hour quota pool. Burning to `0%` kills active work
 ## 4. Lifecycle, Effort Tiering, Context Ceilings, & Shutdown Hygiene
 
 1. **Effort Tier Matrix (`high` Default, `xhigh` Opt-In):**
-   - **`gemini-4-hydrogen-high` (Default):** CLI/harness wiring, documentation updates, closeout & holdout sealing, mechanical refactors, verifiers, and `@monitor`.
+   - **`gemini-4-hydrogen-high` (Default):** CLI/verifier harness wiring (e.g., initial `verify-mX` subcommand + sweep runners), documentation updates, closeout & holdout sealing, post-review bugfix passes, mechanical refactors, verifiers, and `@monitor`.
    - **`gemini-4-hydrogen-xhigh` (Opt-In):** Strictly reserved for mathematically/algorithmically complex core-engine implementation phases (e.g., structural learner / e-graph / theorem compilation) or after a `hydrogen-high` worker escalates a subtle algorithmic failure.
    - **Chief Scientist:** Always `gemini-4-carbon-high` (never `fork`).
-2. **Fresh Verifiers (`<= 150K` Context Ceiling):**
-   - Do **not** keep a single verifier conversation alive for an entire 37-hour milestone. Spawn fresh per-phase verifiers (`verifier-p01`, `verifier-p02`, `verifier-s3`) and `swarm{action: "kill"}` them right after `[done]` — or unconditionally kill & respawn whenever `W9` reports verifier context `>= 150K`.
-3. **Worker Sub-Phase Checkpoint & Respawn Ceiling (`1` Compaction / `>= 300K` Ctx):**
-   - Never drag one worker across multiple compactions and multi-round Level-2 addenda.
-   - When a phase bundles `> 2` major structural changes OR `W9` flags a worker hitting compaction `#1` / `>= 300K` context, land a clean sub-phase checkpoint commit (`Phase Xa-1`), kill the bloated worker, and spawn a fresh worker (`Phase Xa-2`) starting at `~15K` context.
-4. **Quota-Gated Selective Parallelism:**
-   - Parallelize independent, strictly file-disjoint tracks (e.g., doc updates + CLI wiring, or test scaffolding in `workspace: "share"`) **only when `quota_remaining >= 30%`** so concurrent bursts never race past the `15%` pause boundary.
-5. **Chief Scientist Lifecycle & Wakeup Hygiene:**
-   - Spawn `@chief-scientist` (`gemini-4-carbon-high`, never `fork`) **on-demand** only when the first Class L2 escalation or `S3` holdout gate occurs.
-   - Require `swarm_wait{since: <seq>, mentions_only: true}` on every turn, and **never** mention `@chief-scientist` in body prose of unrelated posts.
-   - Frame Level-2 prompts as concise (`<= 3 KB`) strategic decisions with file/line pointers — never `lldb` hunts or boilerplate coding tasks.
+2. **Fresh Diff-First Verifiers (`<= 120K` Target, `150K` Hard Ceiling):**
+   - Spawn fresh per-phase verifiers (`verifier-p01`, `verifier-p02`, `verifier-s3`) **only after** the phase commit is already merged onto `main` (never simultaneously with a merge step!), and `swarm{action: "kill"}` them right after `[done]`.
+   - Brief verifiers to audit **diff-first**: run `git show --stat <commit>` + `git diff <base>..<head>`, query touched symbols via `codegraph explore --max-files 3` (or Lazy MCP `codegraph_explore`), read only `read_board{seqs: [...]}` (never `read_board{limit: 10}` and never full-scanning 3,000-line files from line 1), inspect JSONs via `python3 scripts/inspect_verify_json.py`, and run the single authoritative `cargo test --locked && cargo test --locked --test golden_traces` suite.
+3. **Worker Sub-Phase Checkpoint & Respawn Ceiling (`1` Compaction / `>= 300K` Ctx, `>= 200K` Across Cooldown):**
+   - Never drag one worker across multiple compactions, multi-round Level-2 addenda, or a 5-hour quota cooldown at high context.
+   - When a phase bundles `> 2` major structural changes OR `W9` flags a worker hitting compaction `#1` / `>= 300K` context (or `>= 200K` entering a 5h quota pause), land a clean sub-phase checkpoint commit (`Phase Xa-1`), kill the bloated worker, and spawn a fresh worker (`Phase Xa-2`) starting at `~15K` context.
+4. **Quota-Gated Selective Parallelism & Direct Fast-Forward Merge:**
+   - Parallelize independent, strictly file-disjoint tracks in `workspace: "share"` **only when `quota_remaining >= 30%`**.
+   - When a `workspace: "share"` branch finishes cleanly, merge it onto `main` yourself in 1 command (`git merge --ff-only <branch> && codegraph index`) **before** spawning `verifier-p*` — spawn a `shepherd` worker *only* if `--ff-only` fails with non-trivial conflicts.
+5. **Chief Scientist Lifecycle, `>= 180K` Post-Pause Respawn & Wakeup Hygiene:**
+   - Spawn `@chief-scientist` (`gemini-4-carbon-high`, never `fork`) **on-demand** only when the first Class L2 escalation or `S3` holdout gate occurs, and kill + respawn fresh across a 5-hour quota pause whenever its context has reached **`>= 180K` tokens**.
+   - Require `swarm_wait{since: <seq>, mentions_only: true}` on every turn, **never** mention `@chief-scientist` in body prose of unrelated posts, and keep Level-2 prompts **`<= 3 KB`** with file/line pointers and `<artifact-dir>/scratch/` attachments.
 6. **Clean Closeout Shutdown:**
-   - Immediately upon posting `[done]` for the milestone, call `swarm{action: "kill"}` on **all** remaining workers including `monitor` and `chief-scientist` so no agent fires a cold-cache post-completion wakeup.
+   - Post the final milestone completion announcement starting on **line 1** with `[done] Milestone <M> completed ...` (no leading `@<worker>` prefix) and immediately call `swarm{action: "kill"}` on **all** remaining workers including `monitor` and `chief-scientist`.

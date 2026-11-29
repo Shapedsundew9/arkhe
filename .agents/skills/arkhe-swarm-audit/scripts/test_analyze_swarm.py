@@ -121,11 +121,33 @@ class AnalyzeSwarmTests(unittest.TestCase):
             ],
         )
 
-        # Monitor still running after [done]
+        # Monitor still running after [done]: 1 productive watchdog wake + 1 pure no-op wake
         self._write_t(
             "mon-1",
             [
-                {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:01:00Z", "model": "gemini-4-hydrogen-high", "input_tokens": 12000, "cache_read_tokens": 0, "output_tokens": 200, "tool_calls": [{"name": "swarm_wait", "arguments": {}}]},
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T01:00:30Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 8000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 150,
+                    "tool_calls": [
+                        {"name": "run_command", "arguments": {"CommandLine": "python3 scripts/swarm_watchdog.py --init"}},
+                        {"name": "swarm_wait", "arguments": {"mentions_only": True}},
+                    ],
+                },
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T01:01:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 12000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 200,
+                    "tool_calls": [{"name": "swarm_wait", "arguments": {}}],
+                },
             ],
         )
 
@@ -152,10 +174,19 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertEqual(rep["board"]["casual_midbody_mentions"], {"chief-scientist": 1})
         self.assertEqual(len(rep["board"]["oversized_over_3kb"]), 1)
 
-        # Chief scientist no-op wake quantified
+        # Chief scientist + monitor no-op wakes quantified (monitor watchdog_cmd wake excluded from waste)
         cs = next(a for a in rep["agents"] if a["name"] == "chief-scientist")
         self.assertEqual(cs["noop_wakes"], 1)
         self.assertEqual(cs["noop_unc"], 102000)
+        mon = next(a for a in rep["agents"] if a["name"] == "monitor")
+        self.assertEqual(mon["wakes"], 2)
+        self.assertEqual(mon["noop_wakes"], 1)
+        self.assertEqual(mon["noop_unc"], 12000)
+
+        # Worker compaction tokens attributed per agent and rendered in markdown
+        w1 = next(a for a in rep["agents"] if a["name"] == "worker1")
+        self.assertEqual(w1["cp_unc_in"], 1000)
+        self.assertEqual(w1["peak_ctx"], 26000)
 
         # Grind + compaction + unkilled monitor + file size
         self.assertEqual(len(rep["friction"]["grind_events"]), 1)
@@ -167,6 +198,8 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertIn("Synthetic Audit Swarm", md)
         self.assertIn("2h 00m", md)
         self.assertIn("my_rust_test", md)
+        self.assertIn("(+1,000 CP)", md)
+        self.assertIn("[CHECKPOINT compactions]", md)
 
 
 if __name__ == "__main__":
