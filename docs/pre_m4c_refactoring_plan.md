@@ -184,6 +184,18 @@ These are observable counters for limits classified as search bounds in the [par
 
 **R5 additional one-time authorization:** The user authorized continuing R5 once despite these search-bound hits, with full disclosure. This does not resolve their scientific impact or authorize changing limits, counters, other gates, or holdout isolation; a passing run cannot establish guardrail-free acceptance.
 
+**R5 execution under the one-time authorizations:** The full standard-tier [retained-baseline verdict](evidence/m4b/retained_baselines_pre_m4c_refactor.json) passed all `27` gates, with clean provenance at commit `1951a61`, zero exclusions, and zero max-node blocks. The rebuild and golden trace passed; all per-task and arm tail maps in the five raw non-holdout reports were inspected and finite. The suite summaries for M2a, M2b, M4a, and M4b matched the historical non-holdout receipt apart from provenance, as did the complete M3 report. No holdout was run.
+
+| Suite | `sprout_budget_exhausted` | `candidate_list_truncated` | `lag_horizon_bound` | `ring_period_bound` |
+| :--- | ---: | ---: | ---: | ---: |
+| M2a | 391,564 | 219,557 | 2,011 | 0 |
+| M2b | 100,044 | 77,277 | 0 | 0 |
+| M3 | 771,249 | 843,214 | 0 | 0 |
+| M4a | 90,386 | 54,958 | 28 | 175 |
+| M4b | 52,827 | 25,210 | 31 | 0 |
+
+This verifies the refactor's registered gates under the authorized exceptions, not guardrail-free scientific acceptance. The historical [M3 non-holdout report](evidence/m4b/verify_m3_closeout.json) remains tracked because the compact new verdict omits individual task tails and the bound implications remain unresolved.
+
 ---
 
 ## 5. Expected Token & Velocity Impact on Milestone M4c (`H8`) and M5 (`H9`)
