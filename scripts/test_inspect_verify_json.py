@@ -121,6 +121,58 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("SUITE m4b: passed=True excl=0 blocked_max_nodes=0 budget_exhausted=10 gates=1/1", out)
             self.assertIn("TAIL_METRICS: ALL_FINITE", out)
 
+    def test_missing_counters_reported_as_missing_not_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            vpath = Path(td) / "verify_old_receipt.json"
+            vpath.write_text(
+                json.dumps(
+                    {
+                        "overall_passed": True,
+                        "cliff_counters": {"sprout_blocked_max_nodes": 0, "lag_horizon_bound": 0},
+                        "gates": [{"gate": "G2A.1", "passed": True}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = ivj.summarize_artifact(vpath)
+            self.assertIn("excl=missing blocked_max_nodes=0 budget_exhausted=missing", out)
+            self.assertIn("BOUNDS: cand_trunc=missing lag_bound=0 ring_bound=missing", out)
+            self.assertIn("split=missing", out)
+            self.assertIn("GATE G2A.1: PASS (-, excl=missing)", out)
+
+            rbpath = Path(td) / "retained_baselines.json"
+            rbpath.write_text(
+                json.dumps(
+                    {
+                        "passed": True,
+                        "golden_traces": {"skipped": True},
+                        "suites": {
+                            "m2a": {
+                                "passed": True,
+                                "excluded_cases": 0,
+                                "cliff_counters": {
+                                    "sprout_blocked_max_nodes": 0,
+                                    "sprout_budget_exhausted": 5,
+                                    "replay_budget_exhausted": 2,
+                                },
+                            },
+                            "m2b": {
+                                "passed": True,
+                                "excluded_cases": 0,
+                                "cliff_counters": {"sprout_blocked_max_nodes": 0},
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = ivj.summarize_artifact(rbpath)
+            self.assertIn("SUITE m2b: passed=True excl=0 blocked_max_nodes=0 budget_exhausted=missing", out)
+            self.assertIn("split[replay=2 eval=missing episode=missing surgery=missing]", out)
+            self.assertIn("sprout_blocked_max_nodes=0 ", out)
+            self.assertIn("sprout_budget_exhausted=5 (partial: 1 missing)", out)
+            self.assertIn("candidate_list_truncated=missing", out)
+
     def test_inspects_nested_task_and_arm_tail_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             vpath = Path(td) / "verify_sample.json"

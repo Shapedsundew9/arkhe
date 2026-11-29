@@ -614,7 +614,7 @@ impl ArkheLearner {
                 .sensitivity_node_evals
                 .saturating_add(surgery_audit.sensitivity_node_evals);
             if surgery_audit.budget_cap_hit {
-                self.sprout_budget_exhausted += 1;
+                self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
             }
             if let Ok(old_to_new) = prune_res
                 && old_to_new.iter().any(Option::is_none)

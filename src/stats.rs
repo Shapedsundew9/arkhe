@@ -1476,6 +1476,41 @@ mod tests {
     }
 
     #[test]
+    fn classify_case_outcome_keeps_budget_and_search_bound_cases() {
+        let non_guardrail = CliffCountersSummary {
+            sprout_budget_exhausted: 4,
+            replay_budget_exhausted: 1,
+            eval_cap_exhausted: 1,
+            episode_envelope_exhausted: 1,
+            surgery_cap_exhausted: 1,
+            candidate_list_truncated: 3,
+            lag_horizon_bound: 2,
+            ring_period_bound: 5,
+            ..CliffCountersSummary::default()
+        };
+        assert!(!non_guardrail.guardrail_bound());
+        assert_eq!(
+            classify_case_outcome(true, &non_guardrail),
+            CaseOutcome::Passed
+        );
+        assert_eq!(
+            classify_case_outcome(false, &non_guardrail),
+            CaseOutcome::Failed
+        );
+
+        let blocked = CliffCountersSummary {
+            sprout_blocked_max_nodes: 1,
+            ..non_guardrail
+        };
+        assert!(blocked.guardrail_bound());
+        assert_eq!(classify_case_outcome(true, &blocked), CaseOutcome::Excluded);
+        assert_eq!(
+            classify_case_outcome(false, &blocked),
+            CaseOutcome::Excluded
+        );
+    }
+
+    #[test]
     fn r3_clean_stratum_rejects_failed_pooled_homogeneity_even_when_conjunction_passes() {
         let inputs: Vec<TaskBankInput> = (0..5)
             .map(|i| TaskBankInput {

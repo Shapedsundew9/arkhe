@@ -411,7 +411,7 @@ impl ArkheLearner {
                 .sensitivity_node_evals
                 .saturating_add(surgery_audit.sensitivity_node_evals);
             if surgery_audit.budget_cap_hit {
-                self.sprout_budget_exhausted += 1;
+                self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
             }
             if let Ok(old_to_new) = prune_res
                 && old_to_new.iter().any(Option::is_none)
@@ -679,7 +679,7 @@ impl ArkheLearner {
                     .sensitivity_node_evals
                     .saturating_add(surgery_audit.sensitivity_node_evals);
                 if surgery_audit.budget_cap_hit {
-                    self.sprout_budget_exhausted += 1;
+                    self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
                 }
                 if let Ok(old_to_new) = prune_res {
                     let any_pruned = old_to_new.iter().any(Option::is_none);
@@ -756,7 +756,7 @@ impl ArkheLearner {
                     .sensitivity_node_evals
                     .saturating_add(surgery_audit.sensitivity_node_evals);
                 if surgery_audit.budget_cap_hit {
-                    self.sprout_budget_exhausted += 1;
+                    self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
                 }
                 if let Ok(Some(old_to_new)) = excise_res {
                     self.record_structure_energy_delta(&pre_energies, &old_to_new);
@@ -813,7 +813,7 @@ impl ArkheLearner {
 
                 let stage2_eval_cap = self.remaining_candidate_node_eval_budget();
                 if stage2_eval_cap == Some(0) {
-                    self.sprout_budget_exhausted += 1;
+                    self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
                     continue;
                 }
                 let mut growth_audit = GrowthEvalAudit {
@@ -924,7 +924,7 @@ impl ArkheLearner {
                 // 2c. Progressive lag-deepening incremental bands (3..=6], (6..=12] per C2-a
                 let mut last_band_tel: Option<SproutTelemetry> = None;
                 let mut band_blocked = 0u64;
-                let mut band_exhausted = 0u64;
+                let mut band_exhausted = SproutTelemetry::default();
                 if !sprouted && can_deepen_eligible && !growth_audit.budget_cap_hit {
                     let mut bands = Vec::new();
                     let mut prev_max = self.growth_config.max_reactive_lag;
@@ -970,7 +970,7 @@ impl ArkheLearner {
                             deferred_lag_bound_tau = Some(max_tau);
                         }
                         band_blocked += band_tel.sprout_blocked_max_nodes;
-                        band_exhausted += band_tel.sprout_budget_exhausted;
+                        band_exhausted.add_budget_exhausted(&band_tel);
                         let band_stopped = band_tel.sprout_blocked_max_nodes > 0
                             || band_tel.sprout_budget_exhausted > 0
                             || growth_audit.budget_cap_hit;
@@ -1026,11 +1026,17 @@ impl ArkheLearner {
                 self.sprout_blocked_max_nodes += stage0_tel.sprout_blocked_max_nodes
                     + ring_tel.sprout_blocked_max_nodes
                     + if sprouted { 0 } else { band_blocked };
-                let stage2_budget_exhausted = stage0_tel.sprout_budget_exhausted
-                    + ring_tel.sprout_budget_exhausted
-                    + u64::from(growth_audit.budget_cap_hit)
-                    + if sprouted { 0 } else { band_exhausted };
-                self.sprout_budget_exhausted += stage2_budget_exhausted;
+                let mut stage2_exhausted = SproutTelemetry::default();
+                stage2_exhausted.add_budget_exhausted(&stage0_tel);
+                stage2_exhausted.add_budget_exhausted(&ring_tel);
+                if growth_audit.budget_cap_hit {
+                    stage2_exhausted.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
+                }
+                if !sprouted {
+                    stage2_exhausted.add_budget_exhausted(&band_exhausted);
+                }
+                let stage2_budget_exhausted = stage2_exhausted.sprout_budget_exhausted;
+                self.absorb_budget_exhausted(&stage2_exhausted);
                 self.ring_period_bound += ring_tel.ring_period_bound;
 
                 let bound_tel = last_band_tel.as_ref().unwrap_or(&stage0_tel);
@@ -1140,7 +1146,7 @@ impl ArkheLearner {
                 } else if stage3_eligible {
                     let stage3_eval_cap = self.remaining_candidate_node_eval_budget();
                     if stage3_eval_cap == Some(0) {
-                        self.sprout_budget_exhausted += 1;
+                        self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
                         continue;
                     }
                     let any_sibling_needs_stage2 =
@@ -1222,7 +1228,7 @@ impl ArkheLearner {
                         .saturating_add(growth_audit.sensitivity_node_evals);
                     if !sprouted {
                         self.sprout_blocked_max_nodes += stage3_tel.sprout_blocked_max_nodes;
-                        self.sprout_budget_exhausted += stage3_tel.sprout_budget_exhausted;
+                        self.absorb_budget_exhausted(&stage3_tel);
                         let obs_full = self.obs_window.len()
                             >= observation_horizon(&self.economy_config, &self.growth_config);
                         if obs_full

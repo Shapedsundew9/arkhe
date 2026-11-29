@@ -1,6 +1,29 @@
 use super::*;
 
 impl ArkheLearner {
+    /// Records one budget refusal into `sprout_budget_exhausted` and its per-source counter.
+    pub(super) fn record_budget_exhausted(&mut self, source: BudgetExhaustionSource) {
+        let mut tel = SproutTelemetry::default();
+        tel.record_budget_exhausted(source);
+        self.absorb_budget_exhausted(&tel);
+    }
+
+    /// Adds a growth telemetry's budget-exhaustion total and per-source split.
+    pub(super) fn absorb_budget_exhausted(&mut self, tel: &SproutTelemetry) {
+        self.sprout_budget_exhausted += tel.sprout_budget_exhausted;
+        self.replay_budget_exhausted += tel.replay_budget_exhausted;
+        self.eval_cap_exhausted += tel.eval_cap_exhausted;
+        self.episode_envelope_exhausted += tel.episode_envelope_exhausted;
+        self.surgery_cap_exhausted += tel.surgery_cap_exhausted;
+        debug_assert_eq!(
+            self.sprout_budget_exhausted,
+            self.replay_budget_exhausted
+                + self.eval_cap_exhausted
+                + self.episode_envelope_exhausted
+                + self.surgery_cap_exhausted
+        );
+    }
+
     pub(super) fn max_remaining_r3_warmup_evals(
         &self,
         circuit: &Circuit,
@@ -132,7 +155,7 @@ impl ArkheLearner {
             }
             let targets = self.editable.comparator_targets();
             if !self.can_afford_circuit_edit(pending_evals, &swapped, &targets, 0) {
-                self.sprout_budget_exhausted += 1;
+                self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
                 return false;
             }
         }
@@ -147,7 +170,7 @@ impl ArkheLearner {
     ) -> bool {
         let targets = self.editable.comparator_targets();
         if !self.can_afford_circuit_edit(pending_evals, &prop.circuit, &targets, 0) {
-            self.sprout_budget_exhausted += 1;
+            self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
         self.commit_sprout(port_idx, prop.circuit, prop.effective_juvenile_ticks)
@@ -183,7 +206,7 @@ impl ArkheLearner {
             &post_targets,
             0,
         ) {
-            self.sprout_budget_exhausted += 1;
+            self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
         self.commit_ring_proposal(ring_prop)
@@ -229,7 +252,7 @@ impl ArkheLearner {
             &post_targets,
             est_priming_evals,
         ) {
-            self.sprout_budget_exhausted += 1;
+            self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
         self.commit_redundancy_sprout(port_idx, proposal)

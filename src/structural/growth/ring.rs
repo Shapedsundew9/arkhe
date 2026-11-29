@@ -388,7 +388,7 @@ fn evaluate_ring_period(
         && !b.try_consume(w_replay as u64)
     {
         if let Some(tel) = telemetry {
-            tel.sprout_budget_exhausted += 1;
+            tel.record_budget_exhausted(BudgetExhaustionSource::ReplayBudget);
         }
         return RingPeriodOutcome::OutOfBudget;
     }
@@ -522,7 +522,7 @@ fn evaluate_ring_period(
         };
         if !audit.try_reserve_replay(staged_nodes) {
             if let Some(tel) = telemetry {
-                tel.sprout_budget_exhausted += 1;
+                tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             }
             return RingPeriodOutcome::OutOfBudget;
         }
@@ -580,7 +580,7 @@ fn evaluate_ring_period(
     ) {
         if audit.budget_cap_hit {
             if let Some(tel) = telemetry {
-                tel.sprout_budget_exhausted += 1;
+                tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             }
             return RingPeriodOutcome::OutOfBudget;
         }
@@ -701,7 +701,7 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
             &obs_window.frames()[i - 1]
         };
         if !audit.try_reserve_replay(curr_nodes) {
-            telemetry.sprout_budget_exhausted += 1;
+            telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             return None;
         }
         if curr_state

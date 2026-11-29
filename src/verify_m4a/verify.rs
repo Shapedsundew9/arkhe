@@ -257,6 +257,12 @@ fn max_cliff_two(a: &CliffCountersSummary, b: &CliffCountersSummary) -> CliffCou
         ring_period_bound: a.ring_period_bound.max(b.ring_period_bound),
         lag_deepening_steps: a.lag_deepening_steps.max(b.lag_deepening_steps),
         sprout_budget_exhausted: a.sprout_budget_exhausted.max(b.sprout_budget_exhausted),
+        replay_budget_exhausted: a.replay_budget_exhausted.max(b.replay_budget_exhausted),
+        eval_cap_exhausted: a.eval_cap_exhausted.max(b.eval_cap_exhausted),
+        episode_envelope_exhausted: a
+            .episode_envelope_exhausted
+            .max(b.episode_envelope_exhausted),
+        surgery_cap_exhausted: a.surgery_cap_exhausted.max(b.surgery_cap_exhausted),
     }
 }
 
@@ -321,6 +327,17 @@ fn record_common_tail_metrics(
         "sprout_budget_exhausted",
         cliff.sprout_budget_exhausted as f64,
     );
+    for (name, value) in [
+        ("replay_budget_exhausted", cliff.replay_budget_exhausted),
+        ("eval_cap_exhausted", cliff.eval_cap_exhausted),
+        (
+            "episode_envelope_exhausted",
+            cliff.episode_envelope_exhausted,
+        ),
+        ("surgery_cap_exhausted", cliff.surgery_cap_exhausted),
+    ] {
+        update_max_finite(map, name, value as f64);
+    }
     update_max_finite(
         map,
         "max_suspended_comparator_ticks",

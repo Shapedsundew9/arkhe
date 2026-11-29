@@ -18,6 +18,52 @@ from pathlib import Path
 from typing import Any
 
 
+MISSING = "missing"
+# Search-bound / allocation counters shown beyond the max-node guardrail and replay budget.
+BOUND_COUNTERS = (
+    ("cand_trunc", "candidate_list_truncated"),
+    ("lag_bound", "lag_horizon_bound"),
+    ("ring_bound", "ring_period_bound"),
+    ("consol_exh", "consolidation_budget_exhausted"),
+)
+# Per-source split of sprout_budget_exhausted (absent from older receipts).
+SPLIT_COUNTERS = (
+    ("replay", "replay_budget_exhausted"),
+    ("eval", "eval_cap_exhausted"),
+    ("episode", "episode_envelope_exhausted"),
+    ("surgery", "surgery_cap_exhausted"),
+)
+
+
+def _counter(container: Any, key: str, fallback_key: str | None = None, fallback_doc: Any = None) -> Any:
+    """Return a counter value, or ``"missing"`` when absent; never default to 0 (F9)."""
+    if isinstance(container, dict) and key in container:
+        return container[key]
+    if fallback_key is not None and isinstance(fallback_doc, dict) and fallback_key in fallback_doc:
+        return fallback_doc[fallback_key]
+    return MISSING
+
+
+def _sum_counters(values: list[Any]) -> str:
+    """Sum counters, marking partial totals explicitly instead of treating missing as 0."""
+    present = [v for v in values if isinstance(v, int) and not isinstance(v, bool)]
+    n_missing = len(values) - len(present)
+    if not present:
+        return MISSING
+    total = str(sum(present))
+    return f"{total} (partial: {n_missing} missing)" if n_missing else total
+
+
+def _fmt_bound_counters(cc: Any) -> str:
+    parts = [f"{label}={_counter(cc, key)}" for label, key in BOUND_COUNTERS]
+    if isinstance(cc, dict) and any(key in cc for _, key in SPLIT_COUNTERS):
+        split = " ".join(f"{label}={_counter(cc, key)}" for label, key in SPLIT_COUNTERS)
+        parts.append(f"split[{split}]")
+    else:
+        parts.append(f"split={MISSING}")
+    return " ".join(parts)
+
+
 def _is_finite_number(val: Any) -> bool:
     if isinstance(val, bool):
         return True
@@ -140,17 +186,25 @@ def summarize_artifact(path: Path, *, show_tails: bool = False) -> str:
             f"BASELINES: passed={doc.get('passed')} tier={doc.get('tier')} "
             f"require_clean={doc.get('require_clean')} golden_traces={gt_str} errors={len(errs)}"
         )
+        totals: dict[str, list[Any]] = {}
         for sname, sdoc in sorted(doc["suites"].items()):
             if not isinstance(sdoc, dict):
                 continue
-            cc = sdoc.get("cliff_counters") or {}
-            blk = cc.get("sprout_blocked_max_nodes", 0)
-            bex = cc.get("sprout_budget_exhausted", 0)
+            cc = sdoc.get("cliff_counters")
+            blk = _counter(cc, "sprout_blocked_max_nodes")
+            bex = _counter(cc, "sprout_budget_exhausted")
+            for key in ("sprout_blocked_max_nodes", "sprout_budget_exhausted", *(k for _, k in BOUND_COUNTERS)):
+                totals.setdefault(key, []).append(_counter(cc, key))
             gates = sdoc.get("gates") or []
             g_pass = sum(1 for g in gates if isinstance(g, dict) and g.get("passed"))
             lines.append(
-                f"  SUITE {sname}: passed={sdoc.get('passed')} excl={sdoc.get('excluded_cases', 0)} "
-                f"blocked_max_nodes={blk} budget_exhausted={bex} gates={g_pass}/{len(gates)}"
+                f"  SUITE {sname}: passed={sdoc.get('passed')} excl={_counter(sdoc, 'excluded_cases')} "
+                f"blocked_max_nodes={blk} budget_exhausted={bex} gates={g_pass}/{len(gates)} "
+                f"{_fmt_bound_counters(cc)}"
+            )
+        if totals:
+            lines.append(
+                "  TOTALS: " + " ".join(f"{key}={_sum_counters(vals)}" for key, vals in totals.items())
             )
     else:
         # Case 2: verify_* / explore_* / census_* / pilot_* JSON artifact
@@ -167,22 +221,23 @@ def summarize_artifact(path: Path, *, show_tails: bool = False) -> str:
             seed_info = (
                 f" seeds={doc.get('seed_offset')}+{doc.get('banks', '?')}x{doc.get('seeds_per_bank', '?')}"
             )
-        excl = doc.get("excluded_cases", 0)
-        cc = doc.get("cliff_counters") or doc.get("cliff_counters_total") or {}
-        blk = cc.get("sprout_blocked_max_nodes", doc.get("guardrail_bound_runs_total", 0))
-        bex = cc.get("sprout_budget_exhausted", 0)
+        excl = _counter(doc, "excluded_cases")
+        cc = doc.get("cliff_counters") or doc.get("cliff_counters_total")
+        blk = _counter(cc, "sprout_blocked_max_nodes", "guardrail_bound_runs_total", doc)
+        bex = _counter(cc, "sprout_budget_exhausted")
         wall = doc.get("wall_clock_seconds") or doc.get("elapsed_seconds")
         wall_s = f" wall={wall:.2f}s" if isinstance(wall, (int, float)) else ""
         lines.append(
             f"SUMMARY: {verdict}{seed_info} excl={excl} blocked_max_nodes={blk} budget_exhausted={bex}{wall_s}"
         )
+        lines.append(f"BOUNDS: {_fmt_bound_counters(cc)}")
 
         for g in doc.get("gates") or []:
             if not isinstance(g, dict):
                 continue
             gname = str(g.get("gate") or "?")
             st = "PASS" if g.get("passed") else "FAIL"
-            gexcl = g.get("excluded_cases", 0)
+            gexcl = _counter(g, "excluded_cases")
             if "passed_cases" in g and "total_cases" in g:
                 cnt = f"{g['passed_cases']}/{g['total_cases']}"
             elif "pooled_metric_value" in g:

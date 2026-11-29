@@ -401,6 +401,10 @@ fn cliff_from_telemetry(tel: &crate::config::ArkheM1Telemetry) -> CliffCountersS
         ring_period_bound: tel.ring_period_bound,
         lag_deepening_steps: tel.lag_deepening_steps,
         sprout_budget_exhausted: tel.sprout_budget_exhausted,
+        replay_budget_exhausted: tel.replay_budget_exhausted,
+        eval_cap_exhausted: tel.eval_cap_exhausted,
+        episode_envelope_exhausted: tel.episode_envelope_exhausted,
+        surgery_cap_exhausted: tel.surgery_cap_exhausted,
     }
 }
 

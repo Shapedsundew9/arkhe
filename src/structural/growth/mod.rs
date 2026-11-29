@@ -490,8 +490,70 @@ pub struct SproutTelemetry {
     pub ring_period_bound: u64,
     /// Count of progressive lag-deepening band evaluations entered.
     pub lag_deepening_steps: u64,
-    /// Count of replay evaluation proposals stopped because `TickBudget` ran out.
+    /// Count of replay evaluation proposals stopped by any compute budget or cap.
+    ///
+    /// Always equals the sum of the four per-source counters below (F10 attribution).
     pub sprout_budget_exhausted: u64,
+    /// Share of `sprout_budget_exhausted` refused by the replay `TickBudget` / per-port slice.
+    #[serde(default)]
+    pub replay_budget_exhausted: u64,
+    /// Share of `sprout_budget_exhausted` refused by a stage-2/stage-3 `GrowthEvalAudit` cap.
+    #[serde(default)]
+    pub eval_cap_exhausted: u64,
+    /// Share of `sprout_budget_exhausted` refused by the learner's equal-compute episode envelope.
+    #[serde(default)]
+    pub episode_envelope_exhausted: u64,
+    /// Share of `sprout_budget_exhausted` refused by a wake/sleep structural-edit affordability cap.
+    #[serde(default)]
+    pub surgery_cap_exhausted: u64,
+}
+
+/// Limit that refused a replay evaluation and incremented `sprout_budget_exhausted`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BudgetExhaustionSource {
+    /// `TickBudget::try_consume` refusal, including the per-port replay budget slice.
+    ReplayBudget,
+    /// `GrowthEvalAudit` stage-2/stage-3 node-eval cap refusal.
+    EvalCap,
+    /// Learner equal-compute `episode_node_eval_envelope` refusal, including comparator-handoff
+    /// and circuit-edit affordability checks (`can_afford_circuit_edit`).
+    EpisodeEnvelope,
+    /// Wake/sleep `surgery_audit` structural-edit cap refusal.
+    SurgeryCap,
+}
+
+impl SproutTelemetry {
+    /// Records one budget refusal, attributing it to `source`.
+    pub fn record_budget_exhausted(&mut self, source: BudgetExhaustionSource) {
+        self.sprout_budget_exhausted += 1;
+        match source {
+            BudgetExhaustionSource::ReplayBudget => self.replay_budget_exhausted += 1,
+            BudgetExhaustionSource::EvalCap => self.eval_cap_exhausted += 1,
+            BudgetExhaustionSource::EpisodeEnvelope => self.episode_envelope_exhausted += 1,
+            BudgetExhaustionSource::SurgeryCap => self.surgery_cap_exhausted += 1,
+        }
+        debug_assert!(self.budget_exhausted_split_consistent());
+    }
+
+    /// Adds `other`'s budget-exhaustion total and per-source split into `self`.
+    pub fn add_budget_exhausted(&mut self, other: &Self) {
+        self.sprout_budget_exhausted += other.sprout_budget_exhausted;
+        self.replay_budget_exhausted += other.replay_budget_exhausted;
+        self.eval_cap_exhausted += other.eval_cap_exhausted;
+        self.episode_envelope_exhausted += other.episode_envelope_exhausted;
+        self.surgery_cap_exhausted += other.surgery_cap_exhausted;
+        debug_assert!(self.budget_exhausted_split_consistent());
+    }
+
+    /// Returns whether `sprout_budget_exhausted` equals the sum of its per-source counters.
+    #[must_use]
+    pub const fn budget_exhausted_split_consistent(&self) -> bool {
+        self.sprout_budget_exhausted
+            == self.replay_budget_exhausted
+                + self.eval_cap_exhausted
+                + self.episode_envelope_exhausted
+                + self.surgery_cap_exhausted
+    }
 }
 
 /// Invalid or dimensionally inconsistent residual diagnostics input.

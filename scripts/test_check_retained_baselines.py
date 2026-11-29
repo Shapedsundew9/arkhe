@@ -17,8 +17,10 @@ from check_retained_baselines import (  # noqa: E402
     DEFAULT_MANIFEST,
     M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
     M3_G35B_MIN_SPLIT_TAX_BITS,
+    EXPECTED_BINDING_COUNTERS,
     M3_TARGET_RATES,
     ValidationError,
+    bindings_requiring_disposition,
     binomial_lower_tail_p_value,
     build_parser,
     cargo_lock_fnv1a128,
@@ -31,6 +33,10 @@ from check_retained_baselines import (  # noqa: E402
     validate_cli_args,
     validate_suite_report,
 )
+
+
+def _zero_cliff_counters() -> dict[str, int]:
+    return {counter: 0 for counter in EXPECTED_BINDING_COUNTERS}
 
 
 def _make_multi_bank(
@@ -242,7 +248,7 @@ def _make_valid_m2a_report(git_dirty: bool = False) -> dict[str, Any]:
         },
         "all_passed": True,
         "excluded_cases": 0,
-        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        "cliff_counters": _zero_cliff_counters(),
         "gates": gates,
     }
 
@@ -377,7 +383,7 @@ def _make_valid_m2b_report(git_dirty: bool = False) -> dict[str, Any]:
         },
         "all_passed": True,
         "excluded_cases": 0,
-        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        "cliff_counters": _zero_cliff_counters(),
         "gates": gates,
     }
 
@@ -581,7 +587,7 @@ def _make_valid_m3_report(
                     "failed_cases": total_trials - total_successes,
                     "total_cases": total_trials,
                     "empirical_rate": total_successes / total_trials,
-                    "cliff_counters": {"sprout_blocked_max_nodes": 0},
+                    "cliff_counters": _zero_cliff_counters(),
                     "aux_metric_summary": pooled_metric_names[gate_name],
                 }
             )
@@ -601,7 +607,7 @@ def _make_valid_m3_report(
         "gates": gates,
         "all_passed": True,
         "excluded_cases": 0,
-        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        "cliff_counters": _zero_cliff_counters(),
         **special_stats,
     }
     if multi_bank:
@@ -799,7 +805,7 @@ def _make_valid_m4a_report(
         "all_passed": True,
         "overall_passed": True,
         "excluded_cases": 0,
-        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        "cliff_counters": _zero_cliff_counters(),
         "gates": gates,
         "h6_decision": {
             "gate": "G4A.7",
@@ -1008,7 +1014,7 @@ def _make_valid_m4b_report(git_dirty: bool = False) -> dict[str, Any]:
         "all_passed": True,
         "overall_passed": True,
         "excluded_cases": 0,
-        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        "cliff_counters": _zero_cliff_counters(),
         "gates": gates,
     }
 
@@ -1322,6 +1328,55 @@ def run_self_test() -> int:
         "5c. gate-level excluded_cases > 0 rejected",
         lambda: validate_suite_report("m2a", gate_excluded_report(), m2a_gates, False),
     )
+
+    # 5d-5g. Binding counters: missing expected counters fail; optional ones report "missing"
+    def missing_counter_report(counter: str) -> dict[str, Any]:
+        rep = _make_valid_m2a_report()
+        del rep["cliff_counters"][counter]
+        return rep
+
+    for counter in EXPECTED_BINDING_COUNTERS:
+        expect_reject(
+            f"5d. missing expected cliff_counters.{counter} rejected (not read as zero)",
+            lambda c=counter: validate_suite_report("m2a", missing_counter_report(c), m2a_gates, False),
+        )
+
+    def negative_optional_report() -> dict[str, Any]:
+        rep = _make_valid_m2a_report()
+        rep["cliff_counters"]["replay_budget_exhausted"] = -1
+        return rep
+
+    expect_reject(
+        "5e. malformed optional split counter rejected",
+        lambda: validate_suite_report("m2a", negative_optional_report(), m2a_gates, False),
+    )
+
+    def binding_totals_and_disposition_list() -> None:
+        rep = _make_valid_m2a_report()
+        rep["cliff_counters"].update(
+            {"sprout_budget_exhausted": 7, "candidate_list_truncated": 3, "eval_cap_exhausted": 7}
+        )
+        summary = validate_suite_report("m2a", rep, m2a_gates, False)
+        totals = summary["binding_counter_totals"]
+        if totals["lag_horizon_bound"] != 0 or totals["replay_budget_exhausted"] != "missing":
+            raise AssertionError(f"zero vs missing not distinguished: {totals}")
+        if totals["eval_cap_exhausted"] != 7:
+            raise AssertionError(f"present split counter not reported: {totals}")
+        bindings = bindings_requiring_disposition(
+            {"m2a": summary, "m2b": {"suite": "m2b", "passed": False, "error": "x"}}
+        )
+        expected = [
+            {"suite": "m2a", "counter": "sprout_budget_exhausted", "total": 7},
+            {"suite": "m2a", "counter": "candidate_list_truncated", "total": 3},
+            {"suite": "m2a", "counter": "eval_cap_exhausted", "total": 7},
+        ]
+        if bindings != expected:
+            raise AssertionError(f"unexpected bindings list: {bindings}")
+        hard_fail_only = {"binding_counter_totals": {"sprout_blocked_max_nodes": 5}}
+        if bindings_requiring_disposition({"x": hard_fail_only}):
+            raise AssertionError("sprout_blocked_max_nodes must not enter the disposition list")
+
+    expect_pass("5f. binding totals distinguish zero/missing; disposition list", binding_totals_and_disposition_list)
 
     # 6. Missing expected gate (G2B.2 omitted) & empty stratified
     def missing_g2b2_report() -> dict[str, Any]:

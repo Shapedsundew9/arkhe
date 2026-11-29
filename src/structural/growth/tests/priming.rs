@@ -451,6 +451,35 @@ fn r5_priming_steps_metered_in_stage2_and_stage3_budget() {
     );
     assert!(matches!(out_short, SproutMotifOutcome::OutOfBudget));
     assert_eq!(tel_short.sprout_budget_exhausted, 1);
+    assert_eq!(tel_short.replay_budget_exhausted, 1);
+    assert_eq!(tel_short.eval_cap_exhausted, 0);
+    assert!(tel_short.budget_exhausted_split_consistent());
+
+    let mut budget_ample = TickBudget::new(u64::MAX);
+    let mut tel_capped = SproutTelemetry::default();
+    let mut zero_cap_audit = GrowthEvalAudit {
+        max_additional_node_evals: Some(0),
+        ..GrowthEvalAudit::default()
+    };
+    let out_capped = evaluate_sprout_motif(
+        &editable1,
+        &obs1_p4,
+        &growth,
+        &econ,
+        0,
+        &motif,
+        false,
+        false,
+        &baseline1,
+        Some(&mut budget_ample),
+        Some(&mut tel_capped),
+        &mut zero_cap_audit,
+    );
+    assert!(matches!(out_capped, SproutMotifOutcome::OutOfBudget));
+    assert_eq!(tel_capped.sprout_budget_exhausted, 1);
+    assert_eq!(tel_capped.eval_cap_exhausted, 1);
+    assert_eq!(tel_capped.replay_budget_exhausted, 0);
+    assert!(tel_capped.budget_exhausted_split_consistent());
 
     let expected_prime_steps1 = 3usize;
     let mut budget_exact = TickBudget::new((baseline1.w_replay + expected_prime_steps1) as u64);
@@ -573,6 +602,8 @@ fn r5_priming_steps_metered_in_stage2_and_stage3_budget() {
     );
     assert!(matches!(res_short, Some(Err(()))));
     assert_eq!(t3_short.sprout_budget_exhausted, 1);
+    assert_eq!(t3_short.replay_budget_exhausted, 1);
+    assert!(t3_short.budget_exhausted_split_consistent());
 
     let expected_prime_steps3 = 3usize;
     let mut b3_exact = TickBudget::new((baseline3.w_replay + expected_prime_steps3) as u64);

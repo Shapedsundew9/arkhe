@@ -340,7 +340,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
         audit,
     );
     if audit.budget_cap_hit {
-        telemetry.sprout_budget_exhausted += 1;
+        telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
         return Ok((None, false));
     }
 

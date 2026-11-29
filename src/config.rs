@@ -331,6 +331,14 @@ pub struct ArkheM1Telemetry {
     #[serde(default)]
     pub sprout_budget_exhausted: u64,
     #[serde(default)]
+    pub replay_budget_exhausted: u64,
+    #[serde(default)]
+    pub eval_cap_exhausted: u64,
+    #[serde(default)]
+    pub episode_envelope_exhausted: u64,
+    #[serde(default)]
+    pub surgery_cap_exhausted: u64,
+    #[serde(default)]
     pub redundancy_sprout_events: u64,
     #[serde(default)]
     pub active_comparator_count: usize,
@@ -363,8 +371,17 @@ pub struct CliffCountersSummary {
     pub ring_period_bound: u64,
     #[serde(default)]
     pub lag_deepening_steps: u64,
+    /// Total budget refusals; always the sum of the four per-source counters below.
     #[serde(default)]
     pub sprout_budget_exhausted: u64,
+    #[serde(default)]
+    pub replay_budget_exhausted: u64,
+    #[serde(default)]
+    pub eval_cap_exhausted: u64,
+    #[serde(default)]
+    pub episode_envelope_exhausted: u64,
+    #[serde(default)]
+    pub surgery_cap_exhausted: u64,
 }
 
 impl From<&ArkheM1Telemetry> for CliffCountersSummary {
@@ -380,6 +397,10 @@ impl From<&ArkheM1Telemetry> for CliffCountersSummary {
             ring_period_bound: telemetry.ring_period_bound,
             lag_deepening_steps: telemetry.lag_deepening_steps,
             sprout_budget_exhausted: telemetry.sprout_budget_exhausted,
+            replay_budget_exhausted: telemetry.replay_budget_exhausted,
+            eval_cap_exhausted: telemetry.eval_cap_exhausted,
+            episode_envelope_exhausted: telemetry.episode_envelope_exhausted,
+            surgery_cap_exhausted: telemetry.surgery_cap_exhausted,
         }
     }
 }
@@ -397,6 +418,10 @@ impl CliffCountersSummary {
         self.ring_period_bound += other.ring_period_bound;
         self.lag_deepening_steps += other.lag_deepening_steps;
         self.sprout_budget_exhausted += other.sprout_budget_exhausted;
+        self.replay_budget_exhausted += other.replay_budget_exhausted;
+        self.eval_cap_exhausted += other.eval_cap_exhausted;
+        self.episode_envelope_exhausted += other.episode_envelope_exhausted;
+        self.surgery_cap_exhausted += other.surgery_cap_exhausted;
     }
 
     /// Returns whether the hard compute guardrail (`max_nodes`) bound during execution.

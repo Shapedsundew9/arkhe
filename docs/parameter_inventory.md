@@ -185,7 +185,7 @@ Change a value only with the reasoned governance required by
 - **Per-port replay budget slice**
   - Value: Cumulative fair share `total_budget / num_ports` + bounded idle-port surplus pool, clamped to `budget.remaining()`
   - Class: Derived
-  - Telemetry: `SproutBudgetExhausted` (`sprout_budget_exhausted`)
+  - Telemetry: `SproutBudgetExhausted` (`sprout_budget_exhausted` = `replay_budget_exhausted` + `eval_cap_exhausted` + `episode_envelope_exhausted` + `surgery_cap_exhausted`; this slice binds as `replay_budget_exhausted`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4b.md#parameter-028).
 
 - **`CandidateMotif::NegAddConst(u, c)`**
@@ -286,7 +286,7 @@ Change a value only with the reasoned governance required by
     $\mathcal{L}_{\text{alt}} \cap \mathcal{L}_{\text{excl}} = \emptyset$; Tier 1 ($C_{\text{alt}} \cap C_{\text{primary}} = \emptyset$) > Tier 2;
     triggers at `derivations == 1` (`== 2` only on persistent disagreement); `∀ q: e_cand[q] <= e_curr[q]` & (`e_curr[p] == 0 => e_alt_diag == 0`)
   - Class: Derived structural policy (zero new constants)
-  - Telemetry: `redundancy_sprout_events`, `SproutBlockedMaxNodes`, `SproutBudgetExhausted`
+  - Telemetry: `redundancy_sprout_events`, `SproutBlockedMaxNodes`, `SproutBudgetExhausted` (split: `replay_budget_exhausted`, `eval_cap_exhausted`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4b.md#parameter-043).
 
 - **Dual-timescale wake handoff, `W_obs` refutation & 1-sided bankruptcy excision**

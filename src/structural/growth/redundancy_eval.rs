@@ -636,11 +636,11 @@ pub(super) fn evaluate_stage3_candidate_pre(
     let prime_eval_cost = (prime_steps as u64).saturating_mul(staged.node_count() as u64);
     if !audit.can_afford(prime_eval_cost) {
         audit.budget_cap_hit = true;
-        telemetry.sprout_budget_exhausted += 1;
+        telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
         return Some(Err(()));
     }
     if !budget.try_consume((baseline.w_replay + prime_steps) as u64) {
-        telemetry.sprout_budget_exhausted += 1;
+        telemetry.record_budget_exhausted(BudgetExhaustionSource::ReplayBudget);
         return Some(Err(()));
     }
 
@@ -760,7 +760,7 @@ pub(super) fn evaluate_stage3_candidate_pre(
         };
         let truth = &obs_window.frames()[idx];
         if !audit.try_reserve_replay(staged_nodes) {
-            telemetry.sprout_budget_exhausted += 1;
+            telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             return Some(Err(()));
         }
         if state.step(&staged_compiled, input, &mut pred).is_err() {

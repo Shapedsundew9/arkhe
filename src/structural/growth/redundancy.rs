@@ -110,7 +110,7 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
     let eval_diag_start = obs_window.len() - w_diag;
 
     if !budget.try_consume(w_replay as u64) {
-        telemetry.sprout_budget_exhausted += 1;
+        telemetry.record_budget_exhausted(BudgetExhaustionSource::ReplayBudget);
         return None;
     }
 
@@ -150,7 +150,7 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
             &obs_window.frames()[i - 1]
         };
         if !audit.try_reserve_replay(curr_nodes) {
-            telemetry.sprout_budget_exhausted += 1;
+            telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             return None;
         }
         if curr_state
@@ -220,7 +220,7 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
             continue;
         };
         if !budget.try_consume(w_replay as u64) {
-            telemetry.sprout_budget_exhausted += 1;
+            telemetry.record_budget_exhausted(BudgetExhaustionSource::ReplayBudget);
             break;
         }
 
@@ -264,7 +264,7 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
                 &obs_window.frames()[i - 1]
             };
             if !audit.try_reserve_replay(swapped_nodes) {
-                telemetry.sprout_budget_exhausted += 1;
+                telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
                 ok = false;
                 break;
             }
@@ -429,7 +429,7 @@ pub(crate) fn propose_redundancy_sprout_audited(
         audit,
     );
     if audit.budget_cap_hit {
-        telemetry.sprout_budget_exhausted += 1;
+        telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
         return Ok(None);
     }
     let truth_slice: Vec<u64> = diag.truth.iter().map(|f| f[out_idx]).collect();
@@ -694,7 +694,7 @@ pub(crate) fn propose_redundancy_sprout_audited(
             }));
         }
         if audit.budget_cap_hit {
-            telemetry.sprout_budget_exhausted += 1;
+            telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             break;
         }
     }

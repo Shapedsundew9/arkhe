@@ -539,7 +539,7 @@ pub(super) fn evaluate_sprout_motif(
                 && !b.try_consume(baseline.w_replay as u64)
             {
                 if let Some(tel) = telemetry {
-                    tel.sprout_budget_exhausted += 1;
+                    tel.record_budget_exhausted(BudgetExhaustionSource::ReplayBudget);
                 }
                 return SproutMotifOutcome::OutOfBudget;
             }
@@ -549,7 +549,7 @@ pub(super) fn evaluate_sprout_motif(
                 Ok(false) => {}
                 Err(()) => {
                     if let Some(tel) = telemetry {
-                        tel.sprout_budget_exhausted += 1;
+                        tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
                     }
                     return SproutMotifOutcome::OutOfBudget;
                 }
@@ -601,7 +601,7 @@ pub(super) fn evaluate_sprout_motif(
     if !audit.can_afford(prime_eval_cost) {
         audit.budget_cap_hit = true;
         if let Some(tel) = telemetry {
-            tel.sprout_budget_exhausted += 1;
+            tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
         }
         return SproutMotifOutcome::OutOfBudget;
     }
@@ -616,7 +616,7 @@ pub(super) fn evaluate_sprout_motif(
         && !b.try_consume(needed_ticks)
     {
         if let Some(tel) = telemetry {
-            tel.sprout_budget_exhausted += 1;
+            tel.record_budget_exhausted(BudgetExhaustionSource::ReplayBudget);
         }
         return SproutMotifOutcome::OutOfBudget;
     }
@@ -662,7 +662,7 @@ pub(super) fn evaluate_sprout_motif(
                 if audit.budget_cap_hit
                     && let Some(tel) = telemetry
                 {
-                    tel.sprout_budget_exhausted += 1;
+                    tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
                 }
                 return if audit.budget_cap_hit {
                     SproutMotifOutcome::OutOfBudget
@@ -721,7 +721,7 @@ pub(super) fn evaluate_sprout_motif(
         let truth = &obs_window.frames()[idx];
         if !audit.try_reserve_replay(staged_nodes) {
             if let Some(tel) = telemetry {
-                tel.sprout_budget_exhausted += 1;
+                tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
             }
             return SproutMotifOutcome::OutOfBudget;
         }
@@ -870,7 +870,7 @@ pub(super) fn evaluate_sprout_motif(
         ) else {
             if audit.budget_cap_hit {
                 if let Some(tel) = telemetry {
-                    tel.sprout_budget_exhausted += 1;
+                    tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
                 }
                 return SproutMotifOutcome::OutOfBudget;
             }

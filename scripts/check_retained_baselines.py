@@ -31,6 +31,29 @@ M3_TARGET_RATES = {
 }
 M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL = 1e-11
 M3_G35B_MIN_SPLIT_TAX_BITS = 6.58
+# Binding counters classified by the guardrail-telemetry remediation plan (R-G1/R-G3).
+# Expected counters are emitted by every retained suite today; a missing field is a
+# failure, never an implicit zero.
+EXPECTED_BINDING_COUNTERS = (
+    "sprout_blocked_max_nodes",
+    "sprout_budget_exhausted",
+    "candidate_list_truncated",
+    "lag_horizon_bound",
+    "ring_period_bound",
+)
+# Optional counters (per-source split of sprout_budget_exhausted, consolidation budget)
+# are reported as "missing" for receipts that predate them.
+OPTIONAL_BINDING_COUNTERS = (
+    "replay_budget_exhausted",
+    "eval_cap_exhausted",
+    "episode_envelope_exhausted",
+    "surgery_cap_exhausted",
+    "consolidation_budget_exhausted",
+)
+BINDING_COUNTERS = EXPECTED_BINDING_COUNTERS + OPTIONAL_BINDING_COUNTERS
+# Hard-fail guardrail already enforced by the gate; excluded from the disposition list.
+HARD_FAIL_BINDING_COUNTERS = frozenset(("sprout_blocked_max_nodes",))
+MISSING_COUNTER = "missing"
 
 
 class ValidationError(ValueError):
@@ -1570,6 +1593,49 @@ def _validate_arm_audit(
         )
 
 
+def _binding_counter_totals(
+    suite_name: str, cliff_counters: dict[str, Any], errors: list[str]
+) -> dict[str, Any]:
+    """Collect classified binding counters; missing expected fields are errors, not zeros."""
+    totals: dict[str, Any] = {}
+    for counter in BINDING_COUNTERS:
+        if counter not in cliff_counters:
+            totals[counter] = MISSING_COUNTER
+            if counter in EXPECTED_BINDING_COUNTERS:
+                errors.append(
+                    f"{suite_name}: expected cliff_counters.{counter} is missing "
+                    "(a missing counter is never an implicit zero)"
+                )
+            continue
+        value = cliff_counters[counter]
+        if not _is_real_int(value) or value < 0:
+            errors.append(
+                f"{suite_name}: cliff_counters.{counter} must be a non-negative int, got {value!r}"
+            )
+            totals[counter] = MISSING_COUNTER
+            continue
+        totals[counter] = value
+    return totals
+
+
+def bindings_requiring_disposition(suites: dict[str, Any]) -> list[dict[str, Any]]:
+    """List (suite, counter) bindings with nonzero totals for the S4 triage check."""
+    bindings: list[dict[str, Any]] = []
+    for suite_name, summary in suites.items():
+        if not isinstance(summary, dict):
+            continue
+        totals = summary.get("binding_counter_totals")
+        if not isinstance(totals, dict):
+            continue
+        for counter in BINDING_COUNTERS:
+            if counter in HARD_FAIL_BINDING_COUNTERS:
+                continue
+            total = totals.get(counter)
+            if _is_real_int(total) and total > 0:
+                bindings.append({"suite": suite_name, "counter": counter, "total": total})
+    return bindings
+
+
 def validate_suite_report(
     suite_name: str,
     report: Any,
@@ -1619,6 +1685,7 @@ def validate_suite_report(
 
     cliff_counters = report.get("cliff_counters")
     max_sprout_blocked = reqs["max_sprout_blocked_max_nodes"]
+    binding_counter_totals: dict[str, Any] = {}
     if not isinstance(cliff_counters, dict):
         errors.append(f"{suite_name}: cliff_counters must be a dict")
     else:
@@ -1632,6 +1699,7 @@ def validate_suite_report(
                 f"{suite_name}: cliff_counters.sprout_blocked_max_nodes must be int in "
                 f"[0, {max_sprout_blocked}], got {sprout_blocked!r}"
             )
+        binding_counter_totals = _binding_counter_totals(suite_name, cliff_counters, errors)
 
     provenance = report.get("provenance")
     _validate_provenance(
@@ -1783,6 +1851,7 @@ def validate_suite_report(
         "passed": True,
         "excluded_cases": excluded_cases,
         "cliff_counters": cliff_counters,
+        "binding_counter_totals": binding_counter_totals,
         "provenance": prov_summary,
         "gates": gate_summaries,
     }
@@ -1903,6 +1972,7 @@ def main(argv: list[str] | None = None) -> int:
         "live_provenance": None,
         "golden_traces": None,
         "suites": {},
+        "bindings_requiring_disposition": [],
         "errors": [],
     }
 
@@ -2025,6 +2095,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             verdict["suites"][suite_name] = suite_summary
             print(f"[PASS] {suite_name} ({len(suite_summary['gates'])} gates validated)")
+            totals_str = " ".join(
+                f"{k}={v}" for k, v in suite_summary["binding_counter_totals"].items()
+            )
+            print(f"[BINDINGS] {suite_name}: {totals_str}")
         except Exception as exc:
             all_suites_ok = False
             msg = f"{suite_name} validation failed: {exc}"
@@ -2037,6 +2111,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[FAIL] {suite_name}: {exc}", file=sys.stderr)
 
     verdict["passed"] = all_suites_ok
+    # Informational for the S4 closeout disposition check; never affects the run verdict.
+    verdict["bindings_requiring_disposition"] = bindings_requiring_disposition(verdict["suites"])
     _write_json_out(args.json_out, verdict)
     return 0 if verdict["passed"] else 1
 
