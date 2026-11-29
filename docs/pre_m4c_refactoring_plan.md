@@ -170,13 +170,25 @@ During read-only triage, a documentation search incidentally surfaced archived h
 
 Full-tree Markdown lint previously reported four `MD060` errors in [shared Mermaid guidance](../.shared/ai/core/mermaid.instructions.md); R5 corrects their table formatting mechanically.
 
+**R5 additional stop:** Direct non-holdout, 20-seed preflight runs at clean commit `c187580` also reported bindings of search bounds not covered by the credit-only authorization:
+
+| Suite | `t_20` | Projected `t_100` | `candidate_list_truncated` | `lag_horizon_bound` | `ring_period_bound` | `sprout_budget_exhausted` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| M2a | 15.00s | 75.00s | 43,865 | 400 | 0 | 77,453 |
+| M2b | 13.14s | 65.70s | 15,437 | 0 | 0 | 19,768 |
+| M3 | 77.50s | 387.50s | 168,550 | 0 | 0 | 154,224 |
+| M4a | 60.66s | 303.30s | 10,997 | 3 | 28 | 16,826 |
+| M4b | 51.48s | 257.40s | 5,062 | 8 | 0 | 10,265 |
+
+These are observable counters for limits classified as search bounds in the [parameter inventory](parameter_inventory.md). The current case classifier does not exclude them, but Rule 5 requires escalation when a search bound binds. Their scientific impact is unresolved. All preflight reports had zero exclusions and max-node blocks, and finite inspected tails; M2a, M2b, and M3 had expected underpowered one-bank confidence-bound failures. The full checker was interrupted after its rebuild and golden-trace test passed, before its first 100-seed suite completed; no full R5 verdict was produced. R5 remains pending adjudication of these additional bounds.
+
 ---
 
 ## 5. Expected Token & Velocity Impact on Milestone M4c (`H8`) and M5 (`H9`)
 
 | Dimension | Before Pre-M4c Refactoring | After `Phases R0–R5` | Mechanism of Savings |
 | :--- | ---: | ---: | :--- |
-| **Largest Production `.rs` File** | `7,357L` (`299 KB`, `learner.rs`) | **`<= 1,500L` (`<= 55 KB`)** | Cohesive domain submodules + `6,254L` inline `mod tests` isolated into `tests.rs` |
+| **Largest Production `.rs` File** | `7,357L` (`299 KB`, `learner.rs`) | `4,858L` (`verify_m3/mod.rs`); learner/growth files `<= 1,483L` | Cohesive domain submodules + `6,254L` inline `mod tests` isolated into `tests.rs`; the repository-wide projection was not met |
 | **Active Governance Docs (`Charter` + `Inventory` + `Record`)** | `381 KB` (`~95K` tok, byte-truncating) | **`~115 KB` (`~29K` tok, zero truncation)** | Historical `DR #1..#50`, `M1`–`M4b` logs, and parameter changelogs moved to `docs/archive/` |
 | **`docs/evidence/` Tracked JSON Volume** | `8.71 MB` (`31` JSON files) | **`~1.39 MB` (`7` canonical closeout/holdout/witness JSONs, $-84\%$)** | `24` intermediate smoke/dev/conf/pre-`S3` JSON dumps deleted post-`S4` |
 | **`scripts/check_retained_baselines.py`** | `2,890L` (`112 KB`) | **`~1,460L` (`54 KB`)** | `1,382L` synthetic fixtures moved to `scripts/test_check_retained_baselines.py` |
