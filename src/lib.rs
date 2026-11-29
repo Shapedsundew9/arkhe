@@ -10,6 +10,7 @@
 //! - [`baselines`]: Compute-matched prequential baseline harness (`RandomSearch`, `CGP`, `CTW`, `CrossChannelCtw`, `Rnn`, `ReedsSloane`, `Exhaustive`).
 //! - [`config`]: Serializable TOML/JSON `ExperimentConfig` and `RunReport` execution.
 //! - [`stats`]: Reusable multi-bank pooled Clopper–Pearson and Cochran $\chi^2$/permutation homogeneity statistics.
+//! - [`harness`]: Shared benchmark tasks, oracle instrumentation, and paired episode runners.
 //! - [`verify_m2a`], [`verify_m2b`]: Pre-registered Milestone 2a (`G2A.1`–`G2A.5`) and Milestone 2b (`G2B.1`–`G2B.5`) verification batteries.
 //! - [`verify_m3`]: Milestone 3 (`H4`) free-rider detour library and verified local excision harness.
 //! - [`verify_m4a`]: Milestone 4a (`H5`/`H6`) sleep oracle instrumentation, planted spurious injections, and task registry.
@@ -18,6 +19,7 @@
 pub mod baselines;
 pub mod config;
 pub mod env;
+pub mod harness;
 pub mod metrics;
 pub mod rng;
 pub mod stats;

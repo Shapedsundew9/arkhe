@@ -2,7 +2,7 @@
 //!
 //! Shares the exact canonical paired 3-arm (`A` = wake-only, `B` = canonical `S-A` without
 //! consolidation, `C` = canonical `S-A` with metered `1:1` consolidation under
-//! [`ConsolidationWorkRates::canonical_v1`]) simulation engine from [`crate::verify_m4b::explore`]
+//! [`ConsolidationWorkRates::canonical_v1`]) simulation engine from [`crate::harness::paired_runner`]
 //! (zero duplicate trajectory simulation code), scores all five pre-registered `DR #53` gates
 //! (`G4B.1`, `G4B.2`, `G4B.3`, `G4B.4a`, `G4B.4b`) via [`crate::stats::evaluate_stratified_from_bank_maps`]
 //! with finite Option D `tail_metrics`, and enforces strict holdout & partial-bank isolation.
@@ -18,18 +18,18 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
+use crate::harness::bank_exec::build_runtime_projection;
+use crate::harness::tasks::{M4aRegime, M4aTaskSpec};
 use crate::stats::{
-    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, HoldoutRangeSpec,
-    PerTaskGateResult, RegimeStratumResult, StratifiedGateAudit, check_seed_range_holdouts,
-    classify_case_outcome, evaluate_stratified_from_bank_maps, update_max_finite,
-    update_min_finite,
+    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, PerTaskGateResult,
+    RegimeStratumResult, StratifiedGateAudit, check_milestone_seed_range, classify_case_outcome,
+    evaluate_stratified_from_bank_maps, update_max_finite, update_min_finite,
 };
 use crate::structural::{AXIOM_SET_VERSION, ConsolidationWorkRates};
-use crate::verify_m4a::tasks::{M4aRegime, M4aTaskSpec};
 use crate::verify_m4b::explore::{
     COMMON_EVAL_WARMUP_TICKS, COMMON_EVAL_WINDOW_TICKS, CONSERVATION_TOL, ControlsOutsideSpSummary,
     EvalHorizonSensitivityRow, ExploreDistributionStats, ExploreRuntimeProjection,
-    PairedEpisodeOutcome, StratumExploreSummary, TaskExploreSummary, build_runtime_projection,
+    PairedEpisodeOutcome, StratumExploreSummary, TaskExploreSummary,
     build_strata_and_horizon_sensitivity, record_stats_into_tail_map, run_controls_outside_sp,
     run_sp_episodes_parallel, summarize_task_outcomes, task_stratum,
 };
@@ -81,8 +81,8 @@ pub const M4B_HOLDOUT_SEEDS_PER_BANK: usize = 20;
 /// Exact single-shot M4b holdout bank count (`5`).
 pub const M4B_HOLDOUT_BANKS_COUNT: usize = 5;
 
-/// Shared holdout isolation table (`M1`–`M4b` and consumed confirmation banks permanently closed).
-pub const VERIFY_M4B_HOLDOUT_BANKS: &[HoldoutRangeSpec] = crate::stats::HOLDOUT_BANKS;
+/// Shared holdout isolation table for `verify-m4b`.
+pub const VERIFY_M4B_HOLDOUT_BANKS: &[crate::stats::HoldoutRangeSpec] = crate::stats::HOLDOUT_BANKS;
 
 /// Guards `verify-m4b` runs against closed `M1`–`M4b` holdouts and consumed confirmation banks.
 ///
@@ -103,13 +103,7 @@ pub fn check_verify_m4b_seed_range(
 ) -> Result<(), String> {
     let span_u128 = u128::from(seeds.max(1) as u64).saturating_mul(u128::from(banks.max(1) as u64));
     let span = u64::try_from(span_u128).unwrap_or(u64::MAX);
-    check_seed_range_holdouts(
-        "verify-m4b",
-        seed_offset,
-        span,
-        allow_holdout,
-        VERIFY_M4B_HOLDOUT_BANKS,
-    )?;
+    check_milestone_seed_range("verify-m4b", seed_offset, span, allow_holdout)?;
     if allow_holdout
         && (seed_offset, seeds, banks)
             != (
@@ -1707,8 +1701,8 @@ pub fn run_verify_m4b(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::tasks::m4a0_task_registry;
     use crate::structural::ConsolidationTelemetry;
-    use crate::verify_m4a::tasks::m4a0_task_registry;
     use crate::verify_m4b::controls::{ControlVerdict, ControlsSuiteReport};
     use crate::verify_m4b::explore::CtPairedControlCheck;
     use crate::verify_m4b::explore::{ArmOutcome, FrozenCommonHorizonEval, FrozenHistoricalEval};
@@ -1960,7 +1954,7 @@ mod tests {
     fn synthetic_m4b_gates_evaluate_stratified_fwer_and_detect_violations() {
         let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
             .into_iter()
-            .filter(|t| t.family == crate::verify_m4a::tasks::M4aTaskFamily::Sp)
+            .filter(|t| t.family == crate::harness::tasks::M4aTaskFamily::Sp)
             .collect();
         let conf_meta = VerifyRunMeta {
             seed_offset: 20_400,
@@ -2101,7 +2095,7 @@ mod tests {
     fn g4b1_rejects_uncontained_consolidation_excess_over_max_ab() {
         let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
             .into_iter()
-            .filter(|t| t.family == crate::verify_m4a::tasks::M4aTaskFamily::Sp)
+            .filter(|t| t.family == crate::harness::tasks::M4aTaskFamily::Sp)
             .collect();
         let dev_meta = VerifyRunMeta {
             seed_offset: 2_420,
@@ -2152,7 +2146,7 @@ mod tests {
     fn g4b1_accepts_noisy_hindsight_s_a_overrun_when_consolidation_contained() {
         let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
             .into_iter()
-            .filter(|t| t.family == crate::verify_m4a::tasks::M4aTaskFamily::Sp)
+            .filter(|t| t.family == crate::harness::tasks::M4aTaskFamily::Sp)
             .collect();
         let dev_meta = VerifyRunMeta {
             seed_offset: 2_420,

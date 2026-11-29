@@ -13,6 +13,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 - **`env`**: Finite-state benchmark generators (`T1`, `T2`, `T2_MultiViewCoupled`, `T3b`, `T3c`), declared channel substitution & scheduled channel-fault noise (`NoiseModel`), an exact $\varepsilon$-machine solver ($C_\mu$, $h_\mu$, $L_{\text{sync}}$, scope & bounded MSP status), and **Reeds–Sloane** shift-register synthesis over $\mathbb{Z}_{2^k}$.
 - **`metrics`**: Epistemic & boundary-null surprisal models ($\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$), Minimum Description Length ($L$) accounting, and standardised `Scorecard` manifests (with per-channel breakdowns) separating distributional log-loss, KT point-prediction residual loss, paired noise-oracle regret, and internal vs. boundary-lag state registers.
 - **`baselines`**: Compute-matched prequential baseline harness (`RandomSearch`, `(1+λ) CGP`, `CTW`, `CrossChannelCtw`, BPTT `Rnn`, `ReedsSloane`, and certified small-circuit `Exhaustive` synthesis) over phase-exact sliding observation windows.
+- **`harness`**: Shared task registry, oracle instrumentation, paired episode runners, and multi-bank execution.
 - **`rng`, `config`, `stats`, and `verify_m*`**: Domain-separated portable `ChaCha8Rng` streams (`SeedBank`), TOML/JSON manifests with embedded `BuildProvenance`, regime-stratified per-task FWER (`StratifiedGateAudit`) with finite Option D `tail_metrics`, and M2a–M4b verification batteries. Registered suites are gated by `scripts/check_retained_baselines.py` against `docs/retained_baselines.json`.
 
 ## Project Structure
@@ -45,6 +46,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 ├── src/
 │   ├── baselines/
 │   ├── env/
+│   ├── harness/
 │   ├── metrics/
 │   ├── structural/
 │   ├── substrate/
@@ -173,7 +175,7 @@ Run Clippy across all targets and features with warnings denied:
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-Check code formatting, documentation relative links/anchors, and the mandatory retained-baseline regression gate (`golden_traces` + `verify-m2a` + `verify-m2b` + `verify-m4a` under `StratifiedGateAudit` against `docs/retained_baselines.json`, required clean before any `S3`/`S4` request):
+Check code formatting, documentation relative links/anchors, and the retained-baseline regression gate (`golden_traces` plus `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, and `verify-m4b` under `StratifiedGateAudit` against `docs/retained_baselines.json`, required clean before any `S3`/`S4` request). A passing checker is not guardrail-free recertification until the [pre-existing budget-exhaustion conflict](docs/pre_m4c_refactoring_plan.md#phase-r5--full-bit-identical-golden--retained-baseline-re-certification-gate) is resolved:
 
 ```bash
 cargo fmt --check

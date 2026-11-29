@@ -1,7 +1,7 @@
 //! Milestone M4b: Theorem Discovery and Consolidation (`verify-m4b`).
 //!
 //! Shares the paired 3-arm (`A` = wake-only, `B` = canonical `S-A`, `C` = `S-A` + metered `1:1`
-//! consolidation) simulation engine over M4a spontaneous tasks (`src/verify_m4a/tasks.rs`) while
+//! consolidation) simulation engine over M4a spontaneous tasks (`src/harness/tasks.rs`) while
 //! preserving `ArkheLearner`, RNG, metabolic economy, and `golden_traces` 100% bit-identical when
 //! `consolidation_enabled = false`.
 

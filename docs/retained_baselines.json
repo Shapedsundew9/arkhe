@@ -74,6 +74,39 @@
         }
       }
     },
+    "m3": {
+      "subcommand": "verify-m3",
+      "expected_gates": [
+        "G3.1",
+        "G3.2",
+        "G3.3",
+        "G3.4",
+        "G3.5a",
+        "G3.5b"
+      ],
+      "tiers": {
+        "standard": {
+          "args": [
+            "--banks",
+            "5",
+            "--seed-offset",
+            "20",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m3_dev100.json"
+        },
+        "fast": {
+          "args": [
+            "--seed-offset",
+            "0",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m3_dev20.json"
+        }
+      }
+    },
     "m4a": {
       "subcommand": "verify-m4a",
       "expected_gates": [
@@ -196,6 +229,50 @@
       },
       "G2B.5": {
         "default": ["min_post_fault_kt_advantage"]
+      }
+    },
+    "m3": {
+      "G3.1": {
+        "prefixes": {
+          "G3.1:Cons(": ["max_epistemic_mdl_err"],
+          "G3.1:SpecTransp(": ["max_post_edit_nodes", "max_spec_transp_failed"]
+        }
+      },
+      "G3.2": {
+        "default": [
+          "max_excise_dt",
+          "max_paired_kt_diff",
+          "max_post_exc_kt_excess",
+          "p95_excise_dt"
+        ]
+      },
+      "G3.3": {
+        "default": [
+          "max_excise_dt",
+          "max_paired_kt_diff",
+          "max_post_exc_kt_excess",
+          "p95_excise_dt"
+        ]
+      },
+      "G3.4": {
+        "default": [
+          "max_comp_per_port_8000",
+          "max_n_primary_8000",
+          "max_t_lock",
+          "p95_n_primary_8000"
+        ]
+      },
+      "G3.5a": {
+        "default": [
+          "max_vle_final_code_bits",
+          "min_vle_code_bits_advantage"
+        ]
+      },
+      "G3.5b": {
+        "default": [
+          "max_split_count_delta",
+          "min_split_tax_bits"
+        ]
       }
     },
     "m4a": {

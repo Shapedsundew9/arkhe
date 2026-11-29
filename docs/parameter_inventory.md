@@ -488,8 +488,8 @@ Change a value only with the reasoned governance required by
   (`allow_with_flag: false`, even with `--holdout`) `M1` (`10_000..=10_019`), `M2a` (`30_000..=30_019`), `M2b` (`40_000..=40_019`), `M3 v1`
   (`50_000..=50_019`, consumed at `dd13839` and superseded), `M3 v2` (`50_100..=50_199`, consumed at `2b62140` and permanently closed), and `M4a`
   (`60_000..=60_099`, consumed at `0f62e2f` and permanently closed) across `verify-m2a`, `verify-m2b`, `verify-m3`, `explore-m4a`, and `verify-m4a`.
-- `verify-m4a` & `explore-m4a` suite constants ([`src/verify_m4a/tasks.rs`](../src/verify_m4a/tasks.rs),
-  [`src/verify_m4a/oracle.rs`](../src/verify_m4a/oracle.rs), [`src/verify_m4a/explore.rs`](../src/verify_m4a/explore.rs),
+- `verify-m4a` & `explore-m4a` suite constants ([`src/harness/tasks.rs`](../src/harness/tasks.rs),
+  [`src/harness/oracle.rs`](../src/harness/oracle.rs), [`src/harness/sleep_runner.rs`](../src/harness/sleep_runner.rs),
   [`src/verify_m4a/verify.rs`](../src/verify_m4a/verify.rs), and
   [research_record.md §13](archive/research_record_m0_m4b.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25)):
   - **Implemented M4a-0 task/oracle/explore constants:** `DEFAULT_M4A_HORIZON = 8_000` (`SP` & `CT` tasks), `DEFAULT_M4A_PL_HORIZON = 2_000`

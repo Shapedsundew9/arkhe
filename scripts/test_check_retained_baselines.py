@@ -15,6 +15,9 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_retained_baselines import (  # noqa: E402
     DEFAULT_MANIFEST,
+    M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
+    M3_G35B_MIN_SPLIT_TAX_BITS,
+    M3_TARGET_RATES,
     ValidationError,
     binomial_lower_tail_p_value,
     build_parser,
@@ -379,6 +382,302 @@ def _make_valid_m2b_report(git_dirty: bool = False) -> dict[str, Any]:
     }
 
 
+_M3_GATES = ["G3.1", "G3.2", "G3.3", "G3.4", "G3.5a", "G3.5b"]
+
+
+def _make_valid_m3_report(
+    git_dirty: bool = False,
+    multi_bank: bool = True,
+) -> dict[str, Any]:
+    targets = M3_TARGET_RATES.copy()
+    g31_cons_tails = {"max_epistemic_mdl_err": 0.0}
+    g31_transparency_tails = {
+        "max_post_edit_nodes": 8.0,
+        "max_spec_transp_failed": 0.0,
+    }
+    excision_tails = {
+        "max_excise_dt": 339.0,
+        "max_paired_kt_diff": 0.0,
+        "max_post_exc_kt_excess": 0.0,
+        "p95_excise_dt": 320.0,
+    }
+    juvenile_tails = {
+        "max_excise_dt": 513.0,
+        "max_paired_kt_diff": 0.0,
+        "max_post_exc_kt_excess": 0.0,
+        "p95_excise_dt": 500.0,
+    }
+    spontaneous_tails = {
+        "max_comp_per_port_8000": 1.0,
+        "max_n_primary_8000": 3.0,
+        "max_t_lock": 1024.0,
+        "p95_n_primary_8000": 3.0,
+    }
+    vle_tails = {
+        "max_vle_final_code_bits": 32.0,
+        "min_vle_code_bits_advantage": 1.0,
+    }
+    split_tails = {
+        "max_split_count_delta": 0.0,
+        "min_split_tax_bits": 7.491853096329675,
+    }
+    task_specs = {
+        "G3.1": [
+            (
+                "clean",
+                "G3.1:Cons(T1,k=1,eps=0,Established,D0Dead)",
+                g31_cons_tails,
+            ),
+            (
+                "clean",
+                "G3.1:SpecTransp(k=1,Combinational,D0Dead)",
+                g31_transparency_tails,
+            ),
+            (
+                "noisy",
+                "G3.1:Cons(T1,k=1,eps=0.05,Established,D0Dead)",
+                g31_cons_tails,
+            ),
+        ],
+        "G3.2": [
+            (
+                "clean",
+                "G3.2:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+                excision_tails,
+            ),
+            (
+                "noisy",
+                "G3.2:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.05)",
+                excision_tails,
+            ),
+        ],
+        "G3.3": [
+            (
+                "clean",
+                "G3.3:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+                juvenile_tails,
+            ),
+            (
+                "noisy",
+                "G3.3:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.05)",
+                juvenile_tails,
+            ),
+        ],
+        "G3.4": [
+            (
+                "clean",
+                "G3.4:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+                spontaneous_tails,
+            ),
+            (
+                "noisy",
+                "G3.4:T1_Alternating(k=1)(Combinational,eps=0.05)",
+                spontaneous_tails,
+            ),
+        ],
+        "G3.5a": [
+            (
+                "clean",
+                "G3.5a:T1_AffineLag1(1,1,0,k=2)(D1AddZero)",
+                vle_tails,
+            )
+        ],
+        "G3.5b": [
+            (
+                "clean",
+                "G3.5b:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+                split_tails,
+            ),
+            (
+                "noisy",
+                "G3.5b:T1_Alternating(k=1)(Combinational,eps=0.05)",
+                split_tails,
+            ),
+        ],
+    }
+    special_stats = {
+        "g31_max_epistemic_mdl_err": 0.0,
+        "g32_max_excise_dt": 339,
+        "g33_max_excise_dt": 513,
+        "g35b_min_analytical_split_tax_bits": 7.491853096329675,
+    }
+    pooled_metric_names = {
+        "G3.1": "max_epistemic_mdl_err_b_per_sym",
+        "G3.2": "max_excise_dt=339 ticks; raw_detours=4/4",
+        "G3.3": "max_excise_dt=513 ticks; raw_detours=4/4",
+        "G3.4": None,
+        "G3.5a": None,
+        "G3.5b": "min_analytical_split_tax_bits",
+    }
+    pooled_metric_values = {
+        "G3.1": special_stats["g31_max_epistemic_mdl_err"],
+        "G3.2": float(special_stats["g32_max_excise_dt"]),
+        "G3.3": float(special_stats["g33_max_excise_dt"]),
+        "G3.4": None,
+        "G3.5a": None,
+        "G3.5b": special_stats["g35b_min_analytical_split_tax_bits"],
+    }
+
+    seed_count = 100 if multi_bank else 20
+    bank_count = 5 if multi_bank else 1
+    gates: list[dict[str, Any]] = []
+    for gate_name in _M3_GATES:
+        target = targets[gate_name]
+        tasks_by_regime: dict[str, list[dict[str, Any]]] = {"clean": [], "noisy": []}
+        for regime, label, tails in task_specs[gate_name]:
+            tasks_by_regime[regime].append(
+                _make_task(
+                    label,
+                    regime=regime,
+                    successes=seed_count,
+                    trials=seed_count,
+                    target_rate=target,
+                    task_count=sum(1 for r, _, _ in task_specs[gate_name] if r == regime),
+                    bank_count=bank_count,
+                    tail_metrics=dict(tails),
+                )
+            )
+
+        stratified: dict[str, Any] = {"passed": True}
+        for regime in ("clean", "noisy"):
+            tasks = tasks_by_regime[regime]
+            if tasks:
+                stratified[regime] = _make_stratum(
+                    tasks,
+                    regime=regime,
+                    passed=True,
+                    target_rate=target,
+                    bank_count=bank_count,
+                )
+
+        all_tasks = tasks_by_regime["clean"] + tasks_by_regime["noisy"]
+        total_successes = sum(task["total_successes"] for task in all_tasks)
+        total_trials = sum(task["total_trials"] for task in all_tasks)
+        gate: dict[str, Any] = {
+            "gate": gate_name,
+            "passed": True,
+            "excluded_cases": 0,
+            "stratified": stratified,
+        }
+        if multi_bank:
+            gate.update(
+                {
+                    "multi_bank": _make_multi_bank(
+                        total_successes,
+                        total_trials,
+                        target_rate=target,
+                        bank_count=bank_count,
+                    ),
+                    "pooled_metric_name": pooled_metric_names[gate_name],
+                    "pooled_metric_value": pooled_metric_values[gate_name],
+                    "pooled_metric_passed": True,
+                }
+            )
+        else:
+            gate.update(
+                {
+                    "target_rate": target,
+                    "passed_cases": total_successes,
+                    "failed_cases": total_trials - total_successes,
+                    "total_cases": total_trials,
+                    "empirical_rate": total_successes / total_trials,
+                    "cliff_counters": {"sprout_blocked_max_nodes": 0},
+                    "aux_metric_summary": pooled_metric_names[gate_name],
+                }
+            )
+        gates.append(gate)
+
+    report: dict[str, Any] = {
+        "provenance": {
+            "git_commit_sha": _SELF_TEST_PROV_A["git_commit_sha"],
+            "git_dirty": git_dirty,
+            "source_tree_fnv1a128": _SELF_TEST_PROV_A["source_tree_fnv1a128"],
+            "cargo_lock_fnv1a128": _SELF_TEST_PROV_A["cargo_lock_fnv1a128"],
+            "package_version": "0.1.0",
+            "rustc_version": "rustc 1.99.1",
+            "target_triple": "x86_64-unknown-linux-gnu",
+        },
+        "seed_offset": 20 if multi_bank else 0,
+        "gates": gates,
+        "all_passed": True,
+        "excluded_cases": 0,
+        "cliff_counters": {"sprout_blocked_max_nodes": 0},
+        **special_stats,
+    }
+    if multi_bank:
+        report["seeds_per_bank"] = 20
+        report["banks"] = 5
+    else:
+        report["seeds_tested"] = 20
+    return report
+
+
+def _forge_m3_target_rate(
+    report: dict[str, Any],
+    gate_name: str,
+    target_rate: float,
+) -> dict[str, Any]:
+    gate = next(g for g in report["gates"] if g["gate"] == gate_name)
+    if "target_rate" in gate:
+        gate["target_rate"] = target_rate
+    stratified = gate.get("stratified")
+    if isinstance(stratified, dict):
+        for stratum_name in ("clean", "noisy"):
+            stratum = stratified.get(stratum_name)
+            if not isinstance(stratum, dict):
+                continue
+            stratum["target_rate"] = target_rate
+            for field in ("pooled_multi_bank", "seed_conjunction_multi_bank"):
+                aggregate = stratum.get(field)
+                pooled = aggregate.get("pooled") if isinstance(aggregate, dict) else None
+                if isinstance(pooled, dict):
+                    pooled["target_rate"] = target_rate
+    multi_bank = gate.get("multi_bank")
+    pooled = multi_bank.get("pooled") if isinstance(multi_bank, dict) else None
+    if isinstance(pooled, dict):
+        pooled["target_rate"] = target_rate
+    return report
+
+
+def _forge_m3_special_metric(
+    report: dict[str, Any],
+    gate_name: str,
+    tail_metric: str,
+    summary_field: str,
+    value: float,
+) -> dict[str, Any]:
+    gate = next(g for g in report["gates"] if g["gate"] == gate_name)
+    stratified = gate.get("stratified")
+    if isinstance(stratified, dict):
+        for stratum_name in ("clean", "noisy"):
+            stratum = stratified.get(stratum_name)
+            tasks = stratum.get("tasks") if isinstance(stratum, dict) else None
+            if not isinstance(tasks, list):
+                continue
+            for task in tasks:
+                tails = task.get("tail_metrics") if isinstance(task, dict) else None
+                if isinstance(tails, dict) and tail_metric in tails:
+                    tails[tail_metric] = value
+    if "pooled_metric_value" in gate:
+        gate["pooled_metric_value"] = value
+    report[summary_field] = value
+    return report
+
+
+def _validate_m3_test_report(
+    report: dict[str, Any],
+    enforce_pooled_cp: bool = True,
+) -> dict[str, Any]:
+    return validate_suite_report(
+        "m3",
+        report,
+        _M3_GATES,
+        False,
+        required_tail_metrics=load_manifest(DEFAULT_MANIFEST)["required_tail_metrics"],
+        enforce_pooled_cp=enforce_pooled_cp,
+    )
+
+
 def _make_valid_m4a_report(
     git_dirty: bool = False,
     sb_fails_g4a5: bool = True,
@@ -718,6 +1017,7 @@ def run_self_test() -> int:
     """Execute built-in adversarial validation and CLI guard tests."""
     m2a_gates = ["G2A.1", "G2A.2", "G2A.3", "G2A.4", "G2A.5"]
     m2b_gates = ["G2B.1", "G2B.2", "G2B.3", "G2B.4", "G2B.5"]
+    m3_gates = list(_M3_GATES)
     m4a_gates = ["G4A.1", "G4A.2", "G4A.3", "G4A.4", "G4A.5", "G4A.6"]
     m4b_gates = ["G4B.1", "G4B.2", "G4B.3", "G4B.4a", "G4B.4b"]
     checks: list[tuple[str, bool, str]] = []
@@ -1403,6 +1703,180 @@ def run_self_test() -> int:
             ),
         )
 
+    # 12. M3 single-/multi-bank shapes, exact-policy gates, and Option D task tails.
+    def m3_missing_gate() -> dict[str, Any]:
+        rep = _make_valid_m3_report()
+        rep["gates"] = [gate for gate in rep["gates"] if gate["gate"] != "G3.5b"]
+        return rep
+
+    def m3_missing_tail() -> dict[str, Any]:
+        rep = _make_valid_m3_report()
+        gate = next(g for g in rep["gates"] if g["gate"] == "G3.1")
+        task = next(
+            t
+            for t in gate["stratified"]["clean"]["tasks"]
+            if t["task_label"].startswith("G3.1:SpecTransp(")
+        )
+        del task["tail_metrics"]["max_spec_transp_failed"]
+        return rep
+
+    def m3_forged_exact_failure() -> dict[str, Any]:
+        rep = _make_valid_m3_report()
+        gate = next(g for g in rep["gates"] if g["gate"] == "G3.1")
+        pooled = gate["multi_bank"]["pooled"]
+        pooled["total_successes"] -= 1
+        pooled["pooled_rate"] = pooled["total_successes"] / pooled["total_trials"]
+        pooled["lower_bound_99"] = clopper_pearson_lower_bound(
+            pooled["total_successes"], pooled["total_trials"], 0.99
+        )
+        pooled["passes_pooled"] = pooled["lower_bound_99"] >= pooled["target_rate"]
+        gate["multi_bank"]["passed"] = (
+            pooled["passes_pooled"]
+            and gate["multi_bank"]["distribution"]["passes_homogeneity"]
+        )
+        return rep
+
+    def m3_forged_pooled_failure() -> dict[str, Any]:
+        rep = _make_valid_m3_report()
+        gate = next(g for g in rep["gates"] if g["gate"] == "G3.2")
+        pooled = gate["multi_bank"]["pooled"]
+        pooled["passes_pooled"] = False
+        gate["multi_bank"]["passed"] = False
+        return rep
+
+    for gate_name in ("G3.2", "G3.3", "G3.4", "G3.5a"):
+        expect_reject(
+            f"M3 forged {gate_name} target below registered rate",
+            lambda gate_name=gate_name: _validate_m3_test_report(
+                _forge_m3_target_rate(
+                    _make_valid_m3_report(),
+                    gate_name,
+                    M3_TARGET_RATES[gate_name] - 0.01,
+                )
+            ),
+        )
+
+    def m3_forged_nearby_pooled_target() -> None:
+        rep = _make_valid_m3_report()
+        gate = next(g for g in rep["gates"] if g["gate"] == "G3.2")
+        gate["multi_bank"]["pooled"]["target_rate"] -= 5e-13
+        _validate_m3_test_report(rep)
+
+    expect_reject(
+        "M3 non-exact pooled target within generic tolerance rejected",
+        m3_forged_nearby_pooled_target,
+    )
+
+    expect_reject(
+        "M3 forged G3.1 conservation metric rejected despite pooled_metric_passed",
+        lambda: _validate_m3_test_report(
+            _forge_m3_special_metric(
+                _make_valid_m3_report(),
+                "G3.1",
+                "max_epistemic_mdl_err",
+                "g31_max_epistemic_mdl_err",
+                2.0 * M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
+            )
+        ),
+    )
+    expect_reject(
+        "M3 forged G3.5b split-tax metric rejected despite pooled_metric_passed",
+        lambda: _validate_m3_test_report(
+            _forge_m3_special_metric(
+                _make_valid_m3_report(),
+                "G3.5b",
+                "min_split_tax_bits",
+                "g35b_min_analytical_split_tax_bits",
+                M3_G35B_MIN_SPLIT_TAX_BITS - 0.01,
+            )
+        ),
+    )
+
+    def m3_metric_boundaries() -> None:
+        rep = _make_valid_m3_report()
+        _forge_m3_special_metric(
+            rep,
+            "G3.1",
+            "max_epistemic_mdl_err",
+            "g31_max_epistemic_mdl_err",
+            M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
+        )
+        _forge_m3_special_metric(
+            rep,
+            "G3.5b",
+            "min_split_tax_bits",
+            "g35b_min_analytical_split_tax_bits",
+            M3_G35B_MIN_SPLIT_TAX_BITS,
+        )
+        _validate_m3_test_report(rep)
+
+    expect_pass("M3 registered metric boundaries accept equality", m3_metric_boundaries)
+
+    expect_pass(
+        "12a. valid m3 standard report accepts exact-policy G3.1/G3.5b",
+        lambda: validate_suite_report(
+            "m3",
+            _make_valid_m3_report(git_dirty=False, multi_bank=True),
+            m3_gates,
+            True,
+            expected_provenance=_SELF_TEST_PROV_A,
+            required_tail_metrics=manifest_req_tails,
+        ),
+    )
+    expect_pass(
+        "12b. valid m3 fast single-bank report",
+        lambda: validate_suite_report(
+            "m3",
+            _make_valid_m3_report(git_dirty=False, multi_bank=False),
+            m3_gates,
+            True,
+            expected_provenance=_SELF_TEST_PROV_A,
+            required_tail_metrics=manifest_req_tails,
+            enforce_pooled_cp=False,
+        ),
+    )
+    expect_reject(
+        "12c. m3 missing G3.5b rejected",
+        lambda: validate_suite_report(
+            "m3",
+            m3_missing_gate(),
+            m3_gates,
+            False,
+            required_tail_metrics=manifest_req_tails,
+        ),
+    )
+    if manifest_req_tails is not None:
+        expect_reject(
+            "12d. m3 missing G3.1 SpecTransp Option D tail rejected",
+            lambda: validate_suite_report(
+                "m3",
+                m3_missing_tail(),
+                m3_gates,
+                False,
+                required_tail_metrics=manifest_req_tails,
+            ),
+        )
+    expect_reject(
+        "12e. m3 forged G3.1 exact-policy failure rejected",
+        lambda: validate_suite_report(
+            "m3",
+            m3_forged_exact_failure(),
+            m3_gates,
+            False,
+            required_tail_metrics=manifest_req_tails,
+        ),
+    )
+    expect_reject(
+        "12f. m3 forged G3.2 pooled failure rejected",
+        lambda: validate_suite_report(
+            "m3",
+            m3_forged_pooled_failure(),
+            m3_gates,
+            False,
+            required_tail_metrics=manifest_req_tails,
+        ),
+    )
+
     passed_count = sum(1 for _, ok, _ in checks if ok)
     total_count = len(checks)
     for name, ok, detail in checks:
@@ -1414,6 +1888,260 @@ def run_self_test() -> int:
 
 class CheckRetainedBaselinesTests(unittest.TestCase):
     """Run the adversarial checks under unittest discovery."""
+
+    def test_m3_manifest_and_cli_registration(self) -> None:
+        manifest = load_manifest(DEFAULT_MANIFEST)
+        suite = manifest["suites"]["m3"]
+        self.assertEqual(
+            M3_TARGET_RATES,
+            {
+                "G3.1": 1.0,
+                "G3.2": 0.90,
+                "G3.3": 0.90,
+                "G3.4": 0.90,
+                "G3.5a": 0.95,
+                "G3.5b": 1.0,
+            },
+        )
+        self.assertEqual(suite["subcommand"], "verify-m3")
+        self.assertEqual(suite["expected_gates"], _M3_GATES)
+        self.assertEqual(
+            suite["tiers"]["standard"]["args"],
+            ["--banks", "5", "--seed-offset", "20", "--seeds", "20"],
+        )
+        self.assertEqual(
+            suite["tiers"]["fast"]["args"],
+            ["--seed-offset", "0", "--seeds", "20"],
+        )
+        self.assertEqual(build_parser().parse_args(["--suite", "m3"]).suite, "m3")
+
+    def test_m3_non_holdout_closeout_report_shape(self) -> None:
+        report_path = DEFAULT_MANIFEST.parent / "evidence" / "m4b" / "verify_m3_closeout.json"
+        report = parse_json_strict(report_path.read_text(encoding="utf-8"))
+        self.assertTrue(
+            validate_suite_report(
+                "m3",
+                report,
+                _M3_GATES,
+                False,
+                required_tail_metrics=load_manifest(DEFAULT_MANIFEST)["required_tail_metrics"],
+            )["passed"]
+        )
+
+    def test_m3_standard_multi_bank_exact_policy_report(self) -> None:
+        self.assertTrue(
+            validate_suite_report(
+                "m3",
+                _make_valid_m3_report(git_dirty=False, multi_bank=True),
+                _M3_GATES,
+                True,
+                expected_provenance=_SELF_TEST_PROV_A,
+                required_tail_metrics=load_manifest(DEFAULT_MANIFEST)["required_tail_metrics"],
+            )["passed"]
+        )
+
+    def test_m3_fast_single_bank_report(self) -> None:
+        self.assertTrue(
+            validate_suite_report(
+                "m3",
+                _make_valid_m3_report(git_dirty=False, multi_bank=False),
+                _M3_GATES,
+                True,
+                expected_provenance=_SELF_TEST_PROV_A,
+                required_tail_metrics=load_manifest(DEFAULT_MANIFEST)["required_tail_metrics"],
+                enforce_pooled_cp=False,
+            )["passed"]
+        )
+
+    def test_m3_missing_gate_and_required_tail_rejected(self) -> None:
+        requirements = load_manifest(DEFAULT_MANIFEST)["required_tail_metrics"]
+        missing_gate = _make_valid_m3_report()
+        missing_gate["gates"] = [
+            gate for gate in missing_gate["gates"] if gate["gate"] != "G3.5b"
+        ]
+        with self.assertRaises(ValidationError):
+            validate_suite_report("m3", missing_gate, _M3_GATES, False, required_tail_metrics=requirements)
+
+        missing_tail = _make_valid_m3_report()
+        g31 = next(g for g in missing_tail["gates"] if g["gate"] == "G3.1")
+        spec_task = next(
+            t
+            for t in g31["stratified"]["clean"]["tasks"]
+            if t["task_label"].startswith("G3.1:SpecTransp(")
+        )
+        del spec_task["tail_metrics"]["max_spec_transp_failed"]
+        with self.assertRaises(ValidationError):
+            validate_suite_report("m3", missing_tail, _M3_GATES, False, required_tail_metrics=requirements)
+
+    def test_m3_forged_exact_and_pooled_failures_rejected(self) -> None:
+        requirements = load_manifest(DEFAULT_MANIFEST)["required_tail_metrics"]
+        forged_exact = _make_valid_m3_report()
+        g31 = next(g for g in forged_exact["gates"] if g["gate"] == "G3.1")
+        pooled = g31["multi_bank"]["pooled"]
+        pooled["total_successes"] -= 1
+        pooled["pooled_rate"] = pooled["total_successes"] / pooled["total_trials"]
+        pooled["lower_bound_99"] = clopper_pearson_lower_bound(
+            pooled["total_successes"], pooled["total_trials"], 0.99
+        )
+        pooled["passes_pooled"] = pooled["lower_bound_99"] >= pooled["target_rate"]
+        g31["multi_bank"]["passed"] = False
+        with self.assertRaises(ValidationError):
+            validate_suite_report("m3", forged_exact, _M3_GATES, False, required_tail_metrics=requirements)
+
+        forged_pooled = _make_valid_m3_report()
+        g32 = next(g for g in forged_pooled["gates"] if g["gate"] == "G3.2")
+        g32["multi_bank"]["pooled"]["passes_pooled"] = False
+        g32["multi_bank"]["passed"] = False
+        with self.assertRaises(ValidationError):
+            validate_suite_report("m3", forged_pooled, _M3_GATES, False, required_tail_metrics=requirements)
+
+    def test_m3_forged_registered_target_rates_rejected(self) -> None:
+        for gate_name in ("G3.2", "G3.3", "G3.4", "G3.5a"):
+            with self.subTest(gate=gate_name):
+                forged = _forge_m3_target_rate(
+                    _make_valid_m3_report(),
+                    gate_name,
+                    M3_TARGET_RATES[gate_name] - 0.01,
+                )
+                with self.assertRaises(ValidationError):
+                    _validate_m3_test_report(forged)
+
+        forged_top_pooled = _make_valid_m3_report()
+        g32 = next(g for g in forged_top_pooled["gates"] if g["gate"] == "G3.2")
+        g32["multi_bank"]["pooled"]["target_rate"] -= 5e-13
+        with self.assertRaises(ValidationError):
+            _validate_m3_test_report(forged_top_pooled)
+
+        forged_stratum_pooled = _make_valid_m3_report()
+        g32 = next(g for g in forged_stratum_pooled["gates"] if g["gate"] == "G3.2")
+        g32["stratified"]["clean"]["pooled_multi_bank"]["pooled"]["target_rate"] -= 5e-13
+        with self.assertRaises(ValidationError):
+            _validate_m3_test_report(forged_stratum_pooled)
+
+        forged_fast_gate = _make_valid_m3_report(multi_bank=False)
+        g35a = next(g for g in forged_fast_gate["gates"] if g["gate"] == "G3.5a")
+        g35a["target_rate"] -= 5e-13
+        with self.assertRaises(ValidationError):
+            _validate_m3_test_report(forged_fast_gate, enforce_pooled_cp=False)
+
+    def test_m3_forged_special_metric_tails_and_summaries_rejected(self) -> None:
+        forged_g31 = _forge_m3_special_metric(
+            _make_valid_m3_report(),
+            "G3.1",
+            "max_epistemic_mdl_err",
+            "g31_max_epistemic_mdl_err",
+            2.0 * M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
+        )
+        with self.assertRaises(ValidationError) as g31_error:
+            _validate_m3_test_report(forged_g31)
+        self.assertIn("must be in [0, 1e-11]", str(g31_error.exception))
+
+        forged_g31_tail = _make_valid_m3_report()
+        g31 = next(g for g in forged_g31_tail["gates"] if g["gate"] == "G3.1")
+        noisy_cons = g31["stratified"]["noisy"]["tasks"][0]
+        noisy_cons["tail_metrics"]["max_epistemic_mdl_err"] = (
+            2.0 * M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL
+        )
+        with self.assertRaises(ValidationError) as g31_tail_error:
+            _validate_m3_test_report(forged_g31_tail)
+        self.assertIn("G3.1.task[", str(g31_tail_error.exception))
+
+        forged_g31_pooled = _make_valid_m3_report()
+        g31 = next(g for g in forged_g31_pooled["gates"] if g["gate"] == "G3.1")
+        g31["pooled_metric_value"] = 2.0 * M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL
+        with self.assertRaises(ValidationError) as g31_pooled_error:
+            _validate_m3_test_report(forged_g31_pooled)
+        self.assertIn("pooled_metric_value must be in [0, 1e-11]", str(g31_pooled_error.exception))
+
+        forged_g31_summary = _make_valid_m3_report()
+        forged_g31_summary["g31_max_epistemic_mdl_err"] = (
+            2.0 * M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL
+        )
+        with self.assertRaises(ValidationError) as g31_summary_error:
+            _validate_m3_test_report(forged_g31_summary)
+        self.assertIn(
+            "g31_max_epistemic_mdl_err must be in [0, 1e-11]",
+            str(g31_summary_error.exception),
+        )
+
+        forged_g35b = _forge_m3_special_metric(
+            _make_valid_m3_report(),
+            "G3.5b",
+            "min_split_tax_bits",
+            "g35b_min_analytical_split_tax_bits",
+            M3_G35B_MIN_SPLIT_TAX_BITS - 0.01,
+        )
+        with self.assertRaises(ValidationError) as g35b_error:
+            _validate_m3_test_report(forged_g35b)
+        self.assertIn("must be >= 6.58", str(g35b_error.exception))
+
+        forged_g35b_tail = _make_valid_m3_report()
+        g35b = next(g for g in forged_g35b_tail["gates"] if g["gate"] == "G3.5b")
+        noisy_split = g35b["stratified"]["noisy"]["tasks"][0]
+        noisy_split["tail_metrics"]["min_split_tax_bits"] = M3_G35B_MIN_SPLIT_TAX_BITS - 0.01
+        with self.assertRaises(ValidationError) as g35b_tail_error:
+            _validate_m3_test_report(forged_g35b_tail)
+        self.assertIn("G3.5b.task[", str(g35b_tail_error.exception))
+
+        forged_g35b_pooled = _make_valid_m3_report()
+        g35b = next(g for g in forged_g35b_pooled["gates"] if g["gate"] == "G3.5b")
+        g35b["pooled_metric_value"] = M3_G35B_MIN_SPLIT_TAX_BITS - 0.01
+        with self.assertRaises(ValidationError) as g35b_pooled_error:
+            _validate_m3_test_report(forged_g35b_pooled)
+        self.assertIn("pooled_metric_value must be >= 6.58", str(g35b_pooled_error.exception))
+
+        forged_g35b_summary = _make_valid_m3_report()
+        forged_g35b_summary["g35b_min_analytical_split_tax_bits"] = (
+            M3_G35B_MIN_SPLIT_TAX_BITS - 0.01
+        )
+        with self.assertRaises(ValidationError) as g35b_summary_error:
+            _validate_m3_test_report(forged_g35b_summary)
+        self.assertIn(
+            "g35b_min_analytical_split_tax_bits must be >= 6.58",
+            str(g35b_summary_error.exception),
+        )
+
+    def test_m3_conservation_summary_uses_exact_comparison(self) -> None:
+        report = _make_valid_m3_report()
+        g31 = next(g for g in report["gates"] if g["gate"] == "G3.1")
+        g31["pooled_metric_value"] = 5e-12
+        with self.assertRaises(ValidationError) as error:
+            _validate_m3_test_report(report)
+        self.assertIn(
+            "pooled_metric_value (5e-12) does not match top-level",
+            str(error.exception),
+        )
+
+        mismatched_tail_summary = _make_valid_m3_report()
+        mismatched_tail_summary["g31_max_epistemic_mdl_err"] = 5e-12
+        with self.assertRaises(ValidationError) as tail_summary_error:
+            _validate_m3_test_report(mismatched_tail_summary)
+        self.assertIn(
+            "does not match G3.1 per-task max_epistemic_mdl_err summary",
+            str(tail_summary_error.exception),
+        )
+
+    def test_m3_registered_metric_boundaries_and_closeout_remain_valid(self) -> None:
+        boundary_report = _make_valid_m3_report()
+        _forge_m3_special_metric(
+            boundary_report,
+            "G3.1",
+            "max_epistemic_mdl_err",
+            "g31_max_epistemic_mdl_err",
+            M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
+        )
+        _forge_m3_special_metric(
+            boundary_report,
+            "G3.5b",
+            "min_split_tax_bits",
+            "g35b_min_analytical_split_tax_bits",
+            M3_G35B_MIN_SPLIT_TAX_BITS,
+        )
+        self.assertTrue(_validate_m3_test_report(boundary_report)["passed"])
+
+        report_path = DEFAULT_MANIFEST.parent / "evidence" / "m4b" / "verify_m3_closeout.json"
+        report = parse_json_strict(report_path.read_text(encoding="utf-8"))
+        self.assertTrue(_validate_m3_test_report(report)["passed"])
 
     def test_self_test(self) -> None:
         self.assertEqual(run_self_test(), 0)

@@ -730,6 +730,35 @@ pub struct HoldoutRangeSpec {
     pub status_note: &'static str,
 }
 
+const M4B_CONF_V1: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M4b_Conf_v1",
+    start: 20_300,
+    end_inclusive: 20_399,
+    allow_with_flag: false,
+    status_note: "consumed at d921621 (DR #54) and permanently closed",
+};
+const M4B_CONF_V2: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M4b_Conf_v2",
+    start: 20_400,
+    end_inclusive: 20_499,
+    allow_with_flag: false,
+    status_note: "consumed at 5103353 (DR #56) and permanently closed",
+};
+const M4B_CONF_V3: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M4b_Conf_v3",
+    start: 20_500,
+    end_inclusive: 20_599,
+    allow_with_flag: false,
+    status_note: "consumed at d80ff19 (DR #56) and permanently closed",
+};
+const M4B_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M4b",
+    start: 60_100,
+    end_inclusive: 60_199,
+    allow_with_flag: false,
+    status_note: "consumed once at 65a6a2b under S3 #53 and permanently closed",
+};
+
 /// Holdout banks guarded by the existing verification and exploration commands.
 ///
 /// Reserved banks stay blocked here even if a future milestone verifier is authorized to run
@@ -777,38 +806,22 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         allow_with_flag: false,
         status_note: "consumed once at 0f62e2f under S3 #65 and permanently closed",
     },
-    HoldoutRangeSpec {
-        label: "M4b_Conf_v1",
-        start: 20_300,
-        end_inclusive: 20_399,
-        allow_with_flag: false,
-        status_note: "consumed at d921621 (DR #54) and permanently closed",
-    },
-    HoldoutRangeSpec {
-        label: "M4b_Conf_v2",
-        start: 20_400,
-        end_inclusive: 20_499,
-        allow_with_flag: false,
-        status_note: "consumed at 5103353 (DR #56) and permanently closed",
-    },
-    HoldoutRangeSpec {
-        label: "M4b_Conf_v3",
-        start: 20_500,
-        end_inclusive: 20_599,
-        allow_with_flag: false,
-        status_note: "consumed at d80ff19 (DR #56) and permanently closed",
-    },
-    HoldoutRangeSpec {
-        label: "M4b",
-        start: 60_100,
-        end_inclusive: 60_199,
-        allow_with_flag: false,
-        status_note: "consumed once at 65a6a2b under S3 #53 and permanently closed",
-    },
+    M4B_CONF_V1,
+    M4B_CONF_V2,
+    M4B_CONF_V3,
+    M4B_HOLDOUT,
 ];
 
-/// Reserved M4b seed banks (`locked dev`, `confirmation`, `proposed holdout`) that must
-/// remain unconditionally blocked in exploratory/census M4b commands.
+const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[HoldoutRangeSpec {
+    label: "M4a_Confirmation",
+    start: 20_200,
+    end_inclusive: 20_299,
+    allow_with_flag: false,
+    status_note: "reserved M4a confirmation bank; unconditionally blocked in explore-m4a",
+}];
+
+/// Reserved M4b locked-development, confirmation, and holdout banks blocked in exploratory
+/// commands. Consumed ranges reuse the canonical bounds in [`HOLDOUT_BANKS`].
 pub const M4B_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
     HoldoutRangeSpec {
         label: "M4b_LockedDev_v1",
@@ -826,54 +839,44 @@ pub const M4B_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
     },
     HoldoutRangeSpec {
         label: "M4b_Confirmation_v1",
-        start: 20_300,
-        end_inclusive: 20_399,
-        allow_with_flag: false,
         status_note: "consumed at d921621 (DR #54); unconditionally blocked",
+        ..M4B_CONF_V1
     },
     HoldoutRangeSpec {
         label: "M4b_Confirmation_v2",
-        start: 20_400,
-        end_inclusive: 20_499,
-        allow_with_flag: false,
         status_note: "consumed at 5103353 (DR #56); unconditionally blocked",
+        ..M4B_CONF_V2
     },
     HoldoutRangeSpec {
         label: "M4b_Confirmation",
-        start: 20_500,
-        end_inclusive: 20_599,
-        allow_with_flag: false,
         status_note: "consumed at d80ff19 (DR #56); permanently closed",
+        ..M4B_CONF_V3
     },
     HoldoutRangeSpec {
         label: "M4b_ProposedHoldout",
-        start: 60_100,
-        end_inclusive: 60_199,
-        allow_with_flag: false,
         status_note: "consumed once at 65a6a2b under S3 #53; permanently closed",
+        ..M4B_HOLDOUT
     },
 ];
 
-/// Validates `[seed_offset, seed_offset + total_seeds)` for M4b exploratory/census commands,
-/// unconditionally rejecting overlap with [`HOLDOUT_BANKS`] and [`M4B_EXPLORATORY_BLOCKED_BANKS`].
+/// Unconditionally guards M4b exploratory runs against reserved and consumed banks.
 ///
 /// # Errors
 ///
-/// Returns a descriptive refusal string on any bank overlap.
+/// Returns a descriptive refusal string when the requested range overlaps a blocked bank.
 pub fn check_m4b_exploratory_seed_range(
     command_name: &str,
     seed_offset: u64,
     total_seeds: u64,
 ) -> Result<(), String> {
-    let span = total_seeds.max(1);
     check_seed_range_holdouts(
         command_name,
         seed_offset,
-        span,
+        total_seeds,
         false,
         M4B_EXPLORATORY_BLOCKED_BANKS,
     )?;
-    check_seed_range_holdouts(command_name, seed_offset, span, false, HOLDOUT_BANKS)
+    check_seed_range_holdouts(command_name, seed_offset, total_seeds, false, HOLDOUT_BANKS)
 }
 
 /// Validates `[seed_offset, seed_offset + seeds)` against guarded holdout ranges.
@@ -908,6 +911,45 @@ pub fn check_seed_range_holdouts(
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// Validates a milestone seed range against the canonical [`HOLDOUT_BANKS`].
+///
+/// Zero seeds retain the existing single-seed span semantics, and holdout ranges marked as
+/// unconditionally closed remain forbidden regardless of `allow_holdout`. Historical exploratory
+/// suites also refuse their separately reserved confirmation and locked-development banks.
+///
+/// # Errors
+///
+/// Returns a descriptive refusal string when the range overlaps a guarded holdout bank.
+pub fn check_milestone_seed_range(
+    suite_id: &str,
+    seed_offset: u64,
+    total_seeds: u64,
+    allow_holdout: bool,
+) -> Result<(), String> {
+    let m4b_exploratory = matches!(suite_id, "explore-m4b" | "census-m4b" | "pilot-m4b");
+    let m4a_exploratory = suite_id == "explore-m4a";
+    if m4b_exploratory {
+        return check_m4b_exploratory_seed_range(suite_id, seed_offset, total_seeds);
+    }
+    check_seed_range_holdouts(
+        suite_id,
+        seed_offset,
+        total_seeds,
+        allow_holdout && !m4a_exploratory,
+        HOLDOUT_BANKS,
+    )?;
+    if m4a_exploratory {
+        check_seed_range_holdouts(
+            suite_id,
+            seed_offset,
+            total_seeds,
+            false,
+            M4A_EXPLORATORY_BLOCKED_BANKS,
+        )?;
     }
     Ok(())
 }
@@ -1113,6 +1155,42 @@ fn conditional_permutation_chi2_p_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() {
+        for label in [
+            "M1",
+            "M2a",
+            "M2b",
+            "M3",
+            "M3_v2",
+            "M4a",
+            "M4b_Conf_v1",
+            "M4b_Conf_v2",
+            "M4b_Conf_v3",
+            "M4b",
+        ] {
+            let bank = HOLDOUT_BANKS
+                .iter()
+                .find(|bank| bank.label == label)
+                .expect("consumed holdout remains registered");
+            assert!(
+                !bank.allow_with_flag,
+                "{} should remain unconditionally closed",
+                bank.label
+            );
+            assert!(
+                check_milestone_seed_range("verify-test", bank.start, 0, true).is_err(),
+                "zero-seed range at {} should still span one seed",
+                bank.label
+            );
+        }
+
+        assert!(
+            check_milestone_seed_range("verify-test", 10_000, u64::MAX, true).is_err(),
+            "a large seed span beginning in a closed bank must not wrap"
+        );
+    }
 
     #[test]
     fn clopper_pearson_exact_boundary_cases() {
@@ -1426,11 +1504,11 @@ mod tests {
             60_150, 60_199,
         ] {
             assert!(
-                check_m4b_exploratory_seed_range("census-m4b", blocked, 1).is_err(),
+                check_milestone_seed_range("census-m4b", blocked, 1, false).is_err(),
                 "must reject blocked seed {blocked}"
             );
             assert!(
-                check_m4b_exploratory_seed_range("census-m4b", blocked, 0).is_err(),
+                check_milestone_seed_range("census-m4b", blocked, 0, false).is_err(),
                 "must reject 0-span on blocked seed {blocked}"
             );
         }
@@ -1443,7 +1521,7 @@ mod tests {
             (20_495, 10),
             (60_095, 10),
         ] {
-            assert!(check_m4b_exploratory_seed_range("census-m4b", start, len).is_err());
+            assert!(check_milestone_seed_range("census-m4b", start, len, false).is_err());
         }
         // Safe exploratory banks
         for (start, len) in [
@@ -1456,7 +1534,7 @@ mod tests {
             (60_200, 20),
         ] {
             assert!(
-                check_m4b_exploratory_seed_range("census-m4b", start, len).is_ok(),
+                check_milestone_seed_range("census-m4b", start, len, false).is_ok(),
                 "expected safe exploratory range {start}..+{len}"
             );
         }

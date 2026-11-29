@@ -154,6 +154,8 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
    - `python3 scripts/check_doc_links.py` & `npx markdownlint-cli2`
    - `codegraph index`
 
+**R5 acceptance blocker found during R2:** The clean historical [non-holdout baseline receipt](evidence/m4b/retained_baselines_closeout.json) records nonzero `sprout_budget_exhausted` counts for M2a (`391,564`), M2b (`100,044`), M4a (`90,386`), and M4b (`52,827`); the [non-holdout M3 closeout](evidence/m4b/verify_m3_closeout.json) records `771,249`. All report `excluded_cases = 0` and passing gates. The current `guardrail_bound` classifies only `sprout_blocked_max_nodes`; the exhausted counter can include skipped per-port opportunities, so its scientific impact remains unresolved. Mechanical refactoring may proceed without changing limits or counters, but a passing checker alone must not be presented as Rule-4 guardrail-free recertification until this conflict is resolved. No holdout may be reopened.
+
 ---
 
 ## 5. Expected Token & Velocity Impact on Milestone M4c (`H8`) and M5 (`H9`)

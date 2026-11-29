@@ -12,9 +12,9 @@ use crate::env::{
     LfsrStage, MultiViewDriver, MultiViewTarget, MultiViewTransform, NoiseError, NoiseModel,
     NoisyEnvironment, SpecExportError, TierGenerator,
 };
+use crate::harness::oracle::PortLanguageOracle;
 use crate::rng::SeedBank;
 use crate::substrate::{Width, WireDelayMode};
-use crate::verify_m4a::oracle::PortLanguageOracle;
 
 /// Default spontaneous evaluation horizon $T_{\text{total}}$ (`§2.1`, inheriting M3 $T = 8000$).
 pub const DEFAULT_M4A_HORIZON: u64 = 8_000;

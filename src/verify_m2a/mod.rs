@@ -18,10 +18,10 @@ use crate::env::{
 use crate::metrics::{BudgetAccountingMode, Scorecard};
 use crate::rng::SeedBank;
 use crate::stats::{
-    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, HOLDOUT_BANKS,
-    MultiBankGateResult, OnlineCaseSummary, StratifiedGateAudit, check_seed_range_holdouts,
-    classify_case_outcome, evaluate_multi_bank_gate, evaluate_stratified_from_bank_maps,
-    update_max_finite, update_min_finite,
+    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, MultiBankGateResult,
+    OnlineCaseSummary, StratifiedGateAudit, check_milestone_seed_range, classify_case_outcome,
+    evaluate_multi_bank_gate, evaluate_stratified_from_bank_maps, update_max_finite,
+    update_min_finite,
 };
 use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
 use crate::substrate::{Circuit, SignalSink, SignalSource, Width, WireDelayMode};
@@ -33,26 +33,21 @@ pub const DEFAULT_M2A_WARMUP: u64 = 500;
 /// Default Milestone 2a per-run candidate-replay / compute budget (§6).
 pub const DEFAULT_M2A_BUDGET: u64 = 200_000;
 
-/// Checks whether `[seed_offset, seed_offset + seeds)` overlaps any reserved or closed holdout range.
-///
-/// Unconditionally refuses `10000..=10019` (M1), `30000..=30019` (closed M2a), `40000..=40019`
-/// (closed M2b), `50000..=50019` (closed M3 v1), `50100..=50199` (M3 v2), and `60000..=60099`
-/// (M4a), even when `allow_holdout == true`.
+/// Guards M2a runs against registered holdout seed ranges.
 ///
 /// # Errors
 ///
-/// Returns an explanatory error string whenever a guarded holdout range overlaps.
+/// Returns a descriptive refusal string for a guarded overlap.
 pub fn check_m2a_seed_range_holdout(
     seed_offset: u32,
     seeds: u32,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    check_seed_range_holdouts(
+    check_milestone_seed_range(
         "verify-m2a",
         u64::from(seed_offset),
-        u64::from(seeds.max(1)),
+        u64::from(seeds),
         allow_holdout,
-        HOLDOUT_BANKS,
     )
 }
 
@@ -2677,7 +2672,7 @@ fn summarize_single_bank(
 /// # Errors
 ///
 /// Returns an error if `horizon <= DEFAULT_M2A_WARMUP` or if the seed range overlaps a guarded
-/// holdout bank in [`HOLDOUT_BANKS`], even when `allow_holdout` is true.
+/// holdout bank in [`crate::stats::HOLDOUT_BANKS`], even when `allow_holdout` is true.
 pub fn run_m2a_verification_suite(
     seed_offset: u32,
     seeds: u32,
@@ -2690,7 +2685,12 @@ pub fn run_m2a_verification_suite(
         ));
     }
     let seeds_tested = seeds.max(1);
-    check_m2a_seed_range_holdout(seed_offset, seeds_tested, allow_holdout)?;
+    check_milestone_seed_range(
+        "verify-m2a",
+        u64::from(seed_offset),
+        u64::from(seeds_tested.max(1)),
+        allow_holdout,
+    )?;
     let specs = M2aSharedSpecs::build(horizon);
     let outcomes = evaluate_m2a_seed_range(&specs, seed_offset, seeds_tested, horizon);
     Ok(summarize_single_bank(
@@ -2727,7 +2727,12 @@ pub fn run_m2a_bank_evaluation(
     }
     let seeds_per_bank = seeds_per_bank.max(1);
     let total_seeds = seeds_per_bank.saturating_mul(banks);
-    check_m2a_seed_range_holdout(seed_offset, total_seeds, allow_holdout)?;
+    check_milestone_seed_range(
+        "verify-m2a",
+        u64::from(seed_offset),
+        u64::from(total_seeds.max(1)),
+        allow_holdout,
+    )?;
 
     let specs = M2aSharedSpecs::build(horizon);
     let all_outcomes = evaluate_m2a_seed_range(&specs, seed_offset, total_seeds, horizon);
@@ -2868,17 +2873,55 @@ mod tests {
         // closed M3 v1 (50000..=50019), M3 v2 (50100..=50199), and M4a (60000..=60099)
         // are always refused even with allow_holdout=true.
         for blocked in [10_000u32, 30_000, 40_000, 50_000, 50_100, 60_000, 60_050] {
-            assert!(check_m2a_seed_range_holdout(blocked, 20, false).is_err());
-            assert!(check_m2a_seed_range_holdout(blocked, 20, true).is_err());
-            assert!(check_m2a_seed_range_holdout(blocked - 10, 20, true).is_err());
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m2a",
+                    u64::from(blocked),
+                    u64::from(20u32),
+                    false
+                )
+                .is_err()
+            );
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m2a",
+                    u64::from(blocked),
+                    u64::from(20u32),
+                    true
+                )
+                .is_err()
+            );
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m2a",
+                    u64::from(blocked - 10),
+                    u64::from(20u32),
+                    true
+                )
+                .is_err()
+            );
         }
-        assert!(check_m2a_seed_range_holdout(29_900, 101, false).is_err());
+        assert!(
+            check_milestone_seed_range(
+                "verify-m2a",
+                u64::from(29_900u32),
+                u64::from(101u32),
+                false
+            )
+            .is_err()
+        );
 
         // Disjoint dev and confirmation ranges succeed cleanly
         for safe in [0u32, 20, 20_020, 49_980, 50_020, 50_200, 59_980, 60_200] {
-            assert!(check_m2a_seed_range_holdout(safe, 20, false).is_ok());
+            assert!(
+                check_milestone_seed_range("verify-m2a", u64::from(safe), u64::from(20u32), false)
+                    .is_ok()
+            );
         }
-        assert!(check_m2a_seed_range_holdout(20, 1_000, false).is_ok());
+        assert!(
+            check_milestone_seed_range("verify-m2a", u64::from(20u32), u64::from(1_000u32), false)
+                .is_ok()
+        );
     }
 
     #[test]

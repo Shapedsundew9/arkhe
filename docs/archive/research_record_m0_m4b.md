@@ -664,7 +664,7 @@ Structural invariants (`I1`–`I7`, verified in [`tests/m4a_sleep.rs`](../../tes
 
 ### 13.2 `M4a-0` Exploratory Characterisation (`20..220`, `089ed72`, `DR #50`)
 
-- **Task suite (`36` tasks across `SP`, `PL`, `CT` at $k \in \{1, 2\}$, `Clean` $\varepsilon = 0$ and `Noisy` $\varepsilon = 0.05$, [`src/verify_m4a/tasks.rs`](../../src/verify_m4a/tasks.rs)):** `DEFAULT_M4A_HORIZON = 8_000` (`SP`/`CT`), `DEFAULT_M4A_PL_HORIZON = 2_000` (`PL` & `ChannelFault`, with `DEFAULT_M4A_FAULT_TICK = 1_000`):
+- **Task suite (`36` tasks across `SP`, `PL`, `CT` at $k \in \{1, 2\}$, `Clean` $\varepsilon = 0$ and `Noisy` $\varepsilon = 0.05$, [`src/harness/tasks.rs`](../../src/harness/tasks.rs)):** `DEFAULT_M4A_HORIZON = 8_000` (`SP`/`CT`), `DEFAULT_M4A_PL_HORIZON = 2_000` (`PL` & `ChannelFault`, with `DEFAULT_M4A_FAULT_TICK = 1_000`):
   - `SP` (`8` Clean, `8` Noisy): `MV_Periodic`, `MV_Lfsr` (`T2`), `Period6_LagRedundancy` ($K=1$), `ChannelFault`.
   - `PL` (`4` Clean, `4` Noisy): `PL1_ShortCycle` (dividing ring alt), `PL2_RareContext` (rare-context alt), injected via `apply_external_edit` (`InjectionMode::Established`).
   - `CT` (`6` Clean, `6` Noisy): `CT1_ExogenousLfsr` (`R4` exogenous LFSR driver), `CT2_RareEventCorrect` (rare-event-dependent correct structure), `CT3_NoComparator` (`I2` pre-onset bit-identity control).

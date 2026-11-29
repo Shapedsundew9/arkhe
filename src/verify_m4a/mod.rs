@@ -4,11 +4,10 @@
 //! Strictly enforces Principle 5 / `R8`: oracle labels in [`oracle`] are external instrumentation
 //! only and are never imported or read by `crate::structural`.
 
-pub mod explore;
-pub mod oracle;
 pub mod planted;
-pub mod tasks;
 pub mod verify;
+
+pub use crate::harness::{oracle, sleep_runner as explore, tasks};
 
 pub use explore::{check_explore_m4a_seed_range_holdout, compute_recoverable_comparator_bits};
 pub use oracle::{

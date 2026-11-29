@@ -21,8 +21,8 @@ use crate::metrics::mdl::{
 };
 use crate::rng::SeedBank;
 use crate::stats::{
-    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, HOLDOUT_BANKS,
-    MultiBankGateResult, StratifiedGateAudit, check_seed_range_holdouts, classify_case_outcome,
+    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, MultiBankGateResult,
+    StratifiedGateAudit, check_milestone_seed_range, classify_case_outcome,
     evaluate_multi_bank_gate, evaluate_stratified_from_bank_maps, merge_tail_metric_map,
     strip_seed_suffix, update_max_finite, update_min_finite,
 };
@@ -72,26 +72,21 @@ pub const G2B5_RECOVERY_WINDOW_TICKS: u64 = 64;
 /// Minimum required pooled post-fault `[1000, T)` KT advantage in bits/symbol (`G2B.5`).
 pub const G2B5_POST_FAULT_KT_ADVANTAGE_MIN: f64 = 0.15;
 
-/// Guards M2b runs against pre-registered holdout seed ranges.
-///
-/// Unconditionally rejects overlaps with M1 (`10000..=10019`), closed M2a (`30000..=30019`),
-/// closed M2b (`40000..=40019`), closed M3 (`50000..=50019` and `50100..=50199`),
-/// and reserved M4a (`60000..=60099`) holdout ranges, even when `allow_holdout == true`.
+/// Guards M2b runs against registered holdout seed ranges.
 ///
 /// # Errors
 ///
-/// Returns an error description if `[seed_offset, seed_offset + seeds)` overlaps a forbidden holdout range.
+/// Returns a descriptive refusal string for a guarded overlap.
 pub fn check_m2b_seed_range_holdout(
     seed_offset: u32,
     seeds: u32,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    check_seed_range_holdouts(
+    check_milestone_seed_range(
         "verify-m2b",
         u64::from(seed_offset),
-        u64::from(seeds.max(1)),
+        u64::from(seeds),
         allow_holdout,
-        HOLDOUT_BANKS,
     )
 }
 
@@ -2861,7 +2856,12 @@ pub fn run_m2b_verification_suite(
     horizon: u64,
     allow_holdout: bool,
 ) -> Result<M2bVerificationSummary, String> {
-    check_m2b_seed_range_holdout(seed_offset, seeds, allow_holdout)?;
+    check_milestone_seed_range(
+        "verify-m2b",
+        u64::from(seed_offset),
+        u64::from(seeds.max(1)),
+        allow_holdout,
+    )?;
     let agg = run_single_bank_internal(seed_offset, seeds, horizon);
 
     let g4_pooled_abs_diff = if agg.g4_samples == 0 {
@@ -2949,7 +2949,12 @@ pub fn run_m2b_bank_evaluation(
     }
     let seeds_per_bank = seeds_per_bank.max(1);
     let total_seeds = seeds_per_bank.saturating_mul(banks);
-    check_m2b_seed_range_holdout(seed_offset, total_seeds, allow_holdout)?;
+    check_milestone_seed_range(
+        "verify-m2b",
+        u64::from(seed_offset),
+        u64::from(total_seeds.max(1)),
+        allow_holdout,
+    )?;
 
     let mut bank_aggs = Vec::with_capacity(banks as usize);
     for b in 0..banks {
@@ -3147,19 +3152,50 @@ mod tests {
     #[test]
     fn holdout_guards_reject_m1_m2a_m2b_and_m3_ranges() {
         for blocked in [10_000u32, 30_000, 40_000, 50_000, 50_100, 60_000, 60_050] {
-            assert!(check_m2b_seed_range_holdout(blocked, 20, false).is_err());
-            assert!(check_m2b_seed_range_holdout(blocked, 20, true).is_err());
-            assert!(check_m2b_seed_range_holdout(blocked - 5, 10, true).is_err());
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m2b",
+                    u64::from(blocked),
+                    u64::from(20u32),
+                    false
+                )
+                .is_err()
+            );
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m2b",
+                    u64::from(blocked),
+                    u64::from(20u32),
+                    true
+                )
+                .is_err()
+            );
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m2b",
+                    u64::from(blocked - 5),
+                    u64::from(10u32),
+                    true
+                )
+                .is_err()
+            );
         }
-        assert!(check_m2b_seed_range_holdout(39_990, 20, false).is_err());
-        assert!(check_m2b_seed_range_holdout(40_000, 20, true).is_err());
+        assert!(
+            check_milestone_seed_range("verify-m2b", u64::from(39_990u32), u64::from(20u32), false)
+                .is_err()
+        );
+        assert!(
+            check_milestone_seed_range("verify-m2b", u64::from(40_000u32), u64::from(20u32), true)
+                .is_err()
+        );
 
         for safe in [
             0u32, 9_980, 10_020, 20_040, 29_980, 30_020, 39_980, 40_020, 49_980, 50_020, 50_200,
             59_980, 60_200,
         ] {
             assert!(
-                check_m2b_seed_range_holdout(safe, 20, false).is_ok(),
+                check_milestone_seed_range("verify-m2b", u64::from(safe), u64::from(20u32), false)
+                    .is_ok(),
                 "expected safe seed range at {safe}"
             );
         }

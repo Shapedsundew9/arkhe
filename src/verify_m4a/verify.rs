@@ -1,7 +1,7 @@
 //! Milestone M4a confirmatory verification suite (`arkhe verify-m4a`, gates `G4A.1`–`G4A.7`).
 //!
 //! Shares the exact canonical paired 3-arm (`wake-only`, `S-A`, `S-B`) trajectory runner from
-//! [`crate::verify_m4a::explore`] (zero duplicate simulation code), scores all six pre-registered
+//! [`crate::harness::sleep_runner`] (zero duplicate simulation code), scores all six pre-registered
 //! gates `G4A.1`–`G4A.6` via [`crate::stats::evaluate_stratified_from_bank_maps`] + Option D
 //! `tail_metrics`, and emits the `G4A.7` (`H6`) pre-registered arm-selection decision.
 //!
@@ -11,27 +11,25 @@
 //! (`allow_with_flag: false`), rejected even when `--holdout` is passed.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
 use crate::env::FiniteStateSpec;
-use crate::stats::{
-    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, HoldoutRangeSpec,
-    RegimeStratumResult, StratifiedGateAudit, binomial_lower_tail_p_value,
-    check_seed_range_holdouts, classify_case_outcome, evaluate_bank_homogeneity_with_alpha,
-    evaluate_stratified_from_bank_maps, percentile_sorted, update_max_finite, update_min_finite,
-};
-use crate::verify_m4a::explore::{
+use crate::harness::bank_exec::run_task_seed_banks;
+use crate::harness::oracle::PortLanguageOracle;
+use crate::harness::sleep_runner::{
     ArmRunOutcome, PairedSeedResult, family_name, kind_name, regime_name, run_paired_task_seed,
     sleep_over_wake_node_eval_ratio,
 };
-use crate::verify_m4a::oracle::PortLanguageOracle;
-use crate::verify_m4a::tasks::{
+use crate::harness::tasks::{
     M4aRegime, M4aTaskFamily, M4aTaskKind, M4aTaskSpec, m4a0_task_registry,
+};
+use crate::stats::{
+    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, RegimeStratumResult,
+    StratifiedGateAudit, binomial_lower_tail_p_value, check_milestone_seed_range,
+    classify_case_outcome, evaluate_bank_homogeneity_with_alpha,
+    evaluate_stratified_from_bank_maps, percentile_sorted, update_max_finite, update_min_finite,
 };
 
 /// Pre-registered epistemic MDL conservation residual limit (`G4A.1`, bits/symbol).
@@ -87,30 +85,20 @@ pub const G4A6_NOISY_TARGET_RATE: f64 = 0.90;
 /// Pre-registered `H6` equivalence margin (`G4A.7`, bits).
 pub const G4A7_EQUIVALENCE_MARGIN_BITS: f64 = 10.0;
 
-/// Holdout isolation table shared with `arkhe verify-m4a`.
-///
-/// All consumed holdouts—including M4a (`60000..=60099`, consumed once at `0f62e2f` under
-/// `S3` `#65`)—are permanently and unconditionally closed (`allow_with_flag: false`).
-pub const VERIFY_M4A_HOLDOUT_BANKS: &[HoldoutRangeSpec] = crate::stats::HOLDOUT_BANKS;
+/// Shared holdout isolation table for `verify-m4a`.
+pub const VERIFY_M4A_HOLDOUT_BANKS: &[crate::stats::HoldoutRangeSpec] = crate::stats::HOLDOUT_BANKS;
 
-/// Guards `verify-m4a` runs against all permanently closed milestone holdout banks (`M1`–`M4a`).
+/// Guards M4a verification against registered holdout seed ranges.
 ///
 /// # Errors
 ///
-/// Returns a descriptive refusal string when `[seed_offset, seed_offset + total_seeds)` overlaps
-/// any unconditionally closed bank (including `60000..=60099`), even when `allow_holdout == true`.
+/// Returns a descriptive refusal string for a guarded overlap.
 pub fn check_m4a_seed_range_holdout(
     seed_offset: u64,
     total_seeds: u64,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    check_seed_range_holdouts(
-        "verify-m4a",
-        seed_offset,
-        total_seeds.max(1),
-        allow_holdout,
-        VERIFY_M4A_HOLDOUT_BANKS,
-    )
+    check_milestone_seed_range("verify-m4a", seed_offset, total_seeds, allow_holdout)
 }
 
 /// Sleep arm selector (`S-A` consistency-only vs `S-B` consistency+replay).
@@ -1537,7 +1525,7 @@ pub fn run_m4a_verification(
     let guard_banks = u64::try_from(banks.max(1)).map_err(|_| "banks count overflow".to_owned())?;
     let guard_seeds = u64::try_from(seeds.max(1)).map_err(|_| "seeds count overflow".to_owned())?;
     let guard_span = guard_banks.saturating_mul(guard_seeds);
-    check_m4a_seed_range_holdout(seed_offset, guard_span, allow_holdout)?;
+    check_milestone_seed_range("verify-m4a", seed_offset, guard_span, allow_holdout)?;
 
     if banks == 0 {
         return Err("banks count must be >= 1".to_owned());
@@ -1559,86 +1547,31 @@ pub fn run_m4a_verification(
         })
         .collect();
 
-    let default_threads = std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
-        .unwrap_or(1)
-        .max(1);
-    let requested_threads = threads.unwrap_or(default_threads).max(1);
-
-    let mut work_items = Vec::with_capacity(tasks.len() * total_seeds);
-    for seed_idx in 0..total_seeds {
-        for task_idx in 0..tasks.len() {
-            work_items.push((task_idx, seed_idx));
-        }
-    }
-    let threads_used = requested_threads.min(work_items.len()).max(1);
-
-    let slots: Vec<Vec<Mutex<Option<PairedSeedResult>>>> = (0..tasks.len())
-        .map(|_| (0..total_seeds).map(|_| Mutex::new(None)).collect())
-        .collect();
-    let next_idx = AtomicUsize::new(0);
-
-    let start = Instant::now();
-    std::thread::scope(|s| {
-        for _ in 0..threads_used {
-            let next_ref = &next_idx;
-            let items_ref = &work_items;
-            let tasks_ref = &tasks;
-            let meta_ref = &task_meta;
-            let slots_ref = &slots;
-            s.spawn(move || {
-                loop {
-                    let idx = next_ref.fetch_add(1, Ordering::Relaxed);
-                    if idx >= items_ref.len() {
-                        break;
-                    }
-                    let (task_idx, seed_idx) = items_ref[idx];
-                    let seed = seed_offset.saturating_add(seed_idx as u64);
-                    let res = run_paired_task_seed(
-                        &tasks_ref[task_idx],
-                        &meta_ref[task_idx].0,
-                        &meta_ref[task_idx].1,
-                        seed,
-                        false,
-                    );
-                    *slots_ref[task_idx][seed_idx]
-                        .lock()
-                        .expect("verify-m4a slot lock") = Some(res);
-                }
-            });
-        }
-    });
-    let wall_clock_seconds = start.elapsed().as_secs_f64();
-
-    let mut results_by_task: Vec<Vec<PairedSeedResult>> = Vec::with_capacity(tasks.len());
-    for row in slots {
-        let mut task_row = Vec::with_capacity(total_seeds);
-        for slot in row {
-            task_row.push(
-                slot.into_inner()
-                    .expect("verify-m4a slot lock")
-                    .expect("verify-m4a seed evaluated"),
-            );
-        }
-        results_by_task.push(task_row);
-    }
+    let execution = run_task_seed_banks(
+        &tasks,
+        &task_meta,
+        seed_offset,
+        total_seeds,
+        threads,
+        |task, (spec, oracle), seed| run_paired_task_seed(task, spec, oracle, seed, false),
+    );
 
     Ok(evaluate_all_gates_from_results(
         &tasks,
-        &results_by_task,
+        &execution.results_by_task,
         seed_offset,
         seeds_per_bank,
         banks,
-        threads_used,
-        wall_clock_seconds,
+        execution.threads_used,
+        execution.wall_clock_seconds,
     ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::sleep_runner::FrozenEvalMetrics;
     use crate::structural::SleepTelemetry;
-    use crate::verify_m4a::explore::FrozenEvalMetrics;
 
     fn mock_arm_outcome(
         horizon: u64,
@@ -1743,19 +1676,21 @@ mod tests {
 
     #[test]
     fn verify_m4a_holdout_guard_unconditionally_closes_m4a_and_prior_ranges() {
+        let check =
+            |offset, seeds, allow| check_milestone_seed_range("verify-m4a", offset, seeds, allow);
         for closed in [10_000u64, 30_000, 40_000, 50_000, 50_100, 60_000] {
             for allow in [false, true] {
-                assert!(check_m4a_seed_range_holdout(closed, 20, allow).is_err());
-                assert!(check_m4a_seed_range_holdout(closed + 10, 1, allow).is_err());
-                assert!(check_m4a_seed_range_holdout(closed - 5, 10, allow).is_err());
-                assert!(check_m4a_seed_range_holdout(closed, 0, allow).is_err());
+                assert!(check(closed, 20, allow).is_err());
+                assert!(check(closed + 10, 1, allow).is_err());
+                assert!(check(closed - 5, 10, allow).is_err());
+                assert!(check(closed, 0, allow).is_err());
             }
         }
 
         // Consumed M4a holdout 60_000..=60_099 is unconditionally rejected even when allow_holdout=true.
         for interior in [60_000u64, 60_050, 60_099] {
             for allow in [false, true] {
-                let err = check_m4a_seed_range_holdout(interior, 1, allow).unwrap_err();
+                let err = check(interior, 1, allow).unwrap_err();
                 assert!(err.contains("60000..=60099"));
                 assert!(
                     err.contains("consumed once at 0f62e2f under S3 #65 and permanently closed")
@@ -1763,12 +1698,12 @@ mod tests {
                 assert!(err.contains("unconditionally forbidden under verify-m4a"));
             }
         }
-        assert!(check_m4a_seed_range_holdout(59_920, 100, false).is_err());
-        assert!(check_m4a_seed_range_holdout(59_920, 100, true).is_err());
+        assert!(check(59_920, 100, false).is_err());
+        assert!(check(59_920, 100, true).is_err());
 
         for safe in [(0u64, 20), (520, 200), (20_200, 100)] {
-            assert!(check_m4a_seed_range_holdout(safe.0, safe.1, false).is_ok());
-            assert!(check_m4a_seed_range_holdout(safe.0, safe.1, true).is_ok());
+            assert!(check(safe.0, safe.1, false).is_ok());
+            assert!(check(safe.0, safe.1, true).is_ok());
         }
     }
 

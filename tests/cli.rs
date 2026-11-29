@@ -34,11 +34,65 @@ fn documentation_relative_links_and_anchors_are_valid() {
 }
 
 #[test]
-fn all_holdout_guards_share_closed_boundaries_and_status() {
-    let checks = [
+fn legacy_seed_guard_apis_preserve_reserved_ranges() {
+    use arkhe::stats::{
+        HOLDOUT_BANKS, M4B_EXPLORATORY_BLOCKED_BANKS, check_m4b_exploratory_seed_range,
+    };
+
+    for check in [
         arkhe::verify_m2a::check_m2a_seed_range_holdout,
         arkhe::verify_m2b::check_m2b_seed_range_holdout,
         arkhe::verify_m3::check_m3_seed_range_holdout,
+    ] {
+        assert!(check(0, 1, false).is_ok());
+        assert!(check(60_100, 1, true).is_err());
+    }
+    assert!(arkhe::verify_m4a::check_m4a_seed_range_holdout(60_100, 1, true).is_err());
+    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_200, 1).is_err());
+    assert!(arkhe::verify_m4a::explore::check_explore_m4a_seed_range_holdout(20_200, 1).is_err());
+    assert!(check_m4b_exploratory_seed_range("custom-m4b", 2_220, 1).is_err());
+    assert!(check_m4b_exploratory_seed_range("custom-m4b", 0, 1).is_ok());
+    assert_eq!(arkhe::verify_m4a::VERIFY_M4A_HOLDOUT_BANKS, HOLDOUT_BANKS);
+    assert_eq!(
+        arkhe::verify_m4b::verify::VERIFY_M4B_HOLDOUT_BANKS,
+        HOLDOUT_BANKS
+    );
+
+    for (legacy_label, canonical_label) in [
+        ("M4b_Confirmation_v1", "M4b_Conf_v1"),
+        ("M4b_Confirmation_v2", "M4b_Conf_v2"),
+        ("M4b_Confirmation", "M4b_Conf_v3"),
+        ("M4b_ProposedHoldout", "M4b"),
+    ] {
+        let legacy = M4B_EXPLORATORY_BLOCKED_BANKS
+            .iter()
+            .find(|bank| bank.label == legacy_label)
+            .expect("legacy exploratory bank remains registered");
+        let canonical = HOLDOUT_BANKS
+            .iter()
+            .find(|bank| bank.label == canonical_label)
+            .expect("canonical holdout remains registered");
+        assert_eq!(
+            (legacy.start, legacy.end_inclusive, legacy.allow_with_flag),
+            (
+                canonical.start,
+                canonical.end_inclusive,
+                canonical.allow_with_flag
+            )
+        );
+    }
+}
+
+#[test]
+fn all_holdout_guards_share_closed_boundaries_and_status() {
+    use arkhe::stats::check_milestone_seed_range;
+
+    let suites = [
+        "verify-m2a",
+        "verify-m2b",
+        "verify-m3",
+        "verify-m4a",
+        "verify-m4b",
     ];
     for (start, end) in [
         (10_000, 10_019),
@@ -49,71 +103,54 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         (50_100, 50_199),
         (60_000, 60_199),
     ] {
-        for check in checks {
+        for suite in suites {
             let upper_safe = end + 1;
             for allow in [false, true] {
-                assert!(check(start - 1, 1, allow).is_ok());
-                assert!(check(upper_safe, 1, allow).is_ok());
-                assert!(check(start - 1, 2, allow).is_err());
-                assert!(check(end, 1, allow).is_err());
+                assert!(check_milestone_seed_range(suite, start - 1, 1, allow).is_ok());
+                assert!(check_milestone_seed_range(suite, upper_safe, 1, allow).is_ok());
+                assert!(check_milestone_seed_range(suite, start - 1, 2, allow).is_err());
+                assert!(check_milestone_seed_range(suite, end, 1, allow).is_err());
             }
         }
-        let upper_safe = end + 1;
-        for allow in [false, true] {
-            assert!(
-                arkhe::verify_m4a::check_m4a_seed_range_holdout(u64::from(start - 1), 1, allow)
-                    .is_ok()
-            );
-            assert!(
-                arkhe::verify_m4a::check_m4a_seed_range_holdout(u64::from(upper_safe), 1, allow)
-                    .is_ok()
-            );
-            assert!(
-                arkhe::verify_m4a::check_m4a_seed_range_holdout(u64::from(start - 1), 2, allow)
-                    .is_err()
-            );
-            assert!(
-                arkhe::verify_m4a::check_m4a_seed_range_holdout(u64::from(end), 1, allow).is_err()
-            );
-        }
-        assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(start.into(), 1).is_err());
-        assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(end.into(), 1).is_err());
+        assert!(check_milestone_seed_range("explore-m4a", start, 1, false).is_err());
+        assert!(check_milestone_seed_range("explore-m4a", end, 1, false).is_err());
     }
-    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_399, 1).is_err());
-    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_400, 1).is_err());
-    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_500, 1).is_err());
-    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_200, 1).is_err());
-    assert!(arkhe::verify_m4a::check_explore_m4a_seed_range_holdout(20_299, 1).is_err());
+    for seed in [20_200, 20_299, 20_399, 20_400, 20_500] {
+        assert!(check_milestone_seed_range("explore-m4a", seed, 1, false).is_err());
+    }
+    for seed in [20_200, 20_299] {
+        assert!(check_milestone_seed_range("verify-m4a", seed, 1, false).is_ok());
+        assert!(check_milestone_seed_range("explore-m4a", seed, 1, true).is_err());
+    }
 
-    for check in checks {
-        let error = check(50_100, 1, true).unwrap_err();
-        assert!(error.contains("consumed at 2b62140; permanently closed"));
-        let error = check(60_099, 1, true).unwrap_err();
-        assert!(error.contains("consumed once at 0f62e2f under S3 #65 and permanently closed"));
-        let error = check(60_100, 1, true).unwrap_err();
-        assert!(error.contains("consumed once at 65a6a2b under S3 #53 and permanently closed"));
-        let error = check(20_300, 1, true).unwrap_err();
-        assert!(error.contains("consumed at d921621 (DR #54) and permanently closed"));
-        let error = check(20_400, 1, true).unwrap_err();
-        assert!(error.contains("consumed at 5103353 (DR #56) and permanently closed"));
-        let error = check(20_500, 1, true).unwrap_err();
-        assert!(error.contains("consumed at d80ff19 (DR #56) and permanently closed"));
+    for suite in suites {
+        for (seed, status) in [
+            (50_100, "consumed at 2b62140; permanently closed"),
+            (
+                60_099,
+                "consumed once at 0f62e2f under S3 #65 and permanently closed",
+            ),
+            (
+                60_100,
+                "consumed once at 65a6a2b under S3 #53 and permanently closed",
+            ),
+            (
+                20_300,
+                "consumed at d921621 (DR #54) and permanently closed",
+            ),
+            (
+                20_400,
+                "consumed at 5103353 (DR #56) and permanently closed",
+            ),
+            (
+                20_500,
+                "consumed at d80ff19 (DR #56) and permanently closed",
+            ),
+        ] {
+            let error = check_milestone_seed_range(suite, seed, 1, true).unwrap_err();
+            assert!(error.contains(status), "{suite}: {error}");
+        }
     }
-    let m4a_err_m3 = arkhe::verify_m4a::check_m4a_seed_range_holdout(50_100, 1, true).unwrap_err();
-    assert!(m4a_err_m3.contains("consumed at 2b62140; permanently closed"));
-    let m4a_err_m4a = arkhe::verify_m4a::check_m4a_seed_range_holdout(60_099, 1, true).unwrap_err();
-    assert!(m4a_err_m4a.contains("consumed once at 0f62e2f under S3 #65 and permanently closed"));
-    let m4a_err_m4b = arkhe::verify_m4a::check_m4a_seed_range_holdout(60_100, 1, true).unwrap_err();
-    assert!(m4a_err_m4b.contains("consumed once at 65a6a2b under S3 #53 and permanently closed"));
-    let m4a_err_conf =
-        arkhe::verify_m4a::check_m4a_seed_range_holdout(20_300, 1, true).unwrap_err();
-    assert!(m4a_err_conf.contains("consumed at d921621 (DR #54) and permanently closed"));
-    let m4a_err_conf_v2 =
-        arkhe::verify_m4a::check_m4a_seed_range_holdout(20_400, 1, true).unwrap_err();
-    assert!(m4a_err_conf_v2.contains("consumed at 5103353 (DR #56) and permanently closed"));
-    let m4a_err_conf_v3 =
-        arkhe::verify_m4a::check_m4a_seed_range_holdout(20_500, 1, true).unwrap_err();
-    assert!(m4a_err_conf_v3.contains("consumed at d80ff19 (DR #56) and permanently closed"));
 
     let m4b_spec = arkhe::stats::HOLDOUT_BANKS
         .iter()

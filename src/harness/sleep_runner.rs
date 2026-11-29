@@ -8,9 +8,13 @@ use rand_core::Rng;
 use crate::baselines::{PredictorBaseline, TickBudget};
 use crate::config::CliffCountersSummary;
 use crate::env::{FiniteStateGenerator, FiniteStateSpec, NoisyEnvironment};
+use crate::harness::oracle::{
+    CircuitOracleLabels, PortLanguageOracle, audit_sleep_segment_oracle, detect_loopback_attractor,
+    extract_derivation_circuit, label_learner_oracle,
+};
+use crate::harness::tasks::{M4aRegime, M4aTaskFamily, M4aTaskKind, M4aTaskSpec, PlantedSpec};
 use crate::metrics::{PointForecastScorer, circuit_code_bits_with_tax, facts_code_bits};
 use crate::rng::{SeedBank, StreamDomain};
-use crate::stats::{HOLDOUT_BANKS, HoldoutRangeSpec, check_seed_range_holdouts};
 use crate::structural::surgery::register_mapping;
 use crate::structural::{
     ArkheLearner, EconomyConfig, GrowthConfig, SleepSchedule, SleepSegmentReport, SleepTelemetry,
@@ -18,12 +22,7 @@ use crate::structural::{
     verify_epistemic_mdl_conservation,
 };
 use crate::substrate::{Circuit, NodeId, ScalarState, SignalSink, SignalSource};
-use crate::verify_m4a::oracle::{
-    CircuitOracleLabels, PortLanguageOracle, audit_sleep_segment_oracle, detect_loopback_attractor,
-    extract_derivation_circuit, label_learner_oracle,
-};
 use crate::verify_m4a::planted::{inject_pl1_short_cycle_alt, inject_pl2_rare_context_alt};
-use crate::verify_m4a::tasks::{M4aRegime, M4aTaskFamily, M4aTaskKind, M4aTaskSpec, PlantedSpec};
 
 const MAX_PL_SETTLE_TICKS: u64 = 2_000;
 const PL_SETTLE_BUDGET: u64 = 200_000;
@@ -33,31 +32,14 @@ const DREAM_LANE_COUNT: u32 = 8;
 const DREAM_LANE_MAX_STEPS: usize = 4_096;
 const SENSITIVITY_SLEEP_WINDOWS: [u64; 3] = [64, 128, 256];
 
-const M4A_CONFIRMATION_BANKS: &[HoldoutRangeSpec] = &[HoldoutRangeSpec {
-    label: "M4a_Confirmation",
-    start: 20_200,
-    end_inclusive: 20_299,
-    allow_with_flag: false,
-    status_note: "reserved M4a confirmation bank; unconditionally blocked in explore-m4a",
-}];
-
-/// Unconditionally rejects any seed range `[seed_offset, seed_offset + seeds)` overlapping
-/// pre-registered milestone holdout banks (`HOLDOUT_BANKS`) or the M4a confirmation bank
-/// (`20200..=20299`).
+/// Guards M4a exploration against registered holdout and confirmation seed ranges.
 ///
 /// # Errors
 ///
-/// Returns a descriptive error string if any overlap is detected.
+/// Returns a descriptive refusal string for a guarded overlap.
 pub fn check_explore_m4a_seed_range_holdout(seed_offset: u64, seeds: usize) -> Result<(), String> {
     let span = u64::try_from(seeds.max(1)).unwrap_or(u64::MAX);
-    check_seed_range_holdouts("explore-m4a", seed_offset, span, false, HOLDOUT_BANKS)?;
-    check_seed_range_holdouts(
-        "explore-m4a",
-        seed_offset,
-        span,
-        false,
-        M4A_CONFIRMATION_BANKS,
-    )
+    crate::stats::check_milestone_seed_range("explore-m4a", seed_offset, span, false)
 }
 
 #[derive(Clone, Debug)]
@@ -1897,34 +1879,36 @@ pub(crate) fn sleep_over_wake_node_eval_ratio(wake: &ArmRunOutcome, sleep: &ArmR
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::tasks::m4a0_task_registry;
+    use crate::stats::check_milestone_seed_range;
     use crate::structural::{
         build_autonomous_ring_source, run_wake_sleep_episode_audited, splice_comparator_onto_port,
     };
     use crate::substrate::{Primitive, SignalSink, Width, WireDelayMode};
-    use crate::verify_m4a::tasks::m4a0_task_registry;
 
     #[test]
     fn holdout_and_confirmation_guards_reject_blocked_ranges() {
+        let check = |offset, seeds| check_milestone_seed_range("explore-m4a", offset, seeds, false);
         for blocked in [
             10_000u64, 20_200, 20_300, 20_400, 20_500, 30_000, 40_000, 50_000, 50_100, 60_000,
             60_100,
         ] {
-            assert!(check_explore_m4a_seed_range_holdout(blocked, 20).is_err());
-            assert!(check_explore_m4a_seed_range_holdout(blocked + 19, 1).is_err());
-            assert!(check_explore_m4a_seed_range_holdout(blocked - 5, 10).is_err());
-            assert!(check_explore_m4a_seed_range_holdout(blocked, 0).is_err());
+            assert!(check(blocked, 20).is_err());
+            assert!(check(blocked + 19, 1).is_err());
+            assert!(check(blocked - 5, 10).is_err());
+            assert!(check(blocked, 0).is_err());
         }
         for interior in [
             20_250u64, 20_299, 20_350, 20_399, 20_450, 20_499, 20_550, 20_599, 50_150, 50_199,
             60_020, 60_099, 60_120, 60_199,
         ] {
-            assert!(check_explore_m4a_seed_range_holdout(interior, 1).is_err());
+            assert!(check(interior, 1).is_err());
         }
         for safe in [
             0u64, 20, 520, 9_980, 10_020, 20_180, 20_600, 29_980, 30_020, 59_980, 60_200,
         ] {
             assert!(
-                check_explore_m4a_seed_range_holdout(safe, 20).is_ok(),
+                check(safe, 20).is_ok(),
                 "expected safe seed range at {safe}..+20"
             );
         }

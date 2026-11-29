@@ -31,8 +31,8 @@ use crate::metrics::mdl::{
 use crate::metrics::{circuit_code_bits_with_tax, facts_code_bits};
 use crate::rng::SeedBank;
 use crate::stats::{
-    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, HOLDOUT_BANKS,
-    MultiBankGateResult, StratifiedGateAudit, check_seed_range_holdouts, classify_case_outcome,
+    BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, MultiBankGateResult,
+    StratifiedGateAudit, check_milestone_seed_range, classify_case_outcome,
     evaluate_multi_bank_gate, evaluate_stratified_from_bank_maps, merge_tail_metric_map,
     percentile_sorted, strip_seed_suffix, update_max_finite, update_min_finite,
 };
@@ -91,26 +91,21 @@ pub const G35A_TARGET_RATE: f64 = 0.95;
 /// Pre-registered target rate for `G3.5(b)` (exact 100%).
 pub const G35B_TARGET_RATE: f64 = 1.0;
 
-/// Guards `verify-m3` runs against pre-registered milestone holdout seed banks.
-///
-/// Unconditionally rejects overlaps with M1 (`10000..=10019`), closed M2a (`30000..=30019`),
-/// closed M2b (`40000..=40019`), closed M3 v1 (`50000..=50019`), closed M3 v2
-/// (`50100..=50199`), and reserved M4a (`60000..=60099`) even when `allow_holdout == true`.
+/// Guards M3 runs against registered holdout seed ranges.
 ///
 /// # Errors
 ///
-/// Returns a descriptive error string if `[seed_offset, seed_offset + seeds)` overlaps a guarded range.
+/// Returns a descriptive refusal string for a guarded overlap.
 pub fn check_m3_seed_range_holdout(
     seed_offset: u32,
     seeds: u32,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    check_seed_range_holdouts(
+    check_milestone_seed_range(
         "verify-m3",
         u64::from(seed_offset),
-        u64::from(seeds.max(1)),
+        u64::from(seeds),
         allow_holdout,
-        HOLDOUT_BANKS,
     )
 }
 
@@ -4062,7 +4057,12 @@ pub fn run_m3_verification_suite(
     allow_holdout: bool,
 ) -> Result<M3VerificationSummary, String> {
     let seeds_tested = seeds.max(1);
-    check_m3_seed_range_holdout(seed_offset, seeds_tested, allow_holdout)?;
+    check_milestone_seed_range(
+        "verify-m3",
+        u64::from(seed_offset),
+        u64::from(seeds_tested.max(1)),
+        allow_holdout,
+    )?;
     let outcomes = evaluate_seed_range_parallel(seed_offset, seeds_tested);
     let mut agg = aggregate_bank_slice(seed_offset, outcomes);
     let clean_labels = clean_spont_spec_labels(&spontaneous_panel());
@@ -4176,7 +4176,12 @@ pub fn run_m3_bank_evaluation(
     }
     let seeds_per_bank = seeds_per_bank.max(1);
     let total_seeds = seeds_per_bank.saturating_mul(banks);
-    check_m3_seed_range_holdout(seed_offset, total_seeds, allow_holdout)?;
+    check_milestone_seed_range(
+        "verify-m3",
+        u64::from(seed_offset),
+        u64::from(total_seeds.max(1)),
+        allow_holdout,
+    )?;
 
     let all_outcomes = evaluate_seed_range_parallel(seed_offset, total_seeds);
     let mut iter = all_outcomes.into_iter();
@@ -4459,25 +4464,55 @@ mod tests {
         for blocked in [
             10_000u32, 30_000, 40_000, 50_000, 50_100, 50_150, 60_000, 60_050,
         ] {
-            assert!(check_m3_seed_range_holdout(blocked, 20, false).is_err());
-            assert!(check_m3_seed_range_holdout(blocked, 20, true).is_err());
-            assert!(check_m3_seed_range_holdout(blocked - 5, 10, true).is_err());
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m3",
+                    u64::from(blocked),
+                    u64::from(20u32),
+                    false
+                )
+                .is_err()
+            );
+            assert!(
+                check_milestone_seed_range("verify-m3", u64::from(blocked), u64::from(20u32), true)
+                    .is_err()
+            );
+            assert!(
+                check_milestone_seed_range(
+                    "verify-m3",
+                    u64::from(blocked - 5),
+                    u64::from(10u32),
+                    true
+                )
+                .is_err()
+            );
         }
 
         // Closed M3 v2 holdout 50_100..=50_199 is unconditionally rejected even with allow_holdout=true.
-        let err = check_m3_seed_range_holdout(50_100, 20, false).unwrap_err();
+        let err =
+            check_milestone_seed_range("verify-m3", u64::from(50_100u32), u64::from(20u32), false)
+                .unwrap_err();
         assert!(err.contains("50100..=50199"));
-        let err_flag = check_m3_seed_range_holdout(50_100, 100, true).unwrap_err();
+        let err_flag =
+            check_milestone_seed_range("verify-m3", u64::from(50_100u32), u64::from(100u32), true)
+                .unwrap_err();
         assert!(err_flag.contains("50100..=50199"));
-        assert!(check_m3_seed_range_holdout(50_090, 20, false).is_err());
-        assert!(check_m3_seed_range_holdout(50_090, 20, true).is_err());
+        assert!(
+            check_milestone_seed_range("verify-m3", u64::from(50_090u32), u64::from(20u32), false)
+                .is_err()
+        );
+        assert!(
+            check_milestone_seed_range("verify-m3", u64::from(50_090u32), u64::from(20u32), true)
+                .is_err()
+        );
 
         for safe in [
             0u32, 9_980, 10_020, 20_060, 20_100, 29_980, 30_020, 39_980, 40_020, 49_980, 50_020,
             50_200, 59_980, 60_200,
         ] {
             assert!(
-                check_m3_seed_range_holdout(safe, 20, false).is_ok(),
+                check_milestone_seed_range("verify-m3", u64::from(safe), u64::from(20u32), false)
+                    .is_ok(),
                 "expected safe seed range at {safe}"
             );
         }
