@@ -108,10 +108,9 @@ cargo run --locked --release -- verify-m3 --banks 50 --seed-offset 20 --seeds 20
 cargo run --locked --release -- verify-m3 --banks 5 --seed-offset 20100 --seeds 20
 ```
 
-1. Run the Milestone 4a wake–sleep internal falsification exploratory and verification suites (`G4A.1`–`G4A.7`; confirmation `20200..=20299` passed, while `60000..=60099` is permanently closed unconditionally alongside prior holdouts, with durable `S3`/`S4` evidence archived in `docs/evidence/m4a/`):
+1. Run the Milestone 4a wake–sleep internal falsification verification suite (`G4A.1`–`G4A.7`; confirmation `20200..=20299` passed, while `60000..=60099` is permanently closed unconditionally alongside prior holdouts, with durable `S3`/`S4` evidence archived in `docs/evidence/m4a/`):
 
 ```bash
-cargo run --locked --release -- explore-m4a --seed-offset 0 --seeds 20
 cargo run --locked --release -- verify-m4a --seed-offset 0 --seeds 20
 cargo run --locked --release -- verify-m4a --banks 10 --seed-offset 520 --seeds 20
 cargo run --locked --release -- verify-m4a --banks 5 --seed-offset 20200 --seeds 20

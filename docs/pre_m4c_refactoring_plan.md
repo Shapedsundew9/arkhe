@@ -87,6 +87,8 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
    - Update `tests/cli.rs` and `tests/m4b_pilot.rs` to remove CLI smoke assertions for deleted exploratory subcommands while preserving **100% of `recheck_promotion_archive`, reusable-axiom witness, holdout-closure, and adversarial proof-rejection tests**.
 3. **Gate:** `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --locked --lib --tests`, `cargo test --locked --test golden_traces`.
 
+**R1 verification:** Formatting and Clippy passed; `cargo test --locked --lib --tests` passed `280` tests, including all ten M4b apparatus controls and migrated proof/MDL invariants; `golden_traces` passed bit-identically. The retained repeated-cone control uses canonical cone extraction and proof checking without expanding the explorer's bounded search. Documentation links and scoped Markdown lint passed.
+
 ---
 
 ### Phase `R2` — Unify Holdout Registry, Shared `src/harness/` Plumbing (Keeping Top-Level `src/verify_m*`) & Register `verify-m3` in Retained Baselines

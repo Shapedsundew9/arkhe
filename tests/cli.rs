@@ -1,9 +1,19 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use clap::{Parser, error::ErrorKind};
+
 #[test]
 fn test_greeting() {
     assert_eq!(arkhe::greeting(), "arkhe m0");
+}
+
+#[test]
+fn retired_exploratory_commands_are_not_available() {
+    for command in ["explore-m4a", "census-m4b", "pilot-m4b", "explore-m4b"] {
+        let error = arkhe::Cli::try_parse_from(["arkhe", command]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidSubcommand, "{command}");
+    }
 }
 
 #[test]
@@ -385,64 +395,6 @@ fn cli_verify_m3_refuses_holdout_ranges() {
 }
 
 #[test]
-fn cli_explore_m4a_refuses_confirmation_and_holdout_ranges() {
-    for seed_offset in [
-        "10000", "20200", "20250", "20299", "30000", "40000", "50000", "50100", "60000", "60050",
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-            .args(["explore-m4a", "--seed-offset", seed_offset, "--seeds", "20"])
-            .output()
-            .expect("spawn arkhe explore-m4a on blocked range");
-        assert!(
-            !output.status.success(),
-            "explore-m4a must unconditionally refuse seed_offset={seed_offset}"
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains("unconditionally forbidden under explore-m4a"),
-            "stderr for explore-m4a seed_offset={seed_offset} must cite unconditional refusal, got: {stderr}"
-        );
-    }
-
-    // Boundary overlaps from below and --seeds 0 on blocked ranges must fail.
-    for (seed_offset, seeds) in [
-        ("20195", "10"),
-        ("59990", "20"),
-        ("20200", "0"),
-        ("60000", "0"),
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-            .args([
-                "explore-m4a",
-                "--seed-offset",
-                seed_offset,
-                "--seeds",
-                seeds,
-            ])
-            .output()
-            .expect("spawn arkhe explore-m4a on boundary overlap");
-        assert!(
-            !output.status.success(),
-            "explore-m4a must reject boundary overlap {seed_offset}..+{seeds}"
-        );
-    }
-
-    // explore-m4a must not expose any --holdout override flag.
-    let holdout_flag = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-        .args([
-            "explore-m4a",
-            "--seed-offset",
-            "60000",
-            "--seeds",
-            "1",
-            "--holdout",
-        ])
-        .output()
-        .expect("spawn arkhe explore-m4a with --holdout");
-    assert!(!holdout_flag.status.success());
-}
-
-#[test]
 fn cli_verify_m4a_refuses_holdout_ranges() {
     // 1. All 5 prior consumed holdouts (10000, 30000, 40000, 50000, 50100) AND consumed M4a
     //    (60000..=60099) are unconditionally refused without --holdout.
@@ -580,93 +532,6 @@ fn cli_verify_m4a_refuses_holdout_ranges() {
                 .contains("unconditionally forbidden under verify-m4a")
         );
     }
-}
-
-fn assert_m4b_exploratory_subcommand_refuses_blocked_banks(subcmd: &str) {
-    let expected_err = format!("unconditionally forbidden under {subcmd}");
-    for seed_offset in [
-        "10000", "2220", "2350", "2419", "2420", "2500", "2619", "20300", "20350", "20399",
-        "20400", "20450", "20499", "20500", "20550", "20599", "30000", "40000", "50000", "50100",
-        "60000", "60099", "60100", "60150", "60199",
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-            .args([subcmd, "--seed-offset", seed_offset, "--seeds", "20"])
-            .output()
-            .expect("spawn arkhe subcommand on blocked range");
-        assert!(
-            !output.status.success(),
-            "{subcmd} must unconditionally refuse seed_offset={seed_offset}"
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains(&expected_err),
-            "stderr for {subcmd} seed_offset={seed_offset} must cite unconditional refusal, got: {stderr}"
-        );
-    }
-
-    for args in [
-        vec![subcmd, "--seed-offset", "2215", "--seeds", "10"],
-        vec![
-            subcmd,
-            "--seed-offset",
-            "2120",
-            "--seeds",
-            "20",
-            "--banks",
-            "6",
-        ],
-        vec![subcmd, "--seed-offset", "20295", "--seeds", "10"],
-        vec![subcmd, "--seed-offset", "20395", "--seeds", "10"],
-        vec![subcmd, "--seed-offset", "20495", "--seeds", "10"],
-        vec![subcmd, "--seed-offset", "60095", "--seeds", "10"],
-        vec![subcmd, "--seed-offset", "2220", "--seeds", "0"],
-        vec![subcmd, "--seed-offset", "2420", "--seeds", "0"],
-        vec![subcmd, "--seed-offset", "20400", "--seeds", "0"],
-        vec![subcmd, "--seed-offset", "20500", "--seeds", "0"],
-        vec![subcmd, "--seed-offset", "60100", "--seeds", "0"],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-            .args(&args)
-            .output()
-            .expect("spawn arkhe subcommand on boundary overlap");
-        assert!(
-            !output.status.success(),
-            "{subcmd} must reject overlap {args:?}"
-        );
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains(&expected_err),
-            "missing unconditional refusal for {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    let holdout_flag = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-        .args([
-            subcmd,
-            "--seed-offset",
-            "60100",
-            "--seeds",
-            "1",
-            "--holdout",
-        ])
-        .output()
-        .expect("spawn arkhe subcommand with --holdout");
-    assert!(!holdout_flag.status.success());
-}
-
-#[test]
-fn cli_census_m4b_refuses_closed_holdouts_and_reserved_m4b_banks() {
-    assert_m4b_exploratory_subcommand_refuses_blocked_banks("census-m4b");
-}
-
-#[test]
-fn cli_pilot_m4b_refuses_closed_holdouts_and_reserved_m4b_banks() {
-    assert_m4b_exploratory_subcommand_refuses_blocked_banks("pilot-m4b");
-}
-
-#[test]
-fn cli_explore_m4b_refuses_closed_holdouts_and_reserved_m4b_banks() {
-    assert_m4b_exploratory_subcommand_refuses_blocked_banks("explore-m4b");
 }
 
 #[test]

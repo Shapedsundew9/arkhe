@@ -1,6 +1,5 @@
-//! Milestone M4b Phase 3 Exploratory Paired A/B/C Experiment, Synchronised Common-Stream
-//! Evaluation, Conservative Logical-Work Metering (`G4B.1`), and Finite Option D Tail
-//! Characterisation (`explore-m4b`, `docs/milestone_4b_plan.md` §§3.1, 3.2, 4, 5, 6, 7).
+//! M4b paired A/B/C episodes, synchronised common-stream evaluation, conservative logical-work
+//! metering (`G4B.1`), and finite Option D tail characterisation for the retained verifier.
 //!
 //! Runs paired 3-arm episodes over the 16 M4a spontaneous (`SP`) tasks cleanly separated into
 //! `clean_sp`, `noisy_sp`, `fault_stress_clean`, and `fault_stress_noisy`, plus positive/negative
@@ -19,19 +18,19 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::baselines::{PredictorBaseline, TickBudget};
-use crate::config::{BuildProvenance, CliffCountersSummary};
+use crate::config::CliffCountersSummary;
 use crate::env::{FiniteStateGenerator, FiniteStateSpec, NoisyEnvironment};
 use crate::metrics::{
     MacroNode, PointForecastScorer, circuit_code_bits_with_tax, facts_code_bits,
     palette_circuit_code_bits_with_tax,
 };
 use crate::rng::{SeedBank, fnv1a_128_hex};
-use crate::stats::{check_m4b_exploratory_seed_range, update_max_finite, update_min_finite};
+use crate::stats::{update_max_finite, update_min_finite};
 use crate::structural::economy::score_with_reward_mode;
 use crate::structural::sleep::EpistemicConservationReport;
 use crate::structural::{
-    AXIOM_SET_VERSION, ArkheLearner, ConsolidationTelemetry, ConsolidationWorkRates, EconomyConfig,
-    ExplorerConfig, GrowthConfig, SleepSchedule, derived_wake_sleep_windows, observation_horizon,
+    ArkheLearner, ConsolidationTelemetry, EconomyConfig, ExplorerConfig, GrowthConfig,
+    SleepSchedule, derived_wake_sleep_windows, observation_horizon,
     verify_epistemic_mdl_conservation,
 };
 use crate::substrate::{Circuit, SignalSink};
@@ -57,26 +56,6 @@ pub const COMMON_EVAL_HORIZONS: [u64; 3] = [128, 256, 512];
 
 pub(crate) const CONSERVATION_TOL: f64 = 1e-11;
 const COMMON_STREAM_DOMAIN_TAG: &str = "M4B_COMMON_EVAL_STREAM_V1";
-
-/// Validates `[seed_offset, seed_offset + seeds * banks)` against all closed and M4b-reserved banks.
-///
-/// # Errors
-///
-/// Returns an error if the seed span overlaps any closed holdout or M4b-reserved bank, or if
-/// `seeds == 0 || banks == 0`.
-pub fn check_explore_m4b_seed_range(
-    seed_offset: u64,
-    seeds: usize,
-    banks: usize,
-) -> Result<(), String> {
-    let span_u128 = u128::from(seeds.max(1) as u64).saturating_mul(u128::from(banks.max(1) as u64));
-    let span = u64::try_from(span_u128).unwrap_or(u64::MAX);
-    check_m4b_exploratory_seed_range("explore-m4b", seed_offset, span)?;
-    if seeds == 0 || banks == 0 {
-        return Err("explore-m4b requires seeds >= 1 and banks >= 1".to_owned());
-    }
-    Ok(())
-}
 
 /// Finite descriptive distribution summary (`Option D`, zero `NaN`/`Infinity`/`null`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1453,28 +1432,6 @@ pub struct ControlsOutsideSpSummary {
     pub ct_paired_controls: Vec<CtPairedControlCheck>,
 }
 
-/// Complete Milestone M4b Phase 3 exploratory A/B/C report (`arkhe explore-m4b`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ExploreM4bReport {
-    pub schema_version: u32,
-    pub build_provenance: BuildProvenance,
-    pub axiom_set_version: String,
-    pub work_rates: ConsolidationWorkRates,
-    pub common_eval_warmup_ticks: u64,
-    pub common_eval_window_ticks: u64,
-    pub seed_offset: u64,
-    pub seeds_per_bank: usize,
-    pub banks: usize,
-    pub total_seeds: usize,
-    pub threads_used: usize,
-    pub runtime_projection: ExploreRuntimeProjection,
-    pub all_invariants_passed: bool,
-    pub strata: Vec<StratumExploreSummary>,
-    pub tasks: Vec<TaskExploreSummary>,
-    pub eval_horizon_sensitivity: Vec<EvalHorizonSensitivityRow>,
-    pub controls: ControlsOutsideSpSummary,
-}
-
 pub(crate) fn task_stratum(task: &M4aTaskSpec) -> (&'static str, bool) {
     match (task.regime, task.kind) {
         (M4aRegime::Clean, M4aTaskKind::SpChannelFault) => ("fault_stress_clean", true),
@@ -2368,76 +2325,11 @@ pub(crate) fn run_controls_outside_sp(seed_offset: u64) -> ControlsOutsideSpSumm
     }
 }
 
-/// Executes the Milestone M4b Phase 3 exploratory paired A/B/C harness (`arkhe explore-m4b`).
-///
-/// # Errors
-///
-/// Returns an error if `[seed_offset, seed_offset + seeds * banks)` overlaps any closed
-/// holdout or M4b-reserved bank, or if `seeds == 0 || banks == 0`.
-pub fn run_explore_m4b(
-    seed_offset: u64,
-    seeds: usize,
-    banks: usize,
-    threads: Option<usize>,
-) -> Result<ExploreM4bReport, String> {
-    check_explore_m4b_seed_range(seed_offset, seeds, banks)?;
-    let total_seeds = seeds * banks;
-
-    let (tasks, per_task_outcomes, threads_used, wall_clock_seconds) =
-        run_sp_episodes_parallel(seed_offset, total_seeds, threads);
-    let runtime_projection = build_runtime_projection(total_seeds, wall_clock_seconds);
-
-    let task_rows: Vec<TaskExploreSummary> = tasks
-        .iter()
-        .zip(per_task_outcomes.iter())
-        .map(|(task, outcomes)| summarize_task_outcomes(task, outcomes))
-        .collect();
-
-    let (strata, eval_horizon_sensitivity) =
-        build_strata_and_horizon_sensitivity(&task_rows, &per_task_outcomes);
-    let controls = run_controls_outside_sp(seed_offset);
-
-    let sp_invariants_ok = task_rows.iter().all(|r| {
-        r.g4b1.raw_parity_pass_episodes == r.seeds_total
-            && r.g4b1.max_tick_diff == 0
-            && r.g4b1.raw_eval_diff_c_max <= 0
-            && r.g4b1.conservation_violations == 0
-            && r.g4b1.i2_violations == 0
-            && r.g4b1.i6_violations == 0
-            && r.g4b1.i7_violations == 0
-            && r.g4b1.guardrail_bound_cases == 0
-            && r.g4b2.total_certificate_failures == 0
-            && r.g4b2.max_output_mismatches_atomic_vs_expanded == 0
-            && r.g4b2.max_archive_replay_mismatches == 0
-            && r.g4b2.duplicated_support_violations == 0
-            && r.g4b2.state_map_violations == 0
-            && r.g4b4.common_stream_digest_all_identical
-    });
-
-    Ok(ExploreM4bReport {
-        schema_version: 1,
-        build_provenance: BuildProvenance::current(),
-        axiom_set_version: AXIOM_SET_VERSION.to_owned(),
-        work_rates: ConsolidationWorkRates::canonical_v1(),
-        common_eval_warmup_ticks: COMMON_EVAL_WARMUP_TICKS,
-        common_eval_window_ticks: COMMON_EVAL_WINDOW_TICKS,
-        seed_offset,
-        seeds_per_bank: seeds,
-        banks,
-        total_seeds,
-        threads_used,
-        runtime_projection,
-        all_invariants_passed: sp_invariants_ok && controls.all_passed,
-        strata,
-        tasks: task_rows,
-        eval_horizon_sensitivity,
-        controls,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stats::check_m4b_exploratory_seed_range;
+    use crate::structural::AXIOM_SET_VERSION;
 
     #[test]
     fn explore_m4b_seed_guard_blocks_closed_and_reserved_banks() {
@@ -2445,11 +2337,11 @@ mod tests {
             10_000u64, 2_220, 2_419, 2_420, 2_619, 20_300, 20_399, 20_400, 20_499, 30_000, 40_000,
             50_000, 50_100, 60_000, 60_100, 60_199,
         ] {
-            assert!(check_explore_m4b_seed_range(blocked, 1, 1).is_err());
-            assert!(check_explore_m4b_seed_range(blocked, 0, 1).is_err());
+            assert!(check_m4b_exploratory_seed_range("explore-m4b", blocked, 1).is_err());
+            assert!(check_m4b_exploratory_seed_range("explore-m4b", blocked, 0).is_err());
         }
-        assert!(check_explore_m4b_seed_range(0, 20, 1).is_ok());
-        assert!(check_explore_m4b_seed_range(20, 20, 10).is_ok());
+        assert!(check_m4b_exploratory_seed_range("explore-m4b", 0, 20).is_ok());
+        assert!(check_m4b_exploratory_seed_range("explore-m4b", 20, 200).is_ok());
     }
 
     #[test]

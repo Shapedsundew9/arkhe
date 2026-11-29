@@ -18,9 +18,7 @@ use arkhe::substrate::{
 };
 use arkhe::verify_m4a::{M4aRegime, M4aTaskKind, m4a0_task_registry};
 use arkhe::verify_m4b::proof::recheck_promotion_archive;
-use arkhe::verify_m4b::{
-    run_adversarial_rejection_checks, run_combinational_positive_control, run_pilot_m4b,
-};
+use arkhe::verify_m4b::{run_adversarial_rejection_checks, run_combinational_positive_control};
 
 fn assert_learner_unmutated(before: &ArkheLearner, after: &ArkheLearner) {
     assert_eq!(before.editable().circuit(), after.editable().circuit());
@@ -750,15 +748,6 @@ fn consolidation_default_off_keeps_pre_m4b_trajectories_bit_identical() {
     let _ = l_default.run_sleep_segment(64);
     assert!(l_default.promotion_archives().is_empty());
     assert!(l_default.editable().active_palette().is_none());
-}
-
-#[test]
-fn pilot_m4b_single_seed_smoke_sanity_and_invariants() {
-    let report = run_pilot_m4b(0, 1, 1, Some(1)).expect("pilot_m4b seed 0");
-    assert!(
-        report.all_invariants_passed,
-        "pilot invariants failed: {report:?}"
-    );
 }
 
 #[test]

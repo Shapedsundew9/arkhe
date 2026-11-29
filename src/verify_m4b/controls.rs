@@ -1,22 +1,26 @@
 //! Positive and negative controls for Phase 1 apparatus validation (`k = 1, 2`, §2 & Requirement 4).
 //!
-//! Strictly excluded from spontaneous census numerators and denominators (`CensusM4bReport.controls`).
+//! Strictly excluded from spontaneous verification numerators and denominators.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::metrics::{
-    MacroDef, PaletteMdlError, SubgraphInstance, evaluate_whole_graph_reencoding,
+    MacroDef, PaletteMdlError, SubgraphInstance, WholeGraphReencodingCost,
+    circuit_code_bits_with_tax, elias_gamma_bits, evaluate_whole_graph_reencoding,
     replace_disjoint_subgraphs_with_macro,
+};
+use crate::structural::egraph::{
+    EGraphExplorationResult, ExplorerConfig, ExplorerTelemetry, SeededHostCone,
+    explore_h7_macro_proposals, extract_seeded_host_cones,
+};
+use crate::structural::proof_checker::{
+    ExplicitStateRelation, PortBijectionSpec, ProofBudget, ProofOutcome, ProofPhase,
+    certify_and_seal_equivalence,
 };
 use crate::substrate::{
     Circuit, NodeId, Primitive, ScalarState, SignalSink, SignalSource, Width, WireDelayMode,
-};
-use crate::verify_m4b::subgraphs::{
-    DEFAULT_MAX_INTERFACE_INPUTS, DEFAULT_MAX_INTERFACE_OUTPUTS, DEFAULT_MAX_INTERFACE_PORTS,
-    EquivalenceClassification, EquivalenceVerdict, analyze_circuit_opportunities,
-    verify_combinational_equivalence,
 };
 
 /// Result of one positive or negative apparatus control at width `k`.
@@ -188,6 +192,177 @@ fn build_sub_circuit(width: Width, swap_inputs: bool) -> Circuit {
     c
 }
 
+fn control_explorer_config() -> ExplorerConfig {
+    let mut config = ExplorerConfig::default();
+    config.max_total_ports = config.max_inputs + config.max_outputs;
+    config.require_nontrivial_h7 = false;
+    config
+}
+
+fn control_proposals(circuit: &Circuit) -> EGraphExplorationResult {
+    explore_h7_macro_proposals(circuit, &[], true, &control_explorer_config())
+}
+
+fn optimistic_savings(
+    circuit: &Circuit,
+    origins: &[SeededHostCone],
+    macro_def: &MacroDef,
+    cost: &WholeGraphReencodingCost,
+) -> f64 {
+    let src_ports_before = usize::from(circuit.num_inputs())
+        + circuit
+            .nodes()
+            .iter()
+            .map(|p| usize::from(p.output_arity()))
+            .sum::<usize>();
+    let dst_ports_before = usize::from(circuit.num_outputs())
+        + circuit
+            .nodes()
+            .iter()
+            .map(|p| usize::from(p.input_arity()))
+            .sum::<usize>();
+    let wire_bits_before = ((src_ports_before.max(1) * dst_ports_before.max(1)) as f64).log2();
+    let node_bits = (Primitive::PALETTE_SIZE as f64).log2();
+    let mut removed_node_bits = 0.0;
+    let mut removed_nodes = 0;
+    let mut removed_edges = 0;
+    let mut removed_src_ports = 0;
+    let mut removed_dst_ports = 0;
+    for cone in origins {
+        removed_nodes += cone.host_nodes.len();
+        for &node in &cone.host_nodes {
+            let primitive = circuit.nodes()[node.index()];
+            removed_src_ports += usize::from(primitive.output_arity());
+            removed_dst_ports += usize::from(primitive.input_arity());
+            let delay_bits = match primitive {
+                Primitive::Delay { init: 0 } => 1.0,
+                Primitive::Delay { .. } => 1.0 + f64::from(circuit.width().bits()),
+                _ => 0.0,
+            };
+            removed_node_bits += node_bits + delay_bits;
+        }
+        removed_edges += circuit
+            .edges()
+            .iter()
+            .filter(|edge| {
+                matches!(
+                    (edge.src, edge.dst),
+                    (SignalSource::NodeOut { node: src, .. }, SignalSink::NodeIn { node: dst, .. })
+                        if cone.host_nodes.contains(&src) && cone.host_nodes.contains(&dst)
+                )
+            })
+            .count();
+    }
+
+    let calls = origins.len();
+    let nodes_after = circuit.node_count() - removed_nodes + calls;
+    let edges_after = circuit.edges().len() - removed_edges;
+    let header_saving = (elias_gamma_bits(circuit.node_count())
+        + elias_gamma_bits(circuit.edges().len())
+        - elias_gamma_bits(nodes_after)
+        - elias_gamma_bits(edges_after))
+    .max(0.0);
+    let src_ports_after =
+        src_ports_before - removed_src_ports + calls * usize::from(macro_def.output_arity);
+    let dst_ports_after =
+        dst_ports_before - removed_dst_ports + calls * usize::from(macro_def.input_arity);
+    let wire_bits_after = ((src_ports_after.max(1) * dst_ports_after.max(1)) as f64).log2();
+    let wire_repricing = (edges_after as f64 * (wire_bits_before - wire_bits_after)).max(0.0);
+    let call_bits = ((Primitive::PALETTE_SIZE + 1) as f64).log2();
+    removed_node_bits + removed_edges as f64 * wire_bits_before + header_saving + wire_repricing
+        - cost.palette_bits
+        - calls as f64 * call_bits
+}
+
+fn repeated_cone_cost(
+    circuit: &Circuit,
+    copies: usize,
+) -> Result<(WholeGraphReencodingCost, f64), String> {
+    let mut telemetry = ExplorerTelemetry::default();
+    let cones = extract_seeded_host_cones(circuit, &[], &control_explorer_config(), &mut telemetry);
+    let mut by_form: BTreeMap<&str, Vec<&SeededHostCone>> = BTreeMap::new();
+    for cone in cones.iter().filter(|cone| cone.host_nodes.len() == 6) {
+        by_form.entry(&cone.canonical_key).or_default().push(cone);
+    }
+    let origins = by_form
+        .values()
+        .find(|origins| {
+            let nodes: BTreeSet<_> = origins
+                .iter()
+                .flat_map(|cone| cone.host_nodes.iter().copied())
+                .collect();
+            origins.len() == copies && nodes.len() == copies * 6
+        })
+        .ok_or_else(|| {
+            format!(
+                "missing 4x6 repeated cone candidate ({} extracted, truncated={})",
+                cones.len(),
+                telemetry.truncated
+            )
+        })?;
+    let macro_def = MacroDef {
+        name: "repeated_control".to_owned(),
+        input_arity: origins[0].canonical_body.num_inputs(),
+        output_arity: origins[0].canonical_body.num_outputs(),
+        wire_delay: circuit.wire_delay(),
+        body: origins[0].canonical_body.clone(),
+    };
+    let mut instances = Vec::with_capacity(origins.len());
+    for cone in origins {
+        let interface = PortBijectionSpec {
+            in_perm_rhs_to_lhs: cone.in_perm_rhs_to_canon.clone(),
+            out_perm_rhs_to_lhs: cone.out_perm_rhs_to_canon.clone(),
+        };
+        let certificate = certify_and_seal_equivalence(
+            circuit.width(),
+            circuit.wire_delay(),
+            macro_def.body.clone(),
+            cone.body.clone(),
+            interface.clone(),
+            ExplicitStateRelation {
+                lhs_reset_regs: vec![],
+                rhs_reset_regs: vec![],
+                live_pairs: vec![],
+            },
+            false,
+            ProofBudget::default(),
+        )
+        .map_err(|error| format!("repeated cone proof failed to compile: {error}"))?;
+        if !matches!(
+            certificate.outcome,
+            ProofOutcome::ProvenCombinational { .. }
+        ) {
+            return Err(format!(
+                "repeated cone proof was not established: {:?}",
+                certificate.outcome
+            ));
+        }
+        let reorder = |edges: &[(SignalSource, SignalSink)], permutation: &[usize]| {
+            (0..edges.len())
+                .map(|lhs_port| {
+                    permutation
+                        .iter()
+                        .position(|&port| port == lhs_port)
+                        .map(|rhs_port| edges[rhs_port])
+                        .ok_or_else(|| "invalid canonical cone port bijection".to_owned())
+                })
+                .collect::<Result<Vec<_>, _>>()
+        };
+        instances.push(SubgraphInstance {
+            nodes: cone.host_nodes.iter().copied().collect(),
+            input_edges: reorder(&cone.input_edges, &interface.in_perm_rhs_to_lhs)?,
+            output_edges: reorder(&cone.output_edges, &interface.out_perm_rhs_to_lhs)?,
+        });
+    }
+    let palette = replace_disjoint_subgraphs_with_macro(circuit, &macro_def, &instances)
+        .map_err(|error| format!("repeated cone replacement failed: {error}"))?;
+    let cost = evaluate_whole_graph_reencoding(circuit, &palette, true)
+        .map_err(|error| format!("repeated cone MDL calculation failed: {error}"))?;
+    let origins: Vec<_> = origins.iter().map(|cone| (*cone).clone()).collect();
+    let bound = optimistic_savings(circuit, &origins, &macro_def, &cost);
+    Ok((cost, bound))
+}
+
 /// Runs all Phase 1 positive and negative controls at `k = 1` and `k = 2`.
 #[must_use]
 pub fn run_phase1_controls() -> ControlsSuiteReport {
@@ -213,40 +388,30 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
                     i as u16,
                 );
             }
-            let analysis = analyze_circuit_opportunities(
-                &c,
-                DEFAULT_MAX_INTERFACE_INPUTS,
-                DEFAULT_MAX_INTERFACE_OUTPUTS,
-                DEFAULT_MAX_INTERFACE_PORTS,
-                true,
-            );
-            let best_rep = analysis
-                .repeated_cones
-                .iter()
-                .find(|r| r.non_overlapping_multiplicity == copies && r.metadata.node_count == 6);
-            let passed = best_rep.is_some_and(|r| {
-                r.whole_graph_cost.net_savings_bits > 0.0
-                    && r.optimistic_net_savings_bits >= r.whole_graph_cost.net_savings_bits - 1e-9
+            let candidate = repeated_cone_cost(&c, copies);
+            let passed = candidate.as_ref().is_ok_and(|(cost, bound)| {
+                cost.net_savings_bits > 0.0 && *bound >= cost.net_savings_bits - 1e-9
             });
             verdicts.push(ControlVerdict {
                 id: format!("control_a1_planted_repeated_cone_k{k}"),
                 width_bits: k,
                 passed,
-                detail: best_rep.map_or_else(
-                    || "missing 4x6 repeated cone candidate".to_owned(),
-                    |r| {
+                detail: match &candidate {
+                    Err(error) => error.clone(),
+                    Ok((cost, bound)) => {
                         format!(
                             "mult={}, B={:.3} bits, B_opt={:.3} bits",
-                            r.non_overlapping_multiplicity,
-                            r.whole_graph_cost.net_savings_bits,
-                            r.optimistic_net_savings_bits
+                            copies, cost.net_savings_bits, bound
                         )
-                    },
-                ),
-                l_before_bits: best_rep.map(|r| r.whole_graph_cost.l_before_bits),
-                l_after_bits: best_rep.map(|r| r.whole_graph_cost.l_after_bits),
-                net_savings_bits: best_rep.map(|r| r.whole_graph_cost.net_savings_bits),
-                optimistic_net_savings_bits: best_rep.map(|r| r.optimistic_net_savings_bits),
+                    }
+                },
+                l_before_bits: candidate.as_ref().ok().map(|(cost, _)| cost.l_before_bits),
+                l_after_bits: candidate.as_ref().ok().map(|(cost, _)| cost.l_after_bits),
+                net_savings_bits: candidate
+                    .as_ref()
+                    .ok()
+                    .map(|(cost, _)| cost.net_savings_bits),
+                optimistic_net_savings_bits: candidate.as_ref().ok().map(|(_, bound)| *bound),
             });
         }
 
@@ -258,17 +423,25 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
             let _ = add_expanded_distributive_cone(&mut c, 6, 2);
             let _ = add_expanded_distributive_cone(&mut c, 9, 3);
 
-            let analysis = analyze_circuit_opportunities(
-                &c,
-                DEFAULT_MAX_INTERFACE_INPUTS,
-                DEFAULT_MAX_INTERFACE_OUTPUTS,
-                DEFAULT_MAX_INTERFACE_PORTS,
-                true,
-            );
-            let best_h7 = analysis.nontrivial_h7_candidates.iter().find(|h| {
-                h.classification == EquivalenceClassification::NonTrivialCombinational
-                    && h.disjoint_instances_total == 4
-                    && h.whole_graph_cost.net_savings_bits > 0.0
+            let analysis = control_proposals(&c);
+            let best_h7 = analysis.proposals.iter().find(|h| {
+                h.target_origins.len() == 4
+                    && h.target_origins
+                        .iter()
+                        .any(|origin| origin.host_nodes.len() == 2)
+                    && h.target_origins
+                        .iter()
+                        .filter(|origin| origin.host_nodes.len() == 4)
+                        .count()
+                        == 3
+                    && h.structural_cost.net_savings_bits > 0.0
+                    && !h.reset_certificates.is_empty()
+                    && h.reset_certificates.iter().all(|cert| {
+                        matches!(cert.outcome, ProofOutcome::ProvenCombinational { .. })
+                    })
+            });
+            let optimistic = best_h7.map(|h| {
+                optimistic_savings(&c, &h.target_origins, &h.macro_def, &h.structural_cost)
             });
             let passed = best_h7.is_some();
             verdicts.push(ControlVerdict {
@@ -278,25 +451,26 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
                 detail: best_h7.map_or_else(
                     || {
                         format!(
-                            "no profitable 4-instance H7 pair (found {} nontrivial)",
-                            analysis.nontrivial_h7_candidates.len()
+                            "no profitable 4-instance H7 pair (found {} proposals, truncated={})",
+                            analysis.proposals.len(),
+                            analysis.telemetry.truncated
                         )
                     },
                     |h| {
                         format!(
                             "instances={}, canon_nodes={}, alt_nodes={}, B={:.3} bits, B_opt={:.3} bits",
-                            h.disjoint_instances_total,
-                            h.metadata_canonical.node_count,
-                            h.metadata_alt.node_count,
-                            h.whole_graph_cost.net_savings_bits,
-                            h.optimistic_net_savings_bits
+                            h.target_origins.len(),
+                            h.macro_def.body.node_count(),
+                            h.target_origins.iter().map(|origin| origin.host_nodes.len()).max().expect("nonempty proposal"),
+                            h.structural_cost.net_savings_bits,
+                            optimistic.expect("bound computed for proposal")
                         )
                     },
                 ),
-                l_before_bits: best_h7.map(|h| h.whole_graph_cost.l_before_bits),
-                l_after_bits: best_h7.map(|h| h.whole_graph_cost.l_after_bits),
-                net_savings_bits: best_h7.map(|h| h.whole_graph_cost.net_savings_bits),
-                optimistic_net_savings_bits: best_h7.map(|h| h.optimistic_net_savings_bits),
+                l_before_bits: best_h7.map(|h| h.structural_cost.l_before_bits),
+                l_after_bits: best_h7.map(|h| h.structural_cost.l_after_bits),
+                net_savings_bits: best_h7.map(|h| h.structural_cost.net_savings_bits),
+                optimistic_net_savings_bits: optimistic,
             });
         }
 
@@ -326,13 +500,7 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
                 SignalSource::NodeOut { node: add, port: 0 },
                 SignalSink::BoundaryOut(0),
             );
-            let analysis = analyze_circuit_opportunities(
-                &c,
-                DEFAULT_MAX_INTERFACE_INPUTS,
-                DEFAULT_MAX_INTERFACE_OUTPUTS,
-                DEFAULT_MAX_INTERFACE_PORTS,
-                true,
-            );
+            let analysis = control_proposals(&c);
             // Also verify explicit single-call re-encoding of the whole 3-node body has B < 0.
             let def = MacroDef {
                 name: "single_minimal".to_owned(),
@@ -354,20 +522,25 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
             };
             let pc = replace_disjoint_subgraphs_with_macro(&c, &def, &[inst]).unwrap();
             let single_cost = evaluate_whole_graph_reencoding(&c, &pc, true).unwrap();
-            let best_b = analysis.best_exact_savings_bits;
-            let passed = best_b.is_none_or(|b| b <= 0.0) && single_cost.net_savings_bits < 0.0;
+            let best_b = analysis
+                .proposals
+                .first()
+                .map(|p| p.structural_cost.net_savings_bits);
+            let passed = best_b.is_none()
+                && !analysis.telemetry.truncated
+                && single_cost.net_savings_bits < 0.0;
             verdicts.push(ControlVerdict {
                 id: format!("control_b_already_minimal_k{k}"),
                 width_bits: k,
                 passed,
                 detail: format!(
-                    "best_exact={best_b:?}, single_call_B={:.3} bits",
-                    single_cost.net_savings_bits
+                    "best_exact={best_b:?}, single_call_B={:.3} bits, truncated={}",
+                    single_cost.net_savings_bits, analysis.telemetry.truncated
                 ),
                 l_before_bits: Some(single_cost.l_before_bits),
                 l_after_bits: Some(single_cost.l_after_bits),
                 net_savings_bits: Some(single_cost.net_savings_bits),
-                optimistic_net_savings_bits: analysis.best_optimistic_savings_bits,
+                optimistic_net_savings_bits: None,
             });
         }
 
@@ -375,27 +548,50 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
         {
             let lhs = build_sub_circuit(width, false);
             let rhs = build_sub_circuit(width, true);
-            let verdict = verify_combinational_equivalence(&lhs, &rhs, &[0, 1], &[0]);
+            let prove = |rhs: &Circuit| {
+                certify_and_seal_equivalence(
+                    width,
+                    WireDelayMode::Combinational,
+                    lhs.clone(),
+                    rhs.clone(),
+                    PortBijectionSpec {
+                        in_perm_rhs_to_lhs: vec![0, 1],
+                        out_perm_rhs_to_lhs: vec![0],
+                    },
+                    ExplicitStateRelation {
+                        lhs_reset_regs: vec![],
+                        rhs_reset_regs: vec![],
+                        live_pairs: vec![],
+                    },
+                    false,
+                    ProofBudget::default(),
+                )
+                .expect("control circuits compile")
+                .outcome
+            };
+            let verdict = prove(&rhs);
             let eq_check_ok = match k {
                 1 => matches!(
                     verdict,
-                    EquivalenceVerdict::ProvenCombinational {
+                    ProofOutcome::ProvenCombinational {
                         valuations_checked: 4
                     }
                 ),
                 2 => match &verdict {
-                    EquivalenceVerdict::Refuted {
-                        counterexample_inputs,
-                        out_a,
-                        out_b,
+                    ProofOutcome::Refuted {
+                        phase: ProofPhase::Combinational,
+                        tick: 0,
+                        input_vec_rhs,
+                        expected_lhs_in_rhs_order,
+                        actual_rhs,
                         ..
                     } => {
-                        !counterexample_inputs.is_empty() && {
-                            let x = counterexample_inputs[0][0];
-                            let y = counterexample_inputs[0][1];
-                            out_a == &[width.sub(x, y)]
-                                && out_b == &[width.sub(y, x)]
-                                && out_a != out_b
+                        input_vec_rhs.len() == 2 && {
+                            let x = input_vec_rhs[0];
+                            let y = input_vec_rhs[1];
+                            expected_lhs_in_rhs_order == &[width.sub(x, y)]
+                                && actual_rhs == &[width.sub(y, x)]
+                                && expected_lhs_in_rhs_order != actual_rhs
                         }
                     }
                     _ => false,
@@ -418,8 +614,7 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
 
             let other_width = if k == 1 { Width::BITS_2 } else { Width::BITS_1 };
             let wrong_width_body = build_sub_circuit(other_width, false);
-            let cross_verdict =
-                verify_combinational_equivalence(&lhs, &wrong_width_body, &[0, 1], &[0]);
+            let cross_verdict = prove(&wrong_width_body);
             let def_wrong = MacroDef {
                 name: "wrong_width".to_owned(),
                 input_arity: 2,
@@ -457,10 +652,7 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
                 replace_disjoint_subgraphs_with_macro(&lhs, &def_wrong, &[inst]),
                 Err(PaletteMdlError::MacroModeMismatch { .. })
             );
-            let iface_rejected = matches!(
-                cross_verdict,
-                EquivalenceVerdict::IncompatibleInterface { .. }
-            );
+            let iface_rejected = matches!(cross_verdict, ProofOutcome::Incompatible { .. });
             let passed = eq_check_ok && explicit_10_refuted && macro_rejected && iface_rejected;
             verdicts.push(ControlVerdict {
                 id: format!("control_c_wrong_width_and_sub_k{k}"),
@@ -594,26 +786,25 @@ pub fn run_phase1_controls() -> ControlsSuiteReport {
                 Err(PaletteMdlError::HiddenExternalDependency { .. })
             );
 
-            let analysis = analyze_circuit_opportunities(
-                &c,
-                DEFAULT_MAX_INTERFACE_INPUTS,
-                DEFAULT_MAX_INTERFACE_OUTPUTS,
-                DEFAULT_MAX_INTERFACE_PORTS,
-                true,
-            );
-            let no_spurious_profit = analysis.best_exact_savings_bits.is_none_or(|b| b <= 0.0);
+            let analysis = control_proposals(&c);
+            let best_b = analysis
+                .proposals
+                .first()
+                .map(|p| p.structural_cost.net_savings_bits);
+            let no_spurious_profit = best_b.is_none() && !analysis.telemetry.truncated;
             let passed = overlap_rejected && hidden_rejected && no_spurious_profit;
             verdicts.push(ControlVerdict {
                 id: format!("control_d_shared_interior_hidden_dep_k{k}"),
                 width_bits: k,
                 passed,
                 detail: format!(
-                    "overlap_rejected={overlap_rejected}, hidden_dep_rejected={hidden_rejected}, no_spurious_profit={no_spurious_profit}"
+                    "overlap_rejected={overlap_rejected}, hidden_dep_rejected={hidden_rejected}, no_spurious_profit={no_spurious_profit}, truncated={}",
+                    analysis.telemetry.truncated
                 ),
-                l_before_bits: Some(analysis.circuit_l_before_bits),
+                l_before_bits: Some(circuit_code_bits_with_tax(&c, 0, true)),
                 l_after_bits: None,
-                net_savings_bits: analysis.best_exact_savings_bits,
-                optimistic_net_savings_bits: analysis.best_optimistic_savings_bits,
+                net_savings_bits: best_b,
+                optimistic_net_savings_bits: None,
             });
         }
     }

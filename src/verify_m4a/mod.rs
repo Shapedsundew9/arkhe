@@ -10,13 +10,7 @@ pub mod planted;
 pub mod tasks;
 pub mod verify;
 
-pub use explore::{
-    ArmDistributionSummary, ExploreM4aReport, GuardrailAggregateSummary, H6PairedContrast,
-    InvariantAggregateSummary, K2OpportunitySummary, PairedDeltaStats, PerturbedDreamLaneSummary,
-    RuntimeExtrapolation, ScalarStats, SleepArmSummary, SleepTelemetryTotals,
-    SleepWindowSensitivityRow, SpOpportunityRow, check_explore_m4a_seed_range_holdout,
-    compute_recoverable_comparator_bits, run_explore_m4a,
-};
+pub use explore::{check_explore_m4a_seed_range_holdout, compute_recoverable_comparator_bits};
 pub use oracle::{
     CircuitOracleLabels, ComparatorOracleLabel, DEFAULT_MAX_LOOPBACK_ATTRACTOR_STEPS,
     LoopbackAttractorReport, PortLanguageOracle, SleepOracleAudit, audit_sleep_segment_oracle,
