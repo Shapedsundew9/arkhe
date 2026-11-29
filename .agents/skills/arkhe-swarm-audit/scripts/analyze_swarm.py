@@ -689,6 +689,133 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             "top_read_files": top_read_files,
             "still_running_after_done": still_running_after_done,
         },
+        "repo_structure": scan_repo_structure(repo_dir),
+    }
+
+
+def scan_repo_structure(repo_dir: Path | None) -> dict[str, Any] | None:
+    """Deterministically scan repository for structural monoliths, inline tests, duplication, and >46KB docs."""
+    if not repo_dir or not repo_dir.is_dir():
+        return None
+
+    monolith_rs: list[dict[str, Any]] = []
+    tot_rs_bytes = 0
+    verify_silo_bytes = 0
+    holdout_guard_defs = 0
+    exploratory_clis: list[str] = []
+
+    src_dir = repo_dir / "src"
+    if src_dir.is_dir():
+        for p in sorted(src_dir.rglob("*.rs")):
+            try:
+                txt = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            b = len(txt.encode("utf-8"))
+            tot_rs_bytes += b
+            rel = str(p.relative_to(repo_dir))
+            if rel.startswith("src/verify_"):
+                verify_silo_bytes += b
+            holdout_guard_defs += len(
+                re.findall(r"pub\s+(?:fn|const)\s+[A-Za-z0-9_]*(?:holdout|HOLDOUT|BLOCKED_BANKS)[A-Za-z0-9_]*", txt)
+            )
+            lines = txt.splitlines()
+            mod_test_idx = None
+            for idx in range(len(lines) - 1):
+                if re.match(r"^\s*#\[cfg\(test\)\]", lines[idx]) and re.match(r"^\s*mod\s+tests\b", lines[idx + 1]):
+                    mod_test_idx = idx
+                    break
+            prod_lines = mod_test_idx if mod_test_idx is not None else len(lines)
+            test_lines = len(lines) - prod_lines
+            if prod_lines > 1500 or test_lines > 400 or b > 70_000:
+                monolith_rs.append(
+                    {
+                        "path": rel,
+                        "bytes": b,
+                        "est_tokens": b // 4,
+                        "prod_lines": prod_lines,
+                        "inline_test_lines": test_lines,
+                    }
+                )
+        lib_rs = src_dir / "lib.rs"
+        if lib_rs.is_file():
+            try:
+                ltxt = lib_rs.read_text(encoding="utf-8", errors="replace")
+                exploratory_clis = sorted(
+                    set(re.findall(r"\b(?:Explore|Census|Pilot)M\d[a-z0-9]*\b", ltxt))
+                )
+            except OSError:
+                pass
+
+    monolith_rs.sort(key=lambda x: -x["bytes"])
+
+    truncating_docs: list[dict[str, Any]] = []
+    deletable_evidence_jsons = 0
+    deletable_evidence_bytes = 0
+    docs_dir = repo_dir / "docs"
+    if docs_dir.is_dir():
+        ev_dir = docs_dir / "evidence"
+        if ev_dir.is_dir():
+            for jp in sorted(ev_dir.rglob("*.json")):
+                nm = jp.name
+                is_canonical = (
+                    nm.startswith("retained_baselines_closeout")
+                    or ("_holdout" in nm)
+                    or nm == "verdict.json"
+                    or ("witness" in nm)
+                )
+                if not is_canonical:
+                    try:
+                        deletable_evidence_bytes += jp.stat().st_size
+                        deletable_evidence_jsons += 1
+                    except OSError:
+                        pass
+        for p in sorted(docs_dir.rglob("*.md")):
+            if "evidence" in p.parts or "archive" in p.parts:
+                continue
+            try:
+                raw = p.read_bytes()
+            except OSError:
+                continue
+            if len(raw) > 46080:
+                lines_n = max(1, raw.count(b"\n"))
+                truncating_docs.append(
+                    {
+                        "path": str(p.relative_to(repo_dir)),
+                        "bytes": len(raw),
+                        "lines": lines_n,
+                        "avg_bytes_per_line": round(len(raw) / lines_n),
+                    }
+                )
+    truncating_docs.sort(key=lambda x: -x["bytes"])
+
+    large_scripts: list[dict[str, Any]] = []
+    scripts_dir = repo_dir / "scripts"
+    if scripts_dir.is_dir():
+        for p in sorted(scripts_dir.glob("*.py")):
+            if p.name.startswith("test_"):
+                continue
+            try:
+                raw = p.read_bytes()
+            except OSError:
+                continue
+            lines_n = raw.count(b"\n")
+            if lines_n > 1000 or len(raw) > 50_000:
+                large_scripts.append(
+                    {"path": str(p.relative_to(repo_dir)), "lines": lines_n, "bytes": len(raw)}
+                )
+
+    return {
+        "src_rust_bytes": tot_rs_bytes,
+        "verify_silo_bytes": verify_silo_bytes,
+        "verify_silo_pct": round(100.0 * verify_silo_bytes / max(1, tot_rs_bytes), 1),
+        "holdout_guard_defs": holdout_guard_defs,
+        "exploratory_clis": exploratory_clis,
+        "monolith_rs": monolith_rs[:10],
+        "truncating_docs": truncating_docs,
+        "deletable_evidence_jsons": deletable_evidence_jsons,
+        "deletable_evidence_bytes": deletable_evidence_bytes,
+        "large_scripts": large_scripts,
     }
 
 
@@ -823,6 +950,36 @@ def render_markdown(rep: dict[str, Any]) -> str:
             f"- **Watchdog diagnostics:** `max_queued_sys_run={mon['max_queued_sys_run']}`, "
             f"`inline_script_bytes={mon['inline_script_bytes']:,}`"
         )
+
+    rs = rep.get("repo_structure")
+    if isinstance(rs, dict):
+        lines.append("")
+        lines.append("## 5. Repo Structural, Duplication & Doc Token-Drag Scan (`docs/pre_<next>_refactoring_plan.md` Input)")
+        lines.append("")
+        lines.append(
+            f"- **`src/` Rust footprint:** `{rs['src_rust_bytes']:,}` B (`src/verify_*` silos: `{rs['verify_silo_bytes']:,}` B = **{rs['verify_silo_pct']}%**, "
+            f"holdout guard defs: `{rs['holdout_guard_defs']}`, exploratory CLIs in `lib.rs`: `{rs['exploratory_clis']}`)"
+        )
+        if rs["monolith_rs"]:
+            lines.append("- **Monoliths / Inline-Test Hotspots (`>1500` prod L or `>400` inline test L):**")
+            for m in rs["monolith_rs"][:8]:
+                lines.append(
+                    f"  - `{m['path']}`: `{m['prod_lines']}L` prod + `{m['inline_test_lines']}L` inline `mod tests` (`{m['bytes']:,}` B ~`{m['est_tokens']:,}` tok)"
+                )
+        if rs["truncating_docs"]:
+            lines.append("- **Active Docs Exceeding `46,080` B `read_file` Cap:**")
+            for doc in rs["truncating_docs"]:
+                lines.append(
+                    f"  - `{doc['path']}`: `{doc['bytes']:,}` B across `{doc['lines']}` lines (`{doc['avg_bytes_per_line']}` B/line)"
+                )
+        if rs.get("deletable_evidence_jsons"):
+            lines.append(
+                f"- **Prunable Intermediate `docs/evidence/` JSONs:** `{rs['deletable_evidence_jsons']}` file(s) (`{rs['deletable_evidence_bytes']:,}` B)"
+            )
+        if rs["large_scripts"]:
+            lines.append("- **Oversized Production Scripts (`>1000L`):**")
+            for sc in rs["large_scripts"]:
+                lines.append(f"  - `{sc['path']}`: `{sc['lines']}L` (`{sc['bytes']:,}` B)")
 
     return "\n".join(lines)
 

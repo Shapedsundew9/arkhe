@@ -1,91 +1,96 @@
 ---
 name: arkhe-swarm-audit
 description: >-
-  Milestone-agnostic forensic workflow, wall-clock, quota, and token efficiency
-  auditor for Antigravity swarm runs. Activate periodically after a milestone or
-  major swarm session (or via `/arkhe-swarm-audit`) to quantify dead stalls,
-  quota burn, no-op wakeups, context bloat, grind loops, and tool/skill gaps,
-  and to propose concrete mechanical, skill, prompt, and workflow optimizations
-  without compromising engineering or scientific rigor.
+  Milestone-agnostic forensic workflow, wall-clock, quota, total-token, and
+  repository-architecture efficiency auditor for Antigravity swarm runs.
+  Activate periodically after a milestone or major swarm session (or via
+  `/arkhe-swarm-audit`) to quantify dead stalls, quota burn, no-op wakeups,
+  cached+uncached context drag, grind loops, tool/skill gaps, structural
+  monoliths, dead exploratory code, and harness duplication — producing both a
+  session forensic audit artifact and a conflict-checked `docs/pre_<next>_refactoring_plan.md`.
 ---
 
-# Arkhe Swarm Workflow & Token Efficiency Audit (`/arkhe-swarm-audit`)
+# Arkhe Swarm Workflow, Total-Token & Structural Efficiency Audit (`/arkhe-swarm-audit`)
 
-Use this skill periodically after completing a milestone or multi-agent swarm run to continuously push operations toward **deterministic mechanization, zero avoidable stalls, and minimal token waste** — **without compromising scientific rigor, test coverage, or verification quality**.
+Use this skill periodically after completing a milestone or multi-agent swarm run to continuously push operations toward **deterministic mechanization, zero avoidable stalls, lean codebase/doc modularity, and minimal total token expenditure to reach Charter §§0–1 goals** — **without compromising scientific rigor, retained invariant coverage, or verification independence**.
 
 ---
 
-## Core Optimization Principle
+## Core Optimization Principles
 
-> **Mechanize the mechanical; protect the scientific.**
-> Every proposed adjustment MUST reduce pure operational waste (dead wall-clock stalls, no-op wakeups, cache-cold polling, context thrashing, redundant tool loops, oversized effort tiers) while leaving scientific invariants, test assertions, holdout isolation, and independent verification **strictly intact or stronger**.
-
-When diagnosing recurring friction, prefer fixes in this leverage order:
-
-1. **Deterministic scripts / tooling** (zero LLM tokens — e.g., background watchers, pre-flight validators, summary emitters)
-2. **Runtime lifecycle & quota mechanics** (e.g., pre-emptive pause/auto-resume timers, respawn ceilings, clean teardown)
-3. **Addressing, board & navigation hygiene** (e.g., line-1-only `@mentions`, board payload caps + file offload, CodeGraph-first lookup)
-4. **Model/effort tiering & work deduplication** (e.g., `high` default vs `xhigh` opt-in, targeted worker tests vs single authoritative verifier pass)
-5. **Codebase modularity** (splitting monolithic hotspots that force repeated context compactions)
-
-Prose reminders in prompts are the **weakest** lever; whenever a defect can be caught or eliminated mechanically in Python/tooling, automate it.
+1. **Optimize Total Tokens to Achieve Charter Goals (Not Just Uncached Reads):**
+   Across an $N$-turn agent run, total cost is $\sum_{t=1}^N (U_t + C_t + O_t)$, where cached history $C_t \approx \sum_{j<t}(U_j + O_j)$ typically exceeds uncached input $U_t$ by `15–25x`, and extra turns/escalations $N$ multiply every term. Early context bloat (oversized monoliths, inline `#[cfg(test)]` sprawl, wide historical Markdown tables) creates a **quadratic/triangular cached-token tax**, accelerates compactions, and inflates `xhigh` reasoning tokens $O_t$. Conversely, naive micro-splitting into dozens of tiny files increases cross-file hops and turns — aim for **cohesive `500–1,500`-line domain modules**, **isolated unit test files**, and **`<= 40 KB` hot operational docs** separated from cold `docs/archive/` ledgers.
+2. **Zero Legacy Sacredness; Delete Dead Code; Eliminate Transient Duplication ([`repo-common.md`](../../../docs/instructions/repo-common.md) §§Freedoms & Requirements):**
+   Nothing external depends on this repository's layout. Folders, modules, files, functions, CLI subcommands, and docs may be freely restructured or deleted whenever doing so speeds progress toward Charter §§0–1. One-off exploratory subcommands (`census-*`, `pilot-*`, `explore-*`) and pre-pilot scaffolding from closed `S4` milestones carry zero preservation value once confirmatory `verify-m*` gates are registered. Copy-pasting verification harnesses across milestones may look transiently fast for one turn, but causes split-brain invariant drift, burned confirmation banks, and expensive Level-2 escalations — unify shared runners and guards instead.
+3. **Zero Instruction/Skill Contradiction (Harmonize Rules and Plans Explicitly):**
+   A refactoring or workflow plan must **never** contradict or bind against [`docs/instructions/repo-common.md`](../../../docs/instructions/repo-common.md), [`scripts/`](../../../scripts/) validators/watchdogs, or [`.agents/skills/*`](../../). Whenever a rule/tool check and a structural optimization conflict, make a **considered decision** and update either the governance rule/skill/validator or the refactoring plan so execution is friction-free.
+4. **Mechanize the Mechanical; Protect the Scientific (Leverage Order):**
+   1. **Deterministic scripts / tooling** (zero LLM tokens — background watchers, JSON summary emitters, structural scanners)
+   2. **Codebase & documentation modularity / deduplication / dead-code removal** (cutting the per-turn cached+uncached integral and preventing clone-divergence bugs)
+   3. **Runtime lifecycle & quota mechanics** (pre-emptive pause/auto-resume timers, post-cooldown cold-cache kill/respawn ceilings, clean teardown)
+   4. **Addressing, board & navigation hygiene** (line-1-only `@mentions`, `<= 3 KB` scratch-offloaded briefs, non-truncating CodeGraph lookup)
+   5. **Model/effort tiering & test deduplication** (`high` default vs `xhigh` opt-in, fast worker `--lib` pre-commit check + single authoritative diff-first verifier pass)
 
 ---
 
 ## 5-Stage Audit Methodology
 
-### Stage 1 — Deterministic Telemetry Extraction (1 Command)
+### Stage 1 — Deterministic Telemetry & Repo Structural Extraction (1 Command)
 
-Run the bundled analyzer script [analyze_swarm.py](./scripts/analyze_swarm.py) before reading any transcripts manually. It parses `members.json`, `board.jsonl`, `messages/*.json`, and every member's `transcript.jsonl` (using exact Antigravity token semantics where `total_prompt = input_tokens [uncached] + cache_read_tokens`, plus separate `CHECKPOINT` compaction overhead):
+Run the bundled analyzer script [analyze_swarm.py](./scripts/analyze_swarm.py) before reading any transcripts manually. It parses `members.json`, `board.jsonl`, `messages/*.json`, every member's `transcript.jsonl` (including per-agent `CHECKPOINT` compaction tokens), **and** scans `--repo` for structural token-multipliers (monoliths, inline `#[cfg(test)]` ratios, `verify_m*` duplication/dead exploratory CLIs, byte-truncating `> 46 KB` Markdown docs, and oversized scripts):
 
 ```bash
 # List recent swarm sessions to confirm the target conversation ID
 python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --list
 
-# Run full quantitative telemetry report on the latest (or a specific) swarm
+# Run full quantitative swarm + repository structural report
 python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --latest --repo /workspaces/arkhe
 # or: --swarm-id <coordinator_conversation_id> --repo /workspaces/arkhe
 ```
 
-Do **not** dump full transcripts into context. Use the analyzer's output to locate the exact high-leverage anomalies.
+Do **not** dump full transcripts into context. Use the analyzer's output to pinpoint exact anomalies.
 
 ---
 
-### Stage 2 — Targeted Forensic Deep-Dive
+### Stage 2 — Targeted Forensic & Structural Deep-Dive
 
-Inspect **only** the top 2–5 anomalies surfaced by Stage 1, cross-referencing current governance files ([`.agents/skills/`](../../), [`docs/instructions/repo-common.md`](../../../docs/instructions/repo-common.md), and [`scripts/`](../../../scripts/)) to distinguish **four distinct root causes**:
+Inspect **only** the top anomalies surfaced by Stage 1, cross-referencing [`docs/instructions/repo-common.md`](../../../docs/instructions/repo-common.md), [`.agents/skills/`](../../), and [`scripts/`](../../../scripts/) across **five root-cause classes**:
 
 | Root Cause Class | Diagnostic Question | Typical Remedy |
 | :--- | :--- | :--- |
-| **Missing mechanism** | Did the system lack a protocol/tool for a recurring failure (e.g., quota pause, runaway sweep)? | Build deterministic script + explicit state machine in skills |
-| **Broken / misaligned tool** | Did a tool or check exist but fail on real log formats (e.g., Cargo exit `101` vs `1`, async `SYSTEM_MESSAGE`, truncated output)? | Fix tool + add unit test + replay against this swarm's transcripts |
-| **Runtime-behavior trap** | Did a subtle platform behavior multiply waste (e.g., cache TTL < cron period, mid-body `@mention` waking `mentions_only: true` agents, `TimerCondition` cancellation)? | Change protocol to work with the runtime mechanics natively |
-| **Policy / scoping drift** | Were workers over-bundled past compaction, over-provisioned on `xhigh`, ignoring CodeGraph, or duplicating tests? | Tighten effort matrix, respawn ceilings, and brief contracts |
+| **Missing mechanism** | Did the system lack a deterministic tool/protocol for recurring work (e.g., JSON inspection, quota pause)? | Build deterministic script + explicit state machine in skills |
+| **Broken / misaligned tool** | Did a tool or check fail on real formats or false-positive (e.g., `[SWARM_DONE]` on briefs, Cargo `101`)? | Fix tool + add unit test + replay against this swarm's transcripts |
+| **Runtime-behavior trap** | Did platform mechanics multiply waste (e.g., parallel `swarm_wait` swallowing `<500ms` exit, `run_command` middle-truncating 12-file CodeGraph output, post-cooldown cold-cache compactions)? | Align CLI defaults/flags (`--min-watch-secs`, `--max-files 3`, post-pause respawn) with runtime physics |
+| **Structural / duplication / dead-code drag** | Did monolithic files, inline `#[cfg(test)]` blocks, copy-pasted `verify_m*` harnesses, dead exploratory CLIs, or `> 46 KB` archive-heavy docs inflate cached+uncached+thinking tokens or cause divergence bugs? | Author `docs/pre_<next>_refactoring_plan.md` to delete dead code, unify harnesses, isolate tests, and split hot/cold docs |
+| **Policy / instruction conflict or scoping drift** | Were workers over-bundled, over-provisioned on `xhigh`, or blocked/bound by an outdated rule in `repo-common.md` / skills? | Make a considered decision to update the binding rule/skill or tighten brief contracts |
 
-Always check these **seven universal audit dimensions**:
+Always check these **eight universal audit dimensions**:
 
-1. **Wall-Clock & Quota Continuity:** Active % vs mandatory cooldown % vs avoidable post-reset dead wait %; final-20% burn rate (`%/min`); whether `W8` pre-emptive pause triggered cleanly with `TimerCondition: "never"` or crashed on `429`; whether any new workers were spawned below the freeze threshold (`<= 18%`).
-2. **Watchdog Overhead & Recall:** `@monitor` total calls, uncached input tokens, peak context, cache hit %, dead-gap queued ticks, and whether any 2-strike grind or quota drop went uncaught.
-3. **Wakeup & Addressing Hygiene:** Pure no-op wakeup counts and wasted uncached tokens on sleeping roles (`chief-scientist`, `verifier*`, `monitor`); casual mid-body `@mention` counts; board total size and oversized (`> 3 KB`) posts.
-4. **Context Lifecycle & Compaction Drag:** Agents hitting `CHECKPOINT` compactions or exceeding ceilings (`>= 300K` workers, `>= 150K` verifiers); mega-workers that should have landed sub-phase checkpoint commits and respawned fresh.
-5. **Code Navigation & Codebase Friction:** Ratio of `codegraph_explore` / `codegraph explore` vs `read_file` / `rg`; top repeatedly-read files (line counts + estimated token size); `edit_file` target-not-found error rates; single-tool vs batched multi-tool turns.
-6. **Model/Effort Fit & Verification Deduplication:** Avg output/thinking tokens per call on mechanical vs algorithmic phases (`high` vs `xhigh`); orchestrator doing inline data-analysis scripts instead of delegating; back-to-back duplicate full test suites between worker and verifier; dirty working-tree carryover; unkilled agents after `[done]`.
-7. **Governance & Model Currency:** Outdated/retiring model names, broken doc links, or contradictions between `repo-common.md` and `.agents/skills/*`.
+1. **Wall-Clock & Quota Continuity:** Active % vs mandatory cooldown % vs avoidable post-reset dead wait %; final-20% burn rate (`%/min`); `W8` pre-emptive pause + `TimerCondition: "never"` auto-resume; zero spawns `<= 18%`.
+2. **Watchdog Overhead & Recall:** `@monitor` calls, uncached tokens, peak context (`< 25K`), alert-delivery liveness (zero swallowed exits or false `[SWARM_DONE]` shutdowns), and recall on `W1`–`W9`.
+3. **Wakeup & Addressing Hygiene:** Pure no-op wakeups on sleeping roles (`chief-scientist`, `verifier*`, `monitor`); casual mid-body `@mentions`; board volume and oversized (`> 3 KB`) inline briefs.
+4. **Context Lifecycle & Cold-Cache / Compaction Drag:** `CHECKPOINT` compactions (especially post-cooldown cold-cache compactions!), workers `>= 300K` (`>= 200K` across cooldown), `chief-scientist` `>= 180K` across cooldown, and verifiers `>= 150K`.
+5. **Code Navigation & Truncation Friction:** Lazy MCP `codegraph_explore` + `--max-files 3` CLI usage vs raw `read_file` / `rg`; middle-truncated `run_command` outputs; `46,080`-byte Markdown truncation loops; `edit_file` error rates.
+6. **Model/Effort Fit, Inline Scripting & Verification Deduplication:** `high` vs `xhigh` assignment; repetitive inline Python JSON-parsing heredocs vs `scripts/inspect_verify_json.py`; worker fast `--lib` pre-commit check vs duplicate full/golden test loops; `@coordinator` direct `--ff-only` merge vs unnecessary shepherd spawns; clean shutdown kills.
+7. **Repository, Module, Duplication, Dead-Code & Evidence-Bloat Architecture:** Production vs inline `#[cfg(test)]` sizes on hottest files; top-level `src/verify_m*` silo duplication (`src/harness/` opportunities) & unregistered baseline suites; dead exploratory CLI subcommands/modules from closed milestones; intermediate smoke/dev/conf JSON dumps lingering in `docs/evidence/`; and hot governance docs (`Charter`, `parameter_inventory.md`, `research_record.md`) polluted by historical archives.
+8. **Governance, Model Currency & Non-Contradiction Check:** Current model IDs, valid doc links/anchors, and **explicit verification that every proposed workflow or refactoring step is non-contradictory with `repo-common.md`, `check_retained_baselines.py`, `swarm_watchdog.py`, and `.agents/skills/*`** (updating whichever side is suboptimal).
 
 ---
 
-### Stage 3 — Impact-Ranked Remediation Plan & Quality-Preservation Gate
+### Stage 3 — Deliverables & Quality-Preservation Gate
 
-Write the structured audit report to an artifact (`<artifact-dir>/swarm_efficiency_audit_<swarm_id[:8]>.md`) containing:
+Produce **two coordinated outputs** (presenting both for user review before editing production Rust code unless immediate execution was requested):
 
-1. **Executive Scorecard:** Wall-clock split, total/per-model token usage, quantified zero-work waste, and delta vs the prior audit (if available).
-2. **Evidence-Backed Findings (`P0` / `P1` / `P2`):** Every claim cites exact agent IDs, board `#seq`, step numbers, timestamps, and token/time quantities.
-3. **Prioritized Remediation Plan:** Concrete changes grouped into:
-   - **P0 (Immediate):** Eliminates dead stalls, `429` crashes, and major zero-work token bleed.
-   - **P1 (High-Leverage):** Cuts context drag, over-provisioning, and redundant work.
-   - **P2 (Structural / Optional):** Codebase modularization or parallelism refinements.
-4. **"No Quality Regression" Check:** For every proposed change, state explicitly why it does *not* weaken scientific rigor, test coverage, or verification independence.
-5. **Implementation Scope & Open Decisions:** List exact files to create/modify. **Unless the user explicitly requested immediate implementation, present the plan for approval before editing repository files.**
+1. **Session Forensic Audit Artifact (`<artifact-dir>/swarm_efficiency_audit_<swarm_id[:8]>.md`):**
+   - **Executive Scorecard:** Wall-clock split, total/per-model/compaction token usage (cached + uncached + output), quantified waste, and delta vs prior audit.
+   - **Evidence-Backed Findings (`P0` / `P1` / `P2`):** Citing exact agent IDs, board `#seq`, step numbers, timestamps, and token/time quantities.
+   - **Prioritized Workflow/Tooling Remediation Plan & "No Quality Regression" Gate.**
+2. **Pre-Next-Milestone Structural & Token-Efficiency Plan (`docs/pre_<next_milestone>_refactoring_plan.md`, when structural/duplication/doc drag is material):**
+   - **Total-Token Physics Diagnosis:** Quantify how current monoliths, inline tests, duplicated harnesses, dead exploratory code, and bloated docs inflate `uncached + cached + output/thinking + escalation turns` (avoiding micro-file over-fragmentation).
+   - **Dead-Code, Intermediate-JSON & Harness Unification:** List obsolete exploratory subcommands/files and non-canonical `docs/evidence/` JSON dumps (`census_*`, `explore_*`, `pilot_*`, `*_dev*`, `*_conf*`, `*_pre_s3*`) to delete, and duplicated `verify_m*` / holdout-guard plumbing to unify into `src/harness/` and `src/stats.rs` (keeping `src/verify_m*` at top-level `src/`).
+   - **Module, Test & Hot/Cold Doc Decomposition:** Concrete target submodules (`500–1,500L` prod), sibling `tests.rs` splits, and `docs/archive/` separations (`<= 40 KB` active docs).
+   - **Governance & Skill Conflict Resolution Matrix:** Document every rule, digest check (`source_tree_fnv1a128`), watchdog pattern (`W3_HOLDOUT`), or skill instruction that could bind against the refactoring, with a considered decision updating the rule/skill or plan so zero contradiction exists.
+   - **Commit-Bounded Execution Phases (`R0`–`Rn`):** Sized for `gemini-4-hydrogen-high` (`< 180K` context, `0` compactions) ending with bit-identical `golden_traces` + `check_retained_baselines.py --require-clean --rebuild`.
 
 ---
 
@@ -93,11 +98,12 @@ Write the structured audit report to an artifact (`<artifact-dir>/swarm_efficien
 
 When the user approves implementing the remediation plan:
 
-1. Implement tooling/script changes first with unit tests covering every newly discovered failure mode.
-2. **Historical Replay Proof:** Replay any updated watchdog or analyzer logic against the audited swarm's *actual* transcripts to prove mechanically that the new checks catch the observed failures (e.g., quota pause, grind loops, context ceilings) without false positives.
-3. Update affected skills (`.agents/skills/*/SKILL.md`) and [`docs/instructions/repo-common.md`](../../../docs/instructions/repo-common.md), keeping all cross-references aligned.
+1. Implement deterministic script/tooling fixes first with unit tests covering every newly discovered failure mode.
+2. **Historical Replay Proof:** Replay updated watchdog/analyzer logic against the audited swarm's *actual* transcripts to prove mechanically that all real failures are caught with zero false positives.
+3. Write/update `docs/pre_<next_milestone>_refactoring_plan.md` and align [`docs/instructions/repo-common.md`](../../../docs/instructions/repo-common.md) and `.agents/skills/*/SKILL.md` so zero rule/plan contradictions remain.
 4. Run repository validation checks:
-   - Unit tests for all modified/added Python scripts (`python3 -m unittest ...`)
+   - Unit tests for all modified/added Python scripts (`python3 -m unittest discover -s scripts -p "test_*.py"` and `.agents/skills/arkhe-swarm-audit/scripts/test_analyze_swarm.py`)
    - `npx markdownlint-cli2 --fix` on all added/modified `.md` files
    - `python3 scripts/check_doc_links.py`
+   - `codegraph index` (when scripts or code symbols changed)
    - Clean `git status` / `git diff --stat` review.

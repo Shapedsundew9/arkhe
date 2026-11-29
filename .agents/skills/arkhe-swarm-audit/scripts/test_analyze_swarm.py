@@ -20,7 +20,13 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.repo = Path(self.tmp.name) / "repo"
         self.repo.mkdir(parents=True)
         (self.repo / "src").mkdir()
-        (self.repo / "src" / "big.rs").write_text("fn x() {}\n" * 500, encoding="utf-8")
+        (self.repo / "src" / "big.rs").write_text(
+            "fn x() {}\n" * 500 + "#[cfg(test)]\nmod tests {\n" + "fn t() {}\n" * 450 + "}\n",
+            encoding="utf-8",
+        )
+        (self.repo / "src" / "lib.rs").write_text("pub enum Commands { ExploreM4a, VerifyM4a }\n", encoding="utf-8")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "huge.md").write_text(("wide table row " * 40 + "\n") * 100, encoding="utf-8")
 
         self.swarm_id = "coord-test-1"
         sw_dir = self.brain / self.swarm_id / ".system_generated" / "swarm"
@@ -192,7 +198,9 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertEqual(len(rep["friction"]["grind_events"]), 1)
         self.assertEqual(rep["friction"]["grind_events"][0]["test"], "my_rust_test")
         self.assertEqual(rep["friction"]["still_running_after_done"], ["monitor"])
-        self.assertEqual(rep["friction"]["top_read_files"][0]["lines"], 500)
+        self.assertEqual(rep["friction"]["top_read_files"][0]["lines"], 953)
+        self.assertEqual(rep["repo_structure"]["exploratory_clis"], ["ExploreM4a"])
+        self.assertEqual(rep["repo_structure"]["truncating_docs"][0]["path"], "docs/huge.md")
 
         md = az.render_markdown(rep)
         self.assertIn("Synthetic Audit Swarm", md)
@@ -200,6 +208,7 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertIn("my_rust_test", md)
         self.assertIn("(+1,000 CP)", md)
         self.assertIn("[CHECKPOINT compactions]", md)
+        self.assertIn("## 5. Repo Structural, Duplication & Doc Token-Drag Scan", md)
 
 
 if __name__ == "__main__":
