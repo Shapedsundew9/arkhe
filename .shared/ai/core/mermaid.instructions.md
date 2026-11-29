@@ -67,7 +67,7 @@ Do not manually rewrite diagrams managed by this workflow. Accept/reject/diff UI
 ## @mermaid-chart slash commands
 
 | Command | Purpose |
-|---|---|
+| --- | --- |
 | `/generate_diagram_from_code` | General diagram from any source file |
 | `/generate_execution_sequence` | Sequence diagram from code flow |
 | `/generate_er_diagram` | ER diagram from schema / models |

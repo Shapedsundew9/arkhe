@@ -164,9 +164,11 @@ All `learner/` and `growth/` files are at most `1,483` lines. The section 5 proj
 
 **R5 acceptance blocker found during R2:** The clean historical [non-holdout baseline receipt](evidence/m4b/retained_baselines_closeout.json) records nonzero `sprout_budget_exhausted` counts for M2a (`391,564`), M2b (`100,044`), M4a (`90,386`), and M4b (`52,827`); the [non-holdout M3 closeout](evidence/m4b/verify_m3_closeout.json) records `771,249`. All report `excluded_cases = 0` and passing gates. The current `guardrail_bound` classifies only `sprout_blocked_max_nodes`; the exhausted counter can include skipped per-port opportunities, so its scientific impact remains unresolved. Mechanical refactoring may proceed without changing limits or counters, but a passing checker alone must not be presented as Rule-4 guardrail-free recertification until this conflict is resolved. No holdout may be reopened.
 
+**R5 one-time authorization (2026-11-29):** The user authorized continuing R5 despite the existing credit-budget guardrail. Limits, counters, all other gates, and holdout isolation remain unchanged. Results must disclose any budget exhaustion and cannot establish guardrail-free acceptance.
+
 During read-only triage, a documentation search incidentally surfaced archived holdout-summary lines. The triage agent reported that it did not use them for diagnosis or calibration and did not open any holdout JSON; no holdout was run.
 
-Full-tree Markdown lint also reports four pre-existing `MD060` errors in [shared Mermaid guidance](../.shared/ai/core/mermaid.instructions.md); scoped project-documentation lint passes.
+Full-tree Markdown lint previously reported four `MD060` errors in [shared Mermaid guidance](../.shared/ai/core/mermaid.instructions.md); R5 corrects their table formatting mechanically.
 
 ---
 
