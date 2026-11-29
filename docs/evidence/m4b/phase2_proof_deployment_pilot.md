@@ -1,9 +1,9 @@
 # M4b Phase 2 Proof & Deployment Pilot Report
 
 **Date:** 2026-11-27  
-**Scope:** Milestone M4b Phase 2 (Small Deterministic Explorer, Independent Proof Checker, Charter §4.3 Promotion Transaction, Atomic Per-Call Wake Macro Execution, Adversarial Rejection Tests, and Development Smoke Pilot) per [the M4b plan (§§3.1, 4–7)](../../milestone_4b_plan.md) and [Charter §§2.5, 3.4, 4.3–4.4](../../foundational_research_charter_v3.md).  
+**Scope:** Milestone M4b Phase 2 (Small Deterministic Explorer, Independent Proof Checker, Charter §4.3 Promotion Transaction, Atomic Per-Call Wake Macro Execution, Adversarial Rejection Tests, and Development Smoke Pilot) per [the M4b plan (§§3.1, 4–7)](../../archive/milestone_4b_plan.md) and [Charter §§2.5, 3.4, 4.3–4.4](../../foundational_research_charter_v3.md).\
 **Provenance (`pilot_smoke_0_19.json`):** `schema_version = 1`, Rust `1.99.1 (58cf8f9c3 2026-10-13)`, base commit `90287d1f431d1eb14176a51a31d6f310cd0eaaec`, `axiom_set_version = "arkhe_level0_v1"`, `cargo_lock_fnv1a128 = 8d29cd24b1fbdbb743cf5c0b3933b22d`, `source_tree_fnv1a128 = 033f6fad30936db21a944cec01e63cc5`.  
-**Artifacts:** [pilot_smoke_0_19.json](pilot_smoke_0_19.json) (`0..=19`, 20 seeds × 16 SP tasks = 320 episodes + combinational positive control + 6 adversarial rejection probes; `155,067` bytes).
+**Artifacts:** `pilot_smoke_0_19.json` (`0..=19`, 20 seeds × 16 SP tasks = 320 episodes + combinational positive control + 6 adversarial rejection probes; `155,067` bytes).
 
 ## 1. Phase 2 Architecture & Implemented Components
 

@@ -1,9 +1,9 @@
 # M4b Phase 1 Opportunity Census & Controls Report
 
 **Date:** 2026-11-27  
-**Scope:** Milestone M4b Phase 1 (Opportunity Census & Controls) per [the M4b plan (§§2, 4, 5, 6, 7)](../../milestone_4b_plan.md) and [Charter §§2.8, 3.2–3.4, 4.3–4.4](../../foundational_research_charter_v3.md).  
+**Scope:** Milestone M4b Phase 1 (Opportunity Census & Controls) per [the M4b plan (§§2, 4, 5, 6, 7)](../../archive/milestone_4b_plan.md) and [Charter §§2.8, 3.2–3.4, 4.3–4.4](../../foundational_research_charter_v3.md).\
 **Provenance (`census_dev_20_219.json`):** Rust `1.99.1 (58cf8f9c3 2026-10-13)`, base `git_commit_sha = a909b495d6b9a63b03a1c8d9ce2fa97e4623d880`, `cargo_lock_fnv1a128 = 8d29cd24b1fbdbb743cf5c0b3933b22d`, `source_tree_fnv1a128 = c421da40c97fd230df506323815210e8`.  
-**Artifacts:** [census_smoke_0_19.json](census_smoke_0_19.json) (`0..=19`, 20 seeds) and [census_dev_20_219.json](census_dev_20_219.json) (`20..=219`, 10 × 20 = 200 seeds).
+**Artifacts:** `census_smoke_0_19.json` (`0..=19`, 20 seeds) and `census_dev_20_219.json` (`20..=219`, 10 × 20 = 200 seeds).
 
 ## 1. Apparatus, Bank Isolation, and Palette MDL Summary
 

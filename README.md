@@ -2,7 +2,7 @@
 
 Deterministic variable-width modular circuit simulator, ground-truth yardstick, compute-matched baseline harness, and online neurogenesis learner implementing the [Foundational Research Charter v3](docs/foundational_research_charter_v3.md).
 
-**Status:** Milestones `M0`–`M4a` are complete (`M4a` `S4` approved under Charter `DR #52`; [docs/research_record.md §13](docs/research_record.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25)); `M4b` exploratory Phases 0b–2 are authorized ([docs/milestone_4b_plan.md](docs/milestone_4b_plan.md)). The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
+**Status:** Milestones `M0`–`M4b` are complete (`M4b` `S4` approved under `DR #57`); [M4c's reusable axiom handoff](docs/research_record.md#5-m4c-reusable-axiom-handoff) is recorded. The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
 
 ## Overview
 
@@ -13,7 +13,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 - **`env`**: Finite-state benchmark generators (`T1`, `T2`, `T2_MultiViewCoupled`, `T3b`, `T3c`), declared channel substitution & scheduled channel-fault noise (`NoiseModel`), an exact $\varepsilon$-machine solver ($C_\mu$, $h_\mu$, $L_{\text{sync}}$, scope & bounded MSP status), and **Reeds–Sloane** shift-register synthesis over $\mathbb{Z}_{2^k}$.
 - **`metrics`**: Epistemic & boundary-null surprisal models ($\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$), Minimum Description Length ($L$) accounting, and standardised `Scorecard` manifests (with per-channel breakdowns) separating distributional log-loss, KT point-prediction residual loss, paired noise-oracle regret, and internal vs. boundary-lag state registers.
 - **`baselines`**: Compute-matched prequential baseline harness (`RandomSearch`, `(1+λ) CGP`, `CTW`, `CrossChannelCtw`, BPTT `Rnn`, `ReedsSloane`, and certified small-circuit `Exhaustive` synthesis) over phase-exact sliding observation windows.
-- **`rng`, `config`, `stats`, `verify_m2a`, `verify_m2b`, `verify_m3`, & `verify_m4a`**: Domain-separated portable `ChaCha8Rng` streams (`SeedBank`), TOML/JSON `ExperimentConfig` & `RunReport` manifests with embedded `BuildProvenance`, regime-stratified per-task FWER (`StratifiedGateAudit`) + finite Option D `tail_metrics` + pooled Clopper–Pearson + $\chi^2$/permutation homogeneity bank statistics (`stats`), and M2a/M2b/M3/M4a verification & exploratory batteries (`G2A.1`–`G2A.5`, `G2B.1`–`G2B.5`, `G3.1`–`G3.5b`, `G4A.1`–`G4A.7`, `explore-m4a`), gated by `scripts/check_retained_baselines.py` against `docs/retained_baselines.json`.
+- **`rng`, `config`, `stats`, and `verify_m*`**: Domain-separated portable `ChaCha8Rng` streams (`SeedBank`), TOML/JSON manifests with embedded `BuildProvenance`, regime-stratified per-task FWER (`StratifiedGateAudit`) with finite Option D `tail_metrics`, and M2a–M4b verification batteries. Registered suites are gated by `scripts/check_retained_baselines.py` against `docs/retained_baselines.json`.
 
 ## Project Structure
 
@@ -23,16 +23,18 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 ├── .devcontainer/
 ├── .github/
 ├── docs/
+│   ├── archive/
 │   ├── evidence/
 │   │   ├── m3_v2/
-│   │   └── m4a/
+│   │   ├── m4a/
+│   │   └── m4b/
 │   ├── instructions/
 │   │   └── repo-common.md
 │   ├── templates/
 │   │   ├── blocker_report.md
 │   │   └── milestone_plan_template.md
+│   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
-│   ├── milestone_4b_plan.md
 │   ├── parameter_inventory.md
 │   ├── research_record.md
 │   └── retained_baselines.json

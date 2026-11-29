@@ -189,8 +189,8 @@ Read `.shared/ai/core/common-instructions.md`.
        isolation)** are preserved and no arbitrary magic-number tuning occurs, the Chief Scientist
        has full authority to:
        1. **Amend Charter §2 (Substrate) or Charter §3 (Two-Layer Architecture)** if required to
-          meet the foundational goals in Charter §§0–1 (recording the amendment and rationale in
-          Charter Appendix A Decision Record `DR #`);
+          meet the foundational goals in Charter §§0–1 (recording the amendment and rationale as a
+          `DR #` in [`docs/decision_records.md`](../decision_records.md));
        2. Alter or re-derive any parameter in [`docs/parameter_inventory.md`](../parameter_inventory.md)
           (evolving Milestone-Scoped Scaffolding constants, search bounds, or compute guardrails
           into **reasoned Derived Scaling Laws** where every number or relationship has a
@@ -202,7 +202,8 @@ Read `.shared/ai/core/common-instructions.md`.
        4. **Split a milestone into sub-milestones (`Ma / Mb / Mc`)**, re-order phases, or
           **re-order/re-prioritize milestones** in Charter §7 to take a more effective, tractable
           route to the Charter §§0–1 goal (ratifying updates in `docs/milestone_*_plan.md`,
-          `docs/parameter_inventory.md`, and Charter Appendix A Decision Record);
+          `docs/parameter_inventory.md`, and recording the `DR #` in
+          [`docs/decision_records.md`](../decision_records.md));
        5. **Approve and authorize single-shot holdout runs (`S3`)** once 100-seed confirmation
           (`5 × 20`) and dev banks pass cleanly under `StratifiedGateAudit` (`excluded_cases == 0`)
           AND `python3 scripts/check_retained_baselines.py --require-clean` passes on a clean

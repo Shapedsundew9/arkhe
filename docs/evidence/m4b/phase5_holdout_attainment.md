@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-28  
 **Pre-Holdout Clean Commit (`S3` #53):** `65a6a2b` (`65a6a2b1e4cf9600bb0c6790f7f2a56749127c28`, `git_dirty: false`, `source_tree_fnv1a128 = e8350a02dae8714d79bf89646ec3bcc8`; binary embedded `git_commit_sha = d80ff197880a02997b25d8ee233b6d1425ca4d10` as `65a6a2b` only added docs/evidence)  
-**Policy & Decision Lineage:** [Charter §2.8, §7 & Appendix A (`DR #53`–`#56`)](../../foundational_research_charter_v3.md#appendix-a-decision-record), [M4b Pre-Registration Plan](../../milestone_4b_plan.md), [Research Record §16](../../research_record.md#16-milestone-4b-h7--scoped-clean-h5-holdout-attainment--closeout-record-2026-11-28)  
+**Policy & Decision Lineage:** [Charter §2.8, §7 & Appendix A (`DR #53`–`#56`)](../../foundational_research_charter_v3.md#appendix-a-decision-record), [M4b Pre-Registration Plan](../../archive/milestone_4b_plan.md), [Research Record §16](../../archive/research_record_m0_m4b.md#16-milestone-4b-h7--scoped-clean-h5-holdout-attainment--closeout-record-2026-11-28)\
 **Holdout Closure Status:** Single-shot `60100..=60199` (`5 × 20`) executed once on clean `65a6a2b` and **permanently closed** (`allow_with_flag: false` in [`HOLDOUT_BANKS`](../../../src/stats.rs), alongside consumed confirmation `20500..=20599` and all prior `M1`–`M4b` banks); **`S4` closeout and progression to `M4c` APPROVED (`DR #57`, `#59`, `2026-11-28`).**
 
 ## 1. Evidence & Digest Ledger

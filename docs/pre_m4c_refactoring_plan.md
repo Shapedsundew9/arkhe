@@ -73,6 +73,8 @@ Every phase below is sized for a single **`gemini-4-hydrogen-high`** worker (`< 
    - Move `_make_*` synthetic report builders and `run_self_test()` (`L1345..L2726`) into `scripts/test_check_retained_baselines.py` (standard `unittest.TestCase`, auto-discovered by `python3 -m unittest discover -s scripts -p "test_*.py"`), keeping `--self-test` on `check_retained_baselines.py` as a 5-line wrapper that invokes `test_check_retained_baselines` (`check_retained_baselines.py` drops from `2,890L / 112 KB` $\to$ `~1,460L / 54 KB`).
 4. **Gate:** `python3 -m unittest discover -s scripts -p "test_*.py"`, `python3 scripts/check_retained_baselines.py --self-test`, `npx markdownlint-cli2`, `python3 scripts/check_doc_links.py`.
 
+**R0 verification (2026-11-29):** Python discovery: `12` tests passed; the retained-baseline self-test: `52/52`; `python3 scripts/check_doc_links.py`: `19` Markdown files passed; `npx markdownlint-cli2 'README.md' 'docs/**/*.md' '.agents/**/*.md'`: passed. The installed markdownlint-cli2 requires explicit globs; including `.shared/` also reports four pre-existing `MD060` errors in `.shared/ai/core/mermaid.instructions.md`.
+
 ---
 
 ### Phase `R1` — Retire Dead Exploratory Subcommands & Duplicate Pre-Pilot Subgraph Prover (`-5,800+` Lines)

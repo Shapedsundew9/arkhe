@@ -2,17 +2,17 @@
 
 **Date:** 2026-11-28  
 **Locked Clean Commit:** `d80ff19` (`d80ff197880a02997b25d8ee233b6d1425ca4d10`, `git_dirty: false`, `source_tree_fnv1a128 = e8350a02dae8714d79bf89646ec3bcc8`)  
-**Policy & Decision Lineage:** [Charter §2.8 & Appendix A (`DR #53`–`#56`)](../../foundational_research_charter_v3.md#appendix-a-decision-record), [M4b Pre-Registration Plan](../../milestone_4b_plan.md), [Research Record §15](../../research_record.md#15-milestone-4b-phase-4-confirmation-blocker--dr-54-remediation-2026-11-28)  
+**Policy & Decision Lineage:** [Charter §2.8 & Appendix A (`DR #53`–`#56`)](../../foundational_research_charter_v3.md#appendix-a-decision-record), [M4b Pre-Registration Plan](../../archive/milestone_4b_plan.md), [Research Record §15](../../archive/research_record_m0_m4b.md#15-milestone-4b-phase-4-confirmation-blocker--dr-54-remediation-2026-11-28)\
 **Holdout Status:** `60100..=60199` (`5 × 20`) remains **100% untouched** (`S3` not yet requested/authorized); `20300..=20399` (`DR #54`) and `20400..=20499` (`DR #56`) remain permanently closed (`allow_with_flag: false`).
 
 ## 1. Clean-Provenance Artifact Ledger
 
 | Artifact | Command | Outcome | `git_dirty` | `source_tree_fnv1a128` | SHA-256 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [`verify_m4b_dev_2420_2619.json`](verify_m4b_dev_2420_2619.json) | `target/release/arkhe verify-m4b --banks 10 --seed-offset 2420 --seeds 20` | `overall_passed = true`, `excluded_cases = 0`, `458.05s` | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `dd39fc76ebc8b9d3f48666b76d3bd2e6d28adeda6f90104a2229326a31a3bd3a` |
-| [`verify_m4b_conf_20500_20599.json`](verify_m4b_conf_20500_20599.json) | `target/release/arkhe verify-m4b --banks 5 --seed-offset 20500 --seeds 20` | `overall_passed = true`, `excluded_cases = 0`, `227.62s` | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `4573b4ddbb034b14c3e809f49a307143b6b14688e0d466e7bb36937d11c6c102` |
-| [`retained_baselines_pre_s3.json`](retained_baselines_pre_s3.json) | `python3 scripts/check_retained_baselines.py --require-clean` | `passed = true`, `golden_traces = pass`, `m2a`/`m2b`/`m4a` standard pass | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `2904c386a001c4a56406c10a7fa12f6231c1163b14723984681ea498186c81ef` |
-| [`verify_m3_pre_s3.json`](verify_m3_pre_s3.json) | `target/release/arkhe verify-m3 --banks 5 --seed-offset 20 --seeds 20` | `all_passed = true`, `excluded_cases = 0`, `6/6` gates pass | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `5afac5bc844c2d8f8db7f061316e63d37c7f83489af525923cd90977a2221ab1` |
+| `verify_m4b_dev_2420_2619.json` | `target/release/arkhe verify-m4b --banks 10 --seed-offset 2420 --seeds 20` | `overall_passed = true`, `excluded_cases = 0`, `458.05s` | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `dd39fc76ebc8b9d3f48666b76d3bd2e6d28adeda6f90104a2229326a31a3bd3a` |
+| `verify_m4b_conf_20500_20599.json` | `target/release/arkhe verify-m4b --banks 5 --seed-offset 20500 --seeds 20` | `overall_passed = true`, `excluded_cases = 0`, `227.62s` | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `4573b4ddbb034b14c3e809f49a307143b6b14688e0d466e7bb36937d11c6c102` |
+| `retained_baselines_pre_s3.json` | `python3 scripts/check_retained_baselines.py --require-clean` | `passed = true`, `golden_traces = pass`, `m2a`/`m2b`/`m4a` standard pass | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `2904c386a001c4a56406c10a7fa12f6231c1163b14723984681ea498186c81ef` |
+| `verify_m3_pre_s3.json` | `target/release/arkhe verify-m3 --banks 5 --seed-offset 20 --seeds 20` | `all_passed = true`, `excluded_cases = 0`, `6/6` gates pass | `false` | `e8350a02dae8714d79bf89646ec3bcc8` | `5afac5bc844c2d8f8db7f061316e63d37c7f83489af525923cd90977a2221ab1` |
 
 ## 2. Locked Development `2420..=2619` (`10 × 20` Banks)
 
@@ -208,7 +208,7 @@
 
 ## 4. Retained Baselines (`--require-clean`) & Direct `verify-m3` Pre-`S3` Audit
 
-### Retained Baselines ([`retained_baselines_pre_s3.json`](retained_baselines_pre_s3.json))
+### Retained Baselines (`retained_baselines_pre_s3.json`)
 
 - **Overall:** `passed = true`, `tier = standard`, `require_clean = true`, `git_dirty = false`, `source_tree_fnv1a128 = e8350a02dae8714d79bf89646ec3bcc8`.
 - **Golden Traces:** `cargo test --locked --test golden_traces` -> `passed = true` (bit-identical).
@@ -219,7 +219,7 @@
 | `m2b` | `true` | `0` | `G2B.1`, `G2B.2`, `G2B.3`, `G2B.4`, `G2B.5` |
 | `m4a` | `true` | `0` | `G4A.1`, `G4A.2`, `G4A.3`, `G4A.4`, `G4A.5`, `G4A.6` |
 
-### Direct `verify-m3` ([`verify_m3_pre_s3.json`](verify_m3_pre_s3.json))
+### Direct `verify-m3` (`verify_m3_pre_s3.json`)
 
 - **Configuration & Provenance:** `seed_offset = 20`, `seeds_per_bank = 20`, `banks = 5`, `all_passed = true`, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`, `reserve_mismatch_floored = 0`, `g31_max_epistemic_mdl_err = 0.000e+00`, `git_dirty = false`, `source_tree_fnv1a128 = e8350a02dae8714d79bf89646ec3bcc8`.
 

@@ -83,7 +83,7 @@ All Gemini models share one 5-hour quota pool. Burning to `0%` kills active work
    - If any implementation worker is still `working`, post a line-1-only `@<worker> [quota-pause]` directive instructing it to finish its current atomic step, post `[quota-checkpoint]`, and sleep (`mentions_only: true`).
    - **Pre-Pause Cold-Cache Cleanup (CRITICAL):** Waking a bloated conversation after a 5-hour pause pays a 100% cache-cold penalty (`250K–514K` uncached tokens in 1 call):
      - Immediately `swarm{action: "kill"}` any worker whose phase commit is already on `main` (or whose context is `>= 200K` on a clean checkpoint); if a post-pause verifier later finds a defect, spawn a fresh `gemini-4-hydrogen-high` fixer at `~14K` context.
-     - If `@chief-scientist` has reached **`>= 180K` context**, `swarm{action: "kill"}` it before cooldown so the next post-pause Level-2 escalation spawns a fresh `@chief-scientist` reading committed `DR #` truth from `docs/` + `board.jsonl`.
+     - If `@chief-scientist` has reached **`>= 180K` context**, `swarm{action: "kill"}` it before cooldown so the next post-pause Level-2 escalation spawns a fresh `@chief-scientist` reading committed `DR #` truth from [`docs/decision_records.md`](../../../docs/decision_records.md) + `board.jsonl`.
      - If `@monitor` already emitted `[quota-pause]`, its watcher has already exited — do **not** send a redundant `@monitor` board post during pause entry; if you initiated pause first, tell `@monitor` on line 1 to stop `--watch` and sleep without calling `read_board`.
    - Compute exact cooldown duration:
      `wait_secs = max(60, int(reset_epoch - now_epoch) + 180)` *(+3-minute refresh/clock-skew safety margin)*.
