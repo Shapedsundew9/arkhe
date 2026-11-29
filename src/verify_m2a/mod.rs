@@ -452,7 +452,7 @@ fn run_learner_on_env<G: FiniteStateGenerator>(
         &mut learner,
         horizon,
         DEFAULT_M2A_WARMUP,
-        DEFAULT_M2A_BUDGET,
+        crate::harness::study::scaled_tick_total(DEFAULT_M2A_BUDGET),
         em_ground_truth,
         None,
     );
@@ -1144,6 +1144,11 @@ fn reduce_g2a3_seed(
             }
         }
         seed_cliff.accumulate(&m_out.cliff);
+        let mut task_cliff = m_out.cliff;
+        for &solo_idx in &m_spec.solo_indices {
+            task_cliff.accumulate(&solos[solo_idx].cliff);
+        }
+        let task_excluded = m_out.excluded || solo_excl;
         if m_out.excluded {
             excluded_cases += 1;
             all_ok = false;
@@ -1188,6 +1193,9 @@ fn reduce_g2a3_seed(
             regime: GateRegime::Clean,
             passed: task_ok,
             tail_metrics,
+            solved: task_ok,
+            excluded: task_excluded,
+            cliff: task_cliff,
         });
     }
 
@@ -1539,7 +1547,7 @@ fn run_g2a4b_task(
         &mut oracle,
         horizon,
         DEFAULT_M2A_WARMUP,
-        DEFAULT_M2A_BUDGET,
+        crate::harness::study::scaled_tick_total(DEFAULT_M2A_BUDGET),
         None,
         None,
     );
@@ -1678,7 +1686,7 @@ fn run_baseline_on_g2a5(
         baseline.as_mut(),
         horizon,
         DEFAULT_M2A_WARMUP,
-        DEFAULT_M2A_BUDGET,
+        crate::harness::study::scaled_tick_total(DEFAULT_M2A_BUDGET),
         None,
         None,
     );
@@ -1889,6 +1897,9 @@ struct M2aTaskRecord {
     regime: GateRegime,
     passed: bool,
     tail_metrics: Vec<(&'static str, f64)>,
+    solved: bool,
+    excluded: bool,
+    cliff: CliffCountersSummary,
 }
 
 struct EvaluatedSingleBank {
@@ -2320,6 +2331,9 @@ impl SeedTaskAccumulator {
                     task_label: format!("G2A.1:{}", specs.g1[i].label),
                     regime: GateRegime::Clean,
                     passed: p.ok && !p.excluded,
+                    solved: p.ok,
+                    excluded: p.excluded,
+                    cliff: p.cliff,
                     tail_metrics: vec![("max_target_kt_bits", p.target_kt)],
                 });
                 (p, ex)
@@ -2339,6 +2353,9 @@ impl SeedTaskAccumulator {
                 ),
                 regime: GateRegime::Clean,
                 passed: p.ok && !p.excluded,
+                solved: p.ok,
+                excluded: p.excluded,
+                cliff: p.cliff,
                 tail_metrics: vec![("max_target_kt_bits", p.target_kt)],
             });
             g2_items.push(unit_excl(p));
@@ -2349,6 +2366,9 @@ impl SeedTaskAccumulator {
             task_label: "G2A.2:M1_PeriodicRing(k=1)".to_owned(),
             regime: GateRegime::Clean,
             passed: ring_p.ok && !ring_p.excluded,
+            solved: ring_p.ok,
+            excluded: ring_p.excluded,
+            cliff: ring_p.cliff,
             tail_metrics: vec![("max_target_kt_bits", ring_p.target_kt)],
         });
         g2_items.push(unit_excl(ring_p));
@@ -2359,6 +2379,9 @@ impl SeedTaskAccumulator {
                 task_label: format!("G2A.2:{}", specs.g2_tph[i].label),
                 regime: GateRegime::Clean,
                 passed: p.ok && !p.excluded,
+                solved: p.ok,
+                excluded: p.excluded,
+                cliff: p.cliff,
                 tail_metrics: vec![("max_target_kt_bits", p.target_kt)],
             });
             g2_items.push(unit_excl(p));
@@ -2390,6 +2413,9 @@ impl SeedTaskAccumulator {
                 task_label: format!("G2A.4a:{}", specs.g4a[i].label),
                 regime: GateRegime::Noisy,
                 passed: piece.ok && !piece.excluded,
+                solved: piece.ok,
+                excluded: piece.excluded,
+                cliff: piece.cliff,
                 tail_metrics,
             });
             g4_pieces.push(unit_excl(piece));
@@ -2402,6 +2428,9 @@ impl SeedTaskAccumulator {
                 task_label: format!("G2A.4b:{}", specs.g4b[i].label),
                 regime: GateRegime::Noisy,
                 passed: piece.ok && !piece.excluded,
+                solved: piece.ok,
+                excluded: piece.excluded,
+                cliff: piece.cliff,
                 tail_metrics: vec![
                     ("max_target_kt_bits", piece.target_kt),
                     ("max_abs_kt_diff", paired_diff),
@@ -2430,12 +2459,35 @@ impl SeedTaskAccumulator {
                 task_label: format!("G2A.5:{}", specs.g5_panel[i].label),
                 regime: GateRegime::Clean,
                 passed: piece.ok && !piece.excluded,
+                solved: piece.ok,
+                excluded: piece.excluded,
+                cliff: piece.cliff,
                 tail_metrics: vec![("min_kt_advantage", min_adv)],
             });
             g5_pieces.push(unit_excl(piece));
             g5_metrics.push(metrics);
         }
         let g5 = reduce_task_pieces(g5_pieces);
+
+        for rec in &task_records {
+            crate::harness::study::emit_case(&crate::harness::study::CaseTrace {
+                suite: "verify-m2a",
+                gate: M2A_GATE_SPECS[rec.gate_idx].0,
+                task: &rec.task_label,
+                regime: Some(rec.regime),
+                seed: Some(master_seed),
+                arm: None,
+                solved: rec.solved,
+                outcome: if rec.excluded {
+                    CaseOutcome::Excluded
+                } else {
+                    classify_case_outcome(rec.passed, &rec.cliff)
+                },
+                cliff: &rec.cliff,
+                consolidation_budget_exhausted: None,
+                arms: &[],
+            });
+        }
 
         AllGatesSeedOutcome {
             gates: [g1, g2, g3, g4, g5],

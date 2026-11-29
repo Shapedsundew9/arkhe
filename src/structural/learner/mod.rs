@@ -372,6 +372,7 @@ impl ArkheLearner {
         growth_config: GrowthConfig,
         seed_bank: SeedBank,
     ) -> Result<Self, GrowthError> {
+        let growth_config = crate::harness::study::apply_growth_overrides(growth_config);
         if !growth_config.is_valid() {
             return Err(GrowthError::InvalidConfig);
         }
@@ -462,6 +463,7 @@ impl ArkheLearner {
         growth_config: GrowthConfig,
         seed_bank: SeedBank,
     ) -> Result<Self, GrowthError> {
+        let growth_config = crate::harness::study::apply_growth_overrides(growth_config);
         if !growth_config.is_valid() {
             return Err(GrowthError::InvalidConfig);
         }

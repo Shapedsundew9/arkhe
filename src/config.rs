@@ -44,6 +44,9 @@ pub struct BuildProvenance {
     pub cargo_lock_fnv1a128: String,
     /// 128-bit FNV-1a digest of the canonical build inputs and Rust source tree.
     pub source_tree_fnv1a128: String,
+    /// Non-confirmatory `R-G4` study limit overrides active for this run (absent otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub study_overrides: Option<crate::harness::study::StudyOverrides>,
 }
 
 impl BuildProvenance {
@@ -65,6 +68,7 @@ impl BuildProvenance {
             git_dirty,
             cargo_lock_fnv1a128: env!("ARKHE_CARGO_LOCK_FNV1A128").to_owned(),
             source_tree_fnv1a128: env!("ARKHE_SOURCE_TREE_FNV1A128").to_owned(),
+            study_overrides: crate::harness::study::active_overrides(),
         }
     }
 }

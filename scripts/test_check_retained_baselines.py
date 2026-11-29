@@ -14,6 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_retained_baselines import (  # noqa: E402
+    _validate_provenance,
     DEFAULT_MANIFEST,
     M3_G31_CONSERVATION_TOL_BITS_PER_SYMBOL,
     M3_G35B_MIN_SPLIT_TAX_BITS,
@@ -1943,6 +1944,21 @@ def run_self_test() -> int:
 
 class CheckRetainedBaselinesTests(unittest.TestCase):
     """Run the adversarial checks under unittest discovery."""
+
+    def test_study_overrides_rejected_as_acceptance_evidence(self) -> None:
+        """R-G4 / DR #58: any report carrying study_overrides is rejected, even without --require-clean."""
+        errors: list[str] = []
+        _validate_provenance(
+            "m2a",
+            {"git_dirty": False, "study_overrides": {"candidate_feature_cap": 12}},
+            False,
+            None,
+            errors,
+        )
+        self.assertTrue(any("study_overrides" in e for e in errors), errors)
+        clean: list[str] = []
+        _validate_provenance("m2a", {"git_dirty": False}, False, None, clean)
+        self.assertFalse(any("study_overrides" in e for e in clean), clean)
 
     def test_m3_manifest_and_cli_registration(self) -> None:
         manifest = load_manifest(DEFAULT_MANIFEST)

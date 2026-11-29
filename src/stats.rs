@@ -954,6 +954,29 @@ pub fn check_milestone_seed_range(
     Ok(())
 }
 
+/// Validates a seed range for an opt-in limit-relaxation study (`R-G4`, DR #58).
+///
+/// Studies never touch holdout banks: `--holdout` is refused outright and every range in the
+/// canonical [`HOLDOUT_BANKS`] is treated as unconditionally closed.
+///
+/// # Errors
+///
+/// Returns a descriptive refusal string when `holdout` is set or the range overlaps a holdout bank.
+pub fn check_study_seed_range(
+    suite_id: &str,
+    seed_offset: u64,
+    total_seeds: u64,
+    holdout: bool,
+) -> Result<(), String> {
+    if holdout {
+        return Err(format!(
+            "refusing --holdout under {suite_id}: study overrides are restricted to non-holdout banks"
+        ));
+    }
+    check_seed_range_holdouts(suite_id, seed_offset, total_seeds, false, HOLDOUT_BANKS)
+        .map_err(|e| format!("study overrides: {e}"))
+}
+
 /// Strips trailing `:seed=<N>` from a per-case verification label to yield its task identifier.
 #[must_use]
 pub fn strip_seed_suffix(case_label: &str) -> &str {

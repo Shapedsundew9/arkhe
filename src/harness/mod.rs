@@ -4,4 +4,5 @@ pub mod bank_exec;
 pub mod oracle;
 pub mod paired_runner;
 pub mod sleep_runner;
+pub mod study;
 pub mod tasks;

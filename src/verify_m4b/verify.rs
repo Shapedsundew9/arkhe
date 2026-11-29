@@ -323,11 +323,14 @@ struct BankGateCollector {
     excluded_cases: usize,
     cliff_total: CliffCountersSummary,
     failures: Vec<String>,
+    /// Gate id used to label binding-trace records (`R-G4`).
+    gate: String,
 }
 
 impl BankGateCollector {
-    fn new(banks: usize) -> Self {
+    fn new(banks: usize, gate: String) -> Self {
         Self {
+            gate,
             bank_counts: vec![BankTaskCountMap::new(); banks],
             bank_tails: vec![BankTailMetricMap::new(); banks],
             clean_conj_banks: Vec::with_capacity(banks),
@@ -352,6 +355,19 @@ impl BankGateCollector {
     ) -> &mut BTreeMap<String, f64> {
         self.cliff_total.accumulate(cliff);
         let outcome = classify_case_outcome(functional_pass, cliff);
+        crate::harness::study::emit_case(&crate::harness::study::CaseTrace {
+            suite: "verify-m4b",
+            gate: &self.gate,
+            task: &task.id,
+            regime: Some(gate_regime(task.regime)),
+            seed: Some(seed),
+            arm: Some("max(wake,arms)"),
+            solved: functional_pass,
+            outcome,
+            cliff,
+            consolidation_budget_exhausted: None,
+            arms: &[],
+        });
         let entry = self.bank_counts[bank]
             .entry((task.id.clone(), gate_regime(task.regime)))
             .or_insert((0, 0));
@@ -492,7 +508,7 @@ struct EvalSlice<'a> {
 }
 
 fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4B.1".to_owned());
     let mut universal_construction_ok = true;
     let mut raw_overrun_counts = vec![0usize; ctx.tasks.len()];
     for b in 0..ctx.banks {
@@ -728,7 +744,7 @@ fn evaluate_g4b1(ctx: EvalSlice<'_>) -> M4bGateReport {
 }
 
 fn evaluate_g4b2(ctx: EvalSlice<'_>) -> M4bGateReport {
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4B.2".to_owned());
     for b in 0..ctx.banks {
         let mut clean_succ = 0usize;
         for s_off in 0..ctx.seeds_per_bank {
@@ -942,7 +958,7 @@ fn evaluate_g4b3(ctx: EvalSlice<'_>) -> (M4bGateReport, Vec<G4b3TaskPublicationR
         })
         .collect();
 
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4B.3".to_owned());
     for b in 0..ctx.banks {
         let mut clean_succ = 0usize;
         for s_off in 0..ctx.seeds_per_bank {
@@ -1149,7 +1165,7 @@ fn evaluate_g4b4a(ctx: EvalSlice<'_>) -> (M4bGateReport, Vec<FaultStressIsolatio
         }
     }
 
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4B.4a".to_owned());
     for b in 0..ctx.banks {
         let mut clean_succ = 0usize;
         for s_off in 0..ctx.seeds_per_bank {
@@ -1374,7 +1390,7 @@ fn evaluate_g4b4b(ctx: EvalSlice<'_>) -> (M4bGateReport, CleanH5ScopeBoundary) {
         .filter_map(|(i, t)| G4B4B_GATED_TASKS.contains(&t.id.as_str()).then_some(i))
         .collect();
 
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4B.4b".to_owned());
     let mut already_correct_counts: BTreeMap<String, usize> = BTreeMap::new();
     for b in 0..ctx.banks {
         let mut clean_succ = 0usize;

@@ -376,11 +376,14 @@ struct BankGateCollector {
     excluded_cases: usize,
     cliff_total: CliffCountersSummary,
     failures: Vec<String>,
+    /// Gate id used to label binding-trace records (`R-G4`).
+    gate: String,
 }
 
 impl BankGateCollector {
-    fn new(banks: usize) -> Self {
+    fn new(banks: usize, gate: String) -> Self {
         Self {
+            gate,
             bank_counts: vec![BankTaskCountMap::new(); banks],
             bank_tails: vec![BankTailMetricMap::new(); banks],
             clean_conj_banks: Vec::with_capacity(banks),
@@ -406,6 +409,20 @@ impl BankGateCollector {
     ) -> &mut BTreeMap<String, f64> {
         self.cliff_total.accumulate(cliff);
         let outcome = classify_case_outcome(functional_pass, cliff);
+        crate::harness::study::emit_case(&crate::harness::study::CaseTrace {
+            suite: "verify-m4a",
+            gate: &self.gate,
+            task: &task.id,
+            regime: Some(gate_regime(task.regime)),
+            seed: Some(seed),
+            arm: (!tag.trim().is_empty())
+                .then(|| tag.trim().trim_start_matches('(').trim_end_matches(')')),
+            solved: functional_pass,
+            outcome,
+            cliff,
+            consolidation_budget_exhausted: None,
+            arms: &[],
+        });
         let entry = self.bank_counts[bank]
             .entry((task.id.clone(), gate_regime(task.regime)))
             .or_insert((0, 0));
@@ -618,7 +635,7 @@ fn evaluate_joint_exact_gate<F>(
 where
     F: FnMut(&M4aTaskSpec, &PairedSeedResult, &mut BTreeMap<String, f64>) -> (bool, String),
 {
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, gate.to_owned());
     for b in 0..ctx.banks {
         let mut clean_succ = 0usize;
         for s_off in 0..ctx.seeds_per_bank {
@@ -781,7 +798,7 @@ fn audit_g4a3_arm(arm: SleepArm, ctx: EvalSlice<'_>) -> (ArmGateAudit, CliffCoun
         .filter_map(|(i, t)| G4A3_GATED_TASKS.contains(&t.id.as_str()).then_some(i))
         .collect();
     let tag = format!(" ({arm:?})");
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4A.3".to_owned());
     let mut adv_samples: BTreeMap<String, Vec<f64>> = BTreeMap::new();
 
     for b in 0..ctx.banks {
@@ -872,7 +889,7 @@ fn audit_g4a4_arm(arm: SleepArm, ctx: EvalSlice<'_>) -> (ArmGateAudit, CliffCoun
         .filter_map(|(i, t)| (t.family != M4aTaskFamily::Pl).then_some(i))
         .collect();
     let tag = format!(" ({arm:?})");
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4A.4".to_owned());
     let mut regret_samples: BTreeMap<String, Vec<f64>> = BTreeMap::new();
 
     for b in 0..ctx.banks {
@@ -979,7 +996,7 @@ fn audit_g4a5_arm(arm: SleepArm, ctx: EvalSlice<'_>) -> (ArmGateAudit, CliffCoun
         .count()
         .max(1);
     let tag = format!(" ({arm:?})");
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4A.5".to_owned());
     let mut surv_samples: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut exc_counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut ext_counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -1125,7 +1142,7 @@ fn audit_g4a5_arm(arm: SleepArm, ctx: EvalSlice<'_>) -> (ArmGateAudit, CliffCoun
 
 fn audit_g4a6_arm(arm: SleepArm, ctx: EvalSlice<'_>) -> (ArmGateAudit, CliffCountersSummary) {
     let tag = format!(" ({arm:?})");
-    let mut col = BankGateCollector::new(ctx.banks);
+    let mut col = BankGateCollector::new(ctx.banks, "G4A.6".to_owned());
     let mut sp_adv_samples: BTreeMap<String, Vec<f64>> = BTreeMap::new();
 
     for b in 0..ctx.banks {

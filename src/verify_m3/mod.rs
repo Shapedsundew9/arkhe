@@ -257,6 +257,14 @@ impl GateTally {
     ) {
         self.cliff_counters.accumulate(cliff);
         let outcome = classify_case_outcome(functional_pass, cliff);
+        crate::harness::study::emit_labelled_case(
+            "verify-m3",
+            &label,
+            regime,
+            functional_pass,
+            outcome,
+            cliff,
+        );
         let task_key = (strip_seed_suffix(&label).to_owned(), regime);
         let entry = self.task_counts.entry(task_key).or_insert((0, 0));
         entry.1 += 1;
@@ -1589,7 +1597,8 @@ fn evaluate_g31_seed(seed: u32) -> G31SeedResult {
                         if family != "T1" {
                             learner.set_prev_observed_frame(&warm1);
                         }
-                        let mut budget = TickBudget::new(100_000);
+                        let mut budget =
+                            TickBudget::new(crate::harness::study::scaled_tick_total(100_000));
                         let mut clean = vec![0u64; channels];
                         let num_out = usize::from(learner.editable().circuit().num_outputs());
 
@@ -1982,7 +1991,9 @@ fn settle_injection_snapshot(
         )
         .expect("valid learner")
     };
-    let mut budget = TickBudget::new(M3_INJECTION_TICK_BUDGET);
+    let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(
+        M3_INJECTION_TICK_BUDGET,
+    ));
     let mut clean = vec![0u64; channels];
     let mut obs = vec![0u64; channels];
 
@@ -2561,7 +2572,9 @@ fn run_spontaneous_case(
             )
             .expect("valid learner")
         };
-    let mut budget = TickBudget::new(M3_SPONTANEOUS_BUDGET_T8000);
+    let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(
+        M3_SPONTANEOUS_BUDGET_T8000,
+    ));
     let mut clean = vec![0u64; channels];
     let mut obs = vec![0u64; channels];
 

@@ -1043,7 +1043,8 @@ fn run_arm_episode_core(
 
         let mut pl_settled = true;
         if let Some(planted) = &task.planted {
-            let mut settle_budget = TickBudget::new(PL_SETTLE_BUDGET);
+            let mut settle_budget =
+                TickBudget::new(crate::harness::study::scaled_tick_total(PL_SETTLE_BUDGET));
             pl_settled = settle_pl_prefix(
                 task,
                 &mut learner,
@@ -1145,7 +1146,8 @@ fn run_arm_episode_core(
             );
         }
 
-        let total_budget = task.horizon.saturating_mul(100);
+        let total_budget =
+            crate::harness::study::scaled_tick_total(task.horizon.saturating_mul(100));
         let budget = TickBudget::new(total_budget);
         let start_ledger = learner.compute_ledger();
         let start_ticks = start_ledger.total_substrate_ticks();

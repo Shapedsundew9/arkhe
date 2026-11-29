@@ -825,3 +825,57 @@ fn cli_verify_m4b_refuses_holdout_and_partial_ranges() {
         );
     }
 }
+
+/// `R-G4` / DR #58: limit-relaxation study flags are refused on holdout banks for every suite.
+#[test]
+fn cli_study_overrides_refuse_holdout_on_all_suites() {
+    for suite in [
+        "verify-m2a",
+        "verify-m2b",
+        "verify-m3",
+        "verify-m4a",
+        "verify-m4b",
+    ] {
+        for (flag, value) in [
+            ("--study-candidate-feature-cap", "12"),
+            ("--study-budget-scale", "2"),
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+                .args([
+                    suite,
+                    "--seed-offset",
+                    "0",
+                    "--seeds",
+                    "1",
+                    "--holdout",
+                    flag,
+                    value,
+                ])
+                .output()
+                .expect("spawn arkhe study run with --holdout");
+            assert!(
+                !output.status.success(),
+                "{suite} {flag} must refuse --holdout"
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("study overrides are restricted to non-holdout banks"),
+                "{suite} {flag} --holdout stderr: {stderr}"
+            );
+
+            let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+                .args([suite, "--seed-offset", "30000", "--seeds", "1", flag, value])
+                .output()
+                .expect("spawn arkhe study run on holdout range");
+            assert!(
+                !output.status.success(),
+                "{suite} {flag} must refuse holdout range"
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("study overrides:"),
+                "{suite} {flag} holdout-range stderr: {stderr}"
+            );
+        }
+    }
+}

@@ -94,6 +94,9 @@ pub enum Commands {
         /// Pre-registered M2a holdout range (30000..=30019 consumed at aa6fb6d and permanently closed).
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
+        /// Opt-in `R-G4` study flags (non-confirmatory; refused on holdout banks).
+        #[command(flatten)]
+        study: harness::study::StudyArgs,
     },
     /// Run Milestone 2b epistemic comparator economics, loopback & fault-survival verification gates (`G2B.1`–`G2B.5`).
     VerifyM2b {
@@ -112,6 +115,9 @@ pub enum Commands {
         /// Pre-registered M2b holdout range (40000..=40019 consumed at b211afa and permanently closed).
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
+        /// Opt-in `R-G4` study flags (non-confirmatory; refused on holdout banks).
+        #[command(flatten)]
+        study: harness::study::StudyArgs,
     },
     /// Run Milestone 4a confirmatory wake-sleep verification gates (`G4A.1`–`G4A.7`).
     VerifyM4a {
@@ -127,6 +133,9 @@ pub enum Commands {
         /// Pre-registered M4a holdout range (`60000..=60099` consumed once at 0f62e2f under S3 #65 and permanently closed alongside prior holdouts).
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
+        /// Opt-in `R-G4` study flags (non-confirmatory; refused on holdout banks).
+        #[command(flatten)]
+        study: harness::study::StudyArgs,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
         #[arg(long)]
         threads: Option<usize>,
@@ -148,6 +157,9 @@ pub enum Commands {
         /// Reserved holdout override flag; consumed M1–M4b holdout and confirmation banks (`60100..=60199`, `20500..=20599`, etc.) are permanently closed.
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
+        /// Opt-in `R-G4` study flags (non-confirmatory; refused on holdout banks).
+        #[command(flatten)]
+        study: harness::study::StudyArgs,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
         #[arg(long)]
         threads: Option<usize>,
@@ -169,6 +181,9 @@ pub enum Commands {
         /// Reserved holdout override flag; consumed M3 banks are closed and the M4a bank remains blocked.
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
+        /// Opt-in `R-G4` study flags (non-confirmatory; refused on holdout banks).
+        #[command(flatten)]
+        study: harness::study::StudyArgs,
         /// Optional path to write the JSON verification report (prints to stdout when omitted).
         #[arg(long)]
         output: Option<PathBuf>,
@@ -256,147 +271,218 @@ where
             horizon,
             banks,
             holdout,
-        }) => {
-            if let Some(num_banks) = banks {
-                let report = verify_m2a::run_m2a_bank_evaluation(
-                    seed_offset,
-                    seeds,
-                    num_banks,
-                    horizon,
-                    holdout,
-                )?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-                if report.all_passed() {
-                    Ok(())
+            study,
+        }) => with_study(
+            &study,
+            "verify-m2a",
+            u64::from(seed_offset),
+            u64::from(seeds) * u64::from(banks.unwrap_or(1)),
+            holdout,
+            || {
+                if let Some(num_banks) = banks {
+                    let report = verify_m2a::run_m2a_bank_evaluation(
+                        seed_offset,
+                        seeds,
+                        num_banks,
+                        horizon,
+                        holdout,
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                    if report.all_passed() {
+                        Ok(())
+                    } else {
+                        Err("Milestone 2a bank evaluation failed one or more gates".into())
+                    }
                 } else {
-                    Err("Milestone 2a bank evaluation failed one or more gates".into())
+                    let summary = verify_m2a::run_m2a_verification_suite(
+                        seed_offset,
+                        seeds,
+                        horizon,
+                        holdout,
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&summary)?);
+                    if summary.all_passed {
+                        Ok(())
+                    } else {
+                        Err("Milestone 2a verification failed one or more acceptance gates".into())
+                    }
                 }
-            } else {
-                let summary =
-                    verify_m2a::run_m2a_verification_suite(seed_offset, seeds, horizon, holdout)?;
-                println!("{}", serde_json::to_string_pretty(&summary)?);
-                if summary.all_passed {
-                    Ok(())
-                } else {
-                    Err("Milestone 2a verification failed one or more acceptance gates".into())
-                }
-            }
-        }
+            },
+        ),
         Some(Commands::VerifyM2b {
             seed_offset,
             seeds,
             horizon,
             banks,
             holdout,
-        }) => {
-            if let Some(num_banks) = banks {
-                let report = verify_m2b::run_m2b_bank_evaluation(
-                    seed_offset,
-                    seeds,
-                    num_banks,
-                    horizon,
-                    holdout,
-                )?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-                if report.all_passed {
-                    Ok(())
+            study,
+        }) => with_study(
+            &study,
+            "verify-m2b",
+            u64::from(seed_offset),
+            u64::from(seeds) * u64::from(banks.unwrap_or(1)),
+            holdout,
+            || {
+                if let Some(num_banks) = banks {
+                    let report = verify_m2b::run_m2b_bank_evaluation(
+                        seed_offset,
+                        seeds,
+                        num_banks,
+                        horizon,
+                        holdout,
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                    if report.all_passed {
+                        Ok(())
+                    } else {
+                        Err("Milestone 2b bank evaluation failed one or more gates".into())
+                    }
                 } else {
-                    Err("Milestone 2b bank evaluation failed one or more gates".into())
+                    let summary = verify_m2b::run_m2b_verification_suite(
+                        seed_offset,
+                        seeds,
+                        horizon,
+                        holdout,
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&summary)?);
+                    if summary.all_passed {
+                        Ok(())
+                    } else {
+                        Err("Milestone 2b verification failed one or more acceptance gates".into())
+                    }
                 }
-            } else {
-                let summary =
-                    verify_m2b::run_m2b_verification_suite(seed_offset, seeds, horizon, holdout)?;
-                println!("{}", serde_json::to_string_pretty(&summary)?);
-                if summary.all_passed {
-                    Ok(())
-                } else {
-                    Err("Milestone 2b verification failed one or more acceptance gates".into())
-                }
-            }
-        }
+            },
+        ),
         Some(Commands::VerifyM4a {
             seed_offset,
             seeds,
             banks,
             holdout,
+            study,
             threads,
             output,
-        }) => {
-            let report =
-                verify_m4a::run_m4a_verification(seed_offset, seeds, banks, holdout, threads)?;
-            let json = serde_json::to_string_pretty(&report)?;
-            if let Some(out_path) = output {
-                fs::write(out_path, json)?;
-            } else {
-                println!("{json}");
-            }
-            if report.overall_passed {
-                Ok(())
-            } else {
-                Err("Milestone 4a verification failed one or more gates".into())
-            }
-        }
-        Some(Commands::VerifyM4b {
+        }) => with_study(
+            &study,
+            "verify-m4a",
             seed_offset,
-            seeds,
-            banks,
+            (seeds as u64) * (banks as u64),
             holdout,
-            threads,
-            output,
-        }) => {
-            let report = verify_m4b::run_verify_m4b(seed_offset, seeds, banks, holdout, threads)?;
-            let json = serde_json::to_string_pretty(&report)?;
-            if let Some(out_path) = output {
-                if let Some(parent) = out_path.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(out_path, json)?;
-            } else {
-                println!("{json}");
-            }
-            if report.overall_passed {
-                Ok(())
-            } else {
-                Err("Milestone 4b verification failed one or more gates".into())
-            }
-        }
-        Some(Commands::VerifyM3 {
-            seed_offset,
-            seeds,
-            banks,
-            holdout,
-            output,
-        }) => {
-            if let Some(num_banks) = banks {
+            || {
                 let report =
-                    verify_m3::run_m3_bank_evaluation(seed_offset, seeds, num_banks, holdout)?;
+                    verify_m4a::run_m4a_verification(seed_offset, seeds, banks, holdout, threads)?;
                 let json = serde_json::to_string_pretty(&report)?;
                 if let Some(out_path) = output {
                     fs::write(out_path, json)?;
                 } else {
                     println!("{json}");
                 }
-                if report.all_passed {
+                if report.overall_passed {
                     Ok(())
                 } else {
-                    Err("Milestone 3 bank evaluation failed one or more gates".into())
+                    Err("Milestone 4a verification failed one or more gates".into())
                 }
-            } else {
-                let summary = verify_m3::run_m3_verification_suite(seed_offset, seeds, holdout)?;
-                let json = serde_json::to_string_pretty(&summary)?;
+            },
+        ),
+        Some(Commands::VerifyM4b {
+            seed_offset,
+            seeds,
+            banks,
+            holdout,
+            study,
+            threads,
+            output,
+        }) => with_study(
+            &study,
+            "verify-m4b",
+            seed_offset,
+            (seeds as u64) * (banks as u64),
+            holdout,
+            || {
+                let report =
+                    verify_m4b::run_verify_m4b(seed_offset, seeds, banks, holdout, threads)?;
+                let json = serde_json::to_string_pretty(&report)?;
                 if let Some(out_path) = output {
+                    if let Some(parent) = out_path.parent()
+                        && !parent.as_os_str().is_empty()
+                    {
+                        fs::create_dir_all(parent)?;
+                    }
                     fs::write(out_path, json)?;
                 } else {
                     println!("{json}");
                 }
-                if summary.all_passed {
+                if report.overall_passed {
                     Ok(())
                 } else {
-                    Err("Milestone 3 verification failed one or more acceptance gates".into())
+                    Err("Milestone 4b verification failed one or more gates".into())
                 }
-            }
-        }
+            },
+        ),
+        Some(Commands::VerifyM3 {
+            seed_offset,
+            seeds,
+            banks,
+            holdout,
+            study,
+            output,
+        }) => with_study(
+            &study,
+            "verify-m3",
+            u64::from(seed_offset),
+            u64::from(seeds) * u64::from(banks.unwrap_or(1)),
+            holdout,
+            || {
+                if let Some(num_banks) = banks {
+                    let report =
+                        verify_m3::run_m3_bank_evaluation(seed_offset, seeds, num_banks, holdout)?;
+                    let json = serde_json::to_string_pretty(&report)?;
+                    if let Some(out_path) = output {
+                        fs::write(out_path, json)?;
+                    } else {
+                        println!("{json}");
+                    }
+                    if report.all_passed {
+                        Ok(())
+                    } else {
+                        Err("Milestone 3 bank evaluation failed one or more gates".into())
+                    }
+                } else {
+                    let summary =
+                        verify_m3::run_m3_verification_suite(seed_offset, seeds, holdout)?;
+                    let json = serde_json::to_string_pretty(&summary)?;
+                    if let Some(out_path) = output {
+                        fs::write(out_path, json)?;
+                    } else {
+                        println!("{json}");
+                    }
+                    if summary.all_passed {
+                        Ok(())
+                    } else {
+                        Err("Milestone 3 verification failed one or more acceptance gates".into())
+                    }
+                }
+            },
+        ),
     }
+}
+
+/// Runs one verifier invocation inside an `R-G4` study session (identity when no study flag is set).
+///
+/// The binding trace is written before the verifier's pass/fail result is returned so failing
+/// study runs still yield attribution data.
+fn with_study<F>(
+    study: &harness::study::StudyArgs,
+    suite_id: &str,
+    seed_offset: u64,
+    total_seeds: u64,
+    holdout: bool,
+    run: F,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    F: FnOnce() -> Result<(), Box<dyn std::error::Error>>,
+{
+    let session = study.begin(suite_id, seed_offset, total_seeds, holdout)?;
+    let result = run();
+    session.finish()?;
+    result
 }

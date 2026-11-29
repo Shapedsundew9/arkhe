@@ -246,6 +246,14 @@ impl GateTally {
     ) {
         self.cliff_counters.accumulate(cliff);
         let outcome = classify_case_outcome(functional_pass, cliff);
+        crate::harness::study::emit_labelled_case(
+            "verify-m2b",
+            &label,
+            regime,
+            functional_pass,
+            outcome,
+            cliff,
+        );
         let task_key = (strip_seed_suffix(&label).to_owned(), regime);
         let entry = self.task_counts.entry(task_key).or_insert((0, 0));
         entry.1 += 1;
@@ -476,7 +484,7 @@ fn run_online_case(
             .expect("valid learner"),
     };
 
-    let mut budget = TickBudget::new(budget_limit);
+    let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(budget_limit));
     let mut clean = vec![0u64; channels];
     let mut obs = vec![0u64; channels];
 
@@ -769,7 +777,7 @@ fn run_causal_oracle_target_kt(
     let target_ch = channels - 1;
     let mut env = NoisyEnvironment::new(generator, noise.clone(), sb).expect("valid env");
     let mut oracle = M2bCausalReactiveOracle::from_config(width, channels as u16, gen_cfg);
-    let mut budget = TickBudget::new(horizon * 10);
+    let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(horizon * 10));
     let mut clean = vec![0u64; channels];
     let mut obs = vec![0u64; channels];
     let mut obs_mismatches = 0u64;
@@ -2043,7 +2051,7 @@ fn evaluate_g2b3_seed(seed: u32, horizon: u64, warmup: u64) -> GateTally {
         let mut learner =
             ArkheLearner::from_editable(ed, GrowthConfig::default(), SeedBank::new(seed64))
                 .expect("learner");
-        let mut budget = TickBudget::new(20_000);
+        let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(20_000));
         for _ in 0..256 {
             let _ = learner.predict(&mut budget);
             learner.observe(&[0], &mut budget);
@@ -2096,7 +2104,7 @@ fn evaluate_g2b3_seed(seed: u32, horizon: u64, warmup: u64) -> GateTally {
         let mut learner =
             ArkheLearner::from_editable(ed, GrowthConfig::default(), SeedBank::new(seed64))
                 .expect("learner");
-        let mut budget = TickBudget::new(20_000);
+        let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(20_000));
         for t in 0..24 {
             let _ = learner.predict(&mut budget);
             learner.observe(&[motif[t % 6]], &mut budget);
@@ -2150,7 +2158,7 @@ fn evaluate_g2b3_seed(seed: u32, horizon: u64, warmup: u64) -> GateTally {
         let mut learner =
             ArkheLearner::from_editable(ed, GrowthConfig::default(), SeedBank::new(seed64))
                 .expect("learner");
-        let mut budget = TickBudget::new(20_000);
+        let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(20_000));
         for t in 0..8 {
             let _ = learner.predict(&mut budget);
             learner.observe(&[motif_0[t], motif_1[t]], &mut budget);
@@ -2206,7 +2214,7 @@ fn evaluate_g2b3_seed(seed: u32, horizon: u64, warmup: u64) -> GateTally {
         let mut learner =
             ArkheLearner::from_editable(ed, GrowthConfig::default(), SeedBank::new(seed64))
                 .expect("learner");
-        let mut budget = TickBudget::new(20_000);
+        let mut budget = TickBudget::new(crate::harness::study::scaled_tick_total(20_000));
         // 60 Wake ticks leaves 68 juvenile ticks so maturity + 4-tick consensus trigger within T_loop = 128.
         for t in 0..60 {
             let _ = learner.predict(&mut budget);

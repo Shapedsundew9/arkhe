@@ -866,6 +866,13 @@ def _validate_provenance(
     expected_provenance: dict[str, Any] | None,
     errors: list[str],
 ) -> None:
+    # R-G4 / DR #58: limit-relaxation study runs are non-confirmatory and never acceptance evidence.
+    if isinstance(provenance, dict) and provenance.get("study_overrides") is not None:
+        errors.append(
+            f"{suite_name}: provenance.study_overrides is set "
+            f"({provenance.get('study_overrides')!r}); R-G4 study runs are non-confirmatory "
+            "and are rejected as acceptance evidence"
+        )
     if require_clean:
         if expected_provenance is None:
             errors.append(
