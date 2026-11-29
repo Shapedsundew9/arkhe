@@ -180,7 +180,9 @@ Full-tree Markdown lint previously reported four `MD060` errors in [shared Merma
 | M4a | 60.66s | 303.30s | 10,997 | 3 | 28 | 16,826 |
 | M4b | 51.48s | 257.40s | 5,062 | 8 | 0 | 10,265 |
 
-These are observable counters for limits classified as search bounds in the [parameter inventory](parameter_inventory.md). The current case classifier does not exclude them, but Rule 5 requires escalation when a search bound binds. Their scientific impact is unresolved. All preflight reports had zero exclusions and max-node blocks, and finite inspected tails; M2a, M2b, and M3 had expected underpowered one-bank confidence-bound failures. The full checker was interrupted after its rebuild and golden-trace test passed, before its first 100-seed suite completed; no full R5 verdict was produced. R5 remains pending adjudication of these additional bounds.
+These are observable counters for limits classified as search bounds in the [parameter inventory](parameter_inventory.md). The current case classifier does not exclude them, but Rule 5 requires escalation when a search bound binds. Their scientific impact is unresolved. All preflight reports had zero exclusions and max-node blocks, and finite inspected tails; M2a, M2b, and M3 had expected underpowered one-bank confidence-bound failures. The full checker was interrupted after its rebuild and golden-trace test passed, before its first 100-seed suite completed; no full R5 verdict was produced.
+
+**R5 additional one-time authorization:** The user authorized continuing R5 once despite these search-bound hits, with full disclosure. This does not resolve their scientific impact or authorize changing limits, counters, other gates, or holdout isolation; a passing run cannot establish guardrail-free acceptance.
 
 ---
 
