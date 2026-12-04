@@ -39,19 +39,19 @@ Change a value only with the reasoned governance required by
 
 - **`max_reactive_lag` ($\tau_{\max}$)**
   - Value: `3`
-  - Class: Search bound
+  - Class: Search bound (`DR #59`: disposition `(a)`, retained)
   - Telemetry: `LagHorizonBound` (`lag_horizon_bound`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4b.md#parameter-005).
 
 - **`candidate_feature_cap`**
   - Value: `6`
-  - Class: Search bound
+  - Class: Search bound (`DR #59`: disposition `(a)`, retained)
   - Telemetry: `CandidateListTruncated` (`candidate_list_truncated`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4b.md#parameter-006).
 
 - **`min_ring_period`, `max_ring_period`**
   - Value: `2..=6`
-  - Class: Search bound
+  - Class: Search bound (`DR #59`: disposition `(a)`, retained)
   - Telemetry: `RingPeriodBound` (`ring_period_bound`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4b.md#parameter-007).
 

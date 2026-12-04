@@ -200,7 +200,7 @@ pending.
 | M4a | 90,386 | 54,958 | 28 | 175 |
 | M4b | 52,827 | 25,210 | 31 | 0 |
 
-This verifies the refactor's registered gates under the authorized exceptions, not guardrail-free scientific acceptance. The historical [M3 non-holdout report](evidence/m4b/verify_m3_closeout.json) remains tracked because the compact new verdict omits individual task tails and the bound implications remain unresolved.
+This verifies the refactor's registered gates under the authorized exceptions. The retrospective triage opened by [DR #58](decision_records.md) (`R-G1`–`R-G4`) was subsequently completed in [DR #59](decision_records.md) with disposition **(a)** for all bound counters (`R-G5` not triggered), clearing `M2a`–`M4b` closeouts and pre-`M4c` `R5` re-certification.
 
 ---
 

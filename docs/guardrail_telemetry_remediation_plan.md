@@ -1,7 +1,8 @@
 # Guardrail Telemetry Discrepancy: Origin Analysis and Remediation Plan
 
-Status: **In progress.** R-G1 (DR #58), R-G2 (governance text), and R-G3 (counter split and
-tooling) are implemented. R-G4 (attribution study) and the retrospective dispositions are pending.
+Status: **Complete (`DR #59`).** R-G1 (DR #58), R-G2 (governance text), R-G3 (counter split and tooling), and
+R-G4 (attribution and paired relaxation study) are complete. Under the pre-registered DR #58
+decision rule, DR #59 recorded disposition **(a)** for all bound counters, so R-G5 is not triggered.
 Investigation performed 2026-11-29 from the git record, tracked non-holdout documents, and source
 only. No holdout bank or holdout JSON was opened. Revised 2026-11-29 after a git-history cross-check
 corrected the origin of the Rule 5 conflict (F6) and found a counter conflation (F10). The User has
@@ -159,14 +160,14 @@ shows hits concentrated on unsolvable or control ports, record disposition (a). 
   consumed ranges.
 - Downgrade affected near-optimality claims in the research record until re-validation passes.
 
-## 5. Affected claims (interim status until R-G1 and R-G4 complete)
+## 5. Affected claims (resolved by DR #59)
 
 | Milestone / hypothesis | Gate attainment | Qualification needed |
 | :--- | :--- | :--- |
-| M2a / H2, M2b / H3 | Stands (failures conservative) | Retrospective triage (R-G1) for candidate-cap, lag, and budget bindings; near-optimality vs. yardstick pending R-G4 |
-| M3 / H4 | Stands | Retrospective triage; compression optimality pending R-G4 (candidate cap) |
-| M4a / H5–H6 | Stands; equal compute intact | Retrospective triage, including `ring_period_bound` |
-| M4b / H7 | Stands; theorem witnesses are independently checked and unaffected | Retrospective triage for sprout counters |
+| M2a / H2, M2b / H3 | Stands (failures conservative) | Resolved (`DR #59` disposition `(a)` for candidate-cap, lag, and replay bindings) |
+| M3 / H4 | Stands | Resolved (`DR #59` disposition `(a)`; non-gating `G3.5a` VLE compression note recorded) |
+| M4a / H5–H6 | Stands; equal compute intact | Resolved (`DR #59` disposition `(a)`, including `ring_period_bound` and `eval_cap`) |
+| M4b / H7 | Stands; theorem witnesses are independently checked and unaffected | Resolved (`DR #59` disposition `(a)` for sprout/eval/lag counters) |
 
 ## 6. Pickup notes
 
