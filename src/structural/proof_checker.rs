@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use crate::metrics::mdl::{
+    AxiomLibrary, MacroNode, Palette, PaletteCircuit, expand_macros_to_primitives,
+};
 use crate::substrate::{
     Circuit, EvalError, InvariantError, NodeId, Primitive, ScalarState, SignalSink, SignalSource,
     Width, WireDelayMode,
@@ -1284,7 +1287,8 @@ pub fn search_compatible_live_state_for_lhs_metered(
 /// node subset, ordered external inputs (`ordered_inputs[in_port] = host_src`), and ordered
 /// outputs (`ordered_outputs[out_port] = (host_node, host_port)`).
 ///
-/// External boundary edges are normalized to `hops = 0`; internal edges within `nodes` keep exact `hops`.
+/// External boundary edges are normalized to `hops = 0` (`Combinational`) or `hops = 1` (`TicksPerHop`);
+/// internal edges within `nodes` keep exact `hops`.
 pub fn extract_subcircuit_with_port_order(
     host_circuit: &Circuit,
     nodes: &[NodeId],
@@ -1299,6 +1303,10 @@ pub fn extract_subcircuit_with_port_order(
         u16::try_from(ordered_outputs.len()).map_err(|_| "too many outputs".to_owned())?,
         host_circuit.wire_delay(),
     );
+    let boundary_hops = match host_circuit.wire_delay() {
+        WireDelayMode::Combinational => 0,
+        WireDelayMode::TicksPerHop => 1,
+    };
     for &h_node in nodes {
         let Some(&prim) = host_circuit.nodes().get(h_node.index()) else {
             return Err(format!("node {:?} out of host range", h_node));
@@ -1350,7 +1358,7 @@ pub fn extract_subcircuit_with_port_order(
                             edge.src, edge.dst
                         ));
                     };
-                    (SignalSource::BoundaryIn(in_slot), 0)
+                    (SignalSource::BoundaryIn(in_slot), boundary_hops)
                 }
             }
             SignalSource::BoundaryIn(_) => {
@@ -1360,7 +1368,7 @@ pub fn extract_subcircuit_with_port_order(
                         edge.src, edge.dst
                     ));
                 };
-                (SignalSource::BoundaryIn(in_slot), 0)
+                (SignalSource::BoundaryIn(in_slot), boundary_hops)
             }
         };
         body.connect_hops(
@@ -1410,6 +1418,10 @@ pub fn extract_subcircuit_with_crossing_edges(
         u16::try_from(output_edges.len()).map_err(|_| "too many outputs".to_owned())?,
         host_circuit.wire_delay(),
     );
+    let boundary_hops = match host_circuit.wire_delay() {
+        WireDelayMode::Combinational => 0,
+        WireDelayMode::TicksPerHop => 1,
+    };
     for &h_node in nodes {
         let Some(&prim) = host_circuit.nodes().get(h_node.index()) else {
             return Err(format!("node {:?} out of host range", h_node));
@@ -1463,7 +1475,7 @@ pub fn extract_subcircuit_with_crossing_edges(
                     edge.src, edge.dst
                 ));
             };
-            (SignalSource::BoundaryIn(in_slot), 0)
+            (SignalSource::BoundaryIn(in_slot), boundary_hops)
         };
         body.connect_hops(
             s_src,
@@ -1518,6 +1530,728 @@ pub fn scalar_state_register_mismatch(err: &EvalError) -> bool {
     matches!(err, EvalError::RegisterCountMismatch { .. })
 }
 
+/// Verifies that every `MacroNode::Call` inside `pc` owns strictly disjoint private registers
+/// (`Delay` + internal `TicksPerHop` edge shift registers) from all other calls and host primitives.
+///
+/// Returns the per-call host register index lists in deterministic `pc.nodes` call order.
+pub fn verify_palette_circuit_disjoint_call_registers(
+    pc: &PaletteCircuit,
+) -> Result<Vec<Vec<usize>>, String> {
+    let expanded = expand_macros_to_primitives(pc).map_err(|e| e.to_string())?;
+    let host_layout = compiled_register_layout(&expanded);
+    let mut delay_reg_by_node: BTreeMap<NodeId, usize> = BTreeMap::new();
+    let mut edge_reg_by_key: BTreeMap<(SignalSource, SignalSink, u16), usize> = BTreeMap::new();
+    for (reg_idx, origin) in host_layout.into_iter().enumerate() {
+        match origin {
+            RegisterOrigin::ExplicitDelay { node } => {
+                delay_reg_by_node.insert(node, reg_idx);
+            }
+            RegisterOrigin::EdgeHopStage {
+                src, dst, stage, ..
+            } => {
+                edge_reg_by_key.insert((src, dst, stage), reg_idx);
+            }
+        }
+    }
+
+    let mut used_regs = BTreeSet::new();
+    let mut exp_cursor = 0usize;
+    for &mn in &pc.nodes {
+        match mn {
+            MacroNode::Primitive(prim) => {
+                if prim.is_stateful() {
+                    let nid = NodeId(exp_cursor as u32);
+                    let reg = *delay_reg_by_node
+                        .get(&nid)
+                        .ok_or_else(|| format!("missing expanded Delay register for {nid:?}"))?;
+                    if !used_regs.insert(reg) {
+                        return Err(format!("host Delay node {nid:?} aliases register {reg}"));
+                    }
+                }
+                exp_cursor += 1;
+            }
+            MacroNode::Call { macro_id } => {
+                let def = pc
+                    .palette
+                    .get(macro_id)
+                    .ok_or_else(|| format!("invalid macro_id {macro_id}"))?;
+                exp_cursor += def.body.node_count();
+            }
+        }
+    }
+
+    let mut per_call_regs = Vec::new();
+    exp_cursor = 0;
+    for &mn in &pc.nodes {
+        match mn {
+            MacroNode::Primitive(_) => {
+                exp_cursor += 1;
+            }
+            MacroNode::Call { macro_id } => {
+                let def = &pc.palette[macro_id];
+                let body = &def.body;
+                let body_len = body.node_count();
+                let exp_nodes: Vec<NodeId> = (exp_cursor..(exp_cursor + body_len))
+                    .map(|i| NodeId(i as u32))
+                    .collect();
+                exp_cursor += body_len;
+
+                let mut call_regs = Vec::new();
+                if pc.wire_delay == WireDelayMode::Combinational {
+                    let mapped = map_subcircuit_registers_to_host(body, &expanded, &exp_nodes)?;
+                    call_regs.extend(mapped.body_reg_to_host_reg);
+                } else {
+                    for (local_idx, &prim) in body.nodes().iter().enumerate() {
+                        if prim.is_stateful() {
+                            let h_node = exp_nodes[local_idx];
+                            let reg = *delay_reg_by_node.get(&h_node).ok_or_else(|| {
+                                format!("missing Delay register for call node {h_node:?}")
+                            })?;
+                            call_regs.push(reg);
+                        }
+                    }
+                    for edge in body.edges() {
+                        if let (
+                            SignalSource::NodeOut { node: s, port: sp },
+                            SignalSink::NodeIn { node: d, port: dp },
+                        ) = (edge.src, edge.dst)
+                        {
+                            let h_src = SignalSource::NodeOut {
+                                node: exp_nodes[s.index()],
+                                port: sp,
+                            };
+                            let h_dst = SignalSink::NodeIn {
+                                node: exp_nodes[d.index()],
+                                port: dp,
+                            };
+                            for stage in 0..edge.hops {
+                                let reg =
+                                    *edge_reg_by_key.get(&(h_src, h_dst, stage)).ok_or_else(|| {
+                                        format!("missing TicksPerHop edge register {h_src:?}->{h_dst:?}@{stage}")
+                                    })?;
+                                call_regs.push(reg);
+                            }
+                        }
+                    }
+                }
+
+                let mut local_seen = BTreeSet::new();
+                for &reg in &call_regs {
+                    if !local_seen.insert(reg) || !used_regs.insert(reg) {
+                        return Err(format!(
+                            "register aliasing detected on macro_id {macro_id}: register {reg}"
+                        ));
+                    }
+                }
+                per_call_regs.push(call_regs);
+            }
+        }
+    }
+    Ok(per_call_regs)
+}
+
+/// Validates acyclicity, hierarchical depth metadata, disjoint call registers, and Level-0
+/// expansion equivalence (`certify_and_seal_equivalence` + `check_equivalence_certificate`)
+/// for a single [`Palette`] entry `macro_id`.
+pub fn verify_palette_entry_expansion(
+    palette: &Palette,
+    macro_id: usize,
+    budget: ProofBudget,
+) -> Result<EquivalenceProofCertificate, String> {
+    palette.validate_acyclic().map_err(|e| e.to_string())?;
+    let entry = palette
+        .entries
+        .get(macro_id)
+        .ok_or_else(|| format!("macro_id {macro_id} out of range {}", palette.len()))?;
+    let expected_depth = palette.reuse_depth(macro_id).map_err(|e| e.to_string())?;
+    if entry.reuse_depth != expected_depth {
+        return Err(format!(
+            "macro_id {macro_id} reuse_depth {} disagrees with DAG depth {expected_depth}",
+            entry.reuse_depth
+        ));
+    }
+
+    let expanded_body = palette
+        .expand_macro_to_level0(macro_id)
+        .map_err(|e| e.to_string())?;
+
+    if let Some(ref hb) = entry.hierarchical_body
+        && hb
+            .nodes
+            .iter()
+            .any(|mn| matches!(mn, MacroNode::Call { .. }))
+    {
+        let pc = PaletteCircuit {
+            width: entry.def.body.width(),
+            num_inputs: entry.def.input_arity,
+            num_outputs: entry.def.output_arity,
+            wire_delay: entry.def.wire_delay,
+            palette: palette.level0_defs()[..macro_id].to_vec(),
+            nodes: hb.nodes.clone(),
+            edges: hb.edges.clone(),
+        };
+        let _ = verify_palette_circuit_disjoint_call_registers(&pc)?;
+    }
+
+    let m = usize::from(entry.def.input_arity);
+    let p = usize::from(entry.def.output_arity);
+    let iface = PortBijectionSpec {
+        in_perm_rhs_to_lhs: (0..m).collect(),
+        out_perm_rhs_to_lhs: (0..p).collect(),
+    };
+    let lhs_reset = extract_reset_registers(&entry.def.body).map_err(|e| e.to_string())?;
+    let rhs_reset = extract_reset_registers(&expanded_body).map_err(|e| e.to_string())?;
+    let is_stateful = entry.def.body.delay_count() > 0
+        || expanded_body.delay_count() > 0
+        || has_tph_edges(&entry.def.body)
+        || has_tph_edges(&expanded_body);
+    let live_pairs = if is_stateful {
+        let lhs_live = search_compatible_live_state_for_lhs(
+            &entry.def.body,
+            &expanded_body,
+            &iface,
+            &rhs_reset,
+            budget,
+        )
+        .ok_or_else(|| {
+            format!("failed to find bisimilar live state for macro {macro_id} Level-0 expansion")
+        })?;
+        vec![LiveStatePairSpec {
+            instance_index: 0,
+            lhs_live_regs: lhs_live,
+            rhs_live_regs: rhs_reset.clone(),
+        }]
+    } else {
+        Vec::new()
+    };
+
+    let cert = certify_and_seal_equivalence(
+        entry.def.body.width(),
+        entry.def.wire_delay,
+        entry.def.body.clone(),
+        expanded_body,
+        iface,
+        ExplicitStateRelation {
+            lhs_reset_regs: lhs_reset,
+            rhs_reset_regs: rhs_reset,
+            live_pairs,
+        },
+        is_stateful,
+        budget,
+    )
+    .map_err(|e| format!("macro {macro_id} certificate seal failed: {e}"))?;
+    if !matches!(
+        cert.outcome,
+        ProofOutcome::ProvenCombinational { .. } | ProofOutcome::ProvenSequential { .. }
+    ) {
+        return Err(format!(
+            "macro {macro_id} expansion equivalence uncertified: {:?}",
+            cert.outcome
+        ));
+    }
+    let (rechecked, _, _, _) = check_equivalence_certificate(&cert, budget);
+    if !matches!(
+        rechecked,
+        ProofOutcome::ProvenCombinational { .. } | ProofOutcome::ProvenSequential { .. }
+    ) {
+        return Err(format!(
+            "macro {macro_id} certificate independent recheck failed: {rechecked:?}"
+        ));
+    }
+    Ok(cert)
+}
+
+/// Validates full DAG acyclicity (`callee_id < caller_id`) and certifies Level-0 expansion
+/// equivalence for every entry in `palette`.
+pub fn verify_palette_dag_and_expansions(
+    palette: &Palette,
+    budget: ProofBudget,
+) -> Result<Vec<EquivalenceProofCertificate>, String> {
+    palette.validate_acyclic().map_err(|e| e.to_string())?;
+    (0..palette.len())
+        .map(|macro_id| verify_palette_entry_expansion(palette, macro_id, budget))
+        .collect()
+}
+
+/// Validates DAG acyclicity, Level-0 expansion equivalence, disjoint call registers, and
+/// `expanded_node_count` metadata for every entry in an [`AxiomLibrary`].
+pub fn verify_axiom_library(
+    library: &AxiomLibrary,
+    budget: ProofBudget,
+) -> Result<Vec<EquivalenceProofCertificate>, String> {
+    let palette = library.to_palette();
+    let certs = verify_palette_dag_and_expansions(&palette, budget)?;
+    for (macro_id, (entry, cert)) in library.entries.iter().zip(&certs).enumerate() {
+        if entry.expanded_node_count != cert.rhs_body.node_count() {
+            return Err(format!(
+                "axiom {macro_id} expanded_node_count {} disagrees with Level-0 count {}",
+                entry.expanded_node_count,
+                cert.rhs_body.node_count()
+            ));
+        }
+    }
+    Ok(certs)
+}
+
 #[cfg(test)]
 #[path = "proof_checker_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod phase2a_tests {
+    use super::*;
+    use crate::metrics::mdl::{AxiomEntry, HierarchicalMacroBody, MacroDef, PaletteEntry};
+    use crate::structural::egraph::canonicalize_body_up_to_ports;
+    use crate::substrate::Edge;
+
+    fn stateful_acc_macro(width: Width, wire_delay: WireDelayMode) -> MacroDef {
+        // y[t] = (x[t] + Delay(y[t-1]))
+        let mut body = Circuit::new(width, 1, 1, wire_delay);
+        let add = body.add_node(Primitive::Add);
+        let sp = body.add_node(Primitive::Split);
+        let dly = body.add_node(Primitive::delay_zero());
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: add, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: dly, port: 0 },
+            SignalSink::NodeIn { node: add, port: 1 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: add, port: 0 },
+            SignalSink::NodeIn { node: sp, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 0 },
+            SignalSink::NodeIn { node: dly, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 1 },
+            SignalSink::BoundaryOut(0),
+        );
+        MacroDef {
+            name: "stateful_acc".to_owned(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay,
+            body,
+        }
+    }
+
+    #[test]
+    fn level2_palette_and_axiom_library_verify_dag_equivalence_and_disjoint_call_registers() {
+        let width = Width::BITS_2;
+        let wire_delay = WireDelayMode::Combinational;
+        let level1 = stateful_acc_macro(width, wire_delay);
+
+        let mut lib = AxiomLibrary::new(true);
+        let id0 = lib
+            .push_verified_level1(level1.clone(), Some("src_a".to_owned()), 10)
+            .unwrap();
+        assert_eq!(id0, 0);
+
+        // Level-2 caller invokes two independent instances of `level1` (`id0`) and sums outputs.
+        let id1 = lib
+            .push_verified_hierarchical(
+                "pair_acc_l2",
+                width,
+                2,
+                1,
+                wire_delay,
+                vec![
+                    MacroNode::Call { macro_id: id0 },
+                    MacroNode::Call { macro_id: id0 },
+                    MacroNode::Primitive(Primitive::Add),
+                ],
+                vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::BoundaryIn(1),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(1),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(2),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(1),
+                            port: 0,
+                        },
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(2),
+                            port: 1,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(2),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+                Some("src_a".to_owned()),
+                20,
+            )
+            .unwrap();
+        assert_eq!(id1, 1);
+        assert_eq!(lib.max_reuse_depth(), 2);
+
+        let certs = verify_axiom_library(&lib, ProofBudget::default())
+            .expect("Level-1 & Level-2 AxiomLibrary certifies");
+        assert_eq!(certs.len(), 2);
+        assert!(matches!(
+            certs[1].outcome,
+            ProofOutcome::ProvenSequential { .. }
+        ));
+
+        // Two Level-2 Call sites in a host PaletteCircuit => 4 strictly disjoint Delay registers.
+        let host_pc = PaletteCircuit {
+            width,
+            num_inputs: 4,
+            num_outputs: 1,
+            wire_delay,
+            palette: lib.level0_palette_defs(),
+            nodes: vec![
+                MacroNode::Call { macro_id: id1 },
+                MacroNode::Call { macro_id: id1 },
+                MacroNode::Primitive(Primitive::Add),
+            ],
+            edges: vec![
+                Edge {
+                    src: SignalSource::BoundaryIn(0),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(1),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 1,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(2),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(1),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(3),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(1),
+                        port: 1,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(2),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(1),
+                        port: 0,
+                    },
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(2),
+                        port: 1,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(2),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(0),
+                    hops: 0,
+                },
+            ],
+        };
+        let call_regs = verify_palette_circuit_disjoint_call_registers(&host_pc)
+            .expect("multi-call Level-2 registers are disjoint");
+        assert_eq!(call_regs, vec![vec![0, 1], vec![2, 3]]);
+
+        // Cycle / callee_id >= caller_id MUST be rejected.
+        let mut cyclic_pal = lib.to_palette();
+        cyclic_pal.entries[0] = PaletteEntry {
+            def: level1,
+            hierarchical_body: Some(HierarchicalMacroBody {
+                nodes: vec![MacroNode::Call { macro_id: 1 }],
+                edges: vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+            }),
+            reuse_depth: 2,
+        };
+        assert!(verify_palette_dag_and_expansions(&cyclic_pal, ProofBudget::default()).is_err());
+
+        let cyclic_lib = AxiomLibrary {
+            entries: vec![AxiomEntry {
+                def: cyclic_pal.entries[0].def.clone(),
+                hierarchical_body: cyclic_pal.entries[0].hierarchical_body.clone(),
+                reuse_depth: 2,
+                expanded_node_count: cyclic_pal.entries[0].def.body.node_count(),
+                source_family: None,
+                last_active_tick: 0,
+                idle_since_tick: Some(0),
+                active_call_count: 0,
+            }],
+            split_code_tax: true,
+        };
+        assert!(verify_axiom_library(&cyclic_lib, ProofBudget::default()).is_err());
+    }
+
+    #[test]
+    fn class_a_repeat_self_equivalence_zero_and_tph_at_k1_and_k2() {
+        for width in [Width::BITS_1, Width::BITS_2] {
+            for wire_delay in [WireDelayMode::Combinational, WireDelayMode::TicksPerHop] {
+                // Host circuit containing two non-commutative Sub+Delay cones with swapped input ports.
+                let mut host = Circuit::new(width, 2, 2, wire_delay);
+                let sp0 = host.add_node(Primitive::Split);
+                let sp1 = host.add_node(Primitive::Split);
+                // Cone A: (I0 - Delay(I1)) -> O0
+                let d_a = host.add_node(Primitive::delay_zero());
+                let sub_a = host.add_node(Primitive::Sub);
+                // Cone B (swapped inputs): (I1 - Delay(I0)) -> O1
+                let d_b = host.add_node(Primitive::delay_zero());
+                let sub_b = host.add_node(Primitive::Sub);
+
+                host.connect(
+                    SignalSource::BoundaryIn(0),
+                    SignalSink::NodeIn { node: sp0, port: 0 },
+                );
+                host.connect(
+                    SignalSource::BoundaryIn(1),
+                    SignalSink::NodeIn { node: sp1, port: 0 },
+                );
+                // Cone A edges
+                host.connect(
+                    SignalSource::NodeOut { node: sp0, port: 0 },
+                    SignalSink::NodeIn {
+                        node: sub_a,
+                        port: 0,
+                    },
+                );
+                host.connect(
+                    SignalSource::NodeOut { node: sp1, port: 0 },
+                    SignalSink::NodeIn { node: d_a, port: 0 },
+                );
+                host.connect(
+                    SignalSource::NodeOut { node: d_a, port: 0 },
+                    SignalSink::NodeIn {
+                        node: sub_a,
+                        port: 1,
+                    },
+                );
+                host.connect(
+                    SignalSource::NodeOut {
+                        node: sub_a,
+                        port: 0,
+                    },
+                    SignalSink::BoundaryOut(0),
+                );
+                // Cone B edges (swapped)
+                host.connect(
+                    SignalSource::NodeOut { node: sp1, port: 1 },
+                    SignalSink::NodeIn {
+                        node: sub_b,
+                        port: 0,
+                    },
+                );
+                host.connect(
+                    SignalSource::NodeOut { node: sp0, port: 1 },
+                    SignalSink::NodeIn { node: d_b, port: 0 },
+                );
+                host.connect(
+                    SignalSource::NodeOut { node: d_b, port: 0 },
+                    SignalSink::NodeIn {
+                        node: sub_b,
+                        port: 1,
+                    },
+                );
+                host.connect(
+                    SignalSource::NodeOut {
+                        node: sub_b,
+                        port: 0,
+                    },
+                    SignalSink::BoundaryOut(1),
+                );
+
+                let (body_a, _) = extract_subcircuit_with_crossing_edges(
+                    &host,
+                    &[d_a, sub_a],
+                    &[
+                        (
+                            SignalSource::NodeOut { node: sp0, port: 0 },
+                            SignalSink::NodeIn {
+                                node: sub_a,
+                                port: 0,
+                            },
+                        ),
+                        (
+                            SignalSource::NodeOut { node: sp1, port: 0 },
+                            SignalSink::NodeIn { node: d_a, port: 0 },
+                        ),
+                    ],
+                    &[(
+                        SignalSource::NodeOut {
+                            node: sub_a,
+                            port: 0,
+                        },
+                        SignalSink::BoundaryOut(0),
+                    )],
+                )
+                .expect("extract cone A succeeds under both Zero and TicksPerHop");
+
+                let (body_b, _) = extract_subcircuit_with_crossing_edges(
+                    &host,
+                    &[d_b, sub_b],
+                    &[
+                        (
+                            SignalSource::NodeOut { node: sp0, port: 1 },
+                            SignalSink::NodeIn { node: d_b, port: 0 },
+                        ),
+                        (
+                            SignalSource::NodeOut { node: sp1, port: 1 },
+                            SignalSink::NodeIn {
+                                node: sub_b,
+                                port: 0,
+                            },
+                        ),
+                    ],
+                    &[(
+                        SignalSource::NodeOut {
+                            node: sub_b,
+                            port: 0,
+                        },
+                        SignalSink::BoundaryOut(1),
+                    )],
+                )
+                .expect("extract cone B succeeds under both Zero and TicksPerHop");
+
+                let (key_a, canon_a, in_a, out_a) = canonicalize_body_up_to_ports(&body_a);
+                let (key_b, _canon_b, in_b, out_b) = canonicalize_body_up_to_ports(&body_b);
+                assert_eq!(key_a, key_b, "ClassARepeat canonical_key == best_key");
+
+                // Drive rhs bodies to obtain reachable live states at k=1,2 and Zero/TicksPerHop.
+                let step_live = |c: &Circuit| -> Vec<u64> {
+                    let comp = c.compile().unwrap();
+                    let mut st = ScalarState::new(&comp);
+                    let mut out = vec![0u64; usize::from(c.num_outputs())];
+                    for t in 0..3u64 {
+                        st.step(
+                            &comp,
+                            &[width.normalize(t + 1), width.normalize(t)],
+                            &mut out,
+                        )
+                        .unwrap();
+                    }
+                    st.registers().to_vec()
+                };
+
+                for (rhs_body, in_perm, out_perm) in
+                    [(&body_a, in_a, out_a), (&body_b, in_b, out_b)]
+                {
+                    let iface = PortBijectionSpec {
+                        in_perm_rhs_to_lhs: in_perm,
+                        out_perm_rhs_to_lhs: out_perm,
+                    };
+                    let lhs_reset = extract_reset_registers(&canon_a).unwrap();
+                    let rhs_reset = extract_reset_registers(rhs_body).unwrap();
+                    let rhs_live = step_live(rhs_body);
+                    let lhs_live = search_compatible_live_state_for_lhs(
+                        &canon_a,
+                        rhs_body,
+                        &iface,
+                        &rhs_live,
+                        ProofBudget::default(),
+                    )
+                    .expect("ClassARepeat live state mapping exists");
+
+                    let cert = certify_and_seal_equivalence(
+                        width,
+                        wire_delay,
+                        canon_a.clone(),
+                        rhs_body.clone(),
+                        iface,
+                        ExplicitStateRelation {
+                            lhs_reset_regs: lhs_reset,
+                            rhs_reset_regs: rhs_reset,
+                            live_pairs: vec![LiveStatePairSpec {
+                                instance_index: 0,
+                                lhs_live_regs: lhs_live,
+                                rhs_live_regs: rhs_live,
+                            }],
+                        },
+                        true,
+                        ProofBudget::default(),
+                    )
+                    .unwrap();
+                    assert!(
+                        matches!(cert.outcome, ProofOutcome::ProvenSequential { .. }),
+                        "width={width:?} wire_delay={wire_delay:?} outcome={:?}",
+                        cert.outcome
+                    );
+                    let (rechecked, _, _, _) =
+                        check_equivalence_certificate(&cert, ProofBudget::default());
+                    assert!(
+                        matches!(rechecked, ProofOutcome::ProvenSequential { .. }),
+                        "recheck failed for width={width:?} wire_delay={wire_delay:?}: {rechecked:?}"
+                    );
+                }
+            }
+        }
+    }
+}

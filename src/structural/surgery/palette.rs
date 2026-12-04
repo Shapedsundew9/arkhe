@@ -43,6 +43,10 @@ pub struct ActivePaletteRuntime {
     host_tph_edges: Vec<(usize, Vec<usize>, Vec<u64>)>,
     /// Total expanded Level-0 primitives evaluated per tick (never undercharged as 1 eval per macro).
     pub(super) expanded_primitive_count: usize,
+    /// Per-macro expanded Level-0 primitive count (`1:1` Option 1 compute metering).
+    macro_expanded_node_counts: Vec<usize>,
+    /// Cached `L(palette)` bits synchronized with the active palette/library.
+    palette_bits: f64,
 }
 
 impl ActivePaletteRuntime {
@@ -113,9 +117,72 @@ impl ActivePaletteRuntime {
         deps
     }
 
+    /// Active [`PaletteCircuit`] backing this runtime.
+    #[must_use]
+    pub const fn palette_circuit(&self) -> &PaletteCircuit {
+        &self.palette_circuit
+    }
+
+    /// Isolated call runtimes for each active `MacroNode::Call` node.
+    #[must_use]
+    pub fn call_runtimes(&self) -> &[MacroCallRuntime] {
+        &self.call_runtimes
+    }
+
+    /// Total expanded Level-0 primitives evaluated per synchronous tick (`1:1` Option 1 metering).
+    #[must_use]
+    pub const fn expanded_primitive_count(&self) -> usize {
+        self.expanded_primitive_count
+    }
+
+    /// Expanded Level-0 node count for macro `macro_id`, if present in this runtime's palette.
+    #[must_use]
+    pub fn expanded_node_count(&self, macro_id: usize) -> Option<usize> {
+        self.macro_expanded_node_counts.get(macro_id).copied()
+    }
+
+    /// Slice of expanded Level-0 node counts aligned 1:1 with `palette_circuit.palette`.
+    #[must_use]
+    pub fn macro_expanded_node_counts(&self) -> &[usize] {
+        &self.macro_expanded_node_counts
+    }
+
+    /// Current cached `L(palette)` description length in bits.
+    #[must_use]
+    pub const fn palette_bits(&self) -> f64 {
+        self.palette_bits
+    }
+
+    /// Per-macro active `MacroNode::Call` instance counts aligned with `palette_circuit.palette`.
+    #[must_use]
+    pub fn active_call_counts(&self) -> Vec<usize> {
+        let mut counts = vec![0usize; self.palette_circuit.palette.len()];
+        for &mn in &self.palette_circuit.nodes {
+            if let crate::metrics::MacroNode::Call { macro_id } = mn
+                && let Some(slot) = counts.get_mut(macro_id)
+            {
+                *slot += 1;
+            }
+        }
+        counts
+    }
+
+    /// Updates the cached `L(palette)` description length in bits.
+    pub fn set_palette_bits(&mut self, bits: f64) {
+        self.palette_bits = bits;
+    }
+
     pub(super) fn build(
         palette_circuit: PaletteCircuit,
         flat_regs: &[u64],
+    ) -> Result<Self, SurgeryError> {
+        Self::build_with_tax(palette_circuit, flat_regs, true)
+    }
+
+    pub(super) fn build_with_tax(
+        palette_circuit: PaletteCircuit,
+        flat_regs: &[u64],
+        split_code_tax: bool,
     ) -> Result<Self, SurgeryError> {
         let expanded = crate::metrics::expand_macros_to_primitives(&palette_circuit)
             .map_err(|_| SurgeryError::InvalidNodeMapping)?;
@@ -294,12 +361,22 @@ impl ActivePaletteRuntime {
             }
         }
 
+        let macro_expanded_node_counts = palette_circuit
+            .palette
+            .iter()
+            .map(|d| d.body.node_count())
+            .collect();
+        let palette_bits =
+            crate::metrics::palette_description_bits(&palette_circuit.palette, split_code_tax);
+
         Ok(Self {
             palette_circuit,
             call_runtimes,
             host_delay_regs,
             host_tph_edges,
             expanded_primitive_count: expanded.node_count(),
+            macro_expanded_node_counts,
+            palette_bits,
         })
     }
 

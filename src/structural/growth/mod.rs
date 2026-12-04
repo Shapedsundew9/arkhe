@@ -342,6 +342,9 @@ pub struct GrowthConfig {
     /// Deterministic explorer/e-graph search and proof budget used when `consolidation_enabled` is `true`.
     #[serde(default)]
     pub explorer_config: crate::structural::egraph::ExplorerConfig,
+    /// Opt-in M4c persistent [`crate::metrics::mdl::AxiomLibrary`] survival, wake macro-sprouting, and $W_{\text{obs}}$ retirement (`false` by default for M4b parity).
+    #[serde(default)]
+    pub palette_transfer_enabled: bool,
 }
 
 const fn default_redundancy_sprouting() -> bool {
@@ -368,6 +371,7 @@ impl Default for GrowthConfig {
             sleep_window_override: None,
             consolidation_enabled: false,
             explorer_config: crate::structural::egraph::ExplorerConfig::default(),
+            palette_transfer_enabled: false,
         }
     }
 }
@@ -565,6 +569,8 @@ pub enum GrowthError {
     TraceLengthMismatch,
     /// Growth thresholds or node limits are invalid.
     InvalidConfig,
+    /// Transferred axiom library failed validation or mode compatibility.
+    InvalidAxiomLibrary(String),
 }
 
 impl std::fmt::Display for GrowthError {
@@ -575,6 +581,9 @@ impl std::fmt::Display for GrowthError {
                 write!(f, "residual and feature traces must have equal lengths")
             }
             Self::InvalidConfig => write!(f, "residual growth configuration is invalid"),
+            Self::InvalidAxiomLibrary(reason) => {
+                write!(f, "transferred axiom library is invalid: {reason}")
+            }
         }
     }
 }
@@ -694,4 +703,17 @@ pub struct RedundancySproutProposal {
     pub autonomous_ring: Option<(usize, Vec<u64>, Vec<NodeId>)>,
     /// Populated when splicing a comparator in `TicksPerHop` inserted a `Split` on an autonomous primary cycle.
     pub primary_tph_split: Option<NodeId>,
+}
+
+#[cfg(test)]
+mod phase2a_tests {
+    use super::*;
+
+    #[test]
+    fn growth_config_palette_transfer_defaults_false_and_serde_backward_compatible() {
+        let def = GrowthConfig::default();
+        assert!(!def.palette_transfer_enabled);
+        let legacy: GrowthConfig = serde_json::from_str("{}").expect("empty JSON deserializes");
+        assert!(!legacy.palette_transfer_enabled);
+    }
 }
