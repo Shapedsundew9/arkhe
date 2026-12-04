@@ -10,6 +10,7 @@ use crate::env::{FiniteStateGenerator, NoisyEnvironment};
 use crate::metrics::PointForecastScorer;
 use crate::metrics::circuit_code_bits_with_tax;
 use crate::metrics::facts_code_bits;
+use crate::metrics::mdl::AxiomLibrary;
 use crate::rng::SeedBank;
 use crate::structural::economy::{
     ComparatorSite, EconomyConfig, EconomyState, EconomyTick, ExecutionPhase,
@@ -34,6 +35,7 @@ use crate::structural::promotion::{
     ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
     evaluate_charter_43_promotion_budgeted,
 };
+use crate::structural::proof_checker::{ProofBudget, verify_axiom_library};
 use crate::structural::sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
     SensitivitySnapshot, SleepSensitivityMask, assemble_causal_ancestry,
@@ -250,6 +252,20 @@ pub enum InjectionMode {
     Juvenile,
 }
 
+/// Cumulative M4c cross-task axiom transfer, wake macro-sprouting, and retirement telemetry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct M4cTelemetry {
+    pub macro_sprout_attempts: u64,
+    pub macro_sprout_accepted: u64,
+    pub target_wake_macro_calls: u64,
+    pub macro_candidate_evals: u64,
+    pub cones_rejected_markov_blanket: u64,
+    pub max_reuse_depth: usize,
+    pub level2_promotions_committed: u64,
+    pub palette_entries_retired: u64,
+    pub palette_bits_reclaimed: f64,
+}
+
 type PendingPrediction = (Vec<u64>, PendingSnapshot, u64, Vec<u64>, Vec<u64>);
 
 /// Online gradient-free closed-loop learner driving coordinate-free structural neurogenesis and metabolic economy.
@@ -311,6 +327,7 @@ pub struct ArkheLearner {
     last_wake_sens_evals: u64,
     sleep_port_consensus: Vec<(u64, u64, u64)>,
     consolidation_telemetry: ConsolidationTelemetry,
+    m4c_telemetry: M4cTelemetry,
     promotion_archives: Vec<PromotionArchive>,
     last_completed_consolidation_key: Option<ConsolidationCacheKey>,
     last_exhausted_consolidation_budget: Option<ExhaustedConsolidationBackoff>,
@@ -447,10 +464,43 @@ impl ArkheLearner {
             last_wake_sens_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); channels_usize],
             consolidation_telemetry: ConsolidationTelemetry::default(),
+            m4c_telemetry: M4cTelemetry::default(),
             promotion_archives: Vec::new(),
             last_completed_consolidation_key: None,
             last_exhausted_consolidation_budget: None,
         })
+    }
+
+    /// Creates a completely fresh zero-state-leak learner initialized ONLY with a verified
+    /// transferred [`AxiomLibrary`] (`last_active_tick = 0`, paying exact `L(palette)` bits from
+    /// tick `0`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GrowthError::InvalidAxiomLibrary`] if `library` fails DAG acyclicity,
+    /// `(width, wire_delay)` compatibility, or independent [`verify_axiom_library`] checks; or
+    /// [`GrowthError::InvalidConfig`] if `growth_config` is invalid.
+    pub fn new_with_transferred_palette(
+        width: Width,
+        channels: u16,
+        wire_delay: WireDelayMode,
+        economy_config: EconomyConfig,
+        mut growth_config: GrowthConfig,
+        seed_bank: SeedBank,
+        library: AxiomLibrary,
+    ) -> Result<Self, GrowthError> {
+        EditableCircuit::validate_transferred_axiom_library(width, wire_delay, &library)?;
+        growth_config.palette_transfer_enabled = true;
+        let mut learner = Self::new_with_config(
+            width,
+            channels,
+            wire_delay,
+            economy_config,
+            growth_config,
+            seed_bank,
+        )?;
+        learner.editable.install_validated_axiom_library(library)?;
+        Ok(learner)
     }
 
     /// Constructs a learner around a pre-populated [`EditableCircuit`] (e.g., for loopback or handoff tests).
@@ -459,13 +509,16 @@ impl ArkheLearner {
     ///
     /// Returns [`GrowthError::InvalidConfig`] if `growth_config` limits are invalid.
     pub fn from_editable(
-        editable: EditableCircuit,
+        mut editable: EditableCircuit,
         growth_config: GrowthConfig,
         seed_bank: SeedBank,
     ) -> Result<Self, GrowthError> {
         let growth_config = crate::harness::study::apply_growth_overrides(growth_config);
         if !growth_config.is_valid() {
             return Err(GrowthError::InvalidConfig);
+        }
+        if growth_config.palette_transfer_enabled {
+            editable.set_palette_transfer_enabled(true);
         }
         let economy_config = editable.economy().config();
         let num_inputs = editable.circuit().num_inputs();
@@ -563,6 +616,7 @@ impl ArkheLearner {
             last_wake_sens_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
+            m4c_telemetry: M4cTelemetry::default(),
             promotion_archives: Vec::new(),
             last_completed_consolidation_key: None,
             last_exhausted_consolidation_budget: None,
@@ -677,6 +731,118 @@ impl ArkheLearner {
         &self.consolidation_telemetry
     }
 
+    /// M4c cross-task axiom transfer, wake macro-sprouting, and retirement telemetry.
+    #[must_use]
+    pub const fn m4c_telemetry(&self) -> M4cTelemetry {
+        self.m4c_telemetry
+    }
+
+    /// Mutable access to M4c telemetry counters for wake/sleep/consolidation modules.
+    pub fn m4c_telemetry_mut(&mut self) -> &mut M4cTelemetry {
+        &mut self.m4c_telemetry
+    }
+
+    /// Exports an immutable, verified, acyclic [`AxiomLibrary`] for cross-task transfer,
+    /// stamping `source_family` onto entries whose provenance tag is `None` and resetting
+    /// usage/tick counters (`last_active_tick = 0`, `active_call_count = 0`).
+    #[must_use]
+    pub fn export_verified_axiom_library(&self, source_family: Option<&str>) -> AxiomLibrary {
+        let split_tax = self.economy_config.split_code_tax;
+        let mut lib = if !self.editable.axiom_library().is_empty() {
+            self.editable
+                .axiom_library()
+                .clone_for_transfer(source_family)
+        } else if !self.editable.palette_transfer_enabled() {
+            let mut tmp = AxiomLibrary::new(split_tax);
+            if let Some(pc) = self.editable.active_palette() {
+                tmp.sync_from_palette_circuit(pc, self.tick);
+            } else {
+                for archive in &self.promotion_archives {
+                    tmp.sync_from_palette_circuit(&archive.promoted_palette_circuit, self.tick);
+                }
+            }
+            tmp.clone_for_transfer(source_family)
+        } else {
+            AxiomLibrary::new(split_tax)
+        };
+        lib.split_code_tax = split_tax;
+        if lib.is_empty() {
+            return lib;
+        }
+        if lib.validate_acyclic().is_ok()
+            && verify_axiom_library(&lib, ProofBudget::default()).is_ok()
+        {
+            return lib;
+        }
+        // Fallback: retain only independently verified entries if the library was externally mutated.
+        let mut clean = AxiomLibrary::new(split_tax);
+        let mut id_map = vec![None; lib.entries.len()];
+        for (old_id, entry) in lib.entries.iter().enumerate() {
+            let pushed = if let Some(ref hb) = entry.hierarchical_body {
+                let mut remapped_nodes = Vec::with_capacity(hb.nodes.len());
+                let mut ok = true;
+                for &mn in &hb.nodes {
+                    match mn {
+                        crate::metrics::MacroNode::Primitive(p) => {
+                            remapped_nodes.push(crate::metrics::MacroNode::Primitive(p));
+                        }
+                        crate::metrics::MacroNode::Call { macro_id } => {
+                            if let Some(Some(new_callee)) = id_map.get(macro_id).copied() {
+                                remapped_nodes.push(crate::metrics::MacroNode::Call {
+                                    macro_id: new_callee,
+                                });
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if ok {
+                    clean
+                        .push_verified_hierarchical(
+                            entry.def.name.clone(),
+                            entry.def.body.width(),
+                            entry.def.input_arity,
+                            entry.def.output_arity,
+                            entry.def.wire_delay,
+                            remapped_nodes,
+                            hb.edges.clone(),
+                            entry.source_family.clone(),
+                            0,
+                        )
+                        .ok()
+                } else {
+                    None
+                }
+            } else {
+                clean
+                    .push_verified_level1(entry.def.clone(), entry.source_family.clone(), 0)
+                    .ok()
+            };
+            if let Some(new_id) = pushed {
+                if verify_axiom_library(&clean, ProofBudget::default()).is_ok() {
+                    id_map[old_id] = Some(new_id);
+                } else {
+                    clean.entries.pop();
+                }
+            }
+        }
+        clean
+    }
+
+    /// Retires unused axioms idle for at least `w_obs` ticks on this learner and updates M4c
+    /// retirement telemetry (`palette_entries_retired`, `palette_bits_reclaimed`).
+    pub fn retire_unused_axioms(&mut self, w_obs: u64) -> (usize, f64) {
+        let (retired, reclaimed) = self.editable.retire_unused_axioms(self.tick, w_obs);
+        self.m4c_telemetry.palette_entries_retired = self
+            .m4c_telemetry
+            .palette_entries_retired
+            .saturating_add(retired as u64);
+        self.m4c_telemetry.palette_bits_reclaimed += reclaimed;
+        (retired, reclaimed)
+    }
+
     /// Total raw audited node-evaluation equivalents (`historical_node_evals + consolidation_node_evals`, `G4B.1`).
     #[must_use]
     pub const fn raw_total_node_evals(&self) -> u64 {
@@ -745,11 +911,9 @@ impl ArkheLearner {
             .iter()
             .map(|n| n.energy)
             .sum();
-        let initial_code_bits = circuit_code_bits_with_tax(
-            self.editable.circuit(),
-            0,
-            self.economy_config.split_code_tax,
-        );
+        let initial_code_bits = self
+            .editable
+            .active_code_bits_with_tax(self.economy_config.split_code_tax);
         self.epistemic_audit = Some(EpistemicTraceCollector::new_from_snapshot(
             self.editable.circuit().width(),
             self.economy_config.reward_mode,
@@ -1310,3 +1474,365 @@ struct EscrowedSleepAgreement {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod phase2a_tests {
+    use super::*;
+    use crate::metrics::mdl::{AxiomEntry, HierarchicalMacroBody};
+    use crate::metrics::{MacroDef, MacroNode, PaletteCircuit};
+    use crate::substrate::Edge;
+
+    fn stateful_acc_macro(width: Width, wire_delay: WireDelayMode) -> MacroDef {
+        let mut body = Circuit::new(width, 1, 1, wire_delay);
+        let add = body.add_node(Primitive::Add);
+        let sp = body.add_node(Primitive::Split);
+        let dly = body.add_node(Primitive::delay_zero());
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: add, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: dly, port: 0 },
+            SignalSink::NodeIn { node: add, port: 1 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: add, port: 0 },
+            SignalSink::NodeIn { node: sp, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 0 },
+            SignalSink::NodeIn { node: dly, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 1 },
+            SignalSink::BoundaryOut(0),
+        );
+        MacroDef {
+            name: "stateful_acc".to_owned(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay,
+            body,
+        }
+    }
+
+    #[test]
+    fn export_verified_library_and_new_with_transferred_palette_zero_state_leak() {
+        let width = Width::new(4).unwrap();
+        let econ = EconomyConfig::default();
+        let growth = GrowthConfig {
+            palette_transfer_enabled: true,
+            ..GrowthConfig::default()
+        };
+        let mut source = ArkheLearner::new_with_config(
+            width,
+            2,
+            WireDelayMode::Combinational,
+            econ,
+            growth,
+            SeedBank::new(7),
+        )
+        .unwrap();
+
+        let mut budget = TickBudget::new(u64::MAX);
+        for t in 0..5u64 {
+            let _ = source.predict(&mut budget);
+            let _ = source.observe(&[t, t + 1], &mut budget);
+        }
+        assert_eq!(source.tick(), 5);
+
+        let macro_def = stateful_acc_macro(width, WireDelayMode::Combinational);
+        let pc = PaletteCircuit {
+            width,
+            num_inputs: 2,
+            num_outputs: 2,
+            wire_delay: WireDelayMode::Combinational,
+            palette: vec![macro_def],
+            nodes: vec![MacroNode::Call { macro_id: 0 }],
+            edges: vec![
+                Edge {
+                    src: SignalSource::BoundaryIn(0),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(0),
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(1),
+                    dst: SignalSink::BoundaryOut(1),
+                    hops: 0,
+                },
+            ],
+        };
+        let old_n = source.editable().circuit().node_count();
+        let source_tick = source.tick();
+        source
+            .editable_mut()
+            .install_active_palette(pc, &vec![None; old_n], &[9], source_tick)
+            .unwrap();
+        assert_eq!(source.editable().axiom_library().len(), 1);
+        assert_eq!(
+            source.editable().axiom_library().entries[0].last_active_tick,
+            5
+        );
+        assert_eq!(
+            source.editable().axiom_library().entries[0].active_call_count,
+            1
+        );
+
+        let exported = source.export_verified_axiom_library(Some("family_alpha"));
+        assert_eq!(exported.len(), 1);
+        assert_eq!(
+            exported.entries[0].source_family.as_deref(),
+            Some("family_alpha")
+        );
+        assert_eq!(exported.entries[0].last_active_tick, 0);
+        assert_eq!(exported.entries[0].idle_since_tick, Some(0));
+        assert_eq!(exported.entries[0].active_call_count, 0);
+        assert!(exported.validate_acyclic().is_ok());
+
+        // Construct completely fresh zero-state-leak target learner.
+        let mut target = ArkheLearner::new_with_transferred_palette(
+            width,
+            2,
+            WireDelayMode::Combinational,
+            econ,
+            GrowthConfig::default(),
+            SeedBank::new(99),
+            exported.clone(),
+        )
+        .unwrap();
+
+        assert_eq!(target.tick(), 0);
+        assert_eq!(target.editable().circuit().node_count(), 0);
+        assert!(target.editable().circuit().edges().is_empty());
+        assert!(target.editable().state().registers().is_empty());
+        assert!(target.editable().economy().nodes().is_empty());
+        assert!(target.editable().economy().comparators().is_empty());
+        assert!(
+            target
+                .editable()
+                .economy()
+                .scorers()
+                .iter()
+                .all(|s| s.ticks() == 0)
+        );
+        assert!(target.fact_buffer().is_empty());
+        assert_eq!(target.compute_ledger(), ComputeLedger::default());
+        assert_eq!(target.cumulative_net_flux(), 0.0);
+        assert_eq!(target.cumulative_debt_paid(), 0.0);
+        assert!(target.promotion_archives().is_empty());
+        assert_eq!(target.m4c_telemetry(), M4cTelemetry::default());
+        assert!(target.editable().palette_transfer_enabled());
+        assert!(target.editable().active_palette().is_none());
+
+        let expected_pal_bits = exported
+            .description_bits_with_tax(econ.split_code_tax)
+            .unwrap();
+        assert!(expected_pal_bits > 0.0);
+        assert!((target.editable().palette_bits() - expected_pal_bits).abs() < 1e-11);
+        assert!(
+            (target
+                .editable()
+                .active_code_bits_with_tax(econ.split_code_tax)
+                - expected_pal_bits)
+                .abs()
+                < 1e-11
+        );
+
+        // Advance target 255 ticks without calling the transferred axiom: survives at w_obs - 1, retires at w_obs.
+        for t in 0..255u64 {
+            let _ = target.predict(&mut budget);
+            let _ = target.observe(&[t & 3, (t + 1) & 3], &mut budget);
+        }
+        assert_eq!(target.tick(), 255);
+        assert_eq!(target.retire_unused_axioms(256), (0, 0.0));
+        assert_eq!(target.editable().axiom_library().len(), 1);
+
+        let _ = target.predict(&mut budget);
+        let _ = target.observe(&[1, 2], &mut budget);
+        assert_eq!(target.tick(), 256);
+        let (retired, reclaimed) = target.retire_unused_axioms(256);
+        assert_eq!(retired, 1);
+        assert!((reclaimed - expected_pal_bits).abs() < 1e-11);
+        assert_eq!(target.m4c_telemetry().palette_entries_retired, 1);
+        assert!((target.m4c_telemetry().palette_bits_reclaimed - expected_pal_bits).abs() < 1e-11);
+        assert!(target.editable().axiom_library().is_empty());
+        assert_eq!(target.editable().palette_bits(), 0.0);
+    }
+
+    #[test]
+    fn new_with_transferred_palette_rejects_cyclic_mismatched_and_invalid_libraries() {
+        let width = Width::new(4).unwrap();
+        let econ = EconomyConfig::default();
+        let growth = GrowthConfig {
+            palette_transfer_enabled: true,
+            ..GrowthConfig::default()
+        };
+        let valid_def = stateful_acc_macro(width, WireDelayMode::Combinational);
+
+        // 1. Cyclic / self-referential DAG (`callee_id >= caller_id`).
+        let mut cyclic_lib = AxiomLibrary::new(true);
+        cyclic_lib.entries.push(AxiomEntry {
+            def: valid_def.clone(),
+            hierarchical_body: Some(HierarchicalMacroBody {
+                nodes: vec![MacroNode::Call { macro_id: 0 }],
+                edges: vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+            }),
+            reuse_depth: 2,
+            expanded_node_count: valid_def.body.node_count(),
+            source_family: Some("bad_cycle".to_owned()),
+            last_active_tick: 0,
+            idle_since_tick: Some(0),
+            active_call_count: 0,
+        });
+        assert!(matches!(
+            ArkheLearner::new_with_transferred_palette(
+                width,
+                1,
+                WireDelayMode::Combinational,
+                econ,
+                growth,
+                SeedBank::new(1),
+                cyclic_lib,
+            ),
+            Err(GrowthError::InvalidAxiomLibrary(_))
+        ));
+
+        // 2. Width mismatch.
+        let mut good_lib = AxiomLibrary::new(true);
+        good_lib
+            .push_verified_level1(valid_def.clone(), Some("src".to_owned()), 0)
+            .unwrap();
+        assert!(matches!(
+            ArkheLearner::new_with_transferred_palette(
+                Width::BITS_2,
+                1,
+                WireDelayMode::Combinational,
+                econ,
+                growth,
+                SeedBank::new(1),
+                good_lib.clone(),
+            ),
+            Err(GrowthError::InvalidAxiomLibrary(_))
+        ));
+
+        // 3. WireDelayMode mismatch.
+        assert!(matches!(
+            ArkheLearner::new_with_transferred_palette(
+                width,
+                1,
+                WireDelayMode::TicksPerHop,
+                econ,
+                growth,
+                SeedBank::new(1),
+                good_lib.clone(),
+            ),
+            Err(GrowthError::InvalidAxiomLibrary(_))
+        ));
+
+        // 4. Tampered expanded_node_count / non-equivalent metadata.
+        let mut tampered = good_lib.clone();
+        tampered.entries[0].expanded_node_count = 999;
+        assert!(matches!(
+            ArkheLearner::new_with_transferred_palette(
+                width,
+                1,
+                WireDelayMode::Combinational,
+                econ,
+                growth,
+                SeedBank::new(1),
+                tampered,
+            ),
+            Err(GrowthError::InvalidAxiomLibrary(_))
+        ));
+
+        // 5. Non-equivalent hierarchical body (def != expansion of hierarchical_body).
+        let mut mismatch_lib = good_lib;
+        let mut bad_body = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+        let d = bad_body.add_node(Primitive::delay_zero());
+        bad_body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: d, port: 0 },
+        );
+        bad_body.connect(
+            SignalSource::NodeOut { node: d, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        let bad_def = MacroDef {
+            name: "bad_l2".to_owned(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay: WireDelayMode::Combinational,
+            body: bad_body,
+        };
+        mismatch_lib.entries.push(AxiomEntry {
+            def: bad_def,
+            hierarchical_body: Some(HierarchicalMacroBody {
+                nodes: vec![MacroNode::Call { macro_id: 0 }],
+                edges: vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+            }),
+            reuse_depth: 2,
+            expanded_node_count: 3,
+            source_family: Some("bad_l2".to_owned()),
+            last_active_tick: 0,
+            idle_since_tick: Some(0),
+            active_call_count: 0,
+        });
+        assert!(matches!(
+            ArkheLearner::new_with_transferred_palette(
+                width,
+                1,
+                WireDelayMode::Combinational,
+                econ,
+                growth,
+                SeedBank::new(1),
+                mismatch_lib,
+            ),
+            Err(GrowthError::InvalidAxiomLibrary(_))
+        ));
+    }
+}

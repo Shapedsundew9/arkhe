@@ -1,11 +1,15 @@
+use crate::metrics::mdl::{AxiomEntry, AxiomLibrary};
 use crate::metrics::{
     MacroNode, PaletteCircuit, PaletteMdlError, allocate_circuit_description_bits,
     circuit_code_bits_with_tax, expand_macros_to_primitives, palette_circuit_code_bits_with_tax,
 };
 use crate::structural::economy::{EconomyConfig, EconomyError, EconomyState};
+use crate::structural::growth::GrowthError;
+use crate::structural::proof_checker::{ProofBudget, verify_axiom_library};
 use crate::structural::sensitivity::ComparatorTarget;
 use crate::substrate::{
-    Circuit, CompiledCircuit, EvalError, NodeId, Primitive, ScalarState, SignalSink, SignalSource,
+    Circuit, CompiledCircuit, Edge, EvalError, NodeId, Primitive, ScalarState, SignalSink,
+    SignalSource, WireDelayMode,
 };
 
 use super::rewire::{remap_sink, remap_source};
@@ -21,6 +25,9 @@ pub struct EditableCircuit {
     structure_epoch: u64,
     pub(super) diagnostic_window: usize,
     palette_runtime: Option<ActivePaletteRuntime>,
+    palette_transfer_enabled: bool,
+    axiom_library: AxiomLibrary,
+    current_tick: u64,
 }
 
 impl EditableCircuit {
@@ -43,6 +50,7 @@ impl EditableCircuit {
         let state = ScalarState::new(&compiled);
         let obs_horizon =
             crate::structural::growth::observation_horizon(&economy_config, growth_config);
+        let split_code_tax = economy_config.split_code_tax;
         let economy = EconomyState::new(
             economy_config,
             circuit.width(),
@@ -59,7 +67,103 @@ impl EditableCircuit {
             structure_epoch: 0,
             diagnostic_window: growth_config.diagnostic_window,
             palette_runtime: None,
+            palette_transfer_enabled: growth_config.palette_transfer_enabled,
+            axiom_library: AxiomLibrary::new(split_code_tax),
+            current_tick: 0,
         })
+    }
+
+    /// Whether persistent [`AxiomLibrary`] survival and cross-task transfer mode are enabled.
+    #[must_use]
+    pub const fn palette_transfer_enabled(&self) -> bool {
+        self.palette_transfer_enabled
+    }
+
+    /// Enables or disables persistent [`AxiomLibrary`] survival and usage retirement.
+    pub fn set_palette_transfer_enabled(&mut self, enabled: bool) {
+        self.palette_transfer_enabled = enabled;
+        if enabled
+            && self.axiom_library.is_empty()
+            && let Some(ref rt) = self.palette_runtime
+        {
+            self.axiom_library
+                .sync_from_palette_circuit(&rt.palette_circuit, self.current_tick);
+        }
+    }
+
+    /// Persistent verified [`AxiomLibrary`] decoupled from transient wake/prune edits.
+    #[must_use]
+    pub const fn axiom_library(&self) -> &AxiomLibrary {
+        &self.axiom_library
+    }
+
+    /// Mutable access to the persistent [`AxiomLibrary`].
+    pub fn axiom_library_mut(&mut self) -> &mut AxiomLibrary {
+        &mut self.axiom_library
+    }
+
+    /// Last wake/sleep tick recorded on this editable circuit for retirement accounting.
+    #[must_use]
+    pub const fn current_tick(&self) -> u64 {
+        self.current_tick
+    }
+
+    /// Updates the monotonic tick counter on this editable circuit.
+    pub fn set_current_tick(&mut self, tick: u64) {
+        self.current_tick = self.current_tick.max(tick);
+    }
+
+    /// Records active `MacroNode::Call` usage counts into [`AxiomLibrary`] at `current_tick`.
+    pub fn record_axiom_usage(&mut self, current_tick: u64) {
+        self.current_tick = self.current_tick.max(current_tick);
+        self.sync_library_usage_from_runtime(self.current_tick, true);
+    }
+
+    /// Exact `L(palette)` description length in bits (including persistent library entries when
+    /// `palette_transfer_enabled == true` even with zero active call sites).
+    #[must_use]
+    pub fn palette_bits(&self) -> f64 {
+        let split_tax = self.economy.config().split_code_tax;
+        if self.palette_transfer_enabled && !self.axiom_library.is_empty() {
+            return self
+                .axiom_library
+                .description_bits_with_tax(split_tax)
+                .unwrap_or(0.0);
+        }
+        self.palette_runtime
+            .as_ref()
+            .map_or(0.0, ActivePaletteRuntime::palette_bits)
+    }
+
+    /// Expanded Level-0 primitive node count for `macro_id` (`1:1` Option 1 compute metering).
+    #[must_use]
+    pub fn expanded_node_count(&self, macro_id: usize) -> Option<usize> {
+        if self.palette_transfer_enabled && !self.axiom_library.is_empty() {
+            return self
+                .axiom_library
+                .entries
+                .get(macro_id)
+                .map(|e| e.expanded_node_count);
+        }
+        self.palette_runtime
+            .as_ref()
+            .and_then(|rt| rt.expanded_node_count(macro_id))
+    }
+
+    /// Per-macro expanded Level-0 primitive counts aligned with the active palette/library.
+    #[must_use]
+    pub fn macro_expanded_node_counts(&self) -> Vec<usize> {
+        if self.palette_transfer_enabled && !self.axiom_library.is_empty() {
+            return self
+                .axiom_library
+                .entries
+                .iter()
+                .map(|e| e.expanded_node_count)
+                .collect();
+        }
+        self.palette_runtime
+            .as_ref()
+            .map_or_else(Vec::new, |rt| rt.macro_expanded_node_counts().to_vec())
     }
 
     /// Active promoted [`PaletteCircuit`] if macro consolidation has committed on this learner.
@@ -100,6 +204,50 @@ impl EditableCircuit {
     /// Current structural description cost `L(palette) + L(circuit | palette)` in bits.
     #[must_use]
     pub fn active_code_bits_with_tax(&self, split_code_tax: bool) -> f64 {
+        if self.palette_transfer_enabled && !self.axiom_library.is_empty() {
+            let pal_bits = self
+                .axiom_library
+                .description_bits_with_tax(split_code_tax)
+                .unwrap_or(0.0);
+            if let Some(ref rt) = self.palette_runtime {
+                if rt.palette_circuit.palette.len() == self.axiom_library.len()
+                    && let Ok((_, circ_bits)) =
+                        palette_circuit_code_bits_with_tax(&rt.palette_circuit, split_code_tax)
+                {
+                    return pal_bits + circ_bits;
+                }
+                let mapped_pc = self.palette_circuit_over_library(&rt.palette_circuit);
+                if let Ok((_, circ_bits)) =
+                    palette_circuit_code_bits_with_tax(&mapped_pc, split_code_tax)
+                {
+                    return pal_bits + circ_bits;
+                }
+            } else {
+                if self.circuit.node_count() == 0 && self.circuit.edges().is_empty() {
+                    return pal_bits;
+                }
+                let level0_pc = PaletteCircuit {
+                    width: self.circuit.width(),
+                    num_inputs: self.circuit.num_inputs(),
+                    num_outputs: self.circuit.num_outputs(),
+                    wire_delay: self.circuit.wire_delay(),
+                    palette: self.axiom_library.level0_palette_defs(),
+                    nodes: self
+                        .circuit
+                        .nodes()
+                        .iter()
+                        .copied()
+                        .map(MacroNode::Primitive)
+                        .collect(),
+                    edges: self.circuit.edges().to_vec(),
+                };
+                if let Ok((_, circ_bits)) =
+                    palette_circuit_code_bits_with_tax(&level0_pc, split_code_tax)
+                {
+                    return pal_bits + circ_bits;
+                }
+            }
+        }
         if let Some(ref rt) = self.palette_runtime
             && let Ok((pal_bits, circ_bits)) =
                 palette_circuit_code_bits_with_tax(&rt.palette_circuit, split_code_tax)
@@ -214,6 +362,23 @@ impl EditableCircuit {
         old_to_new_nodes: &[Option<NodeId>],
         next_flat_regs: &[u64],
     ) -> Result<(), SurgeryError> {
+        self.install_active_palette(
+            next_palette_circuit,
+            old_to_new_nodes,
+            next_flat_regs,
+            self.current_tick,
+        )
+    }
+
+    /// Installs an active promoted [`PaletteCircuit`] and synchronizes the persistent
+    /// [`AxiomLibrary`] at `current_tick` when `palette_transfer_enabled` is `true`.
+    pub fn install_active_palette(
+        &mut self,
+        next_palette_circuit: PaletteCircuit,
+        old_to_new_nodes: &[Option<NodeId>],
+        next_flat_regs: &[u64],
+        current_tick: u64,
+    ) -> Result<(), SurgeryError> {
         if old_to_new_nodes.len() != self.circuit.node_count() {
             return Err(SurgeryError::InvalidNodeMapping);
         }
@@ -255,15 +420,196 @@ impl EditableCircuit {
 
         let mut state = ScalarState::new(&compiled);
         state.set_registers(&compiled, next_flat_regs)?;
-        let next_rt = ActivePaletteRuntime::build(next_palette_circuit, next_flat_regs)?;
+        let split_tax = self.economy.config().split_code_tax;
 
-        self.circuit = expanded;
-        self.compiled = compiled;
-        self.state = state;
-        self.economy = economy;
-        self.palette_runtime = Some(next_rt);
-        self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        if self.palette_transfer_enabled {
+            let effective_tick = self.current_tick.max(current_tick);
+            let mut next_lib = self.axiom_library.clone();
+            next_lib.split_code_tax = split_tax;
+            let mut pc_to_lib = Vec::with_capacity(next_palette_circuit.palette.len());
+            for def in &next_palette_circuit.palette {
+                if let Some(lib_idx) = next_lib.entries.iter().position(|e| &e.def == def) {
+                    pc_to_lib.push(lib_idx);
+                } else {
+                    let lib_idx = next_lib.entries.len();
+                    next_lib.entries.push(AxiomEntry::from_level1(
+                        def.clone(),
+                        None,
+                        effective_tick,
+                    ));
+                    pc_to_lib.push(lib_idx);
+                }
+            }
+            let mut aligned_pc = next_palette_circuit;
+            for mn in &mut aligned_pc.nodes {
+                if let MacroNode::Call { macro_id } = mn {
+                    *macro_id = *pc_to_lib
+                        .get(*macro_id)
+                        .ok_or(SurgeryError::InvalidNodeMapping)?;
+                }
+            }
+            aligned_pc.palette = next_lib.level0_palette_defs();
+            let mut next_rt =
+                ActivePaletteRuntime::build_with_tax(aligned_pc, next_flat_regs, split_tax)?;
+            let pal_bits = next_lib
+                .description_bits_with_tax(split_tax)
+                .unwrap_or_else(|_| next_rt.palette_bits());
+            next_rt.set_palette_bits(pal_bits);
+
+            self.current_tick = effective_tick;
+            self.axiom_library = next_lib;
+            self.circuit = expanded;
+            self.compiled = compiled;
+            self.state = state;
+            self.economy = economy;
+            self.palette_runtime = Some(next_rt);
+            self.sync_library_usage_from_runtime(effective_tick, true);
+            self.structure_epoch = self.structure_epoch.wrapping_add(1);
+            Ok(())
+        } else {
+            let next_rt = ActivePaletteRuntime::build_with_tax(
+                next_palette_circuit,
+                next_flat_regs,
+                split_tax,
+            )?;
+
+            self.circuit = expanded;
+            self.compiled = compiled;
+            self.state = state;
+            self.economy = economy;
+            self.palette_runtime = Some(next_rt);
+            self.structure_epoch = self.structure_epoch.wrapping_add(1);
+            Ok(())
+        }
+    }
+
+    /// Validates a transferred [`AxiomLibrary`] for DAG acyclicity, Level-0 expansion
+    /// equivalence, disjoint call registers, and `(width, wire_delay)` mode compatibility.
+    pub fn validate_transferred_axiom_library(
+        width: crate::substrate::Width,
+        wire_delay: WireDelayMode,
+        library: &AxiomLibrary,
+    ) -> Result<(), GrowthError> {
+        library
+            .validate_acyclic()
+            .map_err(|e| GrowthError::InvalidAxiomLibrary(e.to_string()))?;
+        for (idx, entry) in library.entries.iter().enumerate() {
+            if entry.def.body.width() != width || entry.def.wire_delay != wire_delay {
+                return Err(GrowthError::InvalidAxiomLibrary(format!(
+                    "axiom {idx} ({:?}, {:?}) mismatches target ({width:?}, {wire_delay:?})",
+                    entry.def.body.width(),
+                    entry.def.wire_delay,
+                )));
+            }
+        }
+        verify_axiom_library(library, ProofBudget::default())
+            .map_err(GrowthError::InvalidAxiomLibrary)?;
         Ok(())
+    }
+
+    /// Validates and installs an immutable transferred [`AxiomLibrary`] onto a fresh circuit
+    /// (`clone_for_transfer` with `last_active_tick = 0`), enabling `palette_transfer_enabled`
+    /// and pricing exact `L(palette)` bits from tick `0`.
+    pub fn install_transferred_axiom_library(
+        &mut self,
+        lib: AxiomLibrary,
+    ) -> Result<(), GrowthError> {
+        Self::validate_transferred_axiom_library(
+            self.circuit.width(),
+            self.circuit.wire_delay(),
+            &lib,
+        )?;
+        self.install_validated_axiom_library(lib)
+    }
+
+    pub(crate) fn install_validated_axiom_library(
+        &mut self,
+        lib: AxiomLibrary,
+    ) -> Result<(), GrowthError> {
+        if self.palette_runtime.is_some() {
+            return Err(GrowthError::InvalidAxiomLibrary(
+                "cannot install transferred axiom library over an active palette runtime"
+                    .to_owned(),
+            ));
+        }
+        let mut transferred = lib.clone_for_transfer(None);
+        transferred.split_code_tax = self.economy.config().split_code_tax;
+        self.palette_transfer_enabled = true;
+        self.axiom_library = transferred;
+        self.current_tick = 0;
+        Ok(())
+    }
+
+    /// Retires unused axioms idle for at least `w_obs` ticks (`active_call_count == 0` and zero
+    /// surviving Level-2 dependents), remaps surviving `MacroNode::Call` IDs in
+    /// [`ActivePaletteRuntime`], and returns `(retired_count, reclaimed_bits)`.
+    pub fn retire_unused_axioms(&mut self, current_tick: u64, w_obs: u64) -> (usize, f64) {
+        self.current_tick = self.current_tick.max(current_tick);
+        if !self.palette_transfer_enabled || self.axiom_library.is_empty() {
+            return (0, 0.0);
+        }
+        let split_tax = self.economy.config().split_code_tax;
+        // Refresh active_call_count from the live palette runtime before retirement checks, without
+        // bumping last_active_tick on idle entries.
+        self.sync_library_usage_from_runtime(current_tick, true);
+
+        let rt_to_lib_old: Vec<usize> = self
+            .palette_runtime
+            .as_ref()
+            .map(|rt| {
+                rt.palette_circuit
+                    .palette
+                    .iter()
+                    .map(|def| {
+                        self.axiom_library
+                            .entries
+                            .iter()
+                            .position(|e| &e.def == def)
+                            .unwrap_or(usize::MAX)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let (retired_count, reclaimed_bits, old_to_new) = self
+            .axiom_library
+            .retire_unused_axioms_with_remapping(current_tick, w_obs, split_tax);
+        if retired_count == 0 {
+            return (0, 0.0);
+        }
+
+        if let Some(ref rt) = self.palette_runtime {
+            let mut next_pc = rt.palette_circuit.clone();
+            let mut has_calls = false;
+            for mn in &mut next_pc.nodes {
+                if let MacroNode::Call { macro_id } = mn {
+                    let old_lib_id = rt_to_lib_old.get(*macro_id).copied().unwrap_or(*macro_id);
+                    let new_lib_id = old_to_new
+                        .get(old_lib_id)
+                        .and_then(|opt| *opt)
+                        .expect("active call entry cannot be retired");
+                    *macro_id = new_lib_id;
+                    has_calls = true;
+                }
+            }
+            if has_calls {
+                next_pc.palette = self.axiom_library.level0_palette_defs();
+                if let Ok(mut next_rt) =
+                    ActivePaletteRuntime::build_with_tax(next_pc, self.state.registers(), split_tax)
+                {
+                    let pal_bits = self
+                        .axiom_library
+                        .description_bits_with_tax(split_tax)
+                        .unwrap_or_else(|_| next_rt.palette_bits());
+                    next_rt.set_palette_bits(pal_bits);
+                    self.palette_runtime = Some(next_rt);
+                }
+            } else {
+                self.palette_runtime = None;
+            }
+        }
+
+        (retired_count, reclaimed_bits)
     }
 
     /// Current node reserves, null models, and register ancestry.
@@ -376,14 +722,543 @@ impl EditableCircuit {
             compiled.total_registers(),
         )?;
 
-        let next_palette = self.remap_or_retire_palette(&circuit, old_to_new_nodes, &registers);
-        self.circuit = circuit;
-        self.compiled = compiled;
-        self.state = state;
-        self.economy = economy;
-        self.palette_runtime = next_palette;
+        if self.palette_transfer_enabled {
+            let (next_palette, canonical_circuit) =
+                self.remap_palette_preserving_transfer(&circuit, old_to_new_nodes, &registers);
+            if let Some(canon_circ) = canonical_circuit {
+                let canon_compiled = canon_circ.compile()?;
+                let canon_reg_map = self::register_mapping(
+                    &self.circuit,
+                    &canon_circ,
+                    &self.compiled,
+                    &canon_compiled,
+                    old_to_new_nodes,
+                );
+                let mut canon_regs = ScalarState::new(&canon_compiled).registers().to_vec();
+                for (old, mapped) in canon_reg_map.iter().enumerate() {
+                    if let Some(new) = mapped {
+                        canon_regs[*new] = self.state.registers()[old];
+                    }
+                }
+                let mut canon_state = ScalarState::new(&canon_compiled);
+                canon_state.set_registers(&canon_compiled, &canon_regs)?;
+                let canon_econ = self.economy.remap_structure(
+                    &node_mapping,
+                    canon_circ.node_count(),
+                    &canon_reg_map,
+                    canon_compiled.total_registers(),
+                )?;
+                let split_tax = canon_econ.config().split_code_tax;
+                let rebuilt_rt = next_palette.and_then(|rt| {
+                    let mut built = ActivePaletteRuntime::build_with_tax(
+                        rt.palette_circuit,
+                        &canon_regs,
+                        split_tax,
+                    )
+                    .ok()?;
+                    if !self.axiom_library.is_empty() {
+                        let pal_bits = self
+                            .axiom_library
+                            .description_bits_with_tax(split_tax)
+                            .unwrap_or_else(|_| built.palette_bits());
+                        built.set_palette_bits(pal_bits);
+                    }
+                    Some(built)
+                });
+                self.circuit = canon_circ;
+                self.compiled = canon_compiled;
+                self.state = canon_state;
+                self.economy = canon_econ;
+                self.palette_runtime = rebuilt_rt;
+            } else {
+                self.circuit = circuit;
+                self.compiled = compiled;
+                self.state = state;
+                self.economy = economy;
+                self.palette_runtime = next_palette;
+            }
+            self.sync_library_usage_from_runtime(self.current_tick, true);
+        } else {
+            let next_palette = self.remap_or_retire_palette(&circuit, old_to_new_nodes, &registers);
+            self.circuit = circuit;
+            self.compiled = compiled;
+            self.state = state;
+            self.economy = economy;
+            self.palette_runtime = next_palette;
+        }
         self.structure_epoch = self.structure_epoch.wrapping_add(1);
         Ok(())
+    }
+
+    fn palette_circuit_over_library(&self, pc: &PaletteCircuit) -> PaletteCircuit {
+        let mut mapped = pc.clone();
+        for mn in &mut mapped.nodes {
+            if let MacroNode::Call { macro_id } = mn
+                && let Some(def) = pc.palette.get(*macro_id)
+                && let Some(lib_idx) = self
+                    .axiom_library
+                    .entries
+                    .iter()
+                    .position(|e| &e.def == def)
+            {
+                *macro_id = lib_idx;
+            }
+        }
+        mapped.palette = self.axiom_library.level0_palette_defs();
+        mapped
+    }
+
+    fn sync_library_usage_from_runtime(&mut self, effective_tick: u64, bump_active_tick: bool) {
+        if !self.palette_transfer_enabled || self.axiom_library.is_empty() {
+            return;
+        }
+        let n = self.axiom_library.entries.len();
+        let mut counts = vec![0usize; n];
+        if let Some(ref rt) = self.palette_runtime {
+            for &mn in &rt.palette_circuit.nodes {
+                if let MacroNode::Call { macro_id } = mn
+                    && let Some(def) = rt.palette_circuit.palette.get(macro_id)
+                {
+                    let lib_idx = if self
+                        .axiom_library
+                        .entries
+                        .get(macro_id)
+                        .is_some_and(|e| &e.def == def)
+                    {
+                        Some(macro_id)
+                    } else {
+                        self.axiom_library
+                            .entries
+                            .iter()
+                            .position(|e| &e.def == def)
+                    };
+                    if let Some(idx) = lib_idx {
+                        counts[idx] += 1;
+                    }
+                }
+            }
+        }
+        let mut transitively_used = vec![false; n];
+        for (idx, count) in counts.iter().copied().enumerate() {
+            self.axiom_library.entries[idx].active_call_count = count;
+            if count > 0 {
+                transitively_used[idx] = true;
+            }
+        }
+        for caller_id in (0..n).rev() {
+            if transitively_used[caller_id]
+                && let Some(ref hb) = self.axiom_library.entries[caller_id].hierarchical_body
+            {
+                for &mn in &hb.nodes {
+                    if let MacroNode::Call { macro_id: callee } = mn
+                        && callee < caller_id
+                    {
+                        transitively_used[callee] = true;
+                    }
+                }
+            }
+        }
+        for (idx, entry) in self.axiom_library.entries.iter_mut().enumerate() {
+            if transitively_used[idx] {
+                if bump_active_tick {
+                    entry.last_active_tick = entry.last_active_tick.max(effective_tick);
+                }
+                entry.idle_since_tick = None;
+            } else {
+                entry.idle_since_tick.get_or_insert(effective_tick);
+            }
+        }
+    }
+
+    fn remap_palette_preserving_transfer(
+        &self,
+        next_circuit: &Circuit,
+        old_to_new_nodes: &[Option<NodeId>],
+        next_regs: &[u64],
+    ) -> (Option<ActivePaletteRuntime>, Option<Circuit>) {
+        struct IntactCall {
+            base: usize,
+            body_len: usize,
+            macro_id: usize,
+            in_sinks: Vec<(NodeId, u8, u16)>,
+            out_srcs: Vec<(NodeId, u8, u16)>,
+            expected_internal: Vec<Edge>,
+        }
+
+        enum ExpToPnode {
+            Prim(NodeId),
+            Call { pnode: NodeId, call_idx: usize },
+        }
+
+        let Some(ref rt) = self.palette_runtime else {
+            return (None, None);
+        };
+        let old_pc = &rt.palette_circuit;
+        let use_lib_palette = !self.axiom_library.is_empty();
+        let mut intact_calls: Vec<IntactCall> = Vec::new();
+        let mut exp_cursor = 0usize;
+
+        for &mnode in &old_pc.nodes {
+            match mnode {
+                MacroNode::Primitive(_) => {
+                    exp_cursor += 1;
+                }
+                MacroNode::Call { macro_id } => {
+                    let Some(def) = old_pc.palette.get(macro_id) else {
+                        return (None, None);
+                    };
+                    let body = &def.body;
+                    let body_len = body.node_count();
+                    let old_start = exp_cursor;
+                    exp_cursor += body_len;
+
+                    let mut new_exp_nodes = Vec::with_capacity(body_len);
+                    let mut all_survived = true;
+                    for k in 0..body_len {
+                        let Some(new_id) = old_to_new_nodes.get(old_start + k).copied().flatten()
+                        else {
+                            all_survived = false;
+                            break;
+                        };
+                        new_exp_nodes.push(new_id);
+                    }
+                    if !all_survived || new_exp_nodes.is_empty() {
+                        continue;
+                    }
+                    let base = new_exp_nodes[0].index();
+                    if !new_exp_nodes
+                        .iter()
+                        .enumerate()
+                        .all(|(k, nid)| nid.index() == base + k)
+                    {
+                        continue;
+                    }
+                    if !(0..body_len)
+                        .all(|k| next_circuit.nodes().get(base + k) == Some(&body.nodes()[k]))
+                    {
+                        continue;
+                    }
+
+                    let mut in_sinks: Vec<Option<(NodeId, u8, u16)>> =
+                        vec![None; usize::from(def.input_arity)];
+                    let mut out_srcs: Vec<Option<(NodeId, u8, u16)>> =
+                        vec![None; usize::from(def.output_arity)];
+                    let mut expected_internal = Vec::new();
+                    let mut passthrough = false;
+                    for edge in body.edges() {
+                        match (edge.src, edge.dst) {
+                            (
+                                SignalSource::NodeOut { node: s, port: sp },
+                                SignalSink::NodeIn { node: d, port: dp },
+                            ) => {
+                                expected_internal.push(Edge {
+                                    src: SignalSource::NodeOut {
+                                        node: NodeId((base + s.index()) as u32),
+                                        port: sp,
+                                    },
+                                    dst: SignalSink::NodeIn {
+                                        node: NodeId((base + d.index()) as u32),
+                                        port: dp,
+                                    },
+                                    hops: edge.hops,
+                                });
+                            }
+                            (
+                                SignalSource::BoundaryIn(in_p),
+                                SignalSink::NodeIn { node: d, port: dp },
+                            ) => {
+                                in_sinks[usize::from(in_p)] =
+                                    Some((NodeId((base + d.index()) as u32), dp, edge.hops));
+                            }
+                            (
+                                SignalSource::NodeOut { node: s, port: sp },
+                                SignalSink::BoundaryOut(out_p),
+                            ) => {
+                                out_srcs[usize::from(out_p)] =
+                                    Some((NodeId((base + s.index()) as u32), sp, edge.hops));
+                            }
+                            (SignalSource::BoundaryIn(_), SignalSink::BoundaryOut(_)) => {
+                                passthrough = true;
+                                break;
+                            }
+                        }
+                    }
+                    if passthrough
+                        || in_sinks.iter().any(Option::is_none)
+                        || out_srcs.iter().any(Option::is_none)
+                    {
+                        continue;
+                    }
+                    let in_sinks: Vec<(NodeId, u8, u16)> =
+                        in_sinks.into_iter().map(Option::unwrap).collect();
+                    let out_srcs: Vec<(NodeId, u8, u16)> =
+                        out_srcs.into_iter().map(Option::unwrap).collect();
+
+                    // Verify every internal body edge is untouched and no external edge taps or
+                    // injects into non-interface pins of `[base..base + body_len)`.
+                    let call_range = base..(base + body_len);
+                    let all_internal_present = expected_internal
+                        .iter()
+                        .all(|exp_e| next_circuit.edges().contains(exp_e));
+                    if !all_internal_present {
+                        continue;
+                    }
+                    let mut boundary_intact = true;
+                    for edge in next_circuit.edges() {
+                        let src_in = matches!(
+                            edge.src,
+                            SignalSource::NodeOut { node, .. } if call_range.contains(&node.index())
+                        );
+                        let dst_in = matches!(
+                            edge.dst,
+                            SignalSink::NodeIn { node, .. } if call_range.contains(&node.index())
+                        );
+                        if src_in && dst_in {
+                            if !expected_internal.contains(edge) {
+                                boundary_intact = false;
+                                break;
+                            }
+                        } else if dst_in {
+                            let SignalSink::NodeIn { node, port } = edge.dst else {
+                                unreachable!();
+                            };
+                            let matched = in_sinks.iter().any(|&(in_n, in_p, in_hops)| {
+                                in_n == node
+                                    && in_p == port
+                                    && (next_circuit.wire_delay() != WireDelayMode::TicksPerHop
+                                        || edge.hops > in_hops.saturating_sub(1))
+                            });
+                            if !matched {
+                                boundary_intact = false;
+                                break;
+                            }
+                        } else if src_in {
+                            let SignalSource::NodeOut { node, port } = edge.src else {
+                                unreachable!();
+                            };
+                            let matched = out_srcs.iter().any(|&(out_n, out_p, out_hops)| {
+                                out_n == node
+                                    && out_p == port
+                                    && (next_circuit.wire_delay() != WireDelayMode::TicksPerHop
+                                        || edge.hops > out_hops.saturating_sub(1))
+                            });
+                            if !matched {
+                                boundary_intact = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !boundary_intact {
+                        continue;
+                    }
+
+                    let resolved_macro_id = if use_lib_palette {
+                        if self
+                            .axiom_library
+                            .entries
+                            .get(macro_id)
+                            .is_some_and(|e| &e.def == def)
+                        {
+                            macro_id
+                        } else if let Some(idx) = self
+                            .axiom_library
+                            .entries
+                            .iter()
+                            .position(|e| &e.def == def)
+                        {
+                            idx
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        macro_id
+                    };
+
+                    intact_calls.push(IntactCall {
+                        base,
+                        body_len,
+                        macro_id: resolved_macro_id,
+                        in_sinks,
+                        out_srcs,
+                        expected_internal,
+                    });
+                }
+            }
+        }
+
+        if intact_calls.is_empty() {
+            return (None, None);
+        }
+        intact_calls.sort_unstable_by_key(|c| c.base);
+
+        let n_next = next_circuit.node_count();
+        let mut exp_to_pnode: Vec<Option<ExpToPnode>> = Vec::with_capacity(n_next);
+        exp_to_pnode.resize_with(n_next, || None);
+        let mut cand_nodes = Vec::new();
+        let mut call_cursor = 0usize;
+        let mut nid = 0usize;
+
+        while nid < n_next {
+            if let Some(call_idx) = (call_cursor < intact_calls.len()
+                && intact_calls[call_cursor].base == nid)
+                .then_some(call_cursor)
+            {
+                let call = &intact_calls[call_idx];
+                let pnode = NodeId(cand_nodes.len() as u32);
+                cand_nodes.push(MacroNode::Call {
+                    macro_id: call.macro_id,
+                });
+                for k in 0..call.body_len {
+                    exp_to_pnode[nid + k] = Some(ExpToPnode::Call { pnode, call_idx });
+                }
+                nid += call.body_len;
+                call_cursor += 1;
+            } else {
+                let pnode = NodeId(cand_nodes.len() as u32);
+                cand_nodes.push(MacroNode::Primitive(next_circuit.nodes()[nid]));
+                exp_to_pnode[nid] = Some(ExpToPnode::Prim(pnode));
+                nid += 1;
+            }
+        }
+
+        let mut cand_edges = Vec::new();
+        for edge in next_circuit.edges() {
+            let is_call_internal = match (edge.src, edge.dst) {
+                (SignalSource::NodeOut { node: sn, .. }, SignalSink::NodeIn { node: dn, .. }) => {
+                    matches!(
+                        (exp_to_pnode.get(sn.index()), exp_to_pnode.get(dn.index())),
+                        (
+                            Some(Some(ExpToPnode::Call { call_idx: c1, .. })),
+                            Some(Some(ExpToPnode::Call { call_idx: c2, .. }))
+                        ) if c1 == c2
+                    ) && intact_calls
+                        .iter()
+                        .any(|c| c.expected_internal.contains(edge))
+                }
+                _ => false,
+            };
+            if is_call_internal {
+                continue;
+            }
+
+            let (new_src, src_extra_hops) = match edge.src {
+                SignalSource::BoundaryIn(p) => (SignalSource::BoundaryIn(p), 0u16),
+                SignalSource::NodeOut { node, port } => {
+                    let Some(Some(mapped)) = exp_to_pnode.get(node.index()) else {
+                        return (None, None);
+                    };
+                    match mapped {
+                        ExpToPnode::Prim(pnode) => {
+                            (SignalSource::NodeOut { node: *pnode, port }, 0u16)
+                        }
+                        ExpToPnode::Call { pnode, call_idx } => {
+                            let Some((out_p, &(_, _, out_hops))) = intact_calls[*call_idx]
+                                .out_srcs
+                                .iter()
+                                .enumerate()
+                                .find(|&(_, &(on, op, _))| on == node && op == port)
+                            else {
+                                return (None, None);
+                            };
+                            (
+                                SignalSource::NodeOut {
+                                    node: *pnode,
+                                    port: out_p as u8,
+                                },
+                                out_hops,
+                            )
+                        }
+                    }
+                }
+            };
+
+            let (new_dst, dst_extra_hops) = match edge.dst {
+                SignalSink::BoundaryOut(p) => (SignalSink::BoundaryOut(p), 0u16),
+                SignalSink::NodeIn { node, port } => {
+                    let Some(Some(mapped)) = exp_to_pnode.get(node.index()) else {
+                        return (None, None);
+                    };
+                    match mapped {
+                        ExpToPnode::Prim(pnode) => {
+                            (SignalSink::NodeIn { node: *pnode, port }, 0u16)
+                        }
+                        ExpToPnode::Call { pnode, call_idx } => {
+                            let Some((in_p, &(_, _, in_hops))) = intact_calls[*call_idx]
+                                .in_sinks
+                                .iter()
+                                .enumerate()
+                                .find(|&(_, &(in_n, in_p, _))| in_n == node && in_p == port)
+                            else {
+                                return (None, None);
+                            };
+                            (
+                                SignalSink::NodeIn {
+                                    node: *pnode,
+                                    port: in_p as u8,
+                                },
+                                in_hops,
+                            )
+                        }
+                    }
+                }
+            };
+
+            let host_hops = match next_circuit.wire_delay() {
+                WireDelayMode::Combinational => 0,
+                WireDelayMode::TicksPerHop => edge
+                    .hops
+                    .saturating_sub(src_extra_hops.saturating_sub(1))
+                    .saturating_sub(dst_extra_hops.saturating_sub(1))
+                    .max(1),
+            };
+            cand_edges.push(Edge {
+                src: new_src,
+                dst: new_dst,
+                hops: host_hops,
+            });
+        }
+
+        let palette_defs = if use_lib_palette {
+            self.axiom_library.level0_palette_defs()
+        } else {
+            old_pc.palette.clone()
+        };
+        let cand_pc = PaletteCircuit {
+            width: next_circuit.width(),
+            num_inputs: next_circuit.num_inputs(),
+            num_outputs: next_circuit.num_outputs(),
+            wire_delay: next_circuit.wire_delay(),
+            palette: palette_defs,
+            nodes: cand_nodes,
+            edges: cand_edges,
+        };
+        let Ok(expanded) = expand_macros_to_primitives(&cand_pc) else {
+            return (None, None);
+        };
+        let split_tax = self.economy.config().split_code_tax;
+        if &expanded == next_circuit {
+            let Ok(mut built) = ActivePaletteRuntime::build_with_tax(cand_pc, next_regs, split_tax)
+            else {
+                return (None, None);
+            };
+            if use_lib_palette {
+                let pal_bits = self
+                    .axiom_library
+                    .description_bits_with_tax(split_tax)
+                    .unwrap_or_else(|_| built.palette_bits());
+                built.set_palette_bits(pal_bits);
+            }
+            return (Some(built), None);
+        }
+        if circuits_differ_only_in_edge_order(&expanded, next_circuit) {
+            let dummy_regs = vec![0u64; expanded.compile().map_or(0, |c| c.total_registers())];
+            let Ok(built) = ActivePaletteRuntime::build_with_tax(cand_pc, &dummy_regs, split_tax)
+            else {
+                return (None, None);
+            };
+            return (Some(built), Some(expanded));
+        }
+        (None, None)
     }
 
     fn remap_or_retire_palette(
@@ -510,6 +1385,35 @@ impl EditableCircuit {
         }
         ActivePaletteRuntime::build(cand_pc, next_regs).ok()
     }
+}
+
+fn edge_sort_key(e: &Edge) -> (u8, u32, u8, u8, u32, u8, u16) {
+    let (sk, sn, sp) = match e.src {
+        SignalSource::BoundaryIn(p) => (0, u32::from(p), 0),
+        SignalSource::NodeOut { node, port } => (1, node.0, port),
+    };
+    let (dk, dn, dp) = match e.dst {
+        SignalSink::BoundaryOut(p) => (0, u32::from(p), 0),
+        SignalSink::NodeIn { node, port } => (1, node.0, port),
+    };
+    (sk, sn, sp, dk, dn, dp, e.hops)
+}
+
+fn circuits_differ_only_in_edge_order(a: &Circuit, b: &Circuit) -> bool {
+    if a.width() != b.width()
+        || a.num_inputs() != b.num_inputs()
+        || a.num_outputs() != b.num_outputs()
+        || a.wire_delay() != b.wire_delay()
+        || a.nodes() != b.nodes()
+        || a.edges().len() != b.edges().len()
+    {
+        return false;
+    }
+    let mut ea = a.edges().to_vec();
+    let mut eb = b.edges().to_vec();
+    ea.sort_unstable_by_key(edge_sort_key);
+    eb.sort_unstable_by_key(edge_sort_key);
+    ea == eb
 }
 
 /// Tracks marginal description debt allocated to newly sprouted nodes across structural edits (D1b.3).
@@ -705,4 +1609,552 @@ pub(super) fn edge_register_bases(circuit: &Circuit, first_register: usize) -> V
             base
         })
         .collect()
+}
+
+#[cfg(test)]
+mod phase2a_tests {
+    use super::*;
+    use crate::metrics::MacroDef;
+    use crate::structural::growth::GrowthConfig;
+    use crate::substrate::Width;
+
+    fn stateful_acc_macro(width: Width, wire_delay: WireDelayMode) -> MacroDef {
+        // y[t] = x[t] + Delay(y[t-1])
+        let mut body = Circuit::new(width, 1, 1, wire_delay);
+        let add = body.add_node(Primitive::Add);
+        let sp = body.add_node(Primitive::Split);
+        let dly = body.add_node(Primitive::delay_zero());
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: add, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: dly, port: 0 },
+            SignalSink::NodeIn { node: add, port: 1 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: add, port: 0 },
+            SignalSink::NodeIn { node: sp, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 0 },
+            SignalSink::NodeIn { node: dly, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 1 },
+            SignalSink::BoundaryOut(0),
+        );
+        MacroDef {
+            name: "stateful_acc".to_owned(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay,
+            body,
+        }
+    }
+
+    fn binary_prim_macro(name: &str, prim: Primitive, width: Width) -> MacroDef {
+        let mut body = Circuit::new(width, 2, 1, WireDelayMode::Combinational);
+        let op = body.add_node(prim);
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: op, port: 0 },
+        );
+        body.connect(
+            SignalSource::BoundaryIn(1),
+            SignalSink::NodeIn { node: op, port: 1 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: op, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        MacroDef {
+            name: name.to_owned(),
+            input_arity: 2,
+            output_arity: 1,
+            wire_delay: WireDelayMode::Combinational,
+            body,
+        }
+    }
+
+    #[test]
+    fn persistent_axiom_library_and_calls_survive_sprout_and_prune_when_enabled() {
+        let width = Width::new(4).unwrap();
+        let acc = stateful_acc_macro(width, WireDelayMode::Combinational);
+        let pc = PaletteCircuit {
+            width,
+            num_inputs: 5,
+            num_outputs: 3,
+            wire_delay: WireDelayMode::Combinational,
+            palette: vec![acc],
+            nodes: vec![
+                MacroNode::Call { macro_id: 0 },
+                MacroNode::Call { macro_id: 0 },
+                MacroNode::Primitive(Primitive::Add),
+            ],
+            edges: vec![
+                Edge {
+                    src: SignalSource::BoundaryIn(0),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(1),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(1),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(2),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(2),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(3),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(2),
+                        port: 1,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(0),
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(1),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(1),
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(2),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(2),
+                    hops: 0,
+                },
+            ],
+        };
+
+        // Control: palette_transfer_enabled == false keeps exact M4b retirement on sprout.
+        let mut ed_m4b = EditableCircuit::new_with_growth(
+            Circuit::new(width, 5, 3, WireDelayMode::Combinational),
+            EconomyConfig::default(),
+            &GrowthConfig::default(),
+        )
+        .unwrap();
+        ed_m4b
+            .apply_macro_promotion(pc.clone(), &[], &[0, 0])
+            .unwrap();
+        assert!(ed_m4b.active_palette().is_some());
+        ed_m4b
+            .edit(|circ| {
+                let n_old = circ.node_count();
+                let extra = circ.add_node(Primitive::Delay { init: 0 });
+                circ.connect(
+                    SignalSource::BoundaryIn(4),
+                    SignalSink::NodeIn {
+                        node: extra,
+                        port: 0,
+                    },
+                );
+                Ok((0..n_old).map(|i| Some(NodeId(i as u32))).collect())
+            })
+            .unwrap();
+        assert!(ed_m4b.active_palette().is_none());
+        assert!(ed_m4b.axiom_library().is_empty());
+
+        // M4c mode: palette_transfer_enabled == true preserves AxiomLibrary + MacroNode::Calls.
+        let growth_m4c = GrowthConfig {
+            palette_transfer_enabled: true,
+            ..GrowthConfig::default()
+        };
+        let mut ed = EditableCircuit::new_with_growth(
+            Circuit::new(width, 5, 3, WireDelayMode::Combinational),
+            EconomyConfig::default(),
+            &growth_m4c,
+        )
+        .unwrap();
+        ed.install_active_palette(pc, &[], &[0, 0], 10).unwrap();
+        assert_eq!(ed.axiom_library().len(), 1);
+        assert_eq!(ed.axiom_library().entries[0].active_call_count, 2);
+        assert_eq!(ed.axiom_library().entries[0].last_active_tick, 10);
+
+        let mut out = [0u64; 3];
+        ed.step(&[2, 3, 1, 2, 0], &mut out).unwrap();
+        assert_eq!(out, [2, 3, 3]);
+        ed.step(&[1, 4, 2, 2, 0], &mut out).unwrap();
+        assert_eq!(out, [3, 7, 4]);
+        assert_eq!(
+            ed.per_call_private_registers(),
+            vec![(0, vec![3]), (1, vec![7])]
+        );
+
+        // Wake sprout appending a new Add wired downstream of Call 1 (nodes 3..6, out node 4 port 1).
+        ed.set_current_tick(25);
+        ed.edit(|circ| {
+            let n_old = circ.node_count();
+            let mut next = Circuit::new(width, 5, 3, WireDelayMode::Combinational);
+            for &prim in circ.nodes() {
+                next.add_node(prim);
+            }
+            for &edge in circ.edges() {
+                if edge.dst != SignalSink::BoundaryOut(1) {
+                    next.connect_hops(edge.src, edge.dst, edge.hops);
+                }
+            }
+            let sprouted_add = next.add_node(Primitive::Add);
+            next.connect(
+                SignalSource::NodeOut {
+                    node: NodeId(4),
+                    port: 1,
+                },
+                SignalSink::NodeIn {
+                    node: sprouted_add,
+                    port: 0,
+                },
+            );
+            next.connect(
+                SignalSource::BoundaryIn(4),
+                SignalSink::NodeIn {
+                    node: sprouted_add,
+                    port: 1,
+                },
+            );
+            next.connect(
+                SignalSource::NodeOut {
+                    node: sprouted_add,
+                    port: 0,
+                },
+                SignalSink::BoundaryOut(1),
+            );
+            *circ = next;
+            Ok((0..n_old).map(|i| Some(NodeId(i as u32))).collect())
+        })
+        .unwrap();
+
+        let post_sprout_pc = ed.active_palette().expect("calls survive wake sprout");
+        assert_eq!(
+            post_sprout_pc.nodes,
+            vec![
+                MacroNode::Call { macro_id: 0 },
+                MacroNode::Call { macro_id: 0 },
+                MacroNode::Primitive(Primitive::Add),
+                MacroNode::Primitive(Primitive::Add),
+            ]
+        );
+        assert_eq!(ed.axiom_library().len(), 1);
+        assert_eq!(ed.axiom_library().entries[0].active_call_count, 2);
+        assert_eq!(ed.axiom_library().entries[0].last_active_tick, 25);
+        assert_eq!(
+            ed.per_call_private_registers(),
+            vec![(0, vec![3]), (1, vec![7])]
+        );
+        ed.step(&[1, 1, 2, 3, 4], &mut out).unwrap();
+        // Call0 -> (3+1)=4, Call1 -> (7+1)=8, sprouted_add -> (8+4)=12, PrimAdd -> 2+3=5.
+        assert_eq!(out, [4, 12, 5]);
+
+        // Partial prune: excise Call0 (nodes 0..3) and unused Add (node 6), keeping Call1 (3..6) and node 7.
+        ed.set_current_tick(40);
+        ed.edit(|circ| {
+            let mut next = Circuit::new(width, 5, 3, WireDelayMode::Combinational);
+            // Map old 3..6 -> 0..3, old 7 -> 3.
+            let mut map = vec![None; circ.node_count()];
+            for (slot, &prim) in map[3..6].iter_mut().zip(&circ.nodes()[3..6]) {
+                let new_id = next.add_node(prim);
+                *slot = Some(new_id);
+            }
+            let new_sprout = next.add_node(circ.nodes()[7]);
+            map[7] = Some(new_sprout);
+
+            for &edge in circ.edges() {
+                if edge.dst == SignalSink::BoundaryOut(0) || edge.dst == SignalSink::BoundaryOut(2)
+                {
+                    continue;
+                }
+                let src = match edge.src {
+                    SignalSource::BoundaryIn(p) => Some(SignalSource::BoundaryIn(p)),
+                    SignalSource::NodeOut { node, port } => {
+                        map[node.index()].map(|new_n| SignalSource::NodeOut { node: new_n, port })
+                    }
+                };
+                let dst = match edge.dst {
+                    SignalSink::BoundaryOut(p) => Some(SignalSink::BoundaryOut(p)),
+                    SignalSink::NodeIn { node, port } => {
+                        map[node.index()].map(|new_n| SignalSink::NodeIn { node: new_n, port })
+                    }
+                };
+                if let (Some(s), Some(d)) = (src, dst) {
+                    next.connect_hops(s, d, edge.hops);
+                }
+            }
+            next.connect(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0));
+            *circ = next;
+            Ok(map)
+        })
+        .unwrap();
+
+        let post_prune_pc = ed
+            .active_palette()
+            .expect("surviving Call1 remains active after partial prune");
+        assert_eq!(
+            post_prune_pc.nodes,
+            vec![
+                MacroNode::Call { macro_id: 0 },
+                MacroNode::Primitive(Primitive::Add),
+            ]
+        );
+        assert_eq!(ed.axiom_library().len(), 1);
+        assert_eq!(ed.axiom_library().entries[0].active_call_count, 1);
+        assert_eq!(ed.axiom_library().entries[0].last_active_tick, 40);
+        assert_eq!(ed.per_call_private_registers(), vec![(0, vec![8])]);
+        ed.step(&[2, 3, 0, 0, 5], &mut out).unwrap();
+        // BoundaryOut(0)=2, Call1 -> (8+3)=11, sprouted_add -> (11+5)=16 (mod 16 = 0).
+        assert_eq!(out, [2, 0, 0]);
+
+        // Full call prune: excise remaining Call1 -> active_palette becomes None, yet AxiomLibrary persists!
+        ed.set_current_tick(50);
+        ed.edit(|circ| {
+            let map = vec![None; circ.node_count()];
+            *circ = Circuit::new(width, 5, 3, WireDelayMode::Combinational);
+            Ok(map)
+        })
+        .unwrap();
+        assert!(ed.active_palette().is_none());
+        assert_eq!(ed.axiom_library().len(), 1);
+        assert_eq!(ed.axiom_library().entries[0].active_call_count, 0);
+        assert_eq!(ed.axiom_library().entries[0].last_active_tick, 40);
+        assert!(ed.palette_bits() > 0.0);
+    }
+
+    #[test]
+    fn retire_unused_axioms_boundary_remapping_and_level2_protection() {
+        let width = Width::new(4).unwrap();
+        let mut lib = AxiomLibrary::new(true);
+        let m0 = binary_prim_macro("add", Primitive::Add, width);
+        let m1 = binary_prim_macro("sub_unused", Primitive::Sub, width);
+        let m3 = binary_prim_macro("mul_active", Primitive::Mul, width);
+
+        let id0 = lib
+            .push_verified_level1(m0, Some("fam_a".to_owned()), 0)
+            .unwrap();
+        let id1 = lib
+            .push_verified_level1(m1, Some("fam_b".to_owned()), 0)
+            .unwrap();
+        let id2 = lib
+            .push_verified_hierarchical(
+                "l2_add_add",
+                width,
+                3,
+                1,
+                WireDelayMode::Combinational,
+                vec![
+                    MacroNode::Call { macro_id: id0 },
+                    MacroNode::Primitive(Primitive::Add),
+                ],
+                vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::BoundaryIn(1),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 1,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(1),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::BoundaryIn(2),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(1),
+                            port: 1,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(1),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+                Some("fam_l2".to_owned()),
+                0,
+            )
+            .unwrap();
+        let id3 = lib
+            .push_verified_level1(m3, Some("fam_c".to_owned()), 0)
+            .unwrap();
+        assert_eq!((id0, id1, id2, id3), (0, 1, 2, 3));
+
+        let mut ed = EditableCircuit::new_with_growth(
+            Circuit::new(width, 5, 2, WireDelayMode::Combinational),
+            EconomyConfig::default(),
+            &GrowthConfig {
+                palette_transfer_enabled: true,
+                ..GrowthConfig::default()
+            },
+        )
+        .unwrap();
+        ed.install_transferred_axiom_library(lib.clone()).unwrap();
+        let initial_pal_bits = ed.palette_bits();
+        assert!((initial_pal_bits - lib.description_bits_with_tax(true).unwrap()).abs() < 1e-11);
+        assert!(
+            (ed.active_code_bits_with_tax(true) - initial_pal_bits).abs() < 1e-11,
+            "fresh transferred circuit pays exact L(palette) bits from tick 0"
+        );
+        assert_eq!(ed.expanded_node_count(id2), Some(2));
+        assert_eq!(ed.expanded_node_count(id3), Some(1));
+
+        // Activate Calls to m2 (Level-2, depends on m0) and m3; m1 stays completely unreferenced.
+        let active_pc = PaletteCircuit {
+            width,
+            num_inputs: 5,
+            num_outputs: 2,
+            wire_delay: WireDelayMode::Combinational,
+            palette: lib.level0_palette_defs(),
+            nodes: vec![
+                MacroNode::Call { macro_id: id2 },
+                MacroNode::Call { macro_id: id3 },
+            ],
+            edges: vec![
+                Edge {
+                    src: SignalSource::BoundaryIn(0),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(1),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 1,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(2),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 2,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(3),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(1),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::BoundaryIn(4),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(1),
+                        port: 1,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(0),
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(1),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(1),
+                    hops: 0,
+                },
+            ],
+        };
+        ed.install_active_palette(active_pc, &[], &[], 0).unwrap();
+
+        let w_obs = 256;
+        assert_eq!(ed.retire_unused_axioms(w_obs - 1, w_obs), (0, 0.0));
+        assert_eq!(ed.axiom_library().len(), 4);
+
+        let bits_before = ed.palette_bits();
+        let (retired, reclaimed) = ed.retire_unused_axioms(w_obs, w_obs);
+        assert_eq!(retired, 1);
+        assert!(reclaimed > 0.0);
+        let bits_after = ed.palette_bits();
+        assert!((bits_before - bits_after - reclaimed).abs() < 1e-11);
+        assert_eq!(ed.axiom_library().len(), 3);
+        assert!(ed.axiom_library().validate_acyclic().is_ok());
+        // m0 (0), m2 (1), m3 (2) survived; active calls in PaletteCircuit remapped 2 -> 1, 3 -> 2.
+        let rt_pc = ed.active_palette().expect("active calls remain");
+        assert_eq!(
+            rt_pc.nodes,
+            vec![
+                MacroNode::Call { macro_id: 1 },
+                MacroNode::Call { macro_id: 2 },
+            ]
+        );
+        assert_eq!(ed.expanded_node_count(1), Some(2));
+        assert_eq!(ed.expanded_node_count(2), Some(1));
+
+        let mut out = [0u64; 2];
+        ed.step(&[2, 3, 4, 5, 6], &mut out).unwrap();
+        // (2+3)+4 = 9, 5*6 = 30 mod 16 = 14.
+        assert_eq!(out, [9, 14]);
+
+        // Prune all active calls at tick 256; all remaining entries stay until 256 + 255 and retire at 256 + 256.
+        ed.edit(|circ| {
+            let n = circ.node_count();
+            *circ = Circuit::new(width, 5, 2, WireDelayMode::Combinational);
+            Ok(vec![None; n])
+        })
+        .unwrap();
+        assert!(ed.active_palette().is_none());
+        assert_eq!(ed.retire_unused_axioms(256 + w_obs - 1, w_obs), (0, 0.0));
+        let (retired2, reclaimed2) = ed.retire_unused_axioms(256 + w_obs, w_obs);
+        assert_eq!(retired2, 3);
+        assert!((bits_after - reclaimed2).abs() < 1e-11);
+        assert!(ed.axiom_library().is_empty());
+        assert_eq!(ed.palette_bits(), 0.0);
+    }
 }
