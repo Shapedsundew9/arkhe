@@ -12,8 +12,8 @@ use super::cones::{
     compute_suspended_comparator_reachability, extract_wave_cones_budgeted,
 };
 use super::extraction::{
-    compose_wave_cones_budgeted, extract_updated_eclasses, occam_circuit_cmp,
-    remap_derivation_and_proposal_roots, speculative_reserve_reached,
+    collect_candidate_extraction_roots, compose_wave_cones_budgeted, extract_updated_eclasses,
+    occam_circuit_cmp, remap_derivation_and_proposal_roots, speculative_reserve_reached,
 };
 use super::graph::{DeterministicEGraph, EClassId};
 use super::rubric::{all_permutations, is_one_step_supplied_rewrite, is_trivial_h7};
@@ -471,13 +471,22 @@ pub(crate) fn explore_h7_macro_proposals_budgeted_with_gate1(
                 }
             }
         }
-        if !rewrite_roots.is_empty() && !telemetry.budget_exhausted {
+        let initial_extract_roots = collect_candidate_extraction_roots(
+            config,
+            &rewrite_roots,
+            &form_eclass,
+            &seeded,
+            &egraph,
+            &class_derivations,
+            false,
+        );
+        if !initial_extract_roots.is_empty() && !telemetry.budget_exhausted {
             extract_updated_eclasses(
                 host_circuit,
                 split_code_tax,
                 config,
                 rates,
-                &rewrite_roots,
+                &initial_extract_roots,
                 &egraph,
                 &seeded,
                 &form_eclass,
@@ -1025,7 +1034,15 @@ pub(crate) fn explore_h7_macro_proposals_budgeted_with_gate1(
                 &mut class_derivations,
                 &mut proposals_by_class,
             );
-            let all_derived: Vec<EClassId> = class_derivations.keys().copied().collect();
+            let all_derived = collect_candidate_extraction_roots(
+                config,
+                &[],
+                &form_eclass,
+                &seeded,
+                &egraph,
+                &class_derivations,
+                true,
+            );
             extract_updated_eclasses(
                 host_circuit,
                 split_code_tax,

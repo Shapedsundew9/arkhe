@@ -560,14 +560,17 @@ pub(super) fn extract_wave_cones_budgeted(
         }
         let m = input_edges.len();
         let p = output_edges.len();
-        if m > config.max_inputs
-            || p == 0
-            || p > config.max_outputs
-            || m + p > config.max_total_ports
-        {
+        if m > config.max_inputs || p == 0 || p > config.max_outputs {
             continue;
         }
-        if !blackbox_acyclic(circuit, set, &input_edges, &output_edges) {
+        if !passes_markov_blanket_filter(
+            circuit,
+            set,
+            &input_edges,
+            &output_edges,
+            config,
+            telemetry,
+        ) {
             continue;
         }
 
@@ -667,6 +670,91 @@ fn extract_seeded_host_cones_budgeted(
         telemetry,
         budget,
     )
+}
+
+pub(super) fn passes_markov_blanket_filter(
+    circuit: &Circuit,
+    set: &BTreeSet<NodeId>,
+    input_edges: &[(SignalSource, SignalSink)],
+    output_edges: &[(SignalSource, SignalSink)],
+    config: &ExplorerConfig,
+    telemetry: &mut ExplorerTelemetry,
+) -> bool {
+    let m = input_edges.len();
+    let p = output_edges.len();
+    if !config.palette_transfer_enabled {
+        return m + p <= config.max_total_ports
+            && blackbox_acyclic(circuit, set, input_edges, output_edges);
+    }
+    if m + p > config.max_total_ports
+        || m + p >= set.len()
+        || !blackbox_acyclic(circuit, set, input_edges, output_edges)
+        || !no_external_feedback_path(circuit, set, input_edges, output_edges)
+    {
+        telemetry.cones_rejected_markov_blanket =
+            telemetry.cones_rejected_markov_blanket.saturating_add(1);
+        return false;
+    }
+    true
+}
+
+/// Verifies internal `Delay` state has no hidden external feedback escaping the cone boundary:
+/// no directed external path in `circuit \ set` connects any outgoing boundary edge back to any
+/// incoming boundary edge (including paths through external `Delay`s or `TicksPerHop` edges).
+pub(super) fn no_external_feedback_path(
+    circuit: &Circuit,
+    set: &BTreeSet<NodeId>,
+    input_edges: &[(SignalSource, SignalSink)],
+    output_edges: &[(SignalSource, SignalSink)],
+) -> bool {
+    let external_input_nodes: BTreeSet<NodeId> = input_edges
+        .iter()
+        .filter_map(|&(src, _)| match src {
+            SignalSource::NodeOut { node, .. } if !set.contains(&node) => Some(node),
+            _ => None,
+        })
+        .collect();
+    if external_input_nodes.is_empty() {
+        return true;
+    }
+
+    let mut ext_adj: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+    for edge in circuit.edges() {
+        if let (SignalSource::NodeOut { node: s, .. }, SignalSink::NodeIn { node: d, .. }) =
+            (edge.src, edge.dst)
+            && !set.contains(&s)
+            && !set.contains(&d)
+        {
+            ext_adj.entry(s).or_default().push(d);
+        }
+    }
+
+    let mut queue = VecDeque::new();
+    let mut seen = BTreeSet::new();
+    for &(_, dst) in output_edges {
+        if let SignalSink::NodeIn { node: d, .. } = dst
+            && !set.contains(&d)
+            && seen.insert(d)
+        {
+            if external_input_nodes.contains(&d) {
+                return false;
+            }
+            queue.push_back(d);
+        }
+    }
+    while let Some(cur) = queue.pop_front() {
+        if let Some(nexts) = ext_adj.get(&cur) {
+            for &next_d in nexts {
+                if external_input_nodes.contains(&next_d) {
+                    return false;
+                }
+                if seen.insert(next_d) {
+                    queue.push_back(next_d);
+                }
+            }
+        }
+    }
+    true
 }
 
 pub(super) fn blackbox_acyclic(

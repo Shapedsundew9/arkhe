@@ -11,7 +11,7 @@ use crate::structural::proof_checker::{
 };
 use crate::substrate::{Circuit, NodeId, SignalSink, SignalSource};
 
-use super::cones::blackbox_acyclic;
+use super::cones::passes_markov_blanket_filter;
 use super::graph::{DeterministicEGraph, EClassId};
 use super::rubric::{all_permutations, canonicalize_body_up_to_ports};
 use super::{
@@ -174,8 +174,14 @@ pub(super) fn compose_wave_cones_budgeted(
         if in_edges.len() <= config.max_inputs
             && !out_edges.is_empty()
             && out_edges.len() <= config.max_outputs
-            && in_edges.len() + out_edges.len() <= config.max_total_ports
-            && blackbox_acyclic(host_circuit, &union_nodes, &in_edges, &out_edges)
+            && passes_markov_blanket_filter(
+                host_circuit,
+                &union_nodes,
+                &in_edges,
+                &out_edges,
+                config,
+                telemetry,
+            )
         {
             existing_sets.insert(ordered.clone());
             let comp_nodes_u64 = total_nodes as u64;
@@ -234,6 +240,36 @@ pub(super) fn compose_wave_cones_budgeted(
         }
     }
     seeded.extend(composed_extra);
+}
+
+pub(super) fn collect_candidate_extraction_roots(
+    config: &ExplorerConfig,
+    base_roots: &[EClassId],
+    form_eclass: &BTreeMap<String, EClassId>,
+    seeded: &[SeededHostCone],
+    egraph: &DeterministicEGraph,
+    class_derivations: &BTreeMap<EClassId, (ExplorerDerivationKind, Vec<String>)>,
+    include_all_derived: bool,
+) -> Vec<EClassId> {
+    let mut roots: BTreeSet<EClassId> = if include_all_derived {
+        class_derivations.keys().copied().collect()
+    } else {
+        base_roots.iter().copied().collect()
+    };
+    if !config.effective_require_nontrivial_h7() {
+        let mut counts: BTreeMap<EClassId, usize> = BTreeMap::new();
+        for cone in seeded {
+            if let Some(&cid) = form_eclass.get(&cone.canonical_key) {
+                *counts.entry(egraph.find(cid)).or_insert(0) += 1;
+            }
+        }
+        for (root_cid, cnt) in counts {
+            if cnt >= 2 {
+                roots.insert(root_cid);
+            }
+        }
+    }
+    roots.into_iter().collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -296,7 +332,7 @@ pub(super) fn extract_updated_eclasses(
             None => (ExplorerDerivationKind::ClassARepeat, Vec::new()),
         };
 
-        if config.require_nontrivial_h7
+        if config.effective_require_nontrivial_h7()
             && (matches!(derivation_kind, ExplorerDerivationKind::ClassARepeat)
                 || distinct_forms.len() < 2)
         {
@@ -337,12 +373,13 @@ pub(super) fn extract_updated_eclasses(
                 break;
             }
             if packed_cones.len() < 2
-                && (packed_cones.is_empty()
+                && (matches!(derivation_kind, ExplorerDerivationKind::ClassARepeat)
+                    || packed_cones.is_empty()
                     || packed_cones[0].body.node_count() <= best_body.node_count())
             {
                 continue;
             }
-            if config.require_nontrivial_h7 {
+            if config.effective_require_nontrivial_h7() {
                 let distinct_in_pack: BTreeSet<&str> = packed_cones
                     .iter()
                     .map(|c| c.canonical_key.as_str())
@@ -358,7 +395,7 @@ pub(super) fn extract_updated_eclasses(
             let mut instances = Vec::with_capacity(packed_cones.len());
             let mut bijections = Vec::with_capacity(packed_cones.len());
             let mut reset_certificates = Vec::new();
-            let mut seen_rhs_keys = BTreeSet::new();
+            let mut seen_rhs_certs: BTreeSet<(String, Vec<usize>, Vec<usize>)> = BTreeSet::new();
             let mut all_proven = true;
 
             for cone in &packed_cones {
@@ -393,7 +430,11 @@ pub(super) fn extract_updated_eclasses(
                         budget,
                     ) {
                         Some((cert, found_iface)) => {
-                            if seen_rhs_keys.insert(cone.canonical_key.clone()) {
+                            if seen_rhs_certs.insert((
+                                cone.canonical_key.clone(),
+                                found_iface.in_perm_rhs_to_lhs.clone(),
+                                found_iface.out_perm_rhs_to_lhs.clone(),
+                            )) {
                                 reset_certificates.push(cert);
                             }
                             found_iface
@@ -408,7 +449,11 @@ pub(super) fn extract_updated_eclasses(
                     break;
                 }
 
-                if seen_rhs_keys.insert(cone.canonical_key.clone()) {
+                if seen_rhs_certs.insert((
+                    cone.canonical_key.clone(),
+                    iface.in_perm_rhs_to_lhs.clone(),
+                    iface.out_perm_rhs_to_lhs.clone(),
+                )) {
                     let Ok(lhs_r) = extract_reset_registers(best_body) else {
                         all_proven = false;
                         break;

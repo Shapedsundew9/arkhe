@@ -242,6 +242,17 @@ pub struct ExplorerConfig {
     pub proof_budget: ProofBudget,
     /// Require genuine non-trivial H7 discovery (reject Class (a) repeats, trivial identities, and 1-step read-backs).
     pub require_nontrivial_h7: bool,
+    /// Enable M4c transferable Markov-blanket cones and verified `ClassARepeat` multi-copy factoring.
+    #[serde(default)]
+    pub palette_transfer_enabled: bool,
+}
+
+impl ExplorerConfig {
+    /// Returns whether the single-episode H7 non-triviality filter (`ClassARepeat` exclusion) is active.
+    #[must_use]
+    pub const fn effective_require_nontrivial_h7(&self) -> bool {
+        self.require_nontrivial_h7 && !self.palette_transfer_enabled
+    }
 }
 
 impl Default for ExplorerConfig {
@@ -260,6 +271,7 @@ impl Default for ExplorerConfig {
             semantic_probe_ticks: 24,
             proof_budget: ProofBudget::default(),
             require_nontrivial_h7: true,
+            palette_transfer_enabled: false,
         }
     }
 }
@@ -379,6 +391,9 @@ pub struct ExplorerTelemetry {
     /// Subgraph candidates skipped because a comparator on their causal route was suspended or voided (Gate (i)).
     #[serde(default)]
     pub cones_filtered_gate1_route: usize,
+    /// Cones rejected by the §4.4 Markov-blanket admission filter (`m + p <= max_total_ports`, `m + p < node_count`, port-determined `Delay` state).
+    #[serde(default)]
+    pub cones_rejected_markov_blanket: u64,
     /// True iff optional larger-tier exploration halted early to preserve Gate (iii)/(iv) downstream reserve.
     #[serde(default)]
     pub stopped_for_downstream_reserve: bool,
