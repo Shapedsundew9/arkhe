@@ -1,7 +1,7 @@
 # Milestone M4c: Cross-Task Axiom Transfer & Level-2 Composition (`T4` / `H8`) — Execution & Pre-Registration Plan
 
 **Date:** 2026-12-04  
-**Status:** `Draft awaiting user sign-off` *(Phases 0–3 roadmap ready; numeric `G4C.1`–`G4C.5` rates locked at Phase 3 under Chief Scientist ruling `DR #60` before confirmatory Phase 4)*  
+**Status:** `Approved — Executing` *(Phases 0–3 roadmap ready; numeric `G4C.1`–`G4C.5` rates locked at Phase 3 under Chief Scientist ruling `DR #60` before confirmatory Phase 4)*  
 **Charter Links:** [Foundational Research Charter v3](foundational_research_charter_v3.md), [Parameter Inventory](parameter_inventory.md), [Research Record](research_record.md), [Decision Records](decision_records.md), [Repository Guidelines](instructions/repo-common.md)  
 **M4b Handoff Baseline:** Clean post-refactor + `DR #59` 5-suite baseline receipt [`retained_baselines_pre_m4c_refactor.json`](evidence/m4b/retained_baselines_pre_m4c_refactor.json) (`13620dc`, `27/27` gates passed, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`) and replayable Level-1 witness `m4b_f0f7c250777c612d` ([`reusable_axiom_m4b_witness.json`](evidence/m4b/reusable_axiom_m4b_witness.json), checked in [`tests/m4b_pilot.rs`](../tests/m4b_pilot.rs)).
 
@@ -247,7 +247,7 @@ In Milestone M4b, **cached input (`257.73M`) was `22.5×` larger than uncached i
 
 ## 9. User Sign-Off & Attainment Record
 
-- **Plan & Phases 0–3 sign-off:** `<Pending user approval>`
+- **Plan & Phases 0–3 sign-off:** Approved by User (2026-12-04, /swarm execute docs/milestone_4c_plan.md)
 - **Phase 0 cleanup commit & clean doc/link gate:** `<To be filled>`
 - **Phase 1 `T4` census (`3_000..=3_199`) & Phase 2a/2b pilot (`tests/m4c_pilot.rs`) commits:** `<To be filled>`
 - **Phase 3 pre-registration lock (`DR #60`, `G4C.1`–`G4C.5`, `60_200..=60_299` registered):** `<To be filled>`

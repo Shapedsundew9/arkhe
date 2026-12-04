@@ -459,20 +459,11 @@ Change a value only with the reasoned governance required by
   - Telemetry: `consolidation_budget_exhausted`, `consolidation_node_evals`
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4b.md#parameter-066).
 
-### 1.1 Verification & Profiler Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, & retired `verify_m1`)
+### 1.1 Verification & Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, `src/verify_m4b/`)
 
-- `DEFAULT_HORIZON` = `1024`, `HOLDOUT_SEED_START` = `10_000`, `HOLDOUT_SEED_END` = `10_019` (retired `src/verify_m1/mod.rs`): Pre-registered M1a
-  panel horizon & untouched M1 holdout guard.
-- `DEFAULT_M1B_HORIZON` = `2000` (retired `src/verify_m1/m1b.rs`): Pre-registered M1b online horizon.
-- Holdout seed ranges are maintained centrally in [`HOLDOUT_BANKS`](../src/stats.rs): `10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`,
-  `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099` (`M4a`, consumed once at `0f62e2f` under `S3` `#65`), and `20_300..=20_399` (`M4b` v1
-  confirmation, consumed once at `d921621` and sealed under `DR #54`) are all permanently closed unconditionally (`allow_with_flag: false`). All
-  reject even with `--holdout`. M2a defaults remain `DEFAULT_M2A_HORIZON = 2000`, `DEFAULT_M2A_WARMUP = 500`, `DEFAULT_M2A_BUDGET = 200_000`, and
-  `G2A4_EPSILON = 0.05`.
+- Holdout and consumed confirmation seed ranges are maintained centrally in [`HOLDOUT_BANKS`](../src/stats.rs): `10_000..=10_019` (`M1`), `30_000..=30_019` (`M2a`, `aa6fb6d`), `40_000..=40_019` (`M2b`, `b211afa`), `50_000..=50_019` (`M3 v1`, `dd13839`), `50_100..=50_199` (`M3 v2`, `2b62140`), `60_000..=60_099` (`M4a`, `0f62e2f` under `S3` `#65`), `20_300..=20_399` (`M4b` v1 conf, `d921621`, `DR #54`), `20_400..=20_499` (`M4b` v2 conf, `5103353`, `DR #56`), `20_500..=20_599` (`M4b` v3 conf, `d80ff19`), and `60_100..=60_199` (`M4b` holdout, `65a6a2b` under `S3` `#53`) are all permanently closed unconditionally (`allow_with_flag: false`, rejecting even `--holdout`). Retired `verify_m1` and `B5` profiler constants live in [parameter_changelog_m2_m4b.md §1.1](archive/parameter_changelog_m2_m4b.md#11-verification--profiler-harness-constants-srcverify_m2a-srcverify_m2b-srcverify_m3-srcverify_m4a--retired-verify_m1). M2a defaults remain `DEFAULT_M2A_HORIZON = 2000`, `DEFAULT_M2A_WARMUP = 500`, `DEFAULT_M2A_BUDGET = 200_000`, and `G2A4_EPSILON = 0.05`.
 - `verify-m2b` suite & holdout guard constants ([`src/verify_m2b/mod.rs`](../src/verify_m2b/mod.rs)): `DEFAULT_M2B_HORIZON = 2_000`,
-  `DEFAULT_M2B_WARMUP = 500`, `DEFAULT_M2B_BUDGET = 200_000`, `DEFAULT_M2B_LOOPBACK_TICKS = 128` (`2 * W_diag`), permanently unconditionally closed
-  ranges (`allow_with_flag: false`) `10_000..=10_019` (`M1`), `30_000..=30_019` (`M2a`, `aa6fb6d`), `40_000..=40_019` (`M2b`, `b211afa`),
-  `50_000..=50_019` (`M3 v1`, `dd13839`), `50_100..=50_199` (`M3 v2`, `2b62140`), and `60_000..=60_099` (`M4a`, `0f62e2f`),
+  `DEFAULT_M2B_WARMUP = 500`, `DEFAULT_M2B_BUDGET = 200_000`, `DEFAULT_M2B_LOOPBACK_TICKS = 128` (`2 * W_diag`), deferring to canonical [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_599`, `60_100..=60_199`, `allow_with_flag: false`),
   `G2B1_TARGET_RATE = 0.90`, `G2B2_TARGET_RATE = 0.90`, `G2B3_TARGET_RATE = 0.95`, `G2B4_TARGET_RATE = 0.85`, `G2B5_TARGET_RATE = 0.90`,
   `G2B1_EPISTEMIC_MDL_TOL_BITS_PER_SYMBOL = 1e-11`, `G2B1_EXCESS_BITS_MAX = 0.005`, `G2B4_NOISE_EPSILON = 0.05`, `G2B4_KT_DIFF_MAX = 0.040`,
   `G2B4_DISAGREEMENT_TOL = 0.040`, `G2B5_FAULT_TICK = 1_000`, `G2B5_RECOVERY_WINDOW_TICKS = 64`, `G2B5_POST_FAULT_KT_ADVANTAGE_MIN = 0.15`
@@ -485,14 +476,14 @@ Change a value only with the reasoned governance required by
   `G35B_TARGET_RATE = 1.0`; Option B confirmation & holdout ranges: M3 v2 confirmation `20100..=20199` (`100` seeds, `5 × 20`) and M3 v2 holdout
   `50_100..=50_199` (`100` seeds, consumed once at `2b62140` under `S3` `#32` / `S4` `#36`), plus M4a confirmation `20200..=20299` (`100` seeds,
   `5 × 20`) and M4a holdout `60_000..=60_099` (`100` seeds, consumed once at `0f62e2f` under `S3` `#65`). Holdout guards unconditionally reject
-  (`allow_with_flag: false`, even with `--holdout`) `M1` (`10_000..=10_019`), `M2a` (`30_000..=30_019`), `M2b` (`40_000..=40_019`), `M3 v1`
-  (`50_000..=50_019`, consumed at `dd13839` and superseded), `M3 v2` (`50_100..=50_199`, consumed at `2b62140` and permanently closed), and `M4a`
-  (`60_000..=60_099`, consumed at `0f62e2f` and permanently closed) across `verify-m2a`, `verify-m2b`, `verify-m3`, `explore-m4a`, and `verify-m4a`.
-- `verify-m4a` & `explore-m4a` suite constants ([`src/harness/tasks.rs`](../src/harness/tasks.rs),
+  (`allow_with_flag: false`, even with `--holdout`) all ranges in [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`,
+  `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_599`, and `60_100..=60_199`) across `verify-m2a`,
+  `verify-m2b`, `verify-m3`, `verify-m4a`, and `verify-m4b`.
+- `verify-m4a` suite constants ([`src/harness/tasks.rs`](../src/harness/tasks.rs),
   [`src/harness/oracle.rs`](../src/harness/oracle.rs), [`src/harness/sleep_runner.rs`](../src/harness/sleep_runner.rs),
   [`src/verify_m4a/verify.rs`](../src/verify_m4a/verify.rs), and
   [research_record.md §13](archive/research_record_m0_m4b.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25)):
-  - **Implemented M4a-0 task/oracle/explore constants:** `DEFAULT_M4A_HORIZON = 8_000` (`SP` & `CT` tasks), `DEFAULT_M4A_PL_HORIZON = 2_000`
+  - **Implemented M4a task/oracle constants:** `DEFAULT_M4A_HORIZON = 8_000` (`SP` & `CT` tasks), `DEFAULT_M4A_PL_HORIZON = 2_000`
     (`PL1`/`PL2` tasks), `DEFAULT_M4A_NOISE_EPSILON = 0.05`, `DEFAULT_M4A_FAULT_TICK = 1_000`, `DEFAULT_MAX_LOOPBACK_ATTRACTOR_STEPS = 65_536`,
     frozen continuation evaluation window $W_{\text{obs}} = 256$ (`observation_horizon`, `G4A.4`), and `check_explore_m4a_seed_range_holdout`
     blocking confirmation `20_200..=20_299` and closed holdout `60_000..=60_099` (`holdout_and_confirmation_guards_reject_blocked_ranges`).
@@ -509,9 +500,6 @@ Change a value only with the reasoned governance required by
     `20..220` M4a-0 characterisation (frozen), `520..720` M4a dev sweep, `20_200..=20_299` confirmation, and `60_000..=60_099` single-shot holdout
     (consumed once at `0f62e2f` under `S3` `#65` and permanently closed `allow_with_flag: false` via
     `VERIFY_M4A_HOLDOUT_BANKS = crate::stats::HOLDOUT_BANKS`).
-- `B5` Phase 0 profiler grid constants (retired `src/verify_m1/profile.rs`): `DEFAULT_PROFILE_HORIZON = 512`, `DEFAULT_ENDOGENOUS_HORIZON = 1_024`,
-  `ENDOGENOUS_WARMUP_TICKS = 500`, `PROFILE_MAX_EVAL_TICKS = 500_000`, `PROFILE_NODE_SCALES = [0, 2, 4, 8, 16, 24, 32]`,
-  `PROFILE_CHANNEL_SCALES = [1, 2, 4, 8]`, `PROFILE_DIAGNOSTIC_EPSILON = 0.15`, `ENDOGENOUS_NOISE_EPSILON = 0.05`.
 
 ## 2. Structural Mechanics & Retired Baseline Items
 

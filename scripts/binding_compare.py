@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""R-G4 variant-vs-baseline comparison (DR #58).
+"""Rule 5 variant-vs-baseline comparison for `--binding-trace` triage (DR #58, M4c+).
 
 1. Per-case outcome flips from binding traces (keyed by suite, gate, task, seed, arm).
 2. Gate-level pass/rate deltas and every changed numeric metric leaf whose path mentions a
    rate / KT / bits / gap / advantage / compression / tax quantity (yardstick and H4 proxies).
 
-Usage: rg4_compare.py BASE_PREFIX VARIANT_PREFIX   (e.g. target/rg4/base_m3 target/rg4/cap24_m3)
+Usage: binding_compare.py BASE_PREFIX VARIANT_PREFIX   (e.g. target/triage/base_m4c target/triage/var_m4c)
 """
 
 from __future__ import annotations

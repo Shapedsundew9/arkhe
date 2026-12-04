@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""R-G4 attribution of binding counters from `--binding-trace` JSONL (DR #58).
+"""Rule 5 attribution of binding counters from `--binding-trace` JSONL (DR #58, M4c+).
 
 Aggregates per suite x gate x task x outcome: case count, cases where each counter bound (> 0),
 and counter totals. Answers whether bindings concentrate on solved cases / unsolvable controls
 (disposition (a) evidence) or on failed target cases (disposition (b) evidence).
 
-Usage: rg4_attribution.py TRACE.jsonl [TRACE.jsonl ...] [--by task|gate] [--json OUT]
+Usage: binding_attribution.py TRACE.jsonl [TRACE.jsonl ...] [--by task|gate] [--json OUT]
 """
 
 from __future__ import annotations

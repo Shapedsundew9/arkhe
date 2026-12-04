@@ -134,9 +134,10 @@ These rules apply to **all** agent sessions (solo main agents, subagents, and sw
         every level of the hierarchy is auditable.
      2. **Holdout Seed Bank Isolation:** Pre-registered single-shot holdout banks (`10000..=10019`,
         `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`,
-        and future 100-seed milestone holdouts) are never inspected during development or used to
-        tune thresholds. Consumed ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`,
-        `50000..=50019`) remain permanently and unconditionally closed (`allow_with_flag: false`)
+        `60100..=60199`, and future 100-seed milestone holdouts) are never inspected during development
+        or used to tune thresholds. Consumed ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`,
+        `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, and consumed confirmation
+        banks `20300..=20599`) remain permanently and unconditionally closed (`allow_with_flag: false`)
         in CLI code (`HoldoutRangeSpec`).
    - **Implementation Workers (`gemini-4-hydrogen-high` default; `gemini-4-hydrogen-xhigh` reserved for mathematically complex core-engine phases; phase authors & per-phase `@verifier`):**
      Always spawned fresh (**never** `fork: "coordinator"`). Strictly bound to the parameters,

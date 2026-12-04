@@ -23,8 +23,8 @@ behavior-preserving refactoring.
   and guardrail bindings since `5a7c27d` (2026-11-13), but `M2a`–`M4b` published their binding
   totals and closed without triage. Gate attainment stands, because these bindings only turn cases
   into failures. `R-G4` attribution and paired relaxation studies completed under [DR #58](decision_records.md),
-  and [DR #59](decision_records.md) recorded disposition **(a)** for all bound counters (`R-G5` not triggered);
-  see the [remediation plan](guardrail_telemetry_remediation_plan.md).
+  and [DR #59](decision_records.md) recorded disposition **(a)** for all bound counters (`R-G5` not triggered).
+- Clean post-refactor + `DR #59` 5-suite baseline receipt (`13620dc`, `27/27` gates passed, `excluded_cases = 0`): [`retained_baselines_pre_m4c_refactor.json`](evidence/m4b/retained_baselines_pre_m4c_refactor.json).
 - Keep clean and noisy strata separate, preserve per-task FWER and finite tail metrics,
   and never reopen consumed single-shot holdouts.
 - The [canonical holdout registry](../src/stats.rs) unconditionally closes all consumed

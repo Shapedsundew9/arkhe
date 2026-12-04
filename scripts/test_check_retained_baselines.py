@@ -1987,7 +1987,7 @@ class CheckRetainedBaselinesTests(unittest.TestCase):
         self.assertEqual(build_parser().parse_args(["--suite", "m3"]).suite, "m3")
 
     def test_m3_non_holdout_closeout_report_shape(self) -> None:
-        report_path = DEFAULT_MANIFEST.parent / "evidence" / "m4b" / "verify_m3_closeout.json"
+        report_path = DEFAULT_MANIFEST.parent / "evidence" / "m3_v2" / "verify_m3_holdout_50100.json"
         report = parse_json_strict(report_path.read_text(encoding="utf-8"))
         self.assertTrue(
             validate_suite_report(
@@ -2210,7 +2210,7 @@ class CheckRetainedBaselinesTests(unittest.TestCase):
         )
         self.assertTrue(_validate_m3_test_report(boundary_report)["passed"])
 
-        report_path = DEFAULT_MANIFEST.parent / "evidence" / "m4b" / "verify_m3_closeout.json"
+        report_path = DEFAULT_MANIFEST.parent / "evidence" / "m3_v2" / "verify_m3_holdout_50100.json"
         report = parse_json_strict(report_path.read_text(encoding="utf-8"))
         self.assertTrue(_validate_m3_test_report(report)["passed"])
 

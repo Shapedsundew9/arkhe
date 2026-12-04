@@ -36,16 +36,21 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   └── milestone_plan_template.md
 │   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
-│   ├── guardrail_telemetry_remediation_plan.md
+│   ├── milestone_4c_plan.md
 │   ├── parameter_inventory.md
-│   ├── pre_m4c_refactoring_plan.md
 │   ├── research_record.md
 │   └── retained_baselines.json
 ├── scripts/
+│   ├── binding_attribution.py
+│   ├── binding_compare.py
 │   ├── build.rs
 │   ├── check_doc_links.py
 │   ├── check_retained_baselines.py
-│   └── test_check_retained_baselines.py
+│   ├── inspect_verify_json.py
+│   ├── swarm_watchdog.py
+│   ├── test_check_retained_baselines.py
+│   ├── test_inspect_verify_json.py
+│   └── test_swarm_watchdog.py
 ├── src/
 │   ├── baselines/
 │   ├── env/
