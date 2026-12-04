@@ -4,9 +4,9 @@
   "require_clean": true,
   "rebuild": true,
   "live_provenance": {
-    "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+    "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
     "git_dirty": false,
-    "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+    "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
     "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d"
   },
   "golden_traces": {
@@ -21,9 +21,9 @@
     "passed": true,
     "returncode": 0,
     "provenance": {
-      "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+      "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
       "git_dirty": false,
-      "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+      "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
       "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d"
     }
   },
@@ -42,12 +42,28 @@
         "lag_horizon_bound": 2011,
         "ring_period_bound": 0,
         "lag_deepening_steps": 56174,
-        "sprout_budget_exhausted": 391564
+        "sprout_budget_exhausted": 391564,
+        "replay_budget_exhausted": 391564,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 391564,
+        "candidate_list_truncated": 219557,
+        "lag_horizon_bound": 2011,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 391564,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
       },
       "provenance": {
-        "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+        "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
         "git_dirty": false,
-        "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+        "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
         "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
         "package_version": "0.1.0",
         "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -145,12 +161,28 @@
         "lag_horizon_bound": 0,
         "ring_period_bound": 0,
         "lag_deepening_steps": 27270,
-        "sprout_budget_exhausted": 100044
+        "sprout_budget_exhausted": 100044,
+        "replay_budget_exhausted": 100044,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 100044,
+        "candidate_list_truncated": 77277,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 100044,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
       },
       "provenance": {
-        "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+        "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
         "git_dirty": false,
-        "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+        "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
         "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
         "package_version": "0.1.0",
         "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -248,12 +280,28 @@
         "lag_horizon_bound": 0,
         "ring_period_bound": 0,
         "lag_deepening_steps": 422033,
-        "sprout_budget_exhausted": 771249
+        "sprout_budget_exhausted": 771249,
+        "replay_budget_exhausted": 771249,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 771249,
+        "candidate_list_truncated": 843214,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 771249,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
       },
       "provenance": {
-        "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+        "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
         "git_dirty": false,
-        "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+        "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
         "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
         "package_version": "0.1.0",
         "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -406,12 +454,28 @@
         "lag_horizon_bound": 28,
         "ring_period_bound": 175,
         "lag_deepening_steps": 66928,
-        "sprout_budget_exhausted": 90386
+        "sprout_budget_exhausted": 90386,
+        "replay_budget_exhausted": 27629,
+        "eval_cap_exhausted": 60539,
+        "episode_envelope_exhausted": 11135,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 90386,
+        "candidate_list_truncated": 54958,
+        "lag_horizon_bound": 28,
+        "ring_period_bound": 175,
+        "replay_budget_exhausted": 27629,
+        "eval_cap_exhausted": 60539,
+        "episode_envelope_exhausted": 11135,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
       },
       "provenance": {
-        "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+        "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
         "git_dirty": false,
-        "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+        "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
         "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
         "package_version": "0.1.0",
         "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -573,12 +637,28 @@
         "lag_horizon_bound": 31,
         "ring_period_bound": 0,
         "lag_deepening_steps": 18286,
-        "sprout_budget_exhausted": 52827
+        "sprout_budget_exhausted": 52827,
+        "replay_budget_exhausted": 0,
+        "eval_cap_exhausted": 46925,
+        "episode_envelope_exhausted": 7082,
+        "surgery_cap_exhausted": 2
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 52827,
+        "candidate_list_truncated": 25210,
+        "lag_horizon_bound": 31,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 0,
+        "eval_cap_exhausted": 46925,
+        "episode_envelope_exhausted": 7082,
+        "surgery_cap_exhausted": 2,
+        "consolidation_budget_exhausted": "missing"
       },
       "provenance": {
-        "git_commit_sha": "1951a61c295040f22dafdb86a3574806c220fbed",
+        "git_commit_sha": "13620dc3c56404d58a88438da76feb12784ed412",
         "git_dirty": false,
-        "source_tree_fnv1a128": "7b575acd0f29ba1ae5c4fbf536d41e99",
+        "source_tree_fnv1a128": "a4dcd2292c3026bbd0790dbef0dc1b1b",
         "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
         "package_version": "0.1.0",
         "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -695,5 +775,122 @@
       ]
     }
   },
+  "bindings_requiring_disposition": [
+    {
+      "suite": "m2a",
+      "counter": "sprout_budget_exhausted",
+      "total": 391564
+    },
+    {
+      "suite": "m2a",
+      "counter": "candidate_list_truncated",
+      "total": 219557
+    },
+    {
+      "suite": "m2a",
+      "counter": "lag_horizon_bound",
+      "total": 2011
+    },
+    {
+      "suite": "m2a",
+      "counter": "replay_budget_exhausted",
+      "total": 391564
+    },
+    {
+      "suite": "m2b",
+      "counter": "sprout_budget_exhausted",
+      "total": 100044
+    },
+    {
+      "suite": "m2b",
+      "counter": "candidate_list_truncated",
+      "total": 77277
+    },
+    {
+      "suite": "m2b",
+      "counter": "replay_budget_exhausted",
+      "total": 100044
+    },
+    {
+      "suite": "m3",
+      "counter": "sprout_budget_exhausted",
+      "total": 771249
+    },
+    {
+      "suite": "m3",
+      "counter": "candidate_list_truncated",
+      "total": 843214
+    },
+    {
+      "suite": "m3",
+      "counter": "replay_budget_exhausted",
+      "total": 771249
+    },
+    {
+      "suite": "m4a",
+      "counter": "sprout_budget_exhausted",
+      "total": 90386
+    },
+    {
+      "suite": "m4a",
+      "counter": "candidate_list_truncated",
+      "total": 54958
+    },
+    {
+      "suite": "m4a",
+      "counter": "lag_horizon_bound",
+      "total": 28
+    },
+    {
+      "suite": "m4a",
+      "counter": "ring_period_bound",
+      "total": 175
+    },
+    {
+      "suite": "m4a",
+      "counter": "replay_budget_exhausted",
+      "total": 27629
+    },
+    {
+      "suite": "m4a",
+      "counter": "eval_cap_exhausted",
+      "total": 60539
+    },
+    {
+      "suite": "m4a",
+      "counter": "episode_envelope_exhausted",
+      "total": 11135
+    },
+    {
+      "suite": "m4b",
+      "counter": "sprout_budget_exhausted",
+      "total": 52827
+    },
+    {
+      "suite": "m4b",
+      "counter": "candidate_list_truncated",
+      "total": 25210
+    },
+    {
+      "suite": "m4b",
+      "counter": "lag_horizon_bound",
+      "total": 31
+    },
+    {
+      "suite": "m4b",
+      "counter": "eval_cap_exhausted",
+      "total": 46925
+    },
+    {
+      "suite": "m4b",
+      "counter": "episode_envelope_exhausted",
+      "total": 7082
+    },
+    {
+      "suite": "m4b",
+      "counter": "surgery_cap_exhausted",
+      "total": 2
+    }
+  ],
   "errors": []
 }
