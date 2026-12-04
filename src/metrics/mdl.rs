@@ -856,6 +856,10 @@ pub enum PaletteMdlError {
     HiddenExternalDependency { instance: usize, reason: String },
     /// Host circuit edges violated §2.5 wiring bounds against `PaletteCircuit` nodes.
     InvalidHostEdge { reason: String },
+    /// Hierarchical macro definition violated strict DAG ordering (`callee_id < caller_id`) or cycled.
+    CyclicMacroDependency { caller_id: usize, callee_id: usize },
+    /// Hierarchical macro definition failed structural validation.
+    InvalidHierarchicalCall { caller_id: usize, reason: String },
 }
 
 impl fmt::Display for PaletteMdlError {
@@ -915,6 +919,16 @@ impl fmt::Display for PaletteMdlError {
                 )
             }
             Self::InvalidHostEdge { reason } => write!(f, "invalid host edge: {reason}"),
+            Self::CyclicMacroDependency {
+                caller_id,
+                callee_id,
+            } => write!(
+                f,
+                "macro {caller_id} references callee_id {callee_id} >= caller_id (cyclic or forward dependency)"
+            ),
+            Self::InvalidHierarchicalCall { caller_id, reason } => {
+                write!(f, "macro {caller_id} invalid hierarchical call: {reason}")
+            }
         }
     }
 }
@@ -1050,6 +1064,1122 @@ pub fn palette_description_bits(palette: &[MacroDef], split_code_tax: bool) -> f
         bits += ticks_per_hop_extra_edge_bits(def.body.edges(), def.wire_delay);
     }
     bits
+}
+
+const fn default_reuse_depth() -> usize {
+    1
+}
+
+const fn default_split_code_tax() -> bool {
+    true
+}
+
+/// Hierarchical body of a Level-2+ macro referencing primitives and lower-level macros (`callee_id < caller_id`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HierarchicalMacroBody {
+    pub nodes: Vec<MacroNode>,
+    pub edges: Vec<Edge>,
+}
+
+/// Palette entry combining a flat Level-0 canonical [`MacroDef`] with optional hierarchical definition.
+///
+/// Deserializes transparently (`#[serde(default)]`) from existing Level-1 JSON receipts containing
+/// plain [`MacroDef`] fields.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaletteEntry {
+    #[serde(flatten)]
+    pub def: MacroDef,
+    #[serde(default)]
+    pub hierarchical_body: Option<HierarchicalMacroBody>,
+    #[serde(default = "default_reuse_depth")]
+    pub reuse_depth: usize,
+}
+
+impl PaletteEntry {
+    /// Wraps a flat Level-1 [`MacroDef`] (`reuse_depth = 1`).
+    #[must_use]
+    pub fn level1(def: MacroDef) -> Self {
+        Self {
+            def,
+            hierarchical_body: None,
+            reuse_depth: 1,
+        }
+    }
+}
+
+/// Ordered acyclic hierarchical macro palette (`callee_id < caller_id`, Charter §4.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Palette {
+    #[serde(default)]
+    pub entries: Vec<PaletteEntry>,
+}
+
+impl From<Vec<MacroDef>> for Palette {
+    fn from(defs: Vec<MacroDef>) -> Self {
+        Self::from_level1_defs(&defs)
+    }
+}
+
+impl From<&[MacroDef]> for Palette {
+    fn from(defs: &[MacroDef]) -> Self {
+        Self::from_level1_defs(defs)
+    }
+}
+
+impl Palette {
+    /// Creates an empty hierarchical palette.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Builds a flat Level-1 [`Palette`] from a slice of [`MacroDef`] entries.
+    #[must_use]
+    pub fn from_level1_defs(defs: &[MacroDef]) -> Self {
+        Self {
+            entries: defs.iter().cloned().map(PaletteEntry::level1).collect(),
+        }
+    }
+
+    /// Number of macro definitions in this palette.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether this palette contains no macro definitions.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Extracts flat Level-0 [`MacroDef`] views of every entry.
+    #[must_use]
+    pub fn level0_defs(&self) -> Vec<MacroDef> {
+        self.entries.iter().map(|e| e.def.clone()).collect()
+    }
+
+    /// Appends a validated flat Level-1 macro definition and returns its assigned `macro_id`.
+    pub fn push_level1(&mut self, def: MacroDef) -> Result<usize, PaletteMdlError> {
+        let id = self.entries.len();
+        validate_macro_def(id, &def, def.body.width(), def.wire_delay)?;
+        self.entries.push(PaletteEntry::level1(def));
+        Ok(id)
+    }
+
+    /// Appends a hierarchical macro body referencing only `callee_id < new_macro_id`, computes
+    /// its `reuse_depth = 1 + max(callee.reuse_depth)` (or `1` if primitive-only), expands it
+    /// to a §2.5-valid Level-0 [`Circuit`], and returns its assigned `macro_id`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_hierarchical(
+        &mut self,
+        name: impl Into<String>,
+        width: Width,
+        input_arity: u16,
+        output_arity: u16,
+        wire_delay: WireDelayMode,
+        nodes: Vec<MacroNode>,
+        edges: Vec<Edge>,
+    ) -> Result<usize, PaletteMdlError> {
+        let caller_id = self.entries.len();
+        let hb = HierarchicalMacroBody { nodes, edges };
+        let has_call = hb
+            .nodes
+            .iter()
+            .any(|mn| matches!(mn, MacroNode::Call { .. }));
+        let mut max_callee_depth = 0usize;
+        for &mn in &hb.nodes {
+            if let MacroNode::Call { macro_id: callee } = mn {
+                if callee >= caller_id {
+                    return Err(PaletteMdlError::CyclicMacroDependency {
+                        caller_id,
+                        callee_id: callee,
+                    });
+                }
+                let callee_entry = &self.entries[callee];
+                if callee_entry.def.body.width() != width
+                    || callee_entry.def.wire_delay != wire_delay
+                {
+                    return Err(PaletteMdlError::MacroModeMismatch { macro_id: callee });
+                }
+                let callee_depth = self.reuse_depth(callee)?;
+                max_callee_depth = max_callee_depth.max(callee_depth);
+            }
+        }
+        let reuse_depth = if has_call { 1 + max_callee_depth } else { 1 };
+        let mut visiting = vec![false; caller_id + 1];
+        let expanded_body = expand_hierarchical_body_to_level0(
+            caller_id,
+            width,
+            input_arity,
+            output_arity,
+            wire_delay,
+            &hb,
+            &mut |callee_id| self.expand_macro_to_level0_inner(callee_id, &mut visiting),
+            &|callee_id| {
+                self.entries
+                    .get(callee_id)
+                    .map(|e| (e.def.input_arity, e.def.output_arity))
+                    .ok_or(PaletteMdlError::InvalidMacroId {
+                        node: NodeId(0),
+                        macro_id: callee_id,
+                        palette_len: self.entries.len(),
+                    })
+            },
+        )?;
+        let def = MacroDef {
+            name: name.into(),
+            input_arity,
+            output_arity,
+            wire_delay,
+            body: expanded_body,
+        };
+        validate_macro_def(caller_id, &def, width, wire_delay)?;
+        self.entries.push(PaletteEntry {
+            def,
+            hierarchical_body: has_call.then_some(hb),
+            reuse_depth,
+        });
+        Ok(caller_id)
+    }
+
+    /// Computes `reuse_depth` for `macro_id`: `1` for flat Level-0 macros, `1 + max(callee.reuse_depth)`
+    /// for hierarchical macros (rejecting any cycle or `callee_id >= caller_id`).
+    pub fn reuse_depth(&self, macro_id: usize) -> Result<usize, PaletteMdlError> {
+        let mut visiting = vec![false; self.entries.len()];
+        self.reuse_depth_inner(macro_id, &mut visiting)
+    }
+
+    fn reuse_depth_inner(
+        &self,
+        macro_id: usize,
+        visiting: &mut [bool],
+    ) -> Result<usize, PaletteMdlError> {
+        let Some(entry) = self.entries.get(macro_id) else {
+            return Err(PaletteMdlError::InvalidMacroId {
+                node: NodeId(0),
+                macro_id,
+                palette_len: self.entries.len(),
+            });
+        };
+        let Some(ref hb) = entry.hierarchical_body else {
+            return Ok(1);
+        };
+        if visiting[macro_id] {
+            return Err(PaletteMdlError::CyclicMacroDependency {
+                caller_id: macro_id,
+                callee_id: macro_id,
+            });
+        }
+        visiting[macro_id] = true;
+        let mut max_sub = 0usize;
+        let mut has_call = false;
+        for &mn in &hb.nodes {
+            if let MacroNode::Call { macro_id: callee } = mn {
+                has_call = true;
+                if callee >= macro_id {
+                    visiting[macro_id] = false;
+                    return Err(PaletteMdlError::CyclicMacroDependency {
+                        caller_id: macro_id,
+                        callee_id: callee,
+                    });
+                }
+                let d = self.reuse_depth_inner(callee, visiting)?;
+                max_sub = max_sub.max(d);
+            }
+        }
+        visiting[macro_id] = false;
+        Ok(if has_call { 1 + max_sub } else { 1 })
+    }
+
+    /// Maximum `reuse_depth` across all palette entries (`0` if empty).
+    pub fn max_reuse_depth(&self) -> Result<usize, PaletteMdlError> {
+        let mut max_d = 0usize;
+        for id in 0..self.entries.len() {
+            max_d = max_d.max(self.reuse_depth(id)?);
+        }
+        Ok(max_d)
+    }
+
+    /// Validates strict DAG acyclicity (`callee_id < caller_id`), mode/arity compatibility, and
+    /// §2.5 Level-0 expandability for every entry in this palette.
+    pub fn validate_acyclic(&self) -> Result<(), PaletteMdlError> {
+        for caller_id in 0..self.entries.len() {
+            let _ = self.reuse_depth(caller_id)?;
+            let expanded = self.expand_macro_to_level0(caller_id)?;
+            let def = &self.entries[caller_id].def;
+            if expanded.width() != def.body.width()
+                || expanded.wire_delay() != def.wire_delay
+                || expanded.num_inputs() != def.input_arity
+                || expanded.num_outputs() != def.output_arity
+            {
+                return Err(PaletteMdlError::InvalidHierarchicalCall {
+                    caller_id,
+                    reason: "expanded Level-0 body arity or mode disagrees with macro header"
+                        .to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Recursively expands `macro_id` into a flat §2.5-valid Level-0 [`Circuit`] with completely
+    /// disjoint private internal nodes/registers per call site (rejecting any cycle or `callee_id >= caller_id`).
+    pub fn expand_macro_to_level0(&self, macro_id: usize) -> Result<Circuit, PaletteMdlError> {
+        let mut visiting = vec![false; self.entries.len()];
+        self.expand_macro_to_level0_inner(macro_id, &mut visiting)
+    }
+
+    fn expand_macro_to_level0_inner(
+        &self,
+        macro_id: usize,
+        visiting: &mut [bool],
+    ) -> Result<Circuit, PaletteMdlError> {
+        let Some(entry) = self.entries.get(macro_id) else {
+            return Err(PaletteMdlError::InvalidMacroId {
+                node: NodeId(0),
+                macro_id,
+                palette_len: self.entries.len(),
+            });
+        };
+        if visiting[macro_id] {
+            return Err(PaletteMdlError::CyclicMacroDependency {
+                caller_id: macro_id,
+                callee_id: macro_id,
+            });
+        }
+        let def = &entry.def;
+        let Some(ref hb) = entry.hierarchical_body else {
+            validate_macro_def(macro_id, def, def.body.width(), def.wire_delay)?;
+            return Ok(def.body.clone());
+        };
+        if def.output_arity == 0 || hb.nodes.is_empty() {
+            return Err(PaletteMdlError::EmptyMacroDefinition { macro_id });
+        }
+        if def.wire_delay != def.body.wire_delay()
+            || def.input_arity != def.body.num_inputs()
+            || def.output_arity != def.body.num_outputs()
+        {
+            return Err(PaletteMdlError::MacroModeMismatch { macro_id });
+        }
+
+        visiting[macro_id] = true;
+        let res = expand_hierarchical_body_to_level0(
+            macro_id,
+            def.body.width(),
+            def.input_arity,
+            def.output_arity,
+            def.wire_delay,
+            hb,
+            &mut |callee| {
+                if callee >= macro_id {
+                    return Err(PaletteMdlError::CyclicMacroDependency {
+                        caller_id: macro_id,
+                        callee_id: callee,
+                    });
+                }
+                let callee_entry =
+                    self.entries
+                        .get(callee)
+                        .ok_or(PaletteMdlError::InvalidMacroId {
+                            node: NodeId(0),
+                            macro_id: callee,
+                            palette_len: self.entries.len(),
+                        })?;
+                if callee_entry.def.body.width() != def.body.width()
+                    || callee_entry.def.wire_delay != def.wire_delay
+                {
+                    return Err(PaletteMdlError::MacroModeMismatch { macro_id: callee });
+                }
+                self.expand_macro_to_level0_inner(callee, visiting)
+            },
+            &|callee| {
+                self.entries
+                    .get(callee)
+                    .map(|e| (e.def.input_arity, e.def.output_arity))
+                    .ok_or(PaletteMdlError::InvalidMacroId {
+                        node: NodeId(0),
+                        macro_id: callee,
+                        palette_len: self.entries.len(),
+                    })
+            },
+        );
+        visiting[macro_id] = false;
+        res
+    }
+
+    /// Computes uniquely-decodable hierarchical `L(palette)` bits, guaranteeing **exact `0.0`-bit
+    /// difference** against [`palette_description_bits`] on empty and Level-1 palettes.
+    pub fn description_bits(&self, split_code_tax: bool) -> Result<f64, PaletteMdlError> {
+        if self.entries.is_empty() {
+            return Ok(0.0);
+        }
+        let has_hierarchical = self.entries.iter().any(|e| {
+            e.hierarchical_body.as_ref().is_some_and(|hb| {
+                hb.nodes
+                    .iter()
+                    .any(|mn| matches!(mn, MacroNode::Call { .. }))
+            })
+        });
+        if !has_hierarchical {
+            for (idx, entry) in self.entries.iter().enumerate() {
+                validate_macro_def(
+                    idx,
+                    &entry.def,
+                    entry.def.body.width(),
+                    entry.def.wire_delay,
+                )?;
+            }
+            let defs = self.level0_defs();
+            return Ok(palette_description_bits(&defs, split_code_tax));
+        }
+
+        self.validate_acyclic()?;
+        let mut bits = elias_gamma_bits(self.entries.len());
+        for (caller_id, entry) in self.entries.iter().enumerate() {
+            bits += elias_gamma_bits(usize::from(entry.def.input_arity));
+            bits += elias_gamma_bits(usize::from(entry.def.output_arity));
+            bits += 1.0;
+            if caller_id > 0 {
+                // 1-bit prefix distinguishing flat Level-0 definition vs hierarchical MacroNode DAG.
+                bits += 1.0;
+            }
+            match &entry.hierarchical_body {
+                Some(hb)
+                    if hb
+                        .nodes
+                        .iter()
+                        .any(|mn| matches!(mn, MacroNode::Call { .. })) =>
+                {
+                    bits += hierarchical_body_code_bits(
+                        hb,
+                        &self.entries[..caller_id],
+                        entry.def.body.width(),
+                        entry.def.wire_delay,
+                        split_code_tax,
+                    )?;
+                }
+                _ => {
+                    bits += circuit_code_bits_with_tax(&entry.def.body, 0, split_code_tax);
+                    bits +=
+                        ticks_per_hop_extra_edge_bits(entry.def.body.edges(), entry.def.wire_delay);
+                }
+            }
+        }
+        Ok(bits)
+    }
+}
+
+fn hierarchical_body_code_bits(
+    hb: &HierarchicalMacroBody,
+    lower_entries: &[PaletteEntry],
+    width: Width,
+    wire_delay: WireDelayMode,
+    split_code_tax: bool,
+) -> Result<f64, PaletteMdlError> {
+    let n = hb.nodes.len();
+    let m = hb.edges.len();
+    if n == 0 && m == 0 {
+        return Ok(0.0);
+    }
+    let header_bits = elias_gamma_bits(n) + elias_gamma_bits(m);
+    let palette_card = (Primitive::PALETTE_SIZE + lower_entries.len()) as f64;
+    let base_node_bits = palette_card.log2();
+    let k_bits = f64::from(width.bits());
+
+    let mut node_bits = 0.0;
+    let mut src_ports = 0usize;
+    let mut dst_ports = 0usize;
+    for edge in &hb.edges {
+        if let SignalSource::BoundaryIn(p) = edge.src {
+            src_ports = src_ports.max(usize::from(p) + 1);
+        }
+        if let SignalSink::BoundaryOut(p) = edge.dst {
+            dst_ports = dst_ports.max(usize::from(p) + 1);
+        }
+    }
+
+    for &mn in &hb.nodes {
+        match mn {
+            MacroNode::Primitive(prim) => {
+                src_ports += usize::from(prim.output_arity());
+                dst_ports += usize::from(prim.input_arity());
+                if !split_code_tax && prim == Primitive::Split {
+                    continue;
+                }
+                node_bits += base_node_bits;
+                if let Primitive::Delay { init } = prim {
+                    node_bits += if init == 0 { 1.0 } else { 1.0 + k_bits };
+                }
+            }
+            MacroNode::Call { macro_id } => {
+                let callee =
+                    lower_entries
+                        .get(macro_id)
+                        .ok_or(PaletteMdlError::InvalidMacroId {
+                            node: NodeId(0),
+                            macro_id,
+                            palette_len: lower_entries.len(),
+                        })?;
+                src_ports += usize::from(callee.def.output_arity);
+                dst_ports += usize::from(callee.def.input_arity);
+                node_bits += base_node_bits;
+            }
+        }
+    }
+
+    let pairs = (src_ports.max(1) * dst_ports.max(1)) as f64;
+    let bit_per_wire = pairs.log2();
+    let mut wiring_bits = 0.0;
+    for edge in &hb.edges {
+        let is_split_port1 = !split_code_tax
+            && matches!(
+                edge.src,
+                SignalSource::NodeOut { node, port: 1 }
+                    if hb.nodes.get(node.index()) == Some(&MacroNode::Primitive(Primitive::Split))
+            );
+        if !is_split_port1 {
+            wiring_bits += bit_per_wire;
+        }
+    }
+    wiring_bits += ticks_per_hop_extra_edge_bits(&hb.edges, wire_delay);
+    Ok(header_bits + node_bits + wiring_bits)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expand_hierarchical_body_to_level0(
+    caller_id: usize,
+    width: Width,
+    input_arity: u16,
+    output_arity: u16,
+    wire_delay: WireDelayMode,
+    hb: &HierarchicalMacroBody,
+    expand_callee: &mut dyn FnMut(usize) -> Result<Circuit, PaletteMdlError>,
+    callee_arities: &dyn Fn(usize) -> Result<(u16, u16), PaletteMdlError>,
+) -> Result<Circuit, PaletteMdlError> {
+    let mut expanded = Circuit::new(width, input_arity, output_arity, wire_delay);
+    enum ExpandedSlot {
+        Prim(NodeId),
+        Call {
+            in_sinks: Vec<(SignalSink, u16)>,
+            out_srcs: Vec<(SignalSource, u16)>,
+        },
+    }
+
+    let mut slot_map = Vec::with_capacity(hb.nodes.len());
+    for &mn in &hb.nodes {
+        match mn {
+            MacroNode::Primitive(p) => {
+                let id = expanded.add_node(p);
+                slot_map.push(ExpandedSlot::Prim(id));
+            }
+            MacroNode::Call { macro_id: callee } => {
+                let (c_in, c_out) = callee_arities(callee)?;
+                let c_body = expand_callee(callee)?;
+                let mut b_map = Vec::with_capacity(c_body.node_count());
+                for &bp in c_body.nodes() {
+                    b_map.push(expanded.add_node(bp));
+                }
+                let mut in_sinks: Vec<Option<(SignalSink, u16)>> = vec![None; usize::from(c_in)];
+                let mut out_srcs: Vec<Option<(SignalSource, u16)>> = vec![None; usize::from(c_out)];
+                for edge in c_body.edges() {
+                    match (edge.src, edge.dst) {
+                        (
+                            SignalSource::NodeOut { node: s, port: sp },
+                            SignalSink::NodeIn { node: d, port: dp },
+                        ) => {
+                            expanded.connect_hops(
+                                SignalSource::NodeOut {
+                                    node: b_map[s.index()],
+                                    port: sp,
+                                },
+                                SignalSink::NodeIn {
+                                    node: b_map[d.index()],
+                                    port: dp,
+                                },
+                                edge.hops,
+                            );
+                        }
+                        (
+                            SignalSource::BoundaryIn(in_p),
+                            SignalSink::NodeIn { node: d, port: dp },
+                        ) => {
+                            in_sinks[usize::from(in_p)] = Some((
+                                SignalSink::NodeIn {
+                                    node: b_map[d.index()],
+                                    port: dp,
+                                },
+                                edge.hops,
+                            ));
+                        }
+                        (
+                            SignalSource::NodeOut { node: s, port: sp },
+                            SignalSink::BoundaryOut(out_p),
+                        ) => {
+                            out_srcs[usize::from(out_p)] = Some((
+                                SignalSource::NodeOut {
+                                    node: b_map[s.index()],
+                                    port: sp,
+                                },
+                                edge.hops,
+                            ));
+                        }
+                        (SignalSource::BoundaryIn(_), SignalSink::BoundaryOut(_)) => {
+                            return Err(PaletteMdlError::InvalidMacroBoundary {
+                                macro_id: callee,
+                                reason: "passthrough forbidden".to_owned(),
+                            });
+                        }
+                    }
+                }
+                let resolved_in = in_sinks
+                    .into_iter()
+                    .enumerate()
+                    .map(|(p, opt)| {
+                        opt.ok_or_else(|| PaletteMdlError::InvalidMacroBoundary {
+                            macro_id: callee,
+                            reason: format!("missing internal sink for input port {p}"),
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let resolved_out = out_srcs
+                    .into_iter()
+                    .enumerate()
+                    .map(|(p, opt)| {
+                        opt.ok_or_else(|| PaletteMdlError::InvalidMacroBoundary {
+                            macro_id: callee,
+                            reason: format!("missing internal source for output port {p}"),
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                slot_map.push(ExpandedSlot::Call {
+                    in_sinks: resolved_in,
+                    out_srcs: resolved_out,
+                });
+            }
+        }
+    }
+
+    for edge in &hb.edges {
+        if matches!(edge.src, SignalSource::BoundaryIn(_))
+            && matches!(edge.dst, SignalSink::BoundaryOut(_))
+        {
+            return Err(PaletteMdlError::InvalidMacroBoundary {
+                macro_id: caller_id,
+                reason: "direct BoundaryIn -> BoundaryOut passthrough forbidden in macro body"
+                    .to_owned(),
+            });
+        }
+        let (mapped_src, src_extra_hops) = match edge.src {
+            SignalSource::BoundaryIn(c) => (SignalSource::BoundaryIn(c), 0u16),
+            SignalSource::NodeOut { node, port } => {
+                let Some(entry) = slot_map.get(node.index()) else {
+                    return Err(PaletteMdlError::InvalidHierarchicalCall {
+                        caller_id,
+                        reason: format!("edge source node {} out of bounds", node.0),
+                    });
+                };
+                match entry {
+                    ExpandedSlot::Prim(nid) => (SignalSource::NodeOut { node: *nid, port }, 0u16),
+                    ExpandedSlot::Call { out_srcs, .. } => {
+                        let Some(&(s, h)) = out_srcs.get(usize::from(port)) else {
+                            return Err(PaletteMdlError::InvalidHierarchicalCall {
+                                caller_id,
+                                reason: format!(
+                                    "call node {} output port {port} out of bounds",
+                                    node.0
+                                ),
+                            });
+                        };
+                        (s, h)
+                    }
+                }
+            }
+        };
+        let (mapped_dst, dst_extra_hops) = match edge.dst {
+            SignalSink::BoundaryOut(c) => (SignalSink::BoundaryOut(c), 0u16),
+            SignalSink::NodeIn { node, port } => {
+                let Some(entry) = slot_map.get(node.index()) else {
+                    return Err(PaletteMdlError::InvalidHierarchicalCall {
+                        caller_id,
+                        reason: format!("edge sink node {} out of bounds", node.0),
+                    });
+                };
+                match entry {
+                    ExpandedSlot::Prim(nid) => (SignalSink::NodeIn { node: *nid, port }, 0u16),
+                    ExpandedSlot::Call { in_sinks, .. } => {
+                        let Some(&(d, h)) = in_sinks.get(usize::from(port)) else {
+                            return Err(PaletteMdlError::InvalidHierarchicalCall {
+                                caller_id,
+                                reason: format!(
+                                    "call node {} input port {port} out of bounds",
+                                    node.0
+                                ),
+                            });
+                        };
+                        (d, h)
+                    }
+                }
+            }
+        };
+        let total_hops = match wire_delay {
+            WireDelayMode::Combinational => 0,
+            WireDelayMode::TicksPerHop => edge
+                .hops
+                .saturating_add(src_extra_hops.saturating_sub(1))
+                .saturating_add(dst_extra_hops.saturating_sub(1))
+                .max(1),
+        };
+        expanded.connect_hops(mapped_src, mapped_dst, total_hops);
+    }
+
+    expanded
+        .compile()
+        .map_err(|error| PaletteMdlError::InvalidMacroBody {
+            macro_id: caller_id,
+            error,
+        })?;
+    for in_port in 0..input_arity {
+        if !expanded
+            .edges()
+            .iter()
+            .any(|e| e.src == SignalSource::BoundaryIn(in_port))
+        {
+            return Err(PaletteMdlError::InvalidMacroBoundary {
+                macro_id: caller_id,
+                reason: format!("declared input port {in_port} is unused inside macro body"),
+            });
+        }
+    }
+    for out_port in 0..output_arity {
+        if !expanded
+            .edges()
+            .iter()
+            .any(|e| e.dst == SignalSink::BoundaryOut(out_port))
+        {
+            return Err(PaletteMdlError::InvalidMacroBoundary {
+                macro_id: caller_id,
+                reason: format!("declared output port {out_port} is undriven inside macro body"),
+            });
+        }
+    }
+    Ok(expanded)
+}
+
+/// Persistent verified axiom entry stored in [`AxiomLibrary`] across transient circuit sprouts/prunes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AxiomEntry {
+    #[serde(flatten)]
+    pub def: MacroDef,
+    #[serde(default)]
+    pub hierarchical_body: Option<HierarchicalMacroBody>,
+    #[serde(default = "default_reuse_depth")]
+    pub reuse_depth: usize,
+    #[serde(default)]
+    pub expanded_node_count: usize,
+    #[serde(default)]
+    pub source_family: Option<String>,
+    #[serde(default)]
+    pub last_active_tick: u64,
+    #[serde(default)]
+    pub idle_since_tick: Option<u64>,
+    #[serde(default)]
+    pub active_call_count: usize,
+}
+
+impl AxiomEntry {
+    /// Creates a new Level-1 verified [`AxiomEntry`] at `current_tick`.
+    #[must_use]
+    pub fn from_level1(def: MacroDef, source_family: Option<String>, current_tick: u64) -> Self {
+        let expanded_node_count = def.body.node_count();
+        Self {
+            def,
+            hierarchical_body: None,
+            reuse_depth: 1,
+            expanded_node_count,
+            source_family,
+            last_active_tick: current_tick,
+            idle_since_tick: Some(current_tick),
+            active_call_count: 0,
+        }
+    }
+}
+
+/// Persistent verified macro library decoupled from transient circuit edits (M4c §4.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AxiomLibrary {
+    #[serde(default)]
+    pub entries: Vec<AxiomEntry>,
+    #[serde(default = "default_split_code_tax")]
+    pub split_code_tax: bool,
+}
+
+impl AxiomLibrary {
+    /// Creates an empty [`AxiomLibrary`] configured with `split_code_tax`.
+    #[must_use]
+    pub fn new(split_code_tax: bool) -> Self {
+        Self {
+            entries: Vec::new(),
+            split_code_tax,
+        }
+    }
+
+    /// Number of stored verified macros.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the library currently contains zero axioms.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Projects this library into an acyclic [`Palette`] for MDL pricing and Level-0 expansion.
+    #[must_use]
+    pub fn to_palette(&self) -> Palette {
+        Palette {
+            entries: self
+                .entries
+                .iter()
+                .map(|e| PaletteEntry {
+                    def: e.def.clone(),
+                    hierarchical_body: e.hierarchical_body.clone(),
+                    reuse_depth: e.reuse_depth,
+                })
+                .collect(),
+        }
+    }
+
+    /// Flat Level-0 [`MacroDef`] slice corresponding 1:1 to `0..self.len()`.
+    #[must_use]
+    pub fn level0_palette_defs(&self) -> Vec<MacroDef> {
+        self.entries.iter().map(|e| e.def.clone()).collect()
+    }
+
+    /// Maximum `reuse_depth` across stored entries (`0` when empty).
+    #[must_use]
+    pub fn max_reuse_depth(&self) -> usize {
+        self.entries
+            .iter()
+            .map(|e| e.reuse_depth)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Number of distinct non-empty `source_family` tags across stored entries.
+    #[must_use]
+    pub fn distinct_source_families(&self) -> usize {
+        let families: BTreeSet<&str> = self
+            .entries
+            .iter()
+            .filter_map(|e| e.source_family.as_deref())
+            .collect();
+        families.len()
+    }
+
+    /// Number of distinct `source_family` tags among currently active entries (`active_call_count > 0`).
+    #[must_use]
+    pub fn active_distinct_source_families(&self) -> usize {
+        let families: BTreeSet<&str> = self
+            .entries
+            .iter()
+            .filter(|e| e.active_call_count > 0)
+            .filter_map(|e| e.source_family.as_deref())
+            .collect();
+        families.len()
+    }
+
+    /// Validates strict DAG acyclicity (`callee_id < caller_id`) and Level-0 expandability.
+    pub fn validate_acyclic(&self) -> Result<(), PaletteMdlError> {
+        self.to_palette().validate_acyclic()
+    }
+
+    /// Computes exact `L(palette)` bits using `self.split_code_tax`.
+    pub fn description_bits(&self) -> Result<f64, PaletteMdlError> {
+        self.to_palette().description_bits(self.split_code_tax)
+    }
+
+    /// Computes exact `L(palette)` bits using an explicit `split_code_tax` flag.
+    pub fn description_bits_with_tax(&self, split_code_tax: bool) -> Result<f64, PaletteMdlError> {
+        self.to_palette().description_bits(split_code_tax)
+    }
+
+    /// Appends a verified Level-1 macro entry and returns its `macro_id`.
+    pub fn push_verified_level1(
+        &mut self,
+        def: MacroDef,
+        source_family: Option<String>,
+        current_tick: u64,
+    ) -> Result<usize, PaletteMdlError> {
+        let id = self.entries.len();
+        validate_macro_def(id, &def, def.body.width(), def.wire_delay)?;
+        self.entries
+            .push(AxiomEntry::from_level1(def, source_family, current_tick));
+        Ok(id)
+    }
+
+    /// Appends a verified hierarchical macro referencing `callee_id < new_id` and returns its `macro_id`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_verified_hierarchical(
+        &mut self,
+        name: impl Into<String>,
+        width: Width,
+        input_arity: u16,
+        output_arity: u16,
+        wire_delay: WireDelayMode,
+        nodes: Vec<MacroNode>,
+        edges: Vec<Edge>,
+        source_family: Option<String>,
+        current_tick: u64,
+    ) -> Result<usize, PaletteMdlError> {
+        let mut pal = self.to_palette();
+        let id = pal.push_hierarchical(
+            name,
+            width,
+            input_arity,
+            output_arity,
+            wire_delay,
+            nodes,
+            edges,
+        )?;
+        let entry = pal.entries.pop().expect("pushed entry exists");
+        let expanded_node_count = entry.def.body.node_count();
+        self.entries.push(AxiomEntry {
+            def: entry.def,
+            hierarchical_body: entry.hierarchical_body,
+            reuse_depth: entry.reuse_depth,
+            expanded_node_count,
+            source_family,
+            last_active_tick: current_tick,
+            idle_since_tick: Some(current_tick),
+            active_call_count: 0,
+        });
+        Ok(id)
+    }
+
+    /// Synchronizes library entries and active call counts from a [`PaletteCircuit`] at `current_tick`.
+    pub fn sync_from_palette_circuit(&mut self, pc: &PaletteCircuit, current_tick: u64) {
+        for def in &pc.palette {
+            let already = self.entries.iter().any(|e| {
+                e.def.name == def.name
+                    && e.def.input_arity == def.input_arity
+                    && e.def.output_arity == def.output_arity
+                    && e.def.wire_delay == def.wire_delay
+                    && e.def.body == def.body
+            });
+            if !already {
+                self.entries
+                    .push(AxiomEntry::from_level1(def.clone(), None, current_tick));
+            }
+        }
+        let mut counts = vec![0usize; self.entries.len()];
+        for &mn in &pc.nodes {
+            if let MacroNode::Call { macro_id } = mn
+                && let Some(def) = pc.palette.get(macro_id)
+                && let Some(lib_idx) = self.entries.iter().position(|e| {
+                    e.def.name == def.name
+                        && e.def.input_arity == def.input_arity
+                        && e.def.output_arity == def.output_arity
+                        && e.def.wire_delay == def.wire_delay
+                        && e.def.body == def.body
+                })
+            {
+                counts[lib_idx] += 1;
+            }
+        }
+        self.record_call_usage(&counts, current_tick);
+    }
+
+    /// Updates `active_call_count`, `last_active_tick`, and `idle_since_tick` across all entries.
+    pub fn record_call_usage(&mut self, active_call_counts: &[usize], current_tick: u64) {
+        let n = self.entries.len();
+        let mut transitively_used = vec![false; n];
+        for (idx, count) in active_call_counts.iter().copied().enumerate().take(n) {
+            self.entries[idx].active_call_count = count;
+            if count > 0 {
+                transitively_used[idx] = true;
+            }
+        }
+        for caller_id in (0..n).rev() {
+            if transitively_used[caller_id]
+                && let Some(ref hb) = self.entries[caller_id].hierarchical_body
+            {
+                for &mn in &hb.nodes {
+                    if let MacroNode::Call { macro_id: callee } = mn
+                        && callee < caller_id
+                    {
+                        transitively_used[callee] = true;
+                    }
+                }
+            }
+        }
+        for (idx, entry) in self.entries.iter_mut().enumerate() {
+            if transitively_used[idx] {
+                entry.last_active_tick = current_tick;
+                entry.idle_since_tick = None;
+            } else {
+                entry.idle_since_tick.get_or_insert(current_tick);
+            }
+        }
+    }
+
+    /// Returns a clean transfer clone with optional `source_family` stamped onto untagged entries
+    /// and all tick/usage counters reset to `0` (`last_active_tick = 0`, `active_call_count = 0`).
+    #[must_use]
+    pub fn clone_for_transfer(&self, source_family: Option<&str>) -> Self {
+        Self {
+            entries: self
+                .entries
+                .iter()
+                .map(|e| {
+                    let mut cloned = e.clone();
+                    if let Some(fam) = source_family
+                        && cloned.source_family.is_none()
+                    {
+                        cloned.source_family = Some(fam.to_owned());
+                    }
+                    cloned.last_active_tick = 0;
+                    cloned.idle_since_tick = Some(0);
+                    cloned.active_call_count = 0;
+                    cloned
+                })
+                .collect(),
+            split_code_tax: self.split_code_tax,
+        }
+    }
+
+    /// Merges verified entries from `other` into `self` preserving DAG order (`callee_id < caller_id`)
+    /// and returning `other_id -> self_id` mapping.
+    pub fn merge_from(&mut self, other: &Self) -> Result<Vec<usize>, PaletteMdlError> {
+        other.validate_acyclic()?;
+        let mut mapping = Vec::with_capacity(other.entries.len());
+        for entry in &other.entries {
+            if let Some(existing) = self.entries.iter().position(|e| {
+                e.def.name == entry.def.name
+                    && e.def.input_arity == entry.def.input_arity
+                    && e.def.output_arity == entry.def.output_arity
+                    && e.def.wire_delay == entry.def.wire_delay
+                    && e.def.body == entry.def.body
+            }) {
+                mapping.push(existing);
+                continue;
+            }
+            let new_id = if let Some(ref hb) = entry.hierarchical_body {
+                let remapped_nodes = hb
+                    .nodes
+                    .iter()
+                    .map(|&mn| match mn {
+                        MacroNode::Primitive(p) => MacroNode::Primitive(p),
+                        MacroNode::Call { macro_id } => MacroNode::Call {
+                            macro_id: mapping[macro_id],
+                        },
+                    })
+                    .collect();
+                self.push_verified_hierarchical(
+                    entry.def.name.clone(),
+                    entry.def.body.width(),
+                    entry.def.input_arity,
+                    entry.def.output_arity,
+                    entry.def.wire_delay,
+                    remapped_nodes,
+                    hb.edges.clone(),
+                    entry.source_family.clone(),
+                    entry.last_active_tick,
+                )?
+            } else {
+                self.push_verified_level1(
+                    entry.def.clone(),
+                    entry.source_family.clone(),
+                    entry.last_active_tick,
+                )?
+            };
+            mapping.push(new_id);
+        }
+        Ok(mapping)
+    }
+
+    /// Retires any entry with `active_call_count == 0`, zero surviving Level-2 dependents, and
+    /// `current_tick.saturating_sub(last_active_tick) >= w_obs`, reclaiming exact `L(palette)` bits.
+    ///
+    /// Returns `(retired_count, reclaimed_bits)`.
+    pub fn retire_unused_axioms(&mut self, current_tick: u64, w_obs: u64) -> (usize, f64) {
+        let (retired, reclaimed, _) =
+            self.retire_unused_axioms_with_remapping(current_tick, w_obs, self.split_code_tax);
+        (retired, reclaimed)
+    }
+
+    /// Retires unused axioms and returns `(retired_count, reclaimed_bits, old_to_new_macro_ids)`.
+    pub fn retire_unused_axioms_with_remapping(
+        &mut self,
+        current_tick: u64,
+        w_obs: u64,
+        split_code_tax: bool,
+    ) -> (usize, f64, Vec<Option<usize>>) {
+        let n = self.entries.len();
+        if n == 0 {
+            return (0, 0.0, Vec::new());
+        }
+        let l_before = self
+            .description_bits_with_tax(split_code_tax)
+            .unwrap_or(0.0);
+        let mut surviving = vec![true; n];
+
+        // Reverse topological pass (`callee_id < caller_id`) guarantees every Level-2 caller is
+        // evaluated before its callees, preventing dangling dependencies while retiring chained unused entries.
+        for idx in (0..n).rev() {
+            if self.entries[idx].active_call_count > 0 {
+                continue;
+            }
+            if current_tick.saturating_sub(self.entries[idx].last_active_tick) < w_obs {
+                continue;
+            }
+            let has_surviving_dependent = ((idx + 1)..n).any(|caller_id| {
+                surviving[caller_id]
+                    && self.entries[caller_id]
+                        .hierarchical_body
+                        .as_ref()
+                        .is_some_and(|hb| {
+                            hb.nodes.iter().any(
+                                |mn| matches!(mn, MacroNode::Call { macro_id } if *macro_id == idx),
+                            )
+                        })
+            });
+            if !has_surviving_dependent {
+                surviving[idx] = false;
+            }
+        }
+
+        let mut old_to_new = vec![None; n];
+        let mut next_entries = Vec::with_capacity(n);
+        for (old_idx, &keep) in surviving.iter().enumerate() {
+            if keep {
+                let new_idx = next_entries.len();
+                old_to_new[old_idx] = Some(new_idx);
+                let mut entry = self.entries[old_idx].clone();
+                if let Some(ref mut hb) = entry.hierarchical_body {
+                    for mn in &mut hb.nodes {
+                        if let MacroNode::Call { macro_id } = mn {
+                            *macro_id = old_to_new[*macro_id]
+                                .expect("surviving callee remapped before caller");
+                        }
+                    }
+                }
+                next_entries.push(entry);
+            }
+        }
+        let retired_count = n - next_entries.len();
+        if retired_count == 0 {
+            return (0, 0.0, old_to_new);
+        }
+        self.entries = next_entries;
+        let l_after = self
+            .description_bits_with_tax(split_code_tax)
+            .unwrap_or(0.0);
+        let reclaimed_bits = (l_before - l_after).max(0.0);
+        (retired_count, reclaimed_bits, old_to_new)
+    }
 }
 
 impl PaletteCircuit {
@@ -1632,3 +2762,374 @@ pub fn evaluate_whole_graph_reencoding(
 #[cfg(test)]
 #[path = "mdl_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod phase2a_tests {
+    use super::*;
+    use crate::substrate::{Circuit, Primitive, SignalSink, SignalSource, Width, WireDelayMode};
+
+    fn stateful_increment_macro(width: Width, wire_delay: WireDelayMode) -> MacroDef {
+        // y[t] = Delay(x[t-1]) + x[t] (1 private Delay register per call site).
+        let mut body = Circuit::new(width, 1, 1, wire_delay);
+        let sp = body.add_node(Primitive::Split);
+        let dly = body.add_node(Primitive::delay_zero());
+        let add = body.add_node(Primitive::Add);
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: sp, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 0 },
+            SignalSink::NodeIn { node: dly, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: sp, port: 1 },
+            SignalSink::NodeIn { node: add, port: 0 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: dly, port: 0 },
+            SignalSink::NodeIn { node: add, port: 1 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: add, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        MacroDef {
+            name: "stateful_inc".to_owned(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay,
+            body,
+        }
+    }
+
+    fn comb_add1_macro(width: Width) -> MacroDef {
+        let mut body = Circuit::new(width, 2, 1, WireDelayMode::Combinational);
+        let add = body.add_node(Primitive::Add);
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: add, port: 0 },
+        );
+        body.connect(
+            SignalSource::BoundaryIn(1),
+            SignalSink::NodeIn { node: add, port: 1 },
+        );
+        body.connect(
+            SignalSource::NodeOut { node: add, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        MacroDef {
+            name: "comb_add".to_owned(),
+            input_arity: 2,
+            output_arity: 1,
+            wire_delay: WireDelayMode::Combinational,
+            body,
+        }
+    }
+
+    #[test]
+    fn palette_description_bits_zero_diff_on_empty_and_level1_and_witness_serde() {
+        let empty = Palette::new();
+        assert_eq!(
+            empty.description_bits(true).unwrap().to_bits(),
+            0.0f64.to_bits()
+        );
+        assert_eq!(
+            empty.description_bits(false).unwrap().to_bits(),
+            0.0f64.to_bits()
+        );
+
+        let m0 = stateful_increment_macro(Width::BITS_2, WireDelayMode::Combinational);
+        let m1 = comb_add1_macro(Width::BITS_2);
+        let defs = vec![m0.clone(), m1.clone()];
+        let pal = Palette::from_level1_defs(&defs);
+        assert_eq!(pal.max_reuse_depth().unwrap(), 1);
+        for split_tax in [false, true] {
+            let expected = palette_description_bits(&defs, split_tax);
+            let actual = pal.description_bits(split_tax).unwrap();
+            assert_eq!(
+                actual.to_bits(),
+                expected.to_bits(),
+                "Level-1 palette must have exact 0.0-bit diff"
+            );
+        }
+
+        // Serde compatibility with M4b witness JSON (`m4b_f0f7c250777c612d`).
+        let witness_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/evidence/m4b/reusable_axiom_m4b_witness.json"
+        );
+        let raw = std::fs::read_to_string(witness_path).expect("read M4b witness JSON");
+        let val: serde_json::Value = serde_json::from_str(&raw).expect("parse witness JSON");
+        let pc_val = val
+            .get("promoted_palette_circuit")
+            .expect("witness promoted_palette_circuit field");
+        let pc_from_witness: PaletteCircuit =
+            serde_json::from_value(pc_val.clone()).expect("deserialize PaletteCircuit");
+        let pal_val = pc_val
+            .get("palette")
+            .expect("witness palette field")
+            .clone();
+        let defs_from_witness: Vec<MacroDef> =
+            serde_json::from_value(pal_val.clone()).expect("deserialize MacroDef array");
+        assert_eq!(pc_from_witness.palette, defs_from_witness);
+        let entries_from_witness: Vec<PaletteEntry> =
+            serde_json::from_value(pal_val).expect("deserialize PaletteEntry array");
+        assert_eq!(defs_from_witness.len(), 1);
+        assert_eq!(defs_from_witness[0].name, "m4b_f0f7c250777c612d");
+        assert_eq!(entries_from_witness.len(), 1);
+        assert!(entries_from_witness[0].hierarchical_body.is_none());
+        assert_eq!(entries_from_witness[0].reuse_depth, 1);
+
+        let witness_pal = Palette {
+            entries: entries_from_witness,
+        };
+        witness_pal.validate_acyclic().unwrap();
+        assert_eq!(
+            witness_pal.description_bits(true).unwrap().to_bits(),
+            palette_description_bits(&defs_from_witness, true).to_bits()
+        );
+        let round_trip_json = serde_json::to_string(&witness_pal).unwrap();
+        let decoded_pal: Palette = serde_json::from_str(&round_trip_json).unwrap();
+        assert_eq!(decoded_pal, witness_pal);
+    }
+
+    #[test]
+    fn level2_hierarchical_macro_expansion_reuse_depth_and_cycle_rejection() {
+        let w = Width::BITS_2;
+        let m0 = stateful_increment_macro(w, WireDelayMode::Combinational);
+        let m1 = comb_add1_macro(w);
+        let mut pal = Palette::new();
+        let id0 = pal.push_level1(m0).unwrap();
+        let id1 = pal.push_level1(m1).unwrap();
+        assert_eq!(id0, 0);
+        assert_eq!(id1, 1);
+
+        // Level-2 macro calling `m0` twice in parallel and combining outputs via `m1`.
+        let nodes = vec![
+            MacroNode::Call { macro_id: id0 },
+            MacroNode::Call { macro_id: id0 },
+            MacroNode::Call { macro_id: id1 },
+        ];
+        let edges = vec![
+            Edge {
+                src: SignalSource::BoundaryIn(0),
+                dst: SignalSink::NodeIn {
+                    node: NodeId(0),
+                    port: 0,
+                },
+                hops: 0,
+            },
+            Edge {
+                src: SignalSource::BoundaryIn(1),
+                dst: SignalSink::NodeIn {
+                    node: NodeId(1),
+                    port: 0,
+                },
+                hops: 0,
+            },
+            Edge {
+                src: SignalSource::NodeOut {
+                    node: NodeId(0),
+                    port: 0,
+                },
+                dst: SignalSink::NodeIn {
+                    node: NodeId(2),
+                    port: 0,
+                },
+                hops: 0,
+            },
+            Edge {
+                src: SignalSource::NodeOut {
+                    node: NodeId(1),
+                    port: 0,
+                },
+                dst: SignalSink::NodeIn {
+                    node: NodeId(2),
+                    port: 1,
+                },
+                hops: 0,
+            },
+            Edge {
+                src: SignalSource::NodeOut {
+                    node: NodeId(2),
+                    port: 0,
+                },
+                dst: SignalSink::BoundaryOut(0),
+                hops: 0,
+            },
+        ];
+        let id2 = pal
+            .push_hierarchical(
+                "level2_pair_sum",
+                w,
+                2,
+                1,
+                WireDelayMode::Combinational,
+                nodes,
+                edges,
+            )
+            .unwrap();
+        assert_eq!(id2, 2);
+        assert_eq!(pal.reuse_depth(id0).unwrap(), 1);
+        assert_eq!(pal.reuse_depth(id2).unwrap(), 2);
+        assert_eq!(pal.max_reuse_depth().unwrap(), 2);
+        pal.validate_acyclic().unwrap();
+
+        let expanded = pal.expand_macro_to_level0(id2).unwrap();
+        assert_eq!(expanded.delay_count(), 2);
+        assert_eq!(expanded.node_count(), 3 + 3 + 1);
+        assert!(pal.description_bits(true).unwrap().is_finite());
+
+        // Verify disjoint private internal registers across both calls to `m0`.
+        let compiled_l2 = expanded.compile().unwrap();
+        assert_eq!(compiled_l2.total_registers(), 2);
+        let mut state_l2 = crate::substrate::ScalarState::new(&compiled_l2);
+        let mut out_l2 = [0u64; 1];
+        state_l2.step(&compiled_l2, &[1, 3], &mut out_l2).unwrap();
+        assert_eq!(out_l2, [0]); // (0+1) + (0+3) = 4 mod 4 = 0
+        assert_eq!(state_l2.registers(), &[1, 3]);
+        state_l2.step(&compiled_l2, &[2, 0], &mut out_l2).unwrap();
+        assert_eq!(out_l2, [2]); // (1+2) + (3+0) = 6 mod 4 = 2
+        assert_eq!(state_l2.registers(), &[2, 0]);
+
+        // Forward reference `callee_id >= caller_id` must be rejected.
+        let bad_res = pal.push_hierarchical(
+            "bad_forward",
+            w,
+            1,
+            1,
+            WireDelayMode::Combinational,
+            vec![MacroNode::Call { macro_id: 3 }],
+            vec![
+                Edge {
+                    src: SignalSource::BoundaryIn(0),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(0),
+                    hops: 0,
+                },
+            ],
+        );
+        assert!(matches!(
+            bad_res,
+            Err(PaletteMdlError::CyclicMacroDependency {
+                caller_id: 3,
+                callee_id: 3
+            })
+        ));
+
+        // Direct cycle mutated into existing palette entry must be rejected by validate_acyclic and expand.
+        let mut cyclic_pal = pal.clone();
+        cyclic_pal.entries[0].hierarchical_body = Some(HierarchicalMacroBody {
+            nodes: vec![MacroNode::Call { macro_id: 2 }],
+            edges: vec![],
+        });
+        assert!(matches!(
+            cyclic_pal.validate_acyclic(),
+            Err(PaletteMdlError::CyclicMacroDependency {
+                caller_id: 0,
+                callee_id: 2
+            })
+        ));
+        assert!(matches!(
+            cyclic_pal.expand_macro_to_level0(2),
+            Err(PaletteMdlError::CyclicMacroDependency { .. })
+        ));
+    }
+
+    #[test]
+    fn axiom_library_w_obs_retirement_boundary_and_level2_blocker() {
+        let w = Width::BITS_2;
+        let m0 = stateful_increment_macro(w, WireDelayMode::Combinational);
+        let m1 = comb_add1_macro(w);
+        let w_obs = 256u64;
+
+        let mut lib = AxiomLibrary::new(true);
+        let id0 = lib
+            .push_verified_level1(m0, Some("fam_a".to_owned()), 0)
+            .unwrap();
+        let id1 = lib
+            .push_verified_level1(m1, Some("fam_b".to_owned()), 0)
+            .unwrap();
+        let _id2 = lib
+            .push_verified_hierarchical(
+                "l2_call",
+                w,
+                1,
+                1,
+                WireDelayMode::Combinational,
+                vec![MacroNode::Call { macro_id: id0 }],
+                vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+                Some("fam_ab".to_owned()),
+                0,
+            )
+            .unwrap();
+        assert_eq!(lib.len(), 3);
+        assert_eq!(lib.distinct_source_families(), 3);
+
+        // Keep `id2` active while `id0` and `id1` have active_call_count == 0.
+        lib.record_call_usage(&[0, 0, 1], 10);
+        // At w_obs - 1 = 255: `id1` (last_active_tick=0) must survive (`255 - 0 < 256`).
+        let (ret_255, bits_255) = lib.retire_unused_axioms(w_obs - 1, w_obs);
+        assert_eq!(ret_255, 0);
+        assert_eq!(bits_255, 0.0);
+        assert_eq!(lib.len(), 3);
+
+        // At w_obs = 256: `id1` retires, while `id0` stays alive because `id2` (active) depends on `id0`!
+        let l_before = lib.description_bits().unwrap();
+        let (ret_256, bits_256, remap) =
+            lib.retire_unused_axioms_with_remapping(w_obs, w_obs, true);
+        let l_after = lib.description_bits().unwrap();
+        assert_eq!(ret_256, 1);
+        assert!((bits_256 - (l_before - l_after)).abs() <= 1e-12);
+        assert_eq!(remap, vec![Some(0), None, Some(1)]);
+        assert_eq!(lib.len(), 2);
+        assert_eq!(lib.entries[1].def.name, "l2_call");
+        assert_eq!(
+            lib.entries[1].hierarchical_body.as_ref().unwrap().nodes[0],
+            MacroNode::Call { macro_id: 0 }
+        );
+        lib.validate_acyclic().unwrap();
+        assert_eq!(id1, 1);
+
+        // Now mark `id2` inactive at tick 256 (last_active_tick was 10 for both id0 and id2).
+        lib.record_call_usage(&[0, 0], 256);
+        // At tick 10 + w_obs - 1 = 265: both survive.
+        let (ret_265, _) = lib.retire_unused_axioms(10 + w_obs - 1, w_obs);
+        assert_eq!(ret_265, 0);
+        // At tick 10 + w_obs = 266: `id2` retires first, unblocking `id0` which retires too -> exact full L(palette) reclaimed!
+        let l_before_all = lib.description_bits().unwrap();
+        let (ret_266, bits_266) = lib.retire_unused_axioms(10 + w_obs, w_obs);
+        assert_eq!(ret_266, 2);
+        assert!((bits_266 - l_before_all).abs() <= 1e-12);
+        assert!(lib.is_empty());
+        assert_eq!(lib.description_bits().unwrap(), 0.0);
+    }
+}
