@@ -56,6 +56,13 @@ Read `.shared/ai/core/common-instructions.md`.
 - Add every new dependency to the appropriate section of `Cargo.toml` and verify with `cargo check`.
 - Avoid introducing a dependency for functionality that is small and clear to implement with the standard library.
 
+## Agent Execution & Token Hygiene
+
+These rules apply to **all** agent sessions (solo main agents, subagents, and swarm members):
+
+- **Let the harness wake the agent on finite jobs (no `schedule` polling):** Never use `schedule` timers, `nohup ... &`, or `IsDaemon: true` to run or monitor finite scripts, builds, tests, or experiment sweeps—especially when runtime is unknown. Prompt caches expire after ~5 minutes, so periodic wakeups re-ingest full history uncached, and trailing `&` backgrounding can be killed when the command shell exits. Run finite commands directly in the foreground via `run_command` (`IsDaemon: false`) so the harness wakes the agent **once** upon exit, setting a generous hang-guard `NotificationTimeoutSeconds` (e.g., `2×` expected runtime or `3600` when uncertain); if a still-running reminder fires while logs show healthy progress, end the turn and wait for exit instead of arming a poll loop. Chain deterministic post-processing (e.g., `batch.sh && python3 analyze.py`) into the same command so the completion wake delivers a compact summary. Reserve `schedule` strictly for wall-clock/external waits with **no** blocking local child process (such as Rule 7 quota cooldown auto-resume timers), and `IsDaemon: true` strictly for indefinite services.
+- **Keep active turns and context lean:** Prompt-cache reads count toward quota, and context size compounds quadratically across multi-step tool loops. Never dump full files, massive `git diff`s, or raw JSON/log streams into context: navigate with CodeGraph (`codegraph_explore` with `maxFiles: 3–4` / `codegraph explore --max-files 3`), locate targets with `rg -n`, read bounded line slices, and inspect reports through deterministic summarizers (`scripts/inspect_verify_json.py`, bounded pipes) rather than raw `cat`s. Batch independent read-only probes into a single turn/command instead of serial one-probe-per-turn round-trips.
+
 ## Architectural Integrity & Parameter Discipline
 
 1. **Topology is coordinate-free.** `substrate::Circuit` is the only topology representation.
