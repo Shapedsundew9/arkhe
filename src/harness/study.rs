@@ -33,6 +33,9 @@ pub struct StudyOverrides {
     /// Override for [`GrowthConfig::candidate_feature_cap`] applied to every learner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_feature_cap: Option<usize>,
+    /// Enable iterative deepening of `candidate_feature_cap` when the current batch yields no sprout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub candidate_iterative_deepening: bool,
     /// Integer multiplier applied identically to every arm's per-case `TickBudget` total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_scale: Option<u64>,
@@ -45,7 +48,9 @@ impl StudyOverrides {
     /// Returns whether no limit is relaxed.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.candidate_feature_cap.is_none() && self.budget_scale.is_none()
+        self.candidate_feature_cap.is_none()
+            && !self.candidate_iterative_deepening
+            && self.budget_scale.is_none()
     }
 }
 
@@ -55,6 +60,9 @@ pub struct StudyArgs {
     /// STUDY: override `GrowthConfig::candidate_feature_cap` for every learner (non-holdout only).
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     pub study_candidate_feature_cap: Option<u64>,
+    /// STUDY: double `candidate_feature_cap` iteratively when a truncated batch yields no sprout.
+    #[arg(long)]
+    pub study_candidate_iterative_deepening: bool,
     /// STUDY: multiply every arm's per-case replay `TickBudget` total by K >= 1 (non-holdout only).
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     pub study_budget_scale: Option<u64>,
@@ -72,6 +80,7 @@ impl StudyArgs {
             candidate_feature_cap: self
                 .study_candidate_feature_cap
                 .map(|c| usize::try_from(c).unwrap_or(usize::MAX)),
+            candidate_iterative_deepening: self.study_candidate_iterative_deepening,
             budget_scale,
             budget_scaled_quantities: if budget_scale.is_some() {
                 BUDGET_SCALED_QUANTITIES
@@ -178,6 +187,16 @@ pub fn apply_growth_overrides(mut growth: GrowthConfig) -> GrowthConfig {
         growth.candidate_feature_cap = cap;
     }
     growth
+}
+
+/// Returns whether iterative deepening of `candidate_feature_cap` is active for this study run.
+#[must_use]
+pub fn candidate_iterative_deepening_active() -> bool {
+    STUDY
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|o| o.candidate_iterative_deepening)
 }
 
 /// Scales a per-case replay `TickBudget` total by the active budget scale (saturating).

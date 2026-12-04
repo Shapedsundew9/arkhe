@@ -445,39 +445,91 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
     let mut best_cross: Option<(Circuit, usize, f64, f64, u32)> = None;
     let mut best_other: Option<(Circuit, usize, f64, f64, u32)> = None;
     let mut blocked_by_max_nodes = 0u64;
-    for motif in &candidates {
-        match evaluate_sprout_motif(
-            editable,
-            obs_window,
-            growth_config,
-            economy_config,
-            out_port,
-            motif,
-            is_epoch_1,
-            allow_epoch1_1op_bypass,
-            &baseline,
-            Some(budget),
-            Some(telemetry),
-            audit,
-        ) {
-            SproutMotifOutcome::Accepted {
-                circuit: staged,
-                e_cand,
-                j_cand,
-                delta_flux,
-                is_1_op,
-                effective_juvenile_ticks,
-            } => {
-                if is_epoch_1 {
-                    if motif_is_cross_channel(motif, out_port) {
-                        let is_better = match &best_cross {
+    let mut evaluated_motifs = Vec::<CandidateMotif>::new();
+    let mut current_cap = growth_config.candidate_feature_cap;
+    let mut current_truncated = diagnostics.candidate_list_truncated;
+    let mut current_candidates = candidates;
+    let iterative_deepening = crate::harness::study::candidate_iterative_deepening_active();
+
+    loop {
+        let mut hit_out_of_budget = false;
+        for motif in &current_candidates {
+            if evaluated_motifs.contains(motif) {
+                continue;
+            }
+            evaluated_motifs.push(motif.clone());
+            match evaluate_sprout_motif(
+                editable,
+                obs_window,
+                growth_config,
+                economy_config,
+                out_port,
+                motif,
+                is_epoch_1,
+                allow_epoch1_1op_bypass,
+                &baseline,
+                Some(budget),
+                Some(telemetry),
+                audit,
+            ) {
+                SproutMotifOutcome::Accepted {
+                    circuit: staged,
+                    e_cand,
+                    j_cand,
+                    delta_flux,
+                    is_1_op,
+                    effective_juvenile_ticks,
+                } => {
+                    if is_epoch_1 {
+                        if motif_is_cross_channel(motif, out_port) {
+                            let is_better = match &best_cross {
+                                None => true,
+                                Some((_, _, prev_j, prev_flux, _)) => {
+                                    is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
+                                }
+                            };
+                            if is_better {
+                                best_cross = Some((
+                                    staged,
+                                    e_cand,
+                                    j_cand,
+                                    delta_flux,
+                                    effective_juvenile_ticks,
+                                ));
+                            }
+                        } else {
+                            let is_better = match &best_same {
+                                None => true,
+                                Some((_, _, prev_j, prev_flux, prev_1_op, _)) => {
+                                    if is_1_op && !prev_1_op {
+                                        true
+                                    } else if !is_1_op && *prev_1_op {
+                                        false
+                                    } else {
+                                        is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
+                                    }
+                                }
+                            };
+                            if is_better {
+                                best_same = Some((
+                                    staged,
+                                    e_cand,
+                                    j_cand,
+                                    delta_flux,
+                                    is_1_op,
+                                    effective_juvenile_ticks,
+                                ));
+                            }
+                        }
+                    } else {
+                        let is_better = match &best_other {
                             None => true,
                             Some((_, _, prev_j, prev_flux, _)) => {
                                 is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
                             }
                         };
                         if is_better {
-                            best_cross = Some((
+                            best_other = Some((
                                 staged,
                                 e_cand,
                                 j_cand,
@@ -485,49 +537,85 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
                                 effective_juvenile_ticks,
                             ));
                         }
-                    } else {
-                        let is_better = match &best_same {
-                            None => true,
-                            Some((_, _, prev_j, prev_flux, prev_1_op, _)) => {
-                                if is_1_op && !prev_1_op {
-                                    true
-                                } else if !is_1_op && *prev_1_op {
-                                    false
-                                } else {
-                                    is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
-                                }
-                            }
-                        };
-                        if is_better {
-                            best_same = Some((
-                                staged,
-                                e_cand,
-                                j_cand,
-                                delta_flux,
-                                is_1_op,
-                                effective_juvenile_ticks,
-                            ));
-                        }
-                    }
-                } else {
-                    let is_better = match &best_other {
-                        None => true,
-                        Some((_, _, prev_j, prev_flux, _)) => {
-                            is_better_mdl(j_cand, delta_flux, *prev_j, *prev_flux)
-                        }
-                    };
-                    if is_better {
-                        best_other =
-                            Some((staged, e_cand, j_cand, delta_flux, effective_juvenile_ticks));
                     }
                 }
+                SproutMotifOutcome::BlockedMaxNodes => {
+                    blocked_by_max_nodes += 1;
+                }
+                SproutMotifOutcome::Rejected => {}
+                SproutMotifOutcome::OutOfBudget => {
+                    hit_out_of_budget = true;
+                    break;
+                }
             }
-            SproutMotifOutcome::BlockedMaxNodes => {
-                blocked_by_max_nodes += 1;
-            }
-            SproutMotifOutcome::Rejected => {}
-            SproutMotifOutcome::OutOfBudget => break,
         }
+
+        let found_any = best_same.is_some() || best_cross.is_some() || best_other.is_some();
+        if !iterative_deepening
+            || found_any
+            || !current_truncated
+            || hit_out_of_budget
+            || audit.budget_cap_hit
+            || blocked_by_max_nodes > 0
+        {
+            break;
+        }
+        let next_cap = current_cap.saturating_mul(2);
+        if next_cap <= current_cap {
+            break;
+        }
+        current_cap = next_cap;
+        let mut deepened_cfg = *growth_config;
+        deepened_cfg.candidate_feature_cap = current_cap;
+        let Ok(next_diag) = diagnose_residual_with_band(
+            editable.circuit().width(),
+            &residuals,
+            &features,
+            deepened_cfg,
+            min_tau,
+            max_tau,
+            out_port,
+        ) else {
+            break;
+        };
+        current_truncated = next_diag.candidate_list_truncated;
+        let mut next_pairs = Vec::new();
+        for feat in &next_diag.candidate_features {
+            let u1_name = &features[feat.feature_indices[0]].name;
+            if let Some(u1) = SourceFeature::parse(u1_name) {
+                let u2 = if feat.feature_indices.len() > 1 {
+                    let u2_name = &features[feat.feature_indices[1]].name;
+                    SourceFeature::parse(u2_name)
+                } else {
+                    None
+                };
+                if !next_pairs.contains(&(u1.clone(), u2.clone())) {
+                    next_pairs.push((u1, u2));
+                }
+            }
+        }
+        let mut next_cands = Vec::new();
+        for (u1_feat, u2_feat) in &next_pairs {
+            for c in generate_candidate_motifs(
+                u1_feat,
+                u2_feat.as_ref(),
+                editable.circuit().width(),
+                next_diag.constant_offset,
+                is_epoch_1,
+                num_channels,
+            ) {
+                if min_tau > 1 && !motif_has_band_cross_feature(&c, out_port, min_tau, max_tau) {
+                    continue;
+                }
+                if !next_cands.contains(&c) {
+                    next_cands.push(c);
+                }
+            }
+        }
+        if next_cands.len() <= evaluated_motifs.len() && !current_truncated {
+            break;
+        }
+        current_candidates = next_cands;
     }
 
     let best_proposal = if is_epoch_1 {

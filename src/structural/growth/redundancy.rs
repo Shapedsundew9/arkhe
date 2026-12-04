@@ -561,79 +561,103 @@ pub(crate) fn propose_redundancy_sprout_audited(
             pools.push(&masked_pool);
 
             let mut evaluated_motifs = BTreeSet::<String>::new();
+            let iterative_deepening = crate::harness::study::candidate_iterative_deepening_active();
             for pool in pools {
-                let Ok(diag_vals) = diagnose_stage3_values(
-                    circuit.width(),
-                    &truth_slice,
-                    pool,
-                    *growth_config,
-                    min_tau,
-                    max_tau,
-                ) else {
-                    continue;
-                };
-                if diag_vals.candidate_list_truncated {
-                    telemetry.candidate_list_truncated += 1;
-                }
-                for feat_score in &diag_vals.candidate_features {
-                    let Some(u1) = SourceFeature::parse(&pool[feat_score.feature_indices[0]].name)
-                    else {
-                        continue;
-                    };
-                    let u2 = feat_score
-                        .feature_indices
-                        .get(1)
-                        .and_then(|&idx| SourceFeature::parse(&pool[idx].name));
-                    let motifs = generate_candidate_motifs(
-                        &u1,
-                        u2.as_ref(),
+                let mut current_cap = growth_config.candidate_feature_cap;
+                loop {
+                    let mut cfg = *growth_config;
+                    cfg.candidate_feature_cap = current_cap;
+                    let Ok(diag_vals) = diagnose_stage3_values(
                         circuit.width(),
-                        diag_vals.constant_offset,
-                        true,
-                        circuit.num_inputs(),
-                    );
-                    for motif in motifs {
-                        if matches!(motif, CandidateMotif::ConstLoop(_)) {
-                            continue;
-                        }
-                        let key = format!("{motif:?}");
-                        if !evaluated_motifs.insert(key) {
-                            continue;
-                        }
-                        let mut staged = circuit.clone();
-                        let alt_src =
-                            materialize_motif_with_stack(&mut staged, &motif, out_port, false);
-                        let Some(spliced) =
-                            splice_comparator_onto_port(&mut staged, out_port, alt_src)
+                        &truth_slice,
+                        pool,
+                        cfg,
+                        min_tau,
+                        max_tau,
+                    ) else {
+                        break;
+                    };
+                    if current_cap == growth_config.candidate_feature_cap
+                        && diag_vals.candidate_list_truncated
+                    {
+                        telemetry.candidate_list_truncated += 1;
+                    }
+                    for feat_score in &diag_vals.candidate_features {
+                        let Some(u1) =
+                            SourceFeature::parse(&pool[feat_score.feature_indices[0]].name)
                         else {
                             continue;
                         };
-                        match evaluate_stage3_candidate_pre(
-                            editable,
-                            obs_window,
-                            growth_config,
-                            economy_config,
-                            budget,
-                            out_port,
-                            primary_channel_mask,
-                            &excl,
-                            &baseline,
-                            e_null_diag,
-                            staged,
-                            spliced,
-                            alt_src,
-                            None,
-                            &mut blocked_by_max_nodes,
-                            telemetry,
-                            audit,
-                        ) {
-                            Some(Ok(eval)) => candidates.push(eval),
-                            Some(Err(())) => {
-                                break 'band_loop;
+                        let u2 = feat_score
+                            .feature_indices
+                            .get(1)
+                            .and_then(|&idx| SourceFeature::parse(&pool[idx].name));
+                        let motifs = generate_candidate_motifs(
+                            &u1,
+                            u2.as_ref(),
+                            circuit.width(),
+                            diag_vals.constant_offset,
+                            true,
+                            circuit.num_inputs(),
+                        );
+                        for motif in motifs {
+                            if matches!(motif, CandidateMotif::ConstLoop(_)) {
+                                continue;
                             }
-                            None => {}
+                            let key = format!("{motif:?}");
+                            if !evaluated_motifs.insert(key) {
+                                continue;
+                            }
+                            let mut staged = circuit.clone();
+                            let alt_src =
+                                materialize_motif_with_stack(&mut staged, &motif, out_port, false);
+                            let Some(spliced) =
+                                splice_comparator_onto_port(&mut staged, out_port, alt_src)
+                            else {
+                                continue;
+                            };
+                            match evaluate_stage3_candidate_pre(
+                                editable,
+                                obs_window,
+                                growth_config,
+                                economy_config,
+                                budget,
+                                out_port,
+                                primary_channel_mask,
+                                &excl,
+                                &baseline,
+                                e_null_diag,
+                                staged,
+                                spliced,
+                                alt_src,
+                                None,
+                                &mut blocked_by_max_nodes,
+                                telemetry,
+                                audit,
+                            ) {
+                                Some(Ok(eval)) => candidates.push(eval),
+                                Some(Err(())) => {
+                                    break 'band_loop;
+                                }
+                                None => {}
+                            }
                         }
                     }
+                    if candidates.iter().any(|c| c.tier == 1 && c.e_alt_diag == 0) {
+                        break;
+                    }
+                    if !iterative_deepening
+                        || !candidates.is_empty()
+                        || !diag_vals.candidate_list_truncated
+                        || audit.budget_cap_hit
+                    {
+                        break;
+                    }
+                    let next_cap = current_cap.saturating_mul(2);
+                    if next_cap <= current_cap {
+                        break;
+                    }
+                    current_cap = next_cap;
                 }
                 if candidates.iter().any(|c| c.tier == 1 && c.e_alt_diag == 0) {
                     break;

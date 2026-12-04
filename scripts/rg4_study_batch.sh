@@ -22,6 +22,10 @@ for s in m2a m2b m3 m4a m4b; do run "base_$s" $s; done
 for s in m2a m3; do
   run "cap12_$s" $s --study-candidate-feature-cap 12
   run "cap24_$s" $s --study-candidate-feature-cap 24
+  run "iter_$s" $s --study-candidate-iterative-deepening
+  run "budget2_$s" $s --study-budget-scale 2
+done
+for s in m4a m4b; do
   run "budget2_$s" $s --study-budget-scale 2
 done
 echo ALL_DONE | tee -a "$OUT/timing.txt"
