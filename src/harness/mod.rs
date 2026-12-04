@@ -5,4 +5,5 @@ pub mod oracle;
 pub mod paired_runner;
 pub mod sleep_runner;
 pub mod study;
+pub mod t4_tasks;
 pub mod tasks;

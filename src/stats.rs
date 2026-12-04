@@ -859,6 +859,42 @@ pub const M4B_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
     },
 ];
 
+/// Reserved M4c locked-development, confirmation, and holdout banks unconditionally blocked
+/// in exploratory Phase 1 and Phase 3 commands.
+pub const M4C_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
+    HoldoutRangeSpec {
+        label: "M4c_LockedDev",
+        start: 3_200,
+        end_inclusive: 3_399,
+        allow_with_flag: false,
+        status_note: "reserved M4c locked development bank; unconditionally blocked in exploratory/census commands",
+    },
+    HoldoutRangeSpec {
+        label: "M4c_Confirmation",
+        start: 20_600,
+        end_inclusive: 20_699,
+        allow_with_flag: false,
+        status_note: "reserved M4c confirmation bank; unconditionally blocked in exploratory/census commands",
+    },
+    HoldoutRangeSpec {
+        label: "M4c_ProposedHoldout",
+        start: 60_200,
+        end_inclusive: 60_299,
+        allow_with_flag: false,
+        status_note: "reserved M4c single-shot holdout bank; unconditionally blocked in exploratory/census commands",
+    },
+];
+
+fn check_exploratory_against(
+    command_name: &str,
+    seed_offset: u64,
+    total_seeds: u64,
+    blocked: &[HoldoutRangeSpec],
+) -> Result<(), String> {
+    check_seed_range_holdouts(command_name, seed_offset, total_seeds, false, blocked)?;
+    check_seed_range_holdouts(command_name, seed_offset, total_seeds, false, HOLDOUT_BANKS)
+}
+
 /// Unconditionally guards M4b exploratory runs against reserved and consumed banks.
 ///
 /// # Errors
@@ -869,14 +905,30 @@ pub fn check_m4b_exploratory_seed_range(
     seed_offset: u64,
     total_seeds: u64,
 ) -> Result<(), String> {
-    check_seed_range_holdouts(
+    check_exploratory_against(
         command_name,
         seed_offset,
         total_seeds,
-        false,
         M4B_EXPLORATORY_BLOCKED_BANKS,
-    )?;
-    check_seed_range_holdouts(command_name, seed_offset, total_seeds, false, HOLDOUT_BANKS)
+    )
+}
+
+/// Unconditionally guards M4c exploratory runs against reserved and closed holdout banks.
+///
+/// # Errors
+///
+/// Returns a descriptive refusal string when the requested range overlaps a blocked bank.
+pub fn check_m4c_exploratory_seed_range(
+    command_name: &str,
+    seed_offset: u64,
+    total_seeds: u64,
+) -> Result<(), String> {
+    check_exploratory_against(
+        command_name,
+        seed_offset,
+        total_seeds,
+        M4C_EXPLORATORY_BLOCKED_BANKS,
+    )
 }
 
 /// Validates `[seed_offset, seed_offset + seeds)` against guarded holdout ranges.
@@ -931,9 +983,13 @@ pub fn check_milestone_seed_range(
     allow_holdout: bool,
 ) -> Result<(), String> {
     let m4b_exploratory = matches!(suite_id, "explore-m4b" | "census-m4b" | "pilot-m4b");
+    let m4c_exploratory = matches!(suite_id, "explore-m4c" | "census-m4c" | "m4c_phase1_census");
     let m4a_exploratory = suite_id == "explore-m4a";
     if m4b_exploratory {
         return check_m4b_exploratory_seed_range(suite_id, seed_offset, total_seeds);
+    }
+    if m4c_exploratory {
+        return check_m4c_exploratory_seed_range(suite_id, seed_offset, total_seeds);
     }
     check_seed_range_holdouts(
         suite_id,

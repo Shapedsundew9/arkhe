@@ -39,6 +39,10 @@ pub enum GeneratorError {
         view_delay: usize,
         target_lag: usize,
     },
+    /// `T3a_SpatialCA` requires at least 3 cells and at most `u16::MAX` channels.
+    InvalidCaChannels { channels: usize },
+    /// `SpatialCaRule::Elementary` is restricted to `k = 1` (`Width::BITS_1`).
+    InvalidCaRuleForWidth { width_bits: u8 },
 }
 
 impl fmt::Display for GeneratorError {
@@ -94,6 +98,15 @@ impl fmt::Display for GeneratorError {
                 f,
                 "T2_MultiViewCoupled target lag {target_lag} must exceed view_{channel}.delay ({view_delay})"
             ),
+            Self::InvalidCaChannels { channels } => write!(
+                f,
+                "T3a_SpatialCA requires between 3 and {} cells, got {channels}",
+                u16::MAX
+            ),
+            Self::InvalidCaRuleForWidth { width_bits } => write!(
+                f,
+                "SpatialCaRule::Elementary requires width k=1, got k={width_bits}"
+            ),
         }
     }
 }
@@ -105,6 +118,112 @@ pub enum CrossLinearOp {
     Add,
     /// $A_0(t - d_0) - A_1(t - d_1) \bmod 2^k$.
     Sub,
+}
+
+/// Nonlinear outer-totalistic gating operator for [`SpatialCaRule::OuterTotalisticGated`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CaGateOp {
+    /// `(w_left * L + w_right * R) + Eqz(C) + add_const (mod 2^k)`.
+    AddEqzCenter,
+    /// `(w_left * L + w_right * R) * Eqz(C) + add_const (mod 2^k)`.
+    MulEqzCenter,
+    /// `C * Eqz(w_left * L + w_right * R) + add_const (mod 2^k)`.
+    MulEqzSum,
+    /// `(w_left * L + w_right * R) * C + add_const (mod 2^k)`.
+    MulCenter,
+}
+
+/// Local neighbourhood update rule for [`GeneratorConfig::T3a_SpatialCA`] with periodic wrap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum SpatialCaRule {
+    /// Elementary 1D cellular automaton rule ($0..=255$) over $k = 1$ (`(L << 2) | (C << 1) | R`).
+    Elementary { rule: u8 },
+    /// $\mathbb{Z}_{2^k}$ weighted neighbourhood sum `w_left * L + w_center * C + w_right * R + add_const`.
+    NeighbourhoodAffine {
+        w_left: u64,
+        w_center: u64,
+        w_right: u64,
+        #[serde(default)]
+        add_const: u64,
+    },
+    /// $\mathbb{Z}_{2^k}$ neighbourhood sum combined with nonlinear `EQZ`/`MUL` outer-totalistic gating.
+    OuterTotalisticGated {
+        w_left: u64,
+        w_right: u64,
+        gate: CaGateOp,
+        #[serde(default)]
+        add_const: u64,
+    },
+}
+
+impl SpatialCaRule {
+    /// Normalizes rule constants modulo $2^k$.
+    #[must_use]
+    pub const fn normalized(self, width: Width) -> Self {
+        match self {
+            Self::Elementary { rule } => Self::Elementary { rule },
+            Self::NeighbourhoodAffine {
+                w_left,
+                w_center,
+                w_right,
+                add_const,
+            } => Self::NeighbourhoodAffine {
+                w_left: width.normalize(w_left),
+                w_center: width.normalize(w_center),
+                w_right: width.normalize(w_right),
+                add_const: width.normalize(add_const),
+            },
+            Self::OuterTotalisticGated {
+                w_left,
+                w_right,
+                gate,
+                add_const,
+            } => Self::OuterTotalisticGated {
+                w_left: width.normalize(w_left),
+                w_right: width.normalize(w_right),
+                gate,
+                add_const: width.normalize(add_const),
+            },
+        }
+    }
+
+    /// Evaluates one cell update from periodic neighbourhood `(left, center, right)`.
+    #[must_use]
+    pub const fn eval(self, width: Width, left: u64, center: u64, right: u64) -> u64 {
+        match self {
+            Self::Elementary { rule } => {
+                let idx = ((left & 1) << 2) | ((center & 1) << 1) | (right & 1);
+                ((rule >> idx) & 1) as u64
+            }
+            Self::NeighbourhoodAffine {
+                w_left,
+                w_center,
+                w_right,
+                add_const,
+            } => {
+                let s0 = width.mul(w_left, left);
+                let s1 = width.mul(w_center, center);
+                let s2 = width.mul(w_right, right);
+                width.add(width.add(width.add(s0, s1), s2), add_const)
+            }
+            Self::OuterTotalisticGated {
+                w_left,
+                w_right,
+                gate,
+                add_const,
+            } => {
+                let sum_lr = width.add(width.mul(w_left, left), width.mul(w_right, right));
+                let core = match gate {
+                    CaGateOp::AddEqzCenter => width.add(sum_lr, width.eqz(center)),
+                    CaGateOp::MulEqzCenter => width.mul(sum_lr, width.eqz(center)),
+                    CaGateOp::MulEqzSum => width.mul(center, width.eqz(sum_lr)),
+                    CaGateOp::MulCenter => width.mul(sum_lr, center),
+                };
+                width.add(core, add_const)
+            }
+        }
+    }
 }
 
 /// Binary nonlinear operator combining two delayed driver channels modulo $2^k$ in [`GeneratorConfig::T2_CrossNonlinear`].
@@ -380,6 +499,16 @@ pub enum GeneratorConfig {
         /// Causal target rule emitted on channel 2.
         target: MultiViewTarget,
     },
+    /// T3a ($K \ge 3$): Spatially presented 1D cellular automaton row with periodic wrap.
+    T3a_SpatialCA {
+        /// Initial cell values `[x_0(0), ..., x_{K-1}(0)]` ($K \ge 3$).
+        init: Vec<u64>,
+        /// Local neighbourhood update rule applied synchronously to every cell.
+        rule: SpatialCaRule,
+        /// Optional cyclic spatial index shift applied to output cell `i` (`(i + output_shift) % K`).
+        #[serde(default)]
+        output_shift: usize,
+    },
 }
 
 impl GeneratorConfig {
@@ -557,6 +686,28 @@ impl GeneratorConfig {
                 view_1,
                 target,
             } => Self::build_t2_multiview(width, driver, *view_0, *view_1, *target)?,
+            Self::T3a_SpatialCA {
+                init,
+                rule,
+                output_shift,
+            } => {
+                let channels = init.len();
+                if channels < 3 || channels > usize::from(u16::MAX) {
+                    return Err(GeneratorError::InvalidCaChannels { channels });
+                }
+                if matches!(rule, SpatialCaRule::Elementary { .. }) && width.bits() != 1 {
+                    return Err(GeneratorError::InvalidCaRuleForWidth {
+                        width_bits: width.bits(),
+                    });
+                }
+                let norm_init: Vec<u64> = init.iter().map(|&x| width.normalize(x)).collect();
+                RuntimeKind::T3aSpatialCa {
+                    row: norm_init.clone(),
+                    init: norm_init,
+                    rule: rule.normalized(width),
+                    output_shift: *output_shift % channels,
+                }
+            }
         };
 
         Ok(TierGenerator {
@@ -699,6 +850,15 @@ impl GeneratorConfig {
                     view_1.add_b
                 )
             }
+            Self::T3a_SpatialCA {
+                init,
+                rule,
+                output_shift,
+            } => format!(
+                "T3a_SpatialCA(K={},shift={},rule={rule:?})",
+                init.len(),
+                output_shift % init.len().max(1)
+            ),
         }
     }
 
@@ -921,6 +1081,12 @@ enum RuntimeKind {
         max_delay: usize,
         hist: VecDeque<u64>,
     },
+    T3aSpatialCa {
+        init: Vec<u64>,
+        row: Vec<u64>,
+        rule: SpatialCaRule,
+        output_shift: usize,
+    },
 }
 
 /// Concrete single-channel runtime instance of a [`GeneratorConfig`].
@@ -1019,6 +1185,52 @@ impl TierGenerator {
             scope: EpsilonMachineScope::StationaryProcess,
         })
     }
+
+    fn export_t3a_finite_state_spec(&self) -> Result<FiniteStateSpec, SpecExportError> {
+        let channels = self.channels();
+        let mut clone = self.clone();
+        clone.reset();
+
+        let mut state_to_idx: BTreeMap<Vec<u64>, usize> = BTreeMap::new();
+        let init_key = match &clone.kind {
+            RuntimeKind::T3aSpatialCa { row, .. } => row.clone(),
+            _ => unreachable!("export_t3a_finite_state_spec only called on T3aSpatialCa"),
+        };
+        state_to_idx.insert(init_key, 0);
+
+        let mut transitions: Vec<(usize, Vec<u64>)> = Vec::new();
+        let mut frame = vec![0u64; usize::from(channels)];
+
+        loop {
+            clone.next_clean_frame(&mut frame);
+            let next_key = match &clone.kind {
+                RuntimeKind::T3aSpatialCa { row, .. } => row.clone(),
+                _ => unreachable!("export_t3a_finite_state_spec only called on T3aSpatialCa"),
+            };
+            if let Some(&existing) = state_to_idx.get(&next_key) {
+                transitions.push((existing, frame.clone()));
+                break;
+            }
+            if state_to_idx.len() >= DEFAULT_MAX_EXPORT_STATES {
+                return Err(SpecExportError::StateSpaceTooLarge {
+                    estimated_states: (DEFAULT_MAX_EXPORT_STATES + 1) as u128,
+                    limit: DEFAULT_MAX_EXPORT_STATES,
+                });
+            }
+            let new_idx = state_to_idx.len();
+            state_to_idx.insert(next_key, new_idx);
+            transitions.push((new_idx, frame.clone()));
+        }
+
+        Ok(FiniteStateSpec {
+            width: self.width,
+            channels,
+            num_states: transitions.len(),
+            initial_state: 0,
+            transitions,
+            scope: EpsilonMachineScope::StationaryProcess,
+        })
+    }
 }
 
 impl FiniteStateGenerator for TierGenerator {
@@ -1034,6 +1246,7 @@ impl FiniteStateGenerator for TierGenerator {
         match &self.kind {
             RuntimeKind::T2DelayedAffine { .. } => 2,
             RuntimeKind::T2DualDriver { .. } | RuntimeKind::T2MultiViewCoupled { .. } => 3,
+            RuntimeKind::T3aSpatialCa { row, .. } => row.len() as u16,
             _ => 1,
         }
     }
@@ -1097,6 +1310,7 @@ impl FiniteStateGenerator for TierGenerator {
                 hist.clear();
                 hist.resize(*max_delay, 0);
             }
+            RuntimeKind::T3aSpatialCa { init, row, .. } => row.clone_from(init),
         }
     }
 
@@ -1171,6 +1385,24 @@ impl FiniteStateGenerator for TierGenerator {
                     hist.push_back(z_now);
                 }
             }
+            RuntimeKind::T3aSpatialCa {
+                row,
+                rule,
+                output_shift,
+                ..
+            } => {
+                out.copy_from_slice(row);
+                let k_len = row.len();
+                let mut next_row = vec![0u64; k_len];
+                for (i, slot) in next_row.iter_mut().enumerate() {
+                    let c_idx = (i + *output_shift) % k_len;
+                    let left = row[(c_idx + k_len - 1) % k_len];
+                    let center = row[c_idx];
+                    let right = row[(c_idx + 1) % k_len];
+                    *slot = rule.eval(w, left, center, right);
+                }
+                *row = next_row;
+            }
             other => {
                 out[0] = match other {
                     RuntimeKind::Constant { val } => *val,
@@ -1227,7 +1459,8 @@ impl FiniteStateGenerator for TierGenerator {
                     }
                     RuntimeKind::T2DelayedAffine { .. }
                     | RuntimeKind::T2DualDriver { .. }
-                    | RuntimeKind::T2MultiViewCoupled { .. } => {
+                    | RuntimeKind::T2MultiViewCoupled { .. }
+                    | RuntimeKind::T3aSpatialCa { .. } => {
                         unreachable!("handled above")
                     }
                 };
@@ -1421,6 +1654,7 @@ impl FiniteStateGenerator for TierGenerator {
             RuntimeKind::T2DelayedAffine { .. }
             | RuntimeKind::T2DualDriver { .. }
             | RuntimeKind::T2MultiViewCoupled { .. } => self.export_t2_finite_state_spec(),
+            RuntimeKind::T3aSpatialCa { .. } => self.export_t3a_finite_state_spec(),
         }
     }
 }
