@@ -162,7 +162,7 @@ All `learner/` and `growth/` files are at most `1,483` lines. The section 5 proj
    - `python3 scripts/check_doc_links.py` & `npx --no-install markdownlint-cli2 '**/*.md' '.shared/**/*.md' '.agents/**/*.md'`
    - `codegraph index`
 
-**R5 acceptance blocker found during R2:** The clean historical [non-holdout baseline receipt](evidence/m4b/retained_baselines_closeout.json) records nonzero `sprout_budget_exhausted` counts for M2a (`391,564`), M2b (`100,044`), M4a (`90,386`), and M4b (`52,827`); the [non-holdout M3 closeout](evidence/m4b/verify_m3_closeout.json) records `771,249`. All report `excluded_cases = 0` and passing gates. The current `guardrail_bound` classifies only `sprout_blocked_max_nodes`; the exhausted counter can include skipped per-port opportunities, so its scientific impact remains unresolved. Mechanical refactoring may proceed without changing limits or counters, but a passing checker alone must not be presented as Rule-4 guardrail-free recertification until this conflict is resolved. No holdout may be reopened.
+**R5 acceptance blocker found during R2:** The clean historical [non-holdout baseline receipt](evidence/m4b/retained_baselines_closeout.json) records nonzero `sprout_budget_exhausted` counts for M2a (`391,564`), M2b (`100,044`), M4a (`90,386`), and M4b (`52,827`); the retired non-holdout M3 closeout (`verify_m3_closeout.json`) records `771,249`. All report `excluded_cases = 0` and passing gates. The current `guardrail_bound` classifies only `sprout_blocked_max_nodes`; the exhausted counter can include skipped per-port opportunities, so its scientific impact remains unresolved. Mechanical refactoring may proceed without changing limits or counters, but a passing checker alone must not be presented as Rule-4 guardrail-free recertification until this conflict is resolved. No holdout may be reopened.
 
 **R5 one-time authorization (2026-11-29):** The user authorized continuing R5 despite the existing credit-budget guardrail. Limits, counters, all other gates, and holdout isolation remain unchanged. Results must disclose any budget exhaustion and cannot establish guardrail-free acceptance.
 
@@ -187,10 +187,10 @@ These are observable counters for limits classified as search bounds in the [par
 **Superseded by DR #58 (2026-11-29):** The two one-time authorizations above are superseded by
 [DR #58](decision_records.md) and the
 [guardrail telemetry remediation plan](guardrail_telemetry_remediation_plan.md). These bindings are
-discoveries for Chief Scientist triage, not run blockers. Their retrospective dispositions are
-pending.
+discoveries for Chief Scientist triage, not run blockers. Their retrospective dispositions were
+subsequently resolved in [DR #59](decision_records.md) (below).
 
-**R5 execution under the one-time authorizations:** The full standard-tier [retained-baseline verdict](evidence/m4b/retained_baselines_pre_m4c_refactor.json) passed all `27` gates, with clean provenance at commit `1951a61`, zero exclusions, and zero max-node blocks. The rebuild and golden trace passed; all per-task and arm tail maps in the five raw non-holdout reports were inspected and finite. The suite summaries for M2a, M2b, M4a, and M4b matched the historical non-holdout receipt apart from provenance, as did the complete M3 report. No holdout was run.
+**R5 execution under the one-time authorizations:** The initial standard-tier retained-baseline verdict passed all `27` gates at commit `1951a61`, and after `DR #59` closed the retrospective triage, the final [retained-baseline verdict](evidence/m4b/retained_baselines_pre_m4c_refactor.json) passed all `27` gates with clean provenance at commit `13620dc`, zero exclusions, and zero max-node blocks. The rebuild and golden trace passed; all per-task and arm tail maps in the five raw non-holdout reports were inspected and finite. The suite summaries for M2a, M2b, M4a, and M4b matched the historical non-holdout receipt apart from provenance, as did the complete M3 report. No holdout was run.
 
 | Suite | `sprout_budget_exhausted` | `candidate_list_truncated` | `lag_horizon_bound` | `ring_period_bound` |
 | :--- | ---: | ---: | ---: | ---: |
@@ -210,7 +210,7 @@ This verifies the refactor's registered gates under the authorized exceptions. T
 | :--- | ---: | ---: | :--- |
 | **Largest Production `.rs` File** | `7,357L` (`299 KB`, `learner.rs`) | `4,858L` (`verify_m3/mod.rs`); learner/growth files `<= 1,483L` | Cohesive domain submodules + `6,254L` inline `mod tests` isolated into `tests.rs`; the repository-wide projection was not met |
 | **Active Governance Docs (`Charter` + `Inventory` + `Record`)** | `381 KB` (`~95K` tok, byte-truncating) | **`~115 KB` (`~29K` tok, zero truncation)** | Historical `DR #1..#50`, `M1`–`M4b` logs, and parameter changelogs moved to `docs/archive/` |
-| **`docs/evidence/` Tracked JSON Volume** | `8.71 MB` (`31` JSON files) | **`~1.39 MB` (`7` canonical closeout/holdout/witness JSONs, $-84\%$)** | `24` intermediate smoke/dev/conf/pre-`S3` JSON dumps deleted post-`S4` |
+| **`docs/evidence/` Tracked JSON Volume** | `8.71 MB` (`31` JSON files) | **`~1.4 MB` (`8` canonical closeout/holdout/witness/pre-M4c JSONs, $-84\%$)** | `25` intermediate/superseded JSON dumps (`24` in R0 + `verify_m3_closeout.json` in R5) deleted |
 | **`scripts/check_retained_baselines.py`** | `2,890L` (`112 KB`) | **`~1,460L` (`54 KB`)** | `1,382L` synthetic fixtures moved to `scripts/test_check_retained_baselines.py` |
 | **Dead Exploratory Rust & Duplicate Provers** | `~5,800L` (`~220 KB`) | **`0L`** | `ExploreM4a`, `CensusM4b`, `PilotM4b`, `ExploreM4b`, and duplicate `subgraphs.rs` prover retired |
 | **M4c Harness Implementation Cost** | Copy-paste `2,600L` `explore.rs` + risk 2–3 divergence escalations | **Plug `T4` arm into `src/harness/` (`~350L`)** | Eliminates split-brain harness drift (`DR #54`–`#56` class) |

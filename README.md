@@ -36,13 +36,16 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   └── milestone_plan_template.md
 │   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
+│   ├── guardrail_telemetry_remediation_plan.md
 │   ├── parameter_inventory.md
+│   ├── pre_m4c_refactoring_plan.md
 │   ├── research_record.md
 │   └── retained_baselines.json
 ├── scripts/
 │   ├── build.rs
 │   ├── check_doc_links.py
-│   └── check_retained_baselines.py
+│   ├── check_retained_baselines.py
+│   └── test_check_retained_baselines.py
 ├── src/
 │   ├── baselines/
 │   ├── env/
@@ -54,6 +57,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   ├── verify_m2b/
 │   ├── verify_m3/
 │   ├── verify_m4a/
+│   ├── verify_m4b/
 │   ├── config.rs
 │   ├── lib.rs
 │   ├── main.rs
@@ -118,6 +122,13 @@ cargo run --locked --release -- verify-m4a --banks 10 --seed-offset 520 --seeds 
 cargo run --locked --release -- verify-m4a --banks 5 --seed-offset 20200 --seeds 20
 ```
 
+1. Run the Milestone 4b theorem discovery and consolidation verification suite (`G4B.1`–`G4B.4b`; `20500..=20599` and `60100..=60199` are permanently closed unconditionally, with `S3`/`S4` evidence archived in `docs/evidence/m4b/`):
+
+```bash
+cargo run --locked --release -- verify-m4b --seed-offset 0 --seeds 20
+cargo run --locked --release -- verify-m4b --banks 5 --seed-offset 2420 --seeds 20
+```
+
 1. Inspect analytical $\varepsilon$-machine and Reeds–Sloane ground-truth yardsticks for a generator:
 
 ```bash
@@ -175,7 +186,7 @@ Run Clippy across all targets and features with warnings denied:
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-Check code formatting, documentation relative links/anchors, and the retained-baseline regression gate (`golden_traces` plus `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, and `verify-m4b` under `StratifiedGateAudit` against `docs/retained_baselines.json`, required clean before any `S3`/`S4` request). A passing checker is not guardrail-free recertification until the [pre-existing budget-exhaustion conflict](docs/pre_m4c_refactoring_plan.md#phase-r5--full-bit-identical-golden--retained-baseline-re-certification-gate) is resolved:
+Check code formatting, documentation relative links/anchors, and the retained-baseline regression gate (`golden_traces` plus `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, and `verify-m4b` under `StratifiedGateAudit` against `docs/retained_baselines.json`, required clean before any `S3`/`S4` request):
 
 ```bash
 cargo fmt --check
