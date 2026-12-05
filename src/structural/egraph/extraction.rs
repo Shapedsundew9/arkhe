@@ -1,17 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::metrics::mdl::{AxiomLibrary, HierarchicalMacroBody};
 use crate::metrics::{
-    MacroDef, PaletteCircuit, evaluate_whole_graph_reencoding,
+    MacroDef, MacroNode, PaletteCircuit, WholeGraphReencodingCost, evaluate_whole_graph_reencoding,
+    expand_macros_to_primitives, palette_circuit_code_bits_with_tax,
     replace_disjoint_subgraphs_with_macro,
 };
 use crate::structural::proof_checker::{
     EquivalenceProofCertificate, ExplicitStateRelation, PortBijectionSpec, ProofBudget,
     ProofOutcome, certify_and_seal_equivalence, extract_reset_registers,
-    extract_subcircuit_with_crossing_edges,
+    extract_subcircuit_with_crossing_edges, verify_palette_circuit_disjoint_call_registers,
 };
-use crate::substrate::{Circuit, NodeId, SignalSink, SignalSource};
+use crate::substrate::{Circuit, Edge, NodeId, SignalSink, SignalSource};
 
-use super::cones::passes_markov_blanket_filter;
+use super::cones::{HierarchicalSeededCone, PaletteExpansionMap, passes_markov_blanket_filter};
+use super::explorer::HierarchicalMacroProposal;
 use super::graph::{DeterministicEGraph, EClassId};
 use super::rubric::{all_permutations, canonicalize_body_up_to_ports};
 use super::{
@@ -617,7 +620,7 @@ pub(super) fn extract_updated_eclasses(
     }
 }
 
-fn find_proven_bijection_budgeted(
+pub(super) fn find_proven_bijection_budgeted(
     lhs: &Circuit,
     rhs: &Circuit,
     budget_cfg: ProofBudget,
@@ -711,7 +714,7 @@ fn merge_roles(a: HostConeRole, b: HostConeRole) -> HostConeRole {
     }
 }
 
-fn select_candidate_disjoint_packings(
+pub(super) fn select_candidate_disjoint_packings(
     seeded: &[SeededHostCone],
     indices: &[usize],
     preferred_key: &str,
@@ -847,11 +850,597 @@ fn select_disjoint_cones_with_order(
     chosen
 }
 
-fn fnv1a_key(s: &str) -> u64 {
+pub(super) fn fnv1a_key(s: &str) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for &b in s.as_bytes() {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     h
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(super) struct HierarchicalSubgraphInstance {
+    pub pnodes: Vec<NodeId>,
+    pub p_input_edges: Vec<(SignalSource, SignalSink)>,
+    pub p_output_edges: Vec<(SignalSource, SignalSink)>,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(super) struct PromotedHierarchicalPalette {
+    pub pc: PaletteCircuit,
+    pub new_macro_id: usize,
+    pub old_exp_to_new_exp: Vec<Option<NodeId>>,
+    pub new_pnode_to_old_pnode: Vec<Option<usize>>,
+}
+
+#[allow(dead_code)]
+pub(super) fn replace_disjoint_pnodes_with_hierarchical_macro(
+    host_pc: &PaletteCircuit,
+    exp_map: &PaletteExpansionMap,
+    expanded_node_count: usize,
+    new_macro_def: &MacroDef,
+    instances: &[HierarchicalSubgraphInstance],
+) -> Result<PromotedHierarchicalPalette, String> {
+    if instances.is_empty() {
+        return Err("cannot replace empty instance list".to_owned());
+    }
+    let p_len = host_pc.nodes.len();
+    let mut replaced_p_owner: Vec<Option<usize>> = vec![None; p_len];
+    for (inst_idx, inst) in instances.iter().enumerate() {
+        if inst.pnodes.is_empty()
+            || inst.p_input_edges.len() != usize::from(new_macro_def.input_arity)
+            || inst.p_output_edges.len() != usize::from(new_macro_def.output_arity)
+        {
+            return Err("invalid hierarchical instance arity or empty nodes".to_owned());
+        }
+        for &pnode in &inst.pnodes {
+            if pnode.index() >= p_len || replaced_p_owner[pnode.index()].is_some() {
+                return Err("overlapping or out-of-range pnode instance".to_owned());
+            }
+            replaced_p_owner[pnode.index()] = Some(inst_idx);
+        }
+
+        let mut expected_in = BTreeSet::new();
+        let mut expected_out = BTreeSet::new();
+        for edge in &host_pc.edges {
+            let src_in = matches!(
+                edge.src,
+                SignalSource::NodeOut { node, .. } if replaced_p_owner[node.index()] == Some(inst_idx)
+            );
+            let dst_in = matches!(
+                edge.dst,
+                SignalSink::NodeIn { node, .. } if replaced_p_owner[node.index()] == Some(inst_idx)
+            );
+            if !src_in && dst_in {
+                expected_in.insert((edge.src, edge.dst));
+            } else if src_in && !dst_in {
+                expected_out.insert((edge.src, edge.dst));
+            }
+        }
+        let seen_in: BTreeSet<(SignalSource, SignalSink)> =
+            inst.p_input_edges.iter().copied().collect();
+        let seen_out: BTreeSet<(SignalSource, SignalSink)> =
+            inst.p_output_edges.iter().copied().collect();
+        if seen_in != expected_in || seen_out != expected_out {
+            return Err("hierarchical boundary edge mismatch against host_pc".to_owned());
+        }
+    }
+
+    let new_macro_id = host_pc.palette.len();
+    let mut palette = host_pc.palette.clone();
+    palette.push(new_macro_def.clone());
+
+    let mut nodes = Vec::new();
+    let mut pnode_to_new_pnode: Vec<Option<NodeId>> = vec![None; p_len];
+    let mut new_pnode_to_old_pnode: Vec<Option<usize>> = Vec::new();
+    let mut old_exp_to_new_exp: Vec<Option<NodeId>> = vec![None; expanded_node_count];
+    let mut new_exp_cursor = 0usize;
+
+    for (old_p_idx, &mnode) in host_pc.nodes.iter().enumerate() {
+        if replaced_p_owner[old_p_idx].is_none() {
+            let new_p_id = NodeId(nodes.len() as u32);
+            pnode_to_new_pnode[old_p_idx] = Some(new_p_id);
+            new_pnode_to_old_pnode.push(Some(old_p_idx));
+            nodes.push(mnode);
+            for &old_exp in &exp_map.pnode_exp_nodes[old_p_idx] {
+                old_exp_to_new_exp[old_exp.index()] = Some(NodeId(new_exp_cursor as u32));
+                new_exp_cursor += 1;
+            }
+        }
+    }
+
+    let mut new_call_pnodes = Vec::with_capacity(instances.len());
+    for _ in instances {
+        let new_p_id = NodeId(nodes.len() as u32);
+        new_call_pnodes.push(new_p_id);
+        new_pnode_to_old_pnode.push(None);
+        nodes.push(MacroNode::Call {
+            macro_id: new_macro_id,
+        });
+    }
+
+    let mut in_lookup = BTreeMap::new();
+    let mut out_lookup = BTreeMap::new();
+    for (inst_idx, inst) in instances.iter().enumerate() {
+        for (port_idx, &(src, dst)) in inst.p_input_edges.iter().enumerate() {
+            in_lookup.insert((src, dst), (new_call_pnodes[inst_idx], port_idx as u8));
+        }
+        for (port_idx, &(src, dst)) in inst.p_output_edges.iter().enumerate() {
+            out_lookup.insert((src, dst), (new_call_pnodes[inst_idx], port_idx as u8));
+        }
+    }
+
+    let mut edges = Vec::with_capacity(host_pc.edges.len());
+    for &edge in &host_pc.edges {
+        let src_owner = match edge.src {
+            SignalSource::BoundaryIn(_) => None,
+            SignalSource::NodeOut { node, .. } => replaced_p_owner[node.index()],
+        };
+        let dst_owner = match edge.dst {
+            SignalSink::BoundaryOut(_) => None,
+            SignalSink::NodeIn { node, .. } => replaced_p_owner[node.index()],
+        };
+        if let (Some(so), Some(do_)) = (src_owner, dst_owner)
+            && so == do_
+        {
+            continue;
+        }
+        let new_src = match edge.src {
+            SignalSource::BoundaryIn(p) => SignalSource::BoundaryIn(p),
+            SignalSource::NodeOut { node, port } => {
+                if replaced_p_owner[node.index()].is_some() {
+                    let &(c_pnode, c_port) = out_lookup
+                        .get(&(edge.src, edge.dst))
+                        .ok_or_else(|| "missing hierarchical output lookup".to_owned())?;
+                    SignalSource::NodeOut {
+                        node: c_pnode,
+                        port: c_port,
+                    }
+                } else {
+                    let new_p_id = pnode_to_new_pnode[node.index()]
+                        .ok_or_else(|| "unmapped surviving pnode src".to_owned())?;
+                    SignalSource::NodeOut {
+                        node: new_p_id,
+                        port,
+                    }
+                }
+            }
+        };
+        let new_dst = match edge.dst {
+            SignalSink::BoundaryOut(p) => SignalSink::BoundaryOut(p),
+            SignalSink::NodeIn { node, port } => {
+                if replaced_p_owner[node.index()].is_some() {
+                    let &(c_pnode, c_port) = in_lookup
+                        .get(&(edge.src, edge.dst))
+                        .ok_or_else(|| "missing hierarchical input lookup".to_owned())?;
+                    SignalSink::NodeIn {
+                        node: c_pnode,
+                        port: c_port,
+                    }
+                } else {
+                    let new_p_id = pnode_to_new_pnode[node.index()]
+                        .ok_or_else(|| "unmapped surviving pnode dst".to_owned())?;
+                    SignalSink::NodeIn {
+                        node: new_p_id,
+                        port,
+                    }
+                }
+            }
+        };
+        edges.push(Edge {
+            src: new_src,
+            dst: new_dst,
+            hops: edge.hops,
+        });
+    }
+
+    let pc = PaletteCircuit {
+        width: host_pc.width,
+        num_inputs: host_pc.num_inputs,
+        num_outputs: host_pc.num_outputs,
+        wire_delay: host_pc.wire_delay,
+        palette,
+        nodes,
+        edges,
+    };
+    let _ = expand_macros_to_primitives(&pc).map_err(|e| format!("{e}"))?;
+    let _ = verify_palette_circuit_disjoint_call_registers(&pc)?;
+    Ok(PromotedHierarchicalPalette {
+        pc,
+        new_macro_id,
+        old_exp_to_new_exp,
+        new_pnode_to_old_pnode,
+    })
+}
+
+#[allow(dead_code)]
+pub(super) fn evaluate_hierarchical_whole_graph_cost(
+    axiom_library: &AxiomLibrary,
+    host_pc: &PaletteCircuit,
+    promoted_pc: &PaletteCircuit,
+    new_macro_def: &MacroDef,
+    new_hb: &HierarchicalMacroBody,
+    split_code_tax: bool,
+) -> Result<WholeGraphReencodingCost, String> {
+    let before_pal_bits = axiom_library
+        .description_bits_with_tax(split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    let (_, before_circ_bits) =
+        palette_circuit_code_bits_with_tax(host_pc, split_code_tax).map_err(|e| format!("{e}"))?;
+    let l_before_bits = before_pal_bits + before_circ_bits;
+
+    let mut next_lib = axiom_library.clone();
+    next_lib.split_code_tax = split_code_tax;
+    let pushed_id = next_lib
+        .push_verified_hierarchical(
+            new_macro_def.name.clone(),
+            new_macro_def.body.width(),
+            new_macro_def.input_arity,
+            new_macro_def.output_arity,
+            new_macro_def.wire_delay,
+            new_hb.nodes.clone(),
+            new_hb.edges.clone(),
+            None,
+            0,
+        )
+        .map_err(|e| format!("{e}"))?;
+    if next_lib.entries[pushed_id].def.body != new_macro_def.body {
+        return Err("expanded hierarchical macro body disagrees with MacroDef.body".to_owned());
+    }
+    next_lib.validate_acyclic().map_err(|e| format!("{e}"))?;
+
+    let palette_bits = next_lib
+        .description_bits_with_tax(split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    let (_, circuit_given_palette_bits) =
+        palette_circuit_code_bits_with_tax(promoted_pc, split_code_tax)
+            .map_err(|e| format!("{e}"))?;
+    let l_after_bits = palette_bits + circuit_given_palette_bits;
+    let net_savings_bits = l_before_bits - l_after_bits;
+
+    Ok(WholeGraphReencodingCost {
+        l_before_bits,
+        palette_bits,
+        circuit_given_palette_bits,
+        l_after_bits,
+        net_savings_bits,
+    })
+}
+
+#[allow(dead_code)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn extract_hierarchical_equivalence_group(
+    axiom_library: &AxiomLibrary,
+    host_pc: &PaletteCircuit,
+    exp_map: &PaletteExpansionMap,
+    expanded_circuit: &Circuit,
+    split_code_tax: bool,
+    config: &ExplorerConfig,
+    rates: ConsolidationWorkRates,
+    hier_cones: &[HierarchicalSeededCone],
+    base_cones: &[SeededHostCone],
+    group_indices: &[usize],
+    verified_pair_certs: &BTreeMap<
+        (String, String),
+        (EquivalenceProofCertificate, PortBijectionSpec),
+    >,
+    derivation_kind: ExplorerDerivationKind,
+    derivation_trace: Vec<String>,
+    downstream_reserve_evals: u64,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Option<HierarchicalMacroProposal> {
+    if group_indices.len() < 2 {
+        return None;
+    }
+    let mut distinct_forms = BTreeSet::new();
+    let mut candidates: Vec<(usize, usize, usize, &HierarchicalSeededCone)> = Vec::new();
+    for &idx in group_indices {
+        let hc = &hier_cones[idx];
+        distinct_forms.insert(hc.base.canonical_key.clone());
+        candidates.push((
+            hc.canon_hb.nodes.len(),
+            hc.canon_hb.edges.len(),
+            usize::MAX - hc.reuse_depth,
+            hc,
+        ));
+    }
+    candidates.sort_by(|a, b| {
+        (a.0, a.1, a.2)
+            .cmp(&(b.0, b.1, b.2))
+            .then_with(|| a.3.base.canonical_key.cmp(&b.3.base.canonical_key))
+            .then_with(|| a.3.pnodes.cmp(&b.3.pnodes))
+    });
+    let best_hc = candidates.first()?.3;
+    let best_key = &best_hc.base.canonical_key;
+    let best_m = best_hc.base.canonical_body.num_inputs();
+    let best_p = best_hc.base.canonical_body.num_outputs();
+    let best_body = super::cones::expand_hierarchical_body_with_palette(
+        host_pc,
+        &best_hc.canon_hb,
+        best_m,
+        best_p,
+    )
+    .ok()?;
+    let hb_sig = format!("{:?}:{:?}", best_hc.canon_hb.nodes, best_hc.canon_hb.edges);
+    let macro_def = MacroDef {
+        name: format!("m4c_l2_{:012x}", fnv1a_key(&format!("{best_key}:{hb_sig}"))),
+        input_arity: best_m,
+        output_arity: best_p,
+        wire_delay: host_pc.wire_delay,
+        body: best_body,
+    };
+
+    let candidate_packings =
+        select_candidate_disjoint_packings(base_cones, group_indices, best_key, &distinct_forms);
+    let mut best_prop: Option<HierarchicalMacroProposal> = None;
+
+    for packed_cones in candidate_packings {
+        if telemetry.budget_exhausted {
+            break;
+        }
+        if packed_cones.len() < 2 {
+            continue;
+        }
+
+        let mut packed_hcs: Vec<&HierarchicalSeededCone> = Vec::with_capacity(packed_cones.len());
+        let mut map_ok = true;
+        for pc_cone in &packed_cones {
+            if let Some(&idx) = group_indices.iter().find(|&&i| {
+                hier_cones[i].base.host_nodes == pc_cone.host_nodes
+                    && hier_cones[i].base.input_edges == pc_cone.input_edges
+                    && hier_cones[i].base.output_edges == pc_cone.output_edges
+            }) {
+                packed_hcs.push(&hier_cones[idx]);
+            } else {
+                map_ok = false;
+                break;
+            }
+        }
+        if !map_ok {
+            continue;
+        }
+
+        let mut bijections = Vec::with_capacity(packed_hcs.len());
+        let mut reset_certificates = Vec::new();
+        let mut seen_rhs_certs: BTreeSet<(String, Vec<usize>, Vec<usize>)> = BTreeSet::new();
+        let mut all_proven = true;
+
+        for hc in &packed_hcs {
+            let cone = &hc.base;
+            let iface = if &cone.canonical_key == best_key {
+                PortBijectionSpec {
+                    in_perm_rhs_to_lhs: cone.in_perm_rhs_to_canon.clone(),
+                    out_perm_rhs_to_lhs: cone.out_perm_rhs_to_canon.clone(),
+                }
+            } else if let Some((_, join_iface)) =
+                verified_pair_certs.get(&(best_key.clone(), cone.canonical_key.clone()))
+            {
+                let composed_in = cone
+                    .in_perm_rhs_to_canon
+                    .iter()
+                    .map(|&ci| join_iface.in_perm_rhs_to_lhs[ci])
+                    .collect();
+                let composed_out = cone
+                    .out_perm_rhs_to_canon
+                    .iter()
+                    .map(|&co| join_iface.out_perm_rhs_to_lhs[co])
+                    .collect();
+                PortBijectionSpec {
+                    in_perm_rhs_to_lhs: composed_in,
+                    out_perm_rhs_to_lhs: composed_out,
+                }
+            } else {
+                match find_proven_bijection_budgeted(
+                    &macro_def.body,
+                    &cone.body,
+                    config.proof_budget,
+                    telemetry,
+                    budget,
+                ) {
+                    Some((cert, found_iface)) => {
+                        if seen_rhs_certs.insert((
+                            cone.canonical_key.clone(),
+                            found_iface.in_perm_rhs_to_lhs.clone(),
+                            found_iface.out_perm_rhs_to_lhs.clone(),
+                        )) {
+                            reset_certificates.push(cert);
+                        }
+                        found_iface
+                    }
+                    None => {
+                        all_proven = false;
+                        break;
+                    }
+                }
+            };
+            if telemetry.budget_exhausted {
+                break;
+            }
+
+            if seen_rhs_certs.insert((
+                cone.canonical_key.clone(),
+                iface.in_perm_rhs_to_lhs.clone(),
+                iface.out_perm_rhs_to_lhs.clone(),
+            )) {
+                let Ok(lhs_r) = extract_reset_registers(&macro_def.body) else {
+                    all_proven = false;
+                    break;
+                };
+                let Ok(rhs_r) = extract_reset_registers(&cone.body) else {
+                    all_proven = false;
+                    break;
+                };
+                let pair_nodes = (macro_def.body.node_count().max(1) as u64)
+                    .saturating_add(cone.body.node_count().max(1) as u64)
+                    .saturating_mul(rates.proof_checker_transition_node_eval);
+                let clamped_budget = match budget.remaining() {
+                    Some(rem) => {
+                        let max_steps =
+                            usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
+                        if max_steps == 0 {
+                            telemetry.budget_exhausted = true;
+                            break;
+                        }
+                        config.proof_budget.clamp_step_allowance(max_steps)
+                    }
+                    None => config.proof_budget,
+                };
+                let Ok(cert) = certify_and_seal_equivalence(
+                    host_pc.width,
+                    host_pc.wire_delay,
+                    macro_def.body.clone(),
+                    cone.body.clone(),
+                    iface.clone(),
+                    ExplicitStateRelation {
+                        lhs_reset_regs: lhs_r,
+                        rhs_reset_regs: rhs_r,
+                        live_pairs: vec![],
+                    },
+                    false,
+                    clamped_budget,
+                ) else {
+                    all_proven = false;
+                    break;
+                };
+                telemetry.checker_steps += cert.checker_steps;
+                let step_eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                telemetry.proof_checker_node_steps = telemetry
+                    .proof_checker_node_steps
+                    .saturating_add(step_eval_cost);
+                budget.charge_actual(&mut telemetry.charged_proof_checker_evals, step_eval_cost);
+                if !matches!(
+                    cert.outcome,
+                    ProofOutcome::ProvenCombinational { .. }
+                        | ProofOutcome::ProvenSequential { .. }
+                ) {
+                    if matches!(cert.outcome, ProofOutcome::Unknown { .. }) {
+                        telemetry.proof_unknown_count += 1;
+                        if budget.remaining().is_some_and(|r| r < pair_nodes) {
+                            telemetry.budget_exhausted = true;
+                            break;
+                        }
+                    }
+                    all_proven = false;
+                    break;
+                }
+                reset_certificates.push(cert);
+            }
+            bijections.push(iface);
+        }
+        if telemetry.budget_exhausted {
+            break;
+        }
+        if !all_proven || bijections.len() < 2 {
+            continue;
+        }
+
+        let m = usize::from(macro_def.input_arity);
+        let p = usize::from(macro_def.output_arity);
+        let pnode_instances: Vec<HierarchicalSubgraphInstance> = packed_hcs
+            .iter()
+            .zip(&bijections)
+            .map(|(hc, iface)| {
+                let mut p_input_edges =
+                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); m];
+                for (rhs_in, &lhs_in) in iface.in_perm_rhs_to_lhs.iter().enumerate() {
+                    p_input_edges[lhs_in] = hc.p_input_edges[rhs_in];
+                }
+                let mut p_output_edges =
+                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); p];
+                for (rhs_out, &lhs_out) in iface.out_perm_rhs_to_lhs.iter().enumerate() {
+                    p_output_edges[lhs_out] = hc.p_output_edges[rhs_out];
+                }
+                HierarchicalSubgraphInstance {
+                    pnodes: hc.pnodes.clone(),
+                    p_input_edges,
+                    p_output_edges,
+                }
+            })
+            .collect();
+
+        let graph_ops = (expanded_circuit
+            .node_count()
+            .saturating_add(expanded_circuit.edges().len()))
+        .max(1) as u64;
+        let extract_cost = graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval);
+        if best_prop.is_some()
+            && speculative_reserve_reached(
+                true,
+                downstream_reserve_evals,
+                budget,
+                extract_cost,
+                telemetry,
+            )
+        {
+            break;
+        }
+        if !budget.try_charge(
+            &mut telemetry.charged_extraction_mdl_evals,
+            extract_cost,
+            &mut telemetry.budget_exhausted,
+        ) {
+            break;
+        }
+        telemetry.extraction_graph_ops = telemetry.extraction_graph_ops.saturating_add(graph_ops);
+        telemetry.extractions += 1;
+
+        let Ok(PromotedHierarchicalPalette {
+            pc: promoted_pc,
+            new_macro_id,
+            old_exp_to_new_exp,
+            new_pnode_to_old_pnode,
+        }) = replace_disjoint_pnodes_with_hierarchical_macro(
+            host_pc,
+            exp_map,
+            expanded_circuit.node_count(),
+            &macro_def,
+            &pnode_instances,
+        )
+        else {
+            continue;
+        };
+        let Ok(cost) = evaluate_hierarchical_whole_graph_cost(
+            axiom_library,
+            host_pc,
+            &promoted_pc,
+            &macro_def,
+            &best_hc.canon_hb,
+            split_code_tax,
+        ) else {
+            continue;
+        };
+        if !(cost.net_savings_bits > 0.0 && cost.net_savings_bits.is_finite()) {
+            continue;
+        }
+
+        let replace = best_prop
+            .as_ref()
+            .is_none_or(|cur| cost.net_savings_bits > cur.base.structural_cost.net_savings_bits);
+        if replace {
+            best_prop = Some(HierarchicalMacroProposal {
+                base: EGraphMacroProposal {
+                    macro_name: macro_def.name.clone(),
+                    macro_def: macro_def.clone(),
+                    target_origins: packed_cones,
+                    origin_bijections: bijections,
+                    reset_certificates,
+                    structural_cost: cost,
+                    derivation_kind: derivation_kind.clone(),
+                    derivation_trace: derivation_trace.clone(),
+                    unified_form_keys: distinct_forms.iter().cloned().collect(),
+                },
+                hierarchical_body: best_hc.canon_hb.clone(),
+                reuse_depth: best_hc.reuse_depth,
+                promoted_palette_circuit: promoted_pc,
+                new_macro_id,
+                old_exp_to_new_exp,
+                new_pnode_to_old_pnode,
+            });
+        }
+    }
+    best_prop
 }

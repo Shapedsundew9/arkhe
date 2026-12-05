@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::metrics::mdl::{
+    HierarchicalMacroBody, MacroNode, PaletteCircuit, expand_macros_to_primitives,
+};
 use crate::structural::ComparatorSite;
 use crate::structural::proof_checker::extract_subcircuit_with_crossing_edges;
-use crate::substrate::{Circuit, NodeId, Primitive, SignalSink, SignalSource, WireDelayMode};
+use crate::substrate::{Circuit, Edge, NodeId, Primitive, SignalSink, SignalSource, WireDelayMode};
 
 use super::rubric::canonicalize_body_up_to_ports;
 use super::{
@@ -200,12 +203,374 @@ fn cone_touches_suspended_comparator(
     }
 }
 
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(super) struct HierarchicalSeededCone {
+    pub base: SeededHostCone,
+    pub pnodes: Vec<NodeId>,
+    pub p_input_edges: Vec<(SignalSource, SignalSink)>,
+    pub p_output_edges: Vec<(SignalSource, SignalSink)>,
+    pub canon_hb: HierarchicalMacroBody,
+    pub reuse_depth: usize,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(super) struct PaletteExpansionMap {
+    pub pnode_exp_nodes: Vec<Vec<NodeId>>,
+    pub call_in_sinks: Vec<Vec<SignalSink>>,
+    pub call_out_srcs: Vec<Vec<SignalSource>>,
+}
+
+#[allow(dead_code)]
+pub(super) fn build_palette_expansion_map(
+    host_pc: &PaletteCircuit,
+) -> Result<PaletteExpansionMap, String> {
+    let mut pnode_exp_nodes = Vec::with_capacity(host_pc.nodes.len());
+    let mut call_in_sinks = Vec::with_capacity(host_pc.nodes.len());
+    let mut call_out_srcs = Vec::with_capacity(host_pc.nodes.len());
+    let mut exp_cursor = 0usize;
+
+    for &mnode in &host_pc.nodes {
+        match mnode {
+            MacroNode::Primitive(_) => {
+                pnode_exp_nodes.push(vec![NodeId(exp_cursor as u32)]);
+                call_in_sinks.push(Vec::new());
+                call_out_srcs.push(Vec::new());
+                exp_cursor += 1;
+            }
+            MacroNode::Call { macro_id } => {
+                let def = host_pc
+                    .palette
+                    .get(macro_id)
+                    .ok_or_else(|| format!("invalid macro_id {macro_id} in PaletteCircuit"))?;
+                let body = &def.body;
+                let base = exp_cursor;
+                let blen = body.node_count();
+                let exp_nodes: Vec<NodeId> =
+                    (base..(base + blen)).map(|k| NodeId(k as u32)).collect();
+                exp_cursor += blen;
+
+                let mut in_sinks: Vec<Option<SignalSink>> =
+                    vec![None; usize::from(def.input_arity)];
+                let mut out_srcs: Vec<Option<SignalSource>> =
+                    vec![None; usize::from(def.output_arity)];
+                for edge in body.edges() {
+                    if let (
+                        SignalSource::BoundaryIn(in_p),
+                        SignalSink::NodeIn { node: d, port: dp },
+                    ) = (edge.src, edge.dst)
+                    {
+                        in_sinks[usize::from(in_p)] = Some(SignalSink::NodeIn {
+                            node: NodeId((base + d.index()) as u32),
+                            port: dp,
+                        });
+                    }
+                    if let (
+                        SignalSource::NodeOut { node: s, port: sp },
+                        SignalSink::BoundaryOut(out_p),
+                    ) = (edge.src, edge.dst)
+                    {
+                        out_srcs[usize::from(out_p)] = Some(SignalSource::NodeOut {
+                            node: NodeId((base + s.index()) as u32),
+                            port: sp,
+                        });
+                    }
+                }
+                let resolved_in = in_sinks
+                    .into_iter()
+                    .map(|opt| opt.ok_or_else(|| "missing macro input sink".to_owned()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let resolved_out = out_srcs
+                    .into_iter()
+                    .map(|opt| opt.ok_or_else(|| "missing macro output source".to_owned()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                pnode_exp_nodes.push(exp_nodes);
+                call_in_sinks.push(resolved_in);
+                call_out_srcs.push(resolved_out);
+            }
+        }
+    }
+
+    Ok(PaletteExpansionMap {
+        pnode_exp_nodes,
+        call_in_sinks,
+        call_out_srcs,
+    })
+}
+
+fn map_palette_edge_to_expanded(
+    host_pc: &PaletteCircuit,
+    map: &PaletteExpansionMap,
+    src: SignalSource,
+    dst: SignalSink,
+) -> Result<(SignalSource, SignalSink), String> {
+    let exp_src =
+        match src {
+            SignalSource::BoundaryIn(p) => SignalSource::BoundaryIn(p),
+            SignalSource::NodeOut { node, port } => {
+                let mnode = host_pc
+                    .nodes
+                    .get(node.index())
+                    .ok_or_else(|| format!("edge src pnode {} out of range", node.0))?;
+                match mnode {
+                    MacroNode::Primitive(_) => SignalSource::NodeOut {
+                        node: map.pnode_exp_nodes[node.index()][0],
+                        port,
+                    },
+                    MacroNode::Call { .. } => *map.call_out_srcs[node.index()]
+                        .get(usize::from(port))
+                        .ok_or_else(|| format!("call src port {port} out of range"))?,
+                }
+            }
+        };
+    let exp_dst =
+        match dst {
+            SignalSink::BoundaryOut(p) => SignalSink::BoundaryOut(p),
+            SignalSink::NodeIn { node, port } => {
+                let mnode = host_pc
+                    .nodes
+                    .get(node.index())
+                    .ok_or_else(|| format!("edge dst pnode {} out of range", node.0))?;
+                match mnode {
+                    MacroNode::Primitive(_) => SignalSink::NodeIn {
+                        node: map.pnode_exp_nodes[node.index()][0],
+                        port,
+                    },
+                    MacroNode::Call { .. } => *map.call_in_sinks[node.index()]
+                        .get(usize::from(port))
+                        .ok_or_else(|| format!("call dst port {port} out of range"))?,
+                }
+            }
+        };
+    Ok((exp_src, exp_dst))
+}
+
+#[allow(dead_code)]
+pub(super) fn extract_hierarchical_body_with_crossing_edges(
+    host_pc: &PaletteCircuit,
+    pnodes: &[NodeId],
+    p_input_edges: &[(SignalSource, SignalSink)],
+    p_output_edges: &[(SignalSource, SignalSink)],
+) -> Result<HierarchicalMacroBody, String> {
+    let mut host_to_sub: BTreeMap<NodeId, NodeId> = BTreeMap::new();
+    let mut nodes = Vec::with_capacity(pnodes.len());
+    let boundary_hops = match host_pc.wire_delay {
+        WireDelayMode::Combinational => 0,
+        WireDelayMode::TicksPerHop => 1,
+    };
+    for &p_node in pnodes {
+        let Some(&mnode) = host_pc.nodes.get(p_node.index()) else {
+            return Err(format!("pnode {:?} out of host range", p_node));
+        };
+        if host_to_sub.contains_key(&p_node) {
+            return Err(format!("duplicate pnode {:?}", p_node));
+        }
+        let s_node = NodeId(nodes.len() as u32);
+        nodes.push(mnode);
+        host_to_sub.insert(p_node, s_node);
+    }
+
+    let mut input_slot_by_edge: BTreeMap<(SignalSource, SignalSink), u16> = BTreeMap::new();
+    for (idx, &(src, dst)) in p_input_edges.iter().enumerate() {
+        let slot = u16::try_from(idx).map_err(|_| "input arity overflow".to_owned())?;
+        if input_slot_by_edge.insert((src, dst), slot).is_some() {
+            return Err("duplicate crossing input edge".to_owned());
+        }
+    }
+
+    let mut edges = Vec::new();
+    for &edge in &host_pc.edges {
+        let SignalSink::NodeIn {
+            node: h_dst,
+            port: dst_port,
+        } = edge.dst
+        else {
+            continue;
+        };
+        let Some(&s_dst) = host_to_sub.get(&h_dst) else {
+            continue;
+        };
+        let src_inside = matches!(
+            edge.src,
+            SignalSource::NodeOut { node: h_src, .. } if host_to_sub.contains_key(&h_src)
+        );
+        let (s_src, hops) = if src_inside {
+            let SignalSource::NodeOut { node: h_src, port } = edge.src else {
+                unreachable!();
+            };
+            (
+                SignalSource::NodeOut {
+                    node: host_to_sub[&h_src],
+                    port,
+                },
+                edge.hops,
+            )
+        } else {
+            let Some(&in_slot) = input_slot_by_edge.get(&(edge.src, edge.dst)) else {
+                return Err("crossing incoming edge missing from p_input_edges".to_owned());
+            };
+            (SignalSource::BoundaryIn(in_slot), boundary_hops)
+        };
+        edges.push(Edge {
+            src: s_src,
+            dst: SignalSink::NodeIn {
+                node: s_dst,
+                port: dst_port,
+            },
+            hops,
+        });
+    }
+
+    for (out_idx, &(src, dst)) in p_output_edges.iter().enumerate() {
+        let out_slot = u16::try_from(out_idx).map_err(|_| "output arity overflow".to_owned())?;
+        if !host_pc.edges.iter().any(|e| e.src == src && e.dst == dst) {
+            return Err("crossing output edge not found in host_pc".to_owned());
+        }
+        let SignalSource::NodeOut {
+            node: h_out_node,
+            port: h_out_port,
+        } = src
+        else {
+            return Err("output edge must originate inside pnodes".to_owned());
+        };
+        let Some(&s_out_node) = host_to_sub.get(&h_out_node) else {
+            return Err("output edge source outside extracted pnodes".to_owned());
+        };
+        edges.push(Edge {
+            src: SignalSource::NodeOut {
+                node: s_out_node,
+                port: h_out_port,
+            },
+            dst: SignalSink::BoundaryOut(out_slot),
+            hops: boundary_hops,
+        });
+    }
+
+    Ok(HierarchicalMacroBody { nodes, edges })
+}
+
+#[allow(dead_code)]
+pub(super) fn permute_hierarchical_body_ports(
+    hb: &HierarchicalMacroBody,
+    in_perm_rhs_to_canon: &[usize],
+    out_perm_rhs_to_canon: &[usize],
+) -> HierarchicalMacroBody {
+    let edges = hb
+        .edges
+        .iter()
+        .map(|edge| {
+            let src = match edge.src {
+                SignalSource::BoundaryIn(p) => {
+                    SignalSource::BoundaryIn(in_perm_rhs_to_canon[usize::from(p)] as u16)
+                }
+                other => other,
+            };
+            let dst = match edge.dst {
+                SignalSink::BoundaryOut(p) => {
+                    SignalSink::BoundaryOut(out_perm_rhs_to_canon[usize::from(p)] as u16)
+                }
+                other => other,
+            };
+            Edge {
+                src,
+                dst,
+                hops: edge.hops,
+            }
+        })
+        .collect();
+    HierarchicalMacroBody {
+        nodes: hb.nodes.clone(),
+        edges,
+    }
+}
+
+#[allow(dead_code)]
+pub(super) fn expand_hierarchical_body_with_palette(
+    host_pc: &PaletteCircuit,
+    hb: &HierarchicalMacroBody,
+    input_arity: u16,
+    output_arity: u16,
+) -> Result<Circuit, String> {
+    let body_pc = PaletteCircuit {
+        width: host_pc.width,
+        num_inputs: input_arity,
+        num_outputs: output_arity,
+        wire_delay: host_pc.wire_delay,
+        palette: host_pc.palette.clone(),
+        nodes: hb.nodes.clone(),
+        edges: hb.edges.clone(),
+    };
+    let expanded = expand_macros_to_primitives(&body_pc).map_err(|e| format!("{e}"))?;
+    for in_port in 0..input_arity {
+        if !expanded
+            .edges()
+            .iter()
+            .any(|e| e.src == SignalSource::BoundaryIn(in_port))
+        {
+            return Err(format!("unused input port {in_port} in hierarchical body"));
+        }
+    }
+    for out_port in 0..output_arity {
+        if !expanded
+            .edges()
+            .iter()
+            .any(|e| e.dst == SignalSink::BoundaryOut(out_port))
+        {
+            return Err(format!(
+                "undriven output port {out_port} in hierarchical body"
+            ));
+        }
+    }
+    Ok(expanded)
+}
+
 pub(super) fn collect_candidate_sets_sorted(
     circuit: &Circuit,
     protected: &BTreeSet<NodeId>,
     config: &ExplorerConfig,
 ) -> Vec<(usize, usize, BTreeSet<NodeId>)> {
-    let n = circuit.node_count();
+    collect_candidate_sets_from_graph(
+        circuit.node_count(),
+        |idx| circuit.nodes()[idx] == Primitive::Split,
+        |idx| circuit.nodes()[idx].is_stateful(),
+        circuit.edges(),
+        protected,
+        config,
+    )
+}
+
+#[allow(dead_code)]
+pub(super) fn collect_hierarchical_candidate_sets_sorted(
+    host_pc: &PaletteCircuit,
+    protected_pnodes: &BTreeSet<NodeId>,
+    config: &ExplorerConfig,
+) -> Vec<(usize, usize, BTreeSet<NodeId>)> {
+    collect_candidate_sets_from_graph(
+        host_pc.nodes.len(),
+        |idx| host_pc.nodes[idx] == MacroNode::Primitive(Primitive::Split),
+        |idx| match host_pc.nodes[idx] {
+            MacroNode::Primitive(p) => p.is_stateful(),
+            MacroNode::Call { macro_id } => host_pc.palette.get(macro_id).is_some_and(|def| {
+                def.body.delay_count() > 0
+                    || (host_pc.wire_delay == WireDelayMode::TicksPerHop
+                        && def.body.edges().iter().any(|e| e.hops > 0))
+            }),
+        },
+        &host_pc.edges,
+        protected_pnodes,
+        config,
+    )
+}
+
+fn collect_candidate_sets_from_graph(
+    n: usize,
+    is_split: impl Fn(usize) -> bool,
+    is_stateful: impl Fn(usize) -> bool,
+    edges: &[Edge],
+    protected: &BTreeSet<NodeId>,
+    config: &ExplorerConfig,
+) -> Vec<(usize, usize, BTreeSet<NodeId>)> {
     let mut candidate_sets: BTreeSet<BTreeSet<NodeId>> = BTreeSet::new();
 
     for idx in 0..n {
@@ -224,7 +589,7 @@ pub(super) fn collect_candidate_sets_sorted(
                 if d >= max_depth || set.len() >= config.max_subgraph_nodes {
                     continue;
                 }
-                for e in circuit.edges() {
+                for e in edges {
                     if let SignalSink::NodeIn { node: dst, .. } = e.dst
                         && dst == cur
                         && let SignalSource::NodeOut { node: src, .. } = e.src
@@ -253,7 +618,7 @@ pub(super) fn collect_candidate_sets_sorted(
                     break;
                 }
                 full.insert(cur);
-                for e in circuit.edges() {
+                for e in edges {
                     if let SignalSink::NodeIn { node: dst, .. } = e.dst
                         && dst == cur
                         && let SignalSource::NodeOut { node: src, .. } = e.src
@@ -268,7 +633,7 @@ pub(super) fn collect_candidate_sets_sorted(
             }
         }
 
-        // 3. Combinational-only backward cone (stopping at stateful Delay nodes).
+        // 3. Combinational-only backward cone (stopping at stateful Delay / stateful Call nodes).
         {
             let mut comb = BTreeSet::new();
             let mut stack = vec![root];
@@ -282,15 +647,15 @@ pub(super) fn collect_candidate_sets_sorted(
                     break;
                 }
                 comb.insert(cur);
-                if circuit.nodes()[cur.index()].is_stateful() {
+                if is_stateful(cur.index()) {
                     continue;
                 }
-                for e in circuit.edges() {
+                for e in edges {
                     if let SignalSink::NodeIn { node: dst, .. } = e.dst
                         && dst == cur
                         && let SignalSource::NodeOut { node: src, .. } = e.src
                         && !protected.contains(&src)
-                        && !circuit.nodes()[src.index()].is_stateful()
+                        && !is_stateful(src.index())
                     {
                         stack.push(src);
                     }
@@ -313,7 +678,7 @@ pub(super) fn collect_candidate_sets_sorted(
                 continue;
             }
             let mut neighbors = BTreeSet::new();
-            for e in circuit.edges() {
+            for e in edges {
                 if let (SignalSource::NodeOut { node: s, .. }, SignalSink::NodeIn { node: d, .. }) =
                     (e.src, e.dst)
                 {
@@ -340,7 +705,7 @@ pub(super) fn collect_candidate_sets_sorted(
 
         // 5. Downstream Split-fork pair closures: `{Split} U forward_branch0_prefix U forward_branch1_prefix`
         // (strictly forward along `Split.{0, 1}` single-input chain segments up to `max_subgraph_nodes`).
-        if circuit.nodes()[idx] == Primitive::Split {
+        if is_split(idx) {
             let chain_prefixes = |start_edge: Option<(NodeId, bool)>| -> Vec<Vec<NodeId>> {
                 let mut prefixes = vec![Vec::new()];
                 let mut cur = start_edge.map(|(n, _)| n);
@@ -355,8 +720,7 @@ pub(super) fn collect_candidate_sets_sorted(
                     }
                     chain.push(node);
                     prefixes.push(chain.clone());
-                    let mut next_nodes: Vec<NodeId> = circuit
-                        .edges()
+                    let mut next_nodes: Vec<NodeId> = edges
                         .iter()
                         .filter_map(|e| match (e.src, e.dst) {
                             (
@@ -376,14 +740,14 @@ pub(super) fn collect_candidate_sets_sorted(
                 }
                 prefixes
             };
-            let b0 = circuit.edges().iter().find_map(|e| match (e.src, e.dst) {
+            let b0 = edges.iter().find_map(|e| match (e.src, e.dst) {
                 (
                     SignalSource::NodeOut { node: s, port: 0 },
                     SignalSink::NodeIn { node: d, .. },
                 ) if s == root => Some((d, false)),
                 _ => None,
             });
-            let b1 = circuit.edges().iter().find_map(|e| match (e.src, e.dst) {
+            let b1 = edges.iter().find_map(|e| match (e.src, e.dst) {
                 (
                     SignalSource::NodeOut { node: s, port: 1 },
                     SignalSink::NodeIn { node: d, .. },
@@ -417,7 +781,7 @@ pub(super) fn collect_candidate_sets_sorted(
         .filter_map(|set| {
             let mut ext = set.clone();
             let mut added = false;
-            for e in circuit.edges() {
+            for e in edges {
                 if let (
                     SignalSource::NodeOut { node: s, .. },
                     SignalSink::NodeIn { node: d, .. },
@@ -425,11 +789,10 @@ pub(super) fn collect_candidate_sets_sorted(
                     && set.contains(&d)
                     && !set.contains(&s)
                     && !protected.contains(&s)
-                    && circuit.nodes()[s.index()] == Primitive::Split
+                    && is_split(s.index())
                     && ext.len() < config.max_subgraph_nodes
                 {
-                    let all_branches_in = circuit
-                        .edges()
+                    let all_branches_in = edges
                         .iter()
                         .filter(|e2| matches!(e2.src, SignalSource::NodeOut { node, .. } if node == s))
                         .all(|e2| matches!(e2.dst, SignalSink::NodeIn { node: d2, .. } if set.contains(&d2)));
@@ -449,7 +812,7 @@ pub(super) fn collect_candidate_sets_sorted(
         .map(|set| {
             let delays = set
                 .iter()
-                .filter(|&&node| circuit.nodes()[node.index()].is_stateful())
+                .filter(|&&node| is_stateful(node.index()))
                 .count();
             (set.len(), delays, set)
         })
@@ -640,6 +1003,243 @@ pub(super) fn extract_wave_cones_budgeted(
             })
             .then_with(|| a.canonical_key.cmp(&b.canonical_key))
             .then_with(|| a.host_nodes.cmp(&b.host_nodes))
+    });
+    telemetry.cones_seeded = telemetry.cones_seeded.saturating_add(out.len());
+    out
+}
+
+#[allow(dead_code)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn extract_hierarchical_wave_cones_budgeted(
+    host_pc: &PaletteCircuit,
+    expanded_circuit: &Circuit,
+    exp_map: &PaletteExpansionMap,
+    axiom_reuse_depths: &[usize],
+    config: &ExplorerConfig,
+    protected: &BTreeSet<NodeId>,
+    primary_only: &BTreeSet<NodeId>,
+    alt_only_list: &[BTreeSet<NodeId>],
+    route_susp_or_voided: Option<Gate1RouteReach<'_>>,
+    ordered_candidates: &[(usize, usize, BTreeSet<NodeId>)],
+    cand_cursor: &mut usize,
+    wave_max_nodes: usize,
+    reserve_active: bool,
+    downstream_reserve_evals: u64,
+    telemetry: &mut ExplorerTelemetry,
+    budget: &mut ExplorerBudget,
+) -> Vec<HierarchicalSeededCone> {
+    let mut out = Vec::new();
+    while *cand_cursor < ordered_candidates.len() {
+        let (set_len, _, ref set_p) = ordered_candidates[*cand_cursor];
+        if set_len > wave_max_nodes {
+            break;
+        }
+        if reserve_active
+            && downstream_reserve_evals > 0
+            && budget.remaining().is_some_and(|r| {
+                r.saturating_sub(budget.rates.cone_subset_visit_eval) < downstream_reserve_evals
+            })
+        {
+            telemetry.stopped_for_downstream_reserve = true;
+            telemetry.truncated = true;
+            break;
+        }
+        if !budget.try_charge(
+            &mut telemetry.charged_cone_seeding_evals,
+            budget.rates.cone_subset_visit_eval,
+            &mut telemetry.budget_exhausted,
+        ) {
+            break;
+        }
+        *cand_cursor += 1;
+        telemetry.cone_subsets_visited = telemetry.cone_subsets_visited.saturating_add(1);
+        if set_p.len() < 2 || set_p.len() > config.max_subgraph_nodes {
+            continue;
+        }
+        let mut has_call = false;
+        let mut max_callee_depth = 0usize;
+        let mut exp_set = BTreeSet::new();
+        for &pnode in set_p {
+            if let Some(nodes) = exp_map.pnode_exp_nodes.get(pnode.index()) {
+                exp_set.extend(nodes.iter().copied());
+            }
+            if let Some(MacroNode::Call { macro_id }) = host_pc.nodes.get(pnode.index()) {
+                has_call = true;
+                let d = axiom_reuse_depths.get(*macro_id).copied().unwrap_or(1);
+                max_callee_depth = max_callee_depth.max(d);
+            }
+        }
+        if !has_call || exp_set.is_empty() {
+            continue;
+        }
+        if exp_set.iter().any(|n| protected.contains(n)) {
+            telemetry.cones_filtered_comparator += 1;
+            continue;
+        }
+        let touches_primary = exp_set.iter().any(|n| primary_only.contains(n));
+        let mut alt_indices_touched = BTreeSet::new();
+        for (c_idx, alt_set) in alt_only_list.iter().enumerate() {
+            if exp_set.iter().any(|n| alt_set.contains(n)) {
+                alt_indices_touched.insert(c_idx);
+            }
+        }
+        if (touches_primary && !alt_indices_touched.is_empty()) || alt_indices_touched.len() > 1 {
+            telemetry.cones_filtered_causal_mix += 1;
+            continue;
+        }
+        let causal_role = if touches_primary {
+            HostConeRole::PrimaryOnly
+        } else if let Some(&c_idx) = alt_indices_touched.first() {
+            HostConeRole::AltOnly(c_idx)
+        } else {
+            HostConeRole::InterfacePreserving
+        };
+        if let Some((susp_flags, reaches_sub, reaches_out)) = route_susp_or_voided
+            && cone_touches_suspended_comparator(
+                &exp_set,
+                causal_role,
+                susp_flags,
+                reaches_sub,
+                reaches_out,
+            )
+        {
+            telemetry.cones_filtered_gate1_route += 1;
+            continue;
+        }
+
+        let mut p_input_edges = Vec::new();
+        let mut p_output_edges = Vec::new();
+        for &edge in &host_pc.edges {
+            let src_in = matches!(
+                edge.src,
+                SignalSource::NodeOut { node, .. } if set_p.contains(&node)
+            );
+            let dst_in = matches!(
+                edge.dst,
+                SignalSink::NodeIn { node, .. } if set_p.contains(&node)
+            );
+            if !src_in && dst_in {
+                p_input_edges.push((edge.src, edge.dst));
+            } else if src_in && !dst_in {
+                p_output_edges.push((edge.src, edge.dst));
+            }
+        }
+        let m = p_input_edges.len();
+        let p = p_output_edges.len();
+        if m > config.max_inputs || p == 0 || p > config.max_outputs {
+            continue;
+        }
+        let Ok(exp_input_edges) = p_input_edges
+            .iter()
+            .map(|&(s, d)| map_palette_edge_to_expanded(host_pc, exp_map, s, d))
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            continue;
+        };
+        let Ok(exp_output_edges) = p_output_edges
+            .iter()
+            .map(|&(s, d)| map_palette_edge_to_expanded(host_pc, exp_map, s, d))
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            continue;
+        };
+
+        if !passes_markov_blanket_filter(
+            expanded_circuit,
+            &exp_set,
+            &exp_input_edges,
+            &exp_output_edges,
+            config,
+            telemetry,
+        ) {
+            continue;
+        }
+
+        let cone_nodes_u64 = exp_set.len() as u64;
+        if reserve_active
+            && downstream_reserve_evals > 0
+            && budget.remaining().is_some_and(|r| {
+                r.saturating_sub(
+                    cone_nodes_u64.saturating_mul(budget.rates.cone_extracted_node_eval),
+                ) < downstream_reserve_evals
+            })
+        {
+            telemetry.stopped_for_downstream_reserve = true;
+            telemetry.truncated = true;
+            break;
+        }
+        if !budget.try_charge(
+            &mut telemetry.charged_cone_seeding_evals,
+            cone_nodes_u64.saturating_mul(budget.rates.cone_extracted_node_eval),
+            &mut telemetry.budget_exhausted,
+        ) {
+            break;
+        }
+        telemetry.cone_extracted_nodes = telemetry
+            .cone_extracted_nodes
+            .saturating_add(cone_nodes_u64);
+
+        let ordered_pnodes: Vec<NodeId> = set_p.iter().copied().collect();
+        let ordered_exp_nodes: Vec<NodeId> = exp_set.iter().copied().collect();
+        let Ok(raw_hb) = extract_hierarchical_body_with_crossing_edges(
+            host_pc,
+            &ordered_pnodes,
+            &p_input_edges,
+            &p_output_edges,
+        ) else {
+            continue;
+        };
+        let Ok((body, _)) = extract_subcircuit_with_crossing_edges(
+            expanded_circuit,
+            &ordered_exp_nodes,
+            &exp_input_edges,
+            &exp_output_edges,
+        ) else {
+            continue;
+        };
+        let (canonical_key, canonical_body, in_perm_rhs_to_canon, out_perm_rhs_to_canon) =
+            canonicalize_body_up_to_ports(&body);
+        let canon_hb =
+            permute_hierarchical_body_ports(&raw_hb, &in_perm_rhs_to_canon, &out_perm_rhs_to_canon);
+        if expand_hierarchical_body_with_palette(host_pc, &canon_hb, m as u16, p as u16).is_err() {
+            continue;
+        }
+
+        out.push(HierarchicalSeededCone {
+            base: SeededHostCone {
+                host_nodes: ordered_exp_nodes,
+                input_edges: exp_input_edges,
+                output_edges: exp_output_edges,
+                body,
+                canonical_key,
+                canonical_body,
+                in_perm_rhs_to_canon,
+                out_perm_rhs_to_canon,
+                causal_role,
+            },
+            pnodes: ordered_pnodes,
+            p_input_edges,
+            p_output_edges,
+            canon_hb,
+            reuse_depth: 1 + max_callee_depth,
+        });
+    }
+    out.sort_by(|a, b| {
+        let ap = usize::from(a.base.canonical_body.num_inputs())
+            + usize::from(a.base.canonical_body.num_outputs());
+        let bp = usize::from(b.base.canonical_body.num_inputs())
+            + usize::from(b.base.canonical_body.num_outputs());
+        ap.cmp(&bp)
+            .then_with(|| a.canon_hb.nodes.len().cmp(&b.canon_hb.nodes.len()))
+            .then_with(|| {
+                a.base
+                    .canonical_body
+                    .node_count()
+                    .cmp(&b.base.canonical_body.node_count())
+            })
+            .then_with(|| b.reuse_depth.cmp(&a.reuse_depth))
+            .then_with(|| a.base.canonical_key.cmp(&b.base.canonical_key))
+            .then_with(|| a.pnodes.cmp(&b.pnodes))
     });
     telemetry.cones_seeded = telemetry.cones_seeded.saturating_add(out.len());
     out
