@@ -1,0 +1,1085 @@
+{
+  "passed": true,
+  "tier": "standard",
+  "require_clean": true,
+  "rebuild": true,
+  "live_provenance": {
+    "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+    "git_dirty": false,
+    "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+    "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d"
+  },
+  "golden_traces": {
+    "skipped": false,
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--test",
+      "golden_traces"
+    ],
+    "passed": true,
+    "returncode": 0,
+    "provenance": {
+      "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+      "git_dirty": false,
+      "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+      "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d"
+    }
+  },
+  "suites": {
+    "m2a": {
+      "suite": "m2a",
+      "passed": true,
+      "excluded_cases": 0,
+      "cliff_counters": {
+        "reserve_clipped_count": 4955312,
+        "reserve_clipped_bits": 6366613.788956288,
+        "reserve_mismatch_floored": 0,
+        "sprout_blocked_max_nodes": 0,
+        "candidate_undecidable": 165982,
+        "candidate_list_truncated": 219557,
+        "lag_horizon_bound": 2011,
+        "ring_period_bound": 0,
+        "lag_deepening_steps": 56174,
+        "sprout_budget_exhausted": 391564,
+        "replay_budget_exhausted": 391564,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 391564,
+        "candidate_list_truncated": 219557,
+        "lag_horizon_bound": 2011,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 391564,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
+      },
+      "provenance": {
+        "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+        "git_dirty": false,
+        "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+        "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
+        "package_version": "0.1.0",
+        "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "target_triple": "x86_64-unknown-linux-gnu"
+      },
+      "gates": [
+        {
+          "gate": "G2A.1",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 15,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0006666666666666666,
+              "worst_task_label": "G2A.1:CrossAdd(d=1,2,k=1)",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G2A.2",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 13,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0007692307692307692,
+              "worst_task_label": "G2A.2:DeepLag(d=5,k=1)",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G2A.3",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 12,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0008333333333333334,
+              "worst_task_label": "G2A.3:K=2,k=1(Combinational)",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G2A.4",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "noisy": {
+              "passed": true,
+              "task_count": 9,
+              "target_rate": 0.85,
+              "fwer_alpha": 0.0011111111111111111,
+              "worst_task_label": "G2A.4b:AllNoise:CrossAdd(d=1,2,k=1)",
+              "worst_task_rate": 0.99
+            }
+          }
+        },
+        {
+          "gate": "G2A.5",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 4,
+              "target_rate": 0.85,
+              "fwer_alpha": 0.0025,
+              "worst_task_label": "G2A.5:CrossSum(d=1,2,k=2)",
+              "worst_task_rate": 0.98
+            }
+          }
+        }
+      ]
+    },
+    "m2b": {
+      "suite": "m2b",
+      "passed": true,
+      "excluded_cases": 0,
+      "cliff_counters": {
+        "reserve_clipped_count": 10066939,
+        "reserve_clipped_bits": 7252260.983227403,
+        "reserve_mismatch_floored": 0,
+        "sprout_blocked_max_nodes": 0,
+        "candidate_undecidable": 52405,
+        "candidate_list_truncated": 77277,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 0,
+        "lag_deepening_steps": 27270,
+        "sprout_budget_exhausted": 100044,
+        "replay_budget_exhausted": 100044,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 100044,
+        "candidate_list_truncated": 77277,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 100044,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
+      },
+      "provenance": {
+        "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+        "git_dirty": false,
+        "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+        "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
+        "package_version": "0.1.0",
+        "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "target_triple": "x86_64-unknown-linux-gnu"
+      },
+      "gates": [
+        {
+          "gate": "G2B.1",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 15,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0006666666666666666,
+              "worst_task_label": "G2B.1a:epistemic_mdl",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G2B.2",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "G2B.2:MV_AddEqz_k2_Comb",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G2B.3",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 7,
+              "target_rate": 0.95,
+              "fwer_alpha": 0.0014285714285714286,
+              "worst_task_label": "G2B.3a:Constant0",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G2B.4",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "noisy": {
+              "passed": true,
+              "task_count": 9,
+              "target_rate": 0.85,
+              "fwer_alpha": 0.0011111111111111111,
+              "worst_task_label": "G2B.4:MV_AllChNoise_k2",
+              "worst_task_rate": 0.89
+            }
+          }
+        },
+        {
+          "gate": "G2B.5",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 2,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.005,
+              "worst_task_label": "G2B.5:MV_Fault_k1",
+              "worst_task_rate": 1.0
+            }
+          }
+        }
+      ]
+    },
+    "m3": {
+      "suite": "m3",
+      "passed": true,
+      "excluded_cases": 0,
+      "cliff_counters": {
+        "reserve_clipped_count": 441395883,
+        "reserve_clipped_bits": 265944721.7350449,
+        "reserve_mismatch_floored": 0,
+        "sprout_blocked_max_nodes": 0,
+        "candidate_undecidable": 1227808,
+        "candidate_list_truncated": 843214,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 0,
+        "lag_deepening_steps": 422033,
+        "sprout_budget_exhausted": 771249,
+        "replay_budget_exhausted": 771249,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 771249,
+        "candidate_list_truncated": 843214,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 771249,
+        "eval_cap_exhausted": 0,
+        "episode_envelope_exhausted": 0,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
+      },
+      "provenance": {
+        "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+        "git_dirty": false,
+        "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+        "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
+        "package_version": "0.1.0",
+        "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "target_triple": "x86_64-unknown-linux-gnu"
+      },
+      "gates": [
+        {
+          "gate": "G3.1",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 144,
+              "target_rate": 1.0,
+              "fwer_alpha": 6.944444444444444e-05,
+              "worst_task_label": "G3.1:Cons(T1,k=1,eps=0,Established,D0Dead)",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 108,
+              "target_rate": 1.0,
+              "fwer_alpha": 9.259259259259259e-05,
+              "worst_task_label": "G3.1:Cons(T1,k=1,eps=0.05,Established,D0Dead)",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G3.2",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 22,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.00045454545454545455,
+              "worst_task_label": "G3.2:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 11,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0009090909090909091,
+              "worst_task_label": "G3.2:T1_Alternating(k=1)(Combinational,eps=0.05)",
+              "worst_task_rate": 0.95
+            }
+          }
+        },
+        {
+          "gate": "G3.3",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 22,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.00045454545454545455,
+              "worst_task_label": "G3.3:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 11,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0009090909090909091,
+              "worst_task_label": "G3.3:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.05)",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G3.4",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 26,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0003846153846153846,
+              "worst_task_label": "G3.4:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 11,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0009090909090909091,
+              "worst_task_label": "G3.4:T2_MultiViewCoupled(k=2)(Combinational,eps=0.05)",
+              "worst_task_rate": 0.97
+            }
+          }
+        },
+        {
+          "gate": "G3.5a",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 77,
+              "target_rate": 0.95,
+              "fwer_alpha": 0.00012987012987012987,
+              "worst_task_label": "G3.5a:T1_AffineLag1(1,1,0,k=2)(D1AddZero)",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G3.5b",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 26,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0003846153846153846,
+              "worst_task_label": "G3.5b:T1_AffineLag1(1,1,0,k=2)(Combinational,eps=0.00)",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 11,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0009090909090909091,
+              "worst_task_label": "G3.5b:T1_Alternating(k=1)(Combinational,eps=0.05)",
+              "worst_task_rate": 1.0
+            }
+          }
+        }
+      ]
+    },
+    "m4a": {
+      "suite": "m4a",
+      "passed": true,
+      "excluded_cases": 0,
+      "cliff_counters": {
+        "reserve_clipped_count": 130772744,
+        "reserve_clipped_bits": 58158320.47929221,
+        "reserve_mismatch_floored": 0,
+        "sprout_blocked_max_nodes": 0,
+        "candidate_undecidable": 169117,
+        "candidate_list_truncated": 53731,
+        "lag_horizon_bound": 28,
+        "ring_period_bound": 175,
+        "lag_deepening_steps": 66879,
+        "sprout_budget_exhausted": 29136,
+        "replay_budget_exhausted": 27622,
+        "eval_cap_exhausted": 1260,
+        "episode_envelope_exhausted": 279,
+        "surgery_cap_exhausted": 0
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 29136,
+        "candidate_list_truncated": 53731,
+        "lag_horizon_bound": 28,
+        "ring_period_bound": 175,
+        "replay_budget_exhausted": 27622,
+        "eval_cap_exhausted": 1260,
+        "episode_envelope_exhausted": 279,
+        "surgery_cap_exhausted": 0,
+        "consolidation_budget_exhausted": "missing"
+      },
+      "provenance": {
+        "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+        "git_dirty": false,
+        "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+        "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
+        "package_version": "0.1.0",
+        "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "target_triple": "x86_64-unknown-linux-gnu"
+      },
+      "gates": [
+        {
+          "gate": "G4A.1",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 18,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0005555555555555556,
+              "worst_task_label": "CT:CT1_ExogenousLfsr:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 18,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0005555555555555556,
+              "worst_task_label": "CT:CT1_ExogenousLfsr:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4A.2",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 18,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0005555555555555556,
+              "worst_task_label": "CT:CT1_ExogenousLfsr:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 18,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0005555555555555556,
+              "worst_task_label": "CT:CT1_ExogenousLfsr:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4A.3",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "noisy": {
+              "passed": true,
+              "task_count": 3,
+              "target_rate": 0.55,
+              "fwer_alpha": 0.0033333333333333335,
+              "worst_task_label": "SP:MV_Periodic:k2:noisy",
+              "worst_task_rate": 0.71
+            }
+          }
+        },
+        {
+          "gate": "G4A.4",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 14,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0007142857142857143,
+              "worst_task_label": "CT:CT1_ExogenousLfsr:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 14,
+              "target_rate": 0.85,
+              "fwer_alpha": 0.0007142857142857143,
+              "worst_task_label": "CT:CT2_RareEventCorrect:k2:noisy",
+              "worst_task_rate": 0.99
+            }
+          }
+        },
+        {
+          "gate": "G4A.5",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 4,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0025,
+              "worst_task_label": "PL:PL1_ShortCycle:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 4,
+              "target_rate": 0.75,
+              "fwer_alpha": 0.0025,
+              "worst_task_label": "PL:PL2_RareContext:k2:noisy",
+              "worst_task_rate": 0.87
+            }
+          }
+        },
+        {
+          "gate": "G4A.6",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 18,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0005555555555555556,
+              "worst_task_label": "CT:CT1_ExogenousLfsr:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 18,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0005555555555555556,
+              "worst_task_label": "CT:CT2_RareEventCorrect:k1:noisy",
+              "worst_task_rate": 0.97
+            }
+          }
+        }
+      ],
+      "h6_decision": {
+        "gate": "G4A.7",
+        "decision": "SaSuperiorDropReplay",
+        "canonical_arm": "Sa",
+        "delta_6_sb_minus_sa_l_epi_bits": 24.89836433516425,
+        "active_task_count": 11,
+        "total_paired_observations": 1100,
+        "canonical_arm_passed_all_gates": true
+      }
+    },
+    "m4b": {
+      "suite": "m4b",
+      "passed": true,
+      "excluded_cases": 0,
+      "cliff_counters": {
+        "reserve_clipped_count": 98536767,
+        "reserve_clipped_bits": 35382174.830930986,
+        "reserve_mismatch_floored": 0,
+        "sprout_blocked_max_nodes": 0,
+        "candidate_undecidable": 57539,
+        "candidate_list_truncated": 24394,
+        "lag_horizon_bound": 31,
+        "ring_period_bound": 0,
+        "lag_deepening_steps": 18271,
+        "sprout_budget_exhausted": 1206,
+        "replay_budget_exhausted": 0,
+        "eval_cap_exhausted": 912,
+        "episode_envelope_exhausted": 292,
+        "surgery_cap_exhausted": 4
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 1206,
+        "candidate_list_truncated": 24394,
+        "lag_horizon_bound": 31,
+        "ring_period_bound": 0,
+        "replay_budget_exhausted": 0,
+        "eval_cap_exhausted": 912,
+        "episode_envelope_exhausted": 292,
+        "surgery_cap_exhausted": 4,
+        "consolidation_budget_exhausted": "missing"
+      },
+      "provenance": {
+        "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+        "git_dirty": false,
+        "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+        "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
+        "package_version": "0.1.0",
+        "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "target_triple": "x86_64-unknown-linux-gnu"
+      },
+      "gates": [
+        {
+          "gate": "G4B.1",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 8,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.00125,
+              "worst_task_label": "SP:ChannelFault:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 8,
+              "target_rate": 0.98,
+              "fwer_alpha": 0.00125,
+              "worst_task_label": "SP:ChannelFault:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4B.2",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 8,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.00125,
+              "worst_task_label": "SP:ChannelFault:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 8,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.00125,
+              "worst_task_label": "SP:ChannelFault:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4B.3",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 1,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.01,
+              "worst_task_label": "SP:Period6_LagRedundancy:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 2,
+              "target_rate": 0.01,
+              "fwer_alpha": 0.005,
+              "worst_task_label": "SP:Period6_LagRedundancy:k1:noisy",
+              "worst_task_rate": 0.02
+            }
+          }
+        },
+        {
+          "gate": "G4B.4a",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 6,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.0016666666666666668,
+              "worst_task_label": "SP:MV_Lfsr:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 6,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0016666666666666668,
+              "worst_task_label": "SP:MV_Lfsr:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4B.4b",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 1,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.01,
+              "worst_task_label": "SP:Period6_LagRedundancy:k1:clean",
+              "worst_task_rate": 1.0
+            }
+          }
+        }
+      ]
+    },
+    "m4c": {
+      "suite": "m4c",
+      "passed": true,
+      "excluded_cases": 0,
+      "cliff_counters": {
+        "reserve_clipped_count": 34671757,
+        "reserve_clipped_bits": 27835360.560339216,
+        "reserve_mismatch_floored": 0,
+        "sprout_blocked_max_nodes": 0,
+        "candidate_undecidable": 548067,
+        "candidate_list_truncated": 74273,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 25,
+        "lag_deepening_steps": 116690,
+        "sprout_budget_exhausted": 486545,
+        "replay_budget_exhausted": 0,
+        "eval_cap_exhausted": 461793,
+        "episode_envelope_exhausted": 26840,
+        "surgery_cap_exhausted": 48
+      },
+      "binding_counter_totals": {
+        "sprout_blocked_max_nodes": 0,
+        "sprout_budget_exhausted": 486545,
+        "candidate_list_truncated": 74273,
+        "lag_horizon_bound": 0,
+        "ring_period_bound": 25,
+        "replay_budget_exhausted": 0,
+        "eval_cap_exhausted": 461793,
+        "episode_envelope_exhausted": 26840,
+        "surgery_cap_exhausted": 48,
+        "consolidation_budget_exhausted": "missing"
+      },
+      "provenance": {
+        "git_commit_sha": "59b85e393f32b9c57db88f8cb1383b834c1e760d",
+        "git_dirty": false,
+        "source_tree_fnv1a128": "43355c1cde1e60b59f1fa75d5d1cbad1",
+        "cargo_lock_fnv1a128": "138801ed17cbf6507ec55bf9b2030e7d",
+        "package_version": "0.1.0",
+        "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "target_triple": "x86_64-unknown-linux-gnu"
+      },
+      "gates": [
+        {
+          "gate": "G4C.1",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "T4:Level2Composite:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 0.98,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "T4:Level2Composite:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4C.2",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "T4:Level2Composite:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 1.0,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "T4:Level2Composite:k1:noisy",
+              "worst_task_rate": 1.0
+            }
+          }
+        },
+        {
+          "gate": "G4C.3",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 7,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.0014285714285714286,
+              "worst_task_label": "T4:Level2Composite:k2:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 4,
+              "target_rate": 0.06,
+              "fwer_alpha": 0.0025,
+              "worst_task_label": "T4:RhythmRecombination:k2:noisy",
+              "worst_task_rate": 0.03
+            }
+          }
+        },
+        {
+          "gate": "G4C.4",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 1,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.01,
+              "worst_task_label": "T4:Level2Composite:k2:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 1,
+              "target_rate": 0.1,
+              "fwer_alpha": 0.01,
+              "worst_task_label": "T4:Level2Composite:k2:noisy",
+              "worst_task_rate": 0.27
+            }
+          }
+        },
+        {
+          "gate": "G4C.5",
+          "passed": true,
+          "excluded_cases": 0,
+          "strata": {
+            "clean": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 0.93,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "T4:Level2Composite:k1:clean",
+              "worst_task_rate": 1.0
+            },
+            "noisy": {
+              "passed": true,
+              "task_count": 10,
+              "target_rate": 0.9,
+              "fwer_alpha": 0.001,
+              "worst_task_label": "T4:Level2Composite:k2:noisy",
+              "worst_task_rate": 0.93
+            }
+          }
+        }
+      ]
+    }
+  },
+  "bindings_requiring_disposition": [
+    {
+      "suite": "m2a",
+      "counter": "sprout_budget_exhausted",
+      "total": 391564
+    },
+    {
+      "suite": "m2a",
+      "counter": "candidate_list_truncated",
+      "total": 219557
+    },
+    {
+      "suite": "m2a",
+      "counter": "lag_horizon_bound",
+      "total": 2011
+    },
+    {
+      "suite": "m2a",
+      "counter": "replay_budget_exhausted",
+      "total": 391564
+    },
+    {
+      "suite": "m2b",
+      "counter": "sprout_budget_exhausted",
+      "total": 100044
+    },
+    {
+      "suite": "m2b",
+      "counter": "candidate_list_truncated",
+      "total": 77277
+    },
+    {
+      "suite": "m2b",
+      "counter": "replay_budget_exhausted",
+      "total": 100044
+    },
+    {
+      "suite": "m3",
+      "counter": "sprout_budget_exhausted",
+      "total": 771249
+    },
+    {
+      "suite": "m3",
+      "counter": "candidate_list_truncated",
+      "total": 843214
+    },
+    {
+      "suite": "m3",
+      "counter": "replay_budget_exhausted",
+      "total": 771249
+    },
+    {
+      "suite": "m4a",
+      "counter": "sprout_budget_exhausted",
+      "total": 29136
+    },
+    {
+      "suite": "m4a",
+      "counter": "candidate_list_truncated",
+      "total": 53731
+    },
+    {
+      "suite": "m4a",
+      "counter": "lag_horizon_bound",
+      "total": 28
+    },
+    {
+      "suite": "m4a",
+      "counter": "ring_period_bound",
+      "total": 175
+    },
+    {
+      "suite": "m4a",
+      "counter": "replay_budget_exhausted",
+      "total": 27622
+    },
+    {
+      "suite": "m4a",
+      "counter": "eval_cap_exhausted",
+      "total": 1260
+    },
+    {
+      "suite": "m4a",
+      "counter": "episode_envelope_exhausted",
+      "total": 279
+    },
+    {
+      "suite": "m4b",
+      "counter": "sprout_budget_exhausted",
+      "total": 1206
+    },
+    {
+      "suite": "m4b",
+      "counter": "candidate_list_truncated",
+      "total": 24394
+    },
+    {
+      "suite": "m4b",
+      "counter": "lag_horizon_bound",
+      "total": 31
+    },
+    {
+      "suite": "m4b",
+      "counter": "eval_cap_exhausted",
+      "total": 912
+    },
+    {
+      "suite": "m4b",
+      "counter": "episode_envelope_exhausted",
+      "total": 292
+    },
+    {
+      "suite": "m4b",
+      "counter": "surgery_cap_exhausted",
+      "total": 4
+    },
+    {
+      "suite": "m4c",
+      "counter": "sprout_budget_exhausted",
+      "total": 486545
+    },
+    {
+      "suite": "m4c",
+      "counter": "candidate_list_truncated",
+      "total": 74273
+    },
+    {
+      "suite": "m4c",
+      "counter": "ring_period_bound",
+      "total": 25
+    },
+    {
+      "suite": "m4c",
+      "counter": "eval_cap_exhausted",
+      "total": 461793
+    },
+    {
+      "suite": "m4c",
+      "counter": "episode_envelope_exhausted",
+      "total": 26840
+    },
+    {
+      "suite": "m4c",
+      "counter": "surgery_cap_exhausted",
+      "total": 48
+    }
+  ],
+  "errors": []
+}
