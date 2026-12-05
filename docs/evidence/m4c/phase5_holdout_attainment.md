@@ -11,7 +11,7 @@ The Antigravity swarm ran out of quota after Phase 4 with the Level-2 Chief Scie
 acting as Principal Investigator and Level-2 authority (Rule 7), authorized `S3` on 2026-12-05 for
 `eefae81` after `verifier-p4` passed, accepted the §6.1 binding dispositions in
 [milestone_4c_plan.md §6.1](../../milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4),
-and approved `S4` (`DR #63`) contingent on the clean post-seal retained-baseline closeout.
+and approved `S4` (`DR #63`) contingent on the clean post-seal retained-baseline closeout, which passed on `59b85e3`.
 
 ## 1. Evidence & Digest Ledger
 
