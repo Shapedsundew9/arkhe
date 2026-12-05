@@ -834,7 +834,8 @@ impl ArkheLearner {
     /// Retires unused axioms idle for at least `w_obs` ticks on this learner and updates M4c
     /// retirement telemetry (`palette_entries_retired`, `palette_bits_reclaimed`).
     pub fn retire_unused_axioms(&mut self, w_obs: u64) -> (usize, f64) {
-        let (retired, reclaimed) = self.editable.retire_unused_axioms(self.tick, w_obs);
+        let current_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+        let (retired, reclaimed) = self.editable.retire_unused_axioms(current_tick, w_obs);
         self.m4c_telemetry.palette_entries_retired = self
             .m4c_telemetry
             .palette_entries_retired
@@ -1037,6 +1038,10 @@ impl ArkheLearner {
         explorer_config: crate::structural::egraph::ExplorerConfig,
     ) {
         self.growth_config.consolidation_enabled = true;
+        if explorer_config.palette_transfer_enabled {
+            self.growth_config.palette_transfer_enabled = true;
+            self.editable.set_palette_transfer_enabled(true);
+        }
         self.growth_config.explorer_config = explorer_config;
     }
 
@@ -1126,6 +1131,51 @@ impl ArkheLearner {
                 .comparators()
                 .iter()
                 .any(|comp| self.comparator_is_scoreable_for_sleep(comp, schedule))
+    }
+
+    /// Returns `true` iff sleep consolidation is eligible under `schedule`: either
+    /// comparator-backed (`has_scoreable_comparator_for_sleep`) or, when `palette_transfer_enabled == true`
+    /// and `comparators.is_empty()`, at least 2 grounded channels or 1 grounded channel with
+    /// at least 2 active `MacroNode::Call`s (`DR #60`).
+    #[must_use]
+    pub fn has_eligible_consolidation_trigger_for_schedule(&self, schedule: SleepSchedule) -> bool {
+        if schedule == SleepSchedule::None {
+            return false;
+        }
+        if self
+            .editable
+            .economy()
+            .comparators()
+            .iter()
+            .any(|comp| self.comparator_is_scoreable_for_sleep(comp, schedule))
+        {
+            return true;
+        }
+        if !self.growth_config.palette_transfer_enabled
+            || !self.editable.economy().comparators().is_empty()
+        {
+            return false;
+        }
+        let num_out = usize::from(self.editable.circuit().num_outputs());
+        let grounded_count = (0..num_out)
+            .filter(|&p| self.channel_is_grounded(p))
+            .count();
+        if grounded_count >= 2 {
+            return true;
+        }
+        let active_macro_calls = self.editable.active_palette().map_or(0, |pc| {
+            pc.nodes
+                .iter()
+                .filter(|n| matches!(n, crate::metrics::MacroNode::Call { .. }))
+                .count()
+        });
+        grounded_count >= 1 && active_macro_calls >= 2
+    }
+
+    /// Returns `true` iff sleep consolidation is eligible under the configured [`SleepSchedule`] (`DR #60`).
+    #[must_use]
+    pub fn has_eligible_consolidation_trigger_for_sleep(&self) -> bool {
+        self.has_eligible_consolidation_trigger_for_schedule(self.growth_config.sleep_schedule)
     }
 
     /// Configured paired wake-envelope node evaluation cap for sleep arms (`R2`), if any.

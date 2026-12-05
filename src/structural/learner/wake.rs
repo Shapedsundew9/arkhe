@@ -98,6 +98,10 @@ impl ArkheLearner {
             .expect("observe called with pending prediction");
         self.compute_ledger.wake_substrate_ticks =
             self.compute_ledger.wake_substrate_ticks.saturating_add(1);
+        if self.growth_config.palette_transfer_enabled {
+            let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+            self.editable.set_current_tick(now_tick);
+        }
         self.last_wake_predictions = Some(predictions.clone());
         let (base_ancestry, comp_ancestry, output_by_node, latch_by_node, comp_eqz_by_node) =
             match &pending_snap {
@@ -327,7 +331,7 @@ impl ArkheLearner {
                 }
             }
             if self.process_wake_comparator_events() {
-                self.tick += 1;
+                self.advance_wake_tick_and_sync_axioms();
                 return None;
             }
         }
@@ -340,7 +344,7 @@ impl ArkheLearner {
                 .map(|&idx| NodeId(idx as u32))
                 .collect();
             if self.try_wake_comparator_bankruptcy_refutation(&starved_set) {
-                self.tick += 1;
+                self.advance_wake_tick_and_sync_axioms();
                 return None;
             }
             let pre_prune_circuit = self.editable.circuit().clone();
@@ -704,7 +708,7 @@ impl ArkheLearner {
                         }
                         self.apply_node_remap_to_windows(&old_to_new);
                         self.idle_prune_events += 1;
-                        self.tick += 1;
+                        self.advance_wake_tick_and_sync_axioms();
                         return None;
                     }
                 }
@@ -773,7 +777,7 @@ impl ArkheLearner {
                     self.apply_node_remap_to_windows(&old_to_new);
                     self.idle_prune_events += 1;
                     self.local_excision_events += 1;
-                    self.tick += 1;
+                    self.advance_wake_tick_and_sync_axioms();
                     return None;
                 }
             }
@@ -1249,7 +1253,16 @@ impl ArkheLearner {
             }
         }
 
-        self.tick += 1;
+        self.advance_wake_tick_and_sync_axioms();
         None
+    }
+
+    fn advance_wake_tick_and_sync_axioms(&mut self) {
+        self.tick += 1;
+        if self.growth_config.palette_transfer_enabled {
+            let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+            self.editable.set_current_tick(now_tick);
+            self.editable.record_axiom_usage(now_tick);
+        }
     }
 }

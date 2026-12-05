@@ -975,7 +975,7 @@ fn run_wake_sleep_episode_core<G: FiniteStateGenerator>(
 
         if schedule != SleepSchedule::None && wake_in_segment >= w_wake {
             wake_in_segment = 0;
-            if learner.has_scoreable_comparator_for_sleep() {
+            if learner.has_eligible_consolidation_trigger_for_sleep() {
                 let seg_ticks = w_sleep.min(remaining);
                 let seg_report = learner.run_sleep_segment(seg_ticks);
                 segment_reports.push(seg_report);

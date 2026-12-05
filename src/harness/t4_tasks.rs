@@ -23,6 +23,9 @@ use crate::env::{
 use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::rng::SeedBank;
 use crate::stats::GateRegime;
+use crate::structural::proof_checker::{
+    ProofBudget, ProofOutcome, check_equivalence_certificate, verify_axiom_library,
+};
 use crate::structural::{
     ArkheLearner, ConsolidationTelemetry, EconomyConfig, ExplorerConfig, GrowthConfig,
     SleepSchedule, derived_wake_sleep_windows,
@@ -852,14 +855,16 @@ fn lfsr_deg7() -> LfsrStage {
 
 fn lfsr_period6_tap24(k: u8) -> (LfsrStage, LfsrStage) {
     if k == 1 {
+        // Two incompatible-period GF(2) LFSRs sharing the x(t-2) + x(t-4) tap sub-block
+        // (`32 * 16 = 512 <= DEFAULT_MAX_EXPORT_STATES`), avoiding 2-node cross-channel collapse.
         (
             LfsrStage {
-                taps: vec![0, 1, 0, 1],
-                init: vec![1, 1, 0, 0],
+                taps: vec![0, 1, 0, 1, 1],
+                init: vec![1, 0, 1, 1, 0],
             },
             LfsrStage {
                 taps: vec![0, 1, 0, 1],
-                init: vec![1, 0, 1, 0],
+                init: vec![1, 1, 0, 0],
             },
         )
     } else {
@@ -892,7 +897,7 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
         let (rhythm_src_a, rhythm_src_b, rhythm_tgt_a, rhythm_tgt_b) = if k == 1 {
             (
                 vec![0, 1, 0, 1, 0, 0],
-                vec![0, 0, 1, 0, 1, 0],
+                vec![0, 1, 0, 1, 0, 0],
                 vec![1, 0, 0, 1, 0],
                 vec![0, 1, 0, 1, 0, 0],
             )
@@ -1237,6 +1242,12 @@ pub struct T4SourceCensusOutcome {
     pub cliff: CliffCountersSummary,
     pub juvenile_ticks_configured: u32,
     pub w_diag_configured: usize,
+    #[serde(default)]
+    pub cones_rejected_markov_blanket: u64,
+    #[serde(default)]
+    pub certificate_failures: u64,
+    #[serde(default)]
+    pub palette_entries_count: usize,
 }
 
 /// Result of running `Arm A` (scratch Level-0) on a `T4` target task.
@@ -1272,6 +1283,7 @@ fn run_wake_baseline_for_source(
     let econ_cfg = EconomyConfig::default();
     let growth_cfg = GrowthConfig {
         sleep_schedule: SleepSchedule::None,
+        palette_transfer_enabled: true,
         ..GrowthConfig::default()
     };
     let mut env = sub
@@ -1307,9 +1319,8 @@ fn run_wake_baseline_for_source(
         }
         if wake_in_seg >= w_wake {
             wake_in_seg = 0;
-            let scoreable = learner.editable().economy().comparators().iter().any(|c| {
-                learner.comparator_is_scoreable_for_sleep(c, SleepSchedule::ConsistencyOnly)
-            });
+            let scoreable = learner
+                .has_eligible_consolidation_trigger_for_schedule(SleepSchedule::ConsistencyOnly);
             if scoreable && onset_fork.is_none() && w_sleep > 0 {
                 onset_fork = Some(SourceOnsetFork {
                     learner: learner.clone(),
@@ -1326,11 +1337,14 @@ fn run_wake_baseline_for_source(
     (learner.raw_total_node_evals(), onset_fork)
 }
 
-/// Runs existing wake + `S-A` sleep + M4b consolidation on a `T4` source sub-task under `Option 1` metering.
+/// Runs wake + `S-A` sleep + M4c `DR #60` source consolidation on a `T4` source sub-task (`1:1` raw metering).
 #[must_use]
 pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCensusOutcome {
     let econ_cfg = EconomyConfig::default();
-    let growth_cfg = GrowthConfig::default();
+    let growth_cfg = GrowthConfig {
+        palette_transfer_enabled: true,
+        ..GrowthConfig::default()
+    };
     let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ_cfg, &growth_cfg);
     let (wake_total_node_evals, onset_fork) =
         run_wake_baseline_for_source(sub, seed, w_wake, w_sleep);
@@ -1346,11 +1360,13 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         let skipped_before = fork.skipped_before;
         let elapsed_at_onset = fork.elapsed_at_onset;
         l.set_sleep_schedule_for_fork(SleepSchedule::ConsistencyOnly);
-        l.enable_consolidation_for_fork(ExplorerConfig::default());
+        l.enable_consolidation_for_fork(ExplorerConfig {
+            palette_transfer_enabled: true,
+            ..ExplorerConfig::default()
+        });
         for _ in 0..skipped_before {
             l.record_skipped_sleep_segment();
         }
-        l.set_episode_node_eval_envelope(Some(wake_total_node_evals), Some(sub.horizon));
 
         let mut budget = TickBudget::new(u64::MAX);
         let mut clean = vec![0u64; usize::from(channels)];
@@ -1375,7 +1391,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
             }
             if wake_in_seg >= w_wake {
                 wake_in_seg = 0;
-                if l.has_scoreable_comparator_for_sleep() {
+                if l.has_eligible_consolidation_trigger_for_sleep() {
                     let _ = l.run_sleep_segment(w_sleep.min(rem));
                 } else {
                     l.record_skipped_sleep_segment();
@@ -1415,6 +1431,23 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         .iter()
         .map(|a| (a.macro_def.input_arity, a.macro_def.output_arity))
         .collect();
+    let mut certificate_failures = 0u64;
+    for arch in learner.promotion_archives() {
+        for cert in &arch.certificates {
+            let (outcome, _, _, _) = check_equivalence_certificate(cert, ProofBudget::default());
+            if !matches!(
+                outcome,
+                ProofOutcome::ProvenCombinational { .. } | ProofOutcome::ProvenSequential { .. }
+            ) {
+                certificate_failures += 1;
+            }
+        }
+    }
+    if !learner.editable().axiom_library().is_empty()
+        && verify_axiom_library(learner.editable().axiom_library(), ProofBudget::default()).is_err()
+    {
+        certificate_failures += 1;
+    }
 
     T4SourceCensusOutcome {
         source_id: sub.source_id.clone(),
@@ -1432,6 +1465,9 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         cliff: CliffCountersSummary::from(&learner.telemetry()),
         juvenile_ticks_configured: econ_cfg.juvenile_ticks,
         w_diag_configured: growth_cfg.diagnostic_window,
+        cones_rejected_markov_blanket: consol.cones_rejected_markov_blanket,
+        certificate_failures,
+        palette_entries_count: learner.editable().axiom_library().len(),
     }
 }
 

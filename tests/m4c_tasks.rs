@@ -377,6 +377,7 @@ struct CensusReport {
     wall_clock_seconds: f64,
     projected_200_seed_seconds: f64,
     total_sprout_blocked_max_nodes: u64,
+    total_certificate_failures: u64,
     source_zero_yield_tasks: Vec<String>,
     rows: Vec<CensusRowSummary>,
 }
@@ -517,11 +518,13 @@ fn m4c_phase1_census() {
     let mut trace_records: Vec<BindingTraceRecord> = Vec::new();
     let mut rows: Vec<CensusRowSummary> = Vec::with_capacity(tasks.len());
     let mut total_sprout_blocked_max_nodes = 0u64;
+    let mut total_certificate_failures = 0u64;
     let mut source_zero_yield_tasks = Vec::new();
 
     // Emit source trace records once per hoisted (source_id, width, regime, seed)
     for ((key, seed), s_out) in &source_map {
         total_sprout_blocked_max_nodes += s_out.cliff.sprout_blocked_max_nodes;
+        total_certificate_failures += s_out.certificate_failures;
         let outcome = if s_out.cliff.sprout_blocked_max_nodes > 0 {
             "excluded"
         } else if s_out.promotions_committed >= 1 {
@@ -740,6 +743,7 @@ fn m4c_phase1_census() {
         wall_clock_seconds: elapsed,
         projected_200_seed_seconds: projected_200,
         total_sprout_blocked_max_nodes,
+        total_certificate_failures,
         source_zero_yield_tasks: source_zero_yield_tasks.clone(),
         rows,
     };
@@ -756,8 +760,167 @@ fn m4c_phase1_census() {
     writer.flush().expect("flush trace");
 
     println!(
-        "\nWall-clock: {elapsed:.2}s (projected 200-seed: {projected_200:.2}s = {:.2}m); SproutBlockedMaxNodes={total_sprout_blocked_max_nodes}; ZeroYieldSources={source_zero_yield_tasks:?}",
+        "\nWall-clock: {elapsed:.2}s (projected 200-seed: {projected_200:.2}s = {:.2}m); SproutBlockedMaxNodes={total_sprout_blocked_max_nodes}; CertificateFailures={total_certificate_failures}; ZeroYieldSources={source_zero_yield_tasks:?}",
         projected_200 / 60.0
     );
     println!("Wrote {} and {}", out_path.display(), trace_path.display());
+}
+
+#[test]
+fn m4c_comparator_free_grounded_sleep_and_w_obs_retirement() {
+    use arkhe::baselines::{PredictorBaseline, TickBudget};
+    use arkhe::env::GeneratorConfig;
+    use arkhe::structural::{
+        ArkheLearner, EconomyConfig, EditableCircuit, ExplorerConfig, GrowthConfig, SleepSchedule,
+        run_wake_sleep_episode,
+    };
+    use arkhe::substrate::{Circuit, Primitive, SignalSink, SignalSource, WireDelayMode};
+
+    let width = Width::new(4).unwrap();
+    // Build a 3-channel circuit with 3 identical 4-node (1,1) cones computing y_c(t) = 3 * x_c(t-1) mod 16.
+    let mut circ = Circuit::new(width, 3, 3, WireDelayMode::Combinational);
+    for ch in 0..3u16 {
+        let sp1 = circ.add_node(Primitive::Split);
+        let sp2 = circ.add_node(Primitive::Split);
+        let add1 = circ.add_node(Primitive::Add);
+        let add2 = circ.add_node(Primitive::Add);
+        circ.connect(
+            SignalSource::BoundaryIn(ch),
+            SignalSink::NodeIn { node: sp1, port: 0 },
+        );
+        circ.connect(
+            SignalSource::NodeOut { node: sp1, port: 0 },
+            SignalSink::NodeIn { node: sp2, port: 0 },
+        );
+        circ.connect(
+            SignalSource::NodeOut { node: sp2, port: 0 },
+            SignalSink::NodeIn {
+                node: add1,
+                port: 0,
+            },
+        );
+        circ.connect(
+            SignalSource::NodeOut { node: sp2, port: 1 },
+            SignalSink::NodeIn {
+                node: add1,
+                port: 1,
+            },
+        );
+        circ.connect(
+            SignalSource::NodeOut {
+                node: add1,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: add2,
+                port: 0,
+            },
+        );
+        circ.connect(
+            SignalSource::NodeOut { node: sp1, port: 1 },
+            SignalSink::NodeIn {
+                node: add2,
+                port: 1,
+            },
+        );
+        circ.connect(
+            SignalSource::NodeOut {
+                node: add2,
+                port: 0,
+            },
+            SignalSink::BoundaryOut(ch),
+        );
+    }
+
+    let econ_cfg = EconomyConfig {
+        juvenile_ticks: 0,
+        ..EconomyConfig::default()
+    };
+    let growth_cfg = GrowthConfig {
+        sleep_schedule: SleepSchedule::ConsistencyOnly,
+        consolidation_enabled: true,
+        palette_transfer_enabled: true,
+        explorer_config: ExplorerConfig {
+            palette_transfer_enabled: true,
+            ..ExplorerConfig::default()
+        },
+        ..GrowthConfig::default()
+    };
+    let editable = EditableCircuit::new(circ, econ_cfg).unwrap();
+    let mut learner = ArkheLearner::from_editable(editable, growth_cfg, SeedBank::new(1)).unwrap();
+    learner.set_prev_observed_frame(&[1, 3, 9]);
+
+    let mut budget = TickBudget::new(u64::MAX);
+    let mut state = [1u64, 3, 9];
+    for _ in 0..32u64 {
+        let _ = learner.predict(&mut budget);
+        state = [
+            (state[0] * 3) % 16,
+            (state[1] * 3) % 16,
+            (state[2] * 3) % 16,
+        ];
+        let _ = learner.observe(&state, &mut budget);
+    }
+
+    assert!(learner.editable().economy().comparators().is_empty());
+    assert!(!learner.has_scoreable_comparator_for_sleep());
+    assert!(learner.has_eligible_consolidation_trigger_for_sleep());
+
+    let _seg = learner.run_sleep_segment(64);
+    assert!(
+        learner.consolidation_telemetry().promotions_committed >= 1,
+        "expected comparator-free grounded sleep promotion, got {:?}",
+        learner.consolidation_telemetry()
+    );
+
+    let exported = learner.export_verified_axiom_library(Some("test_src"));
+    assert_eq!(exported.len(), 1);
+    let expected_bits = exported
+        .description_bits_with_tax(EconomyConfig::default().split_code_tax)
+        .unwrap();
+    assert!(expected_bits > 0.0);
+
+    // Transfer onto an unrelated 2-channel periodic task with zero macro calls and verify W_obs
+    // retirement fires cleanly inside scheduled sleep consolidation.
+    let g0 = GeneratorConfig::T1_PeriodicMotif {
+        motif: vec![1, 2, 1, 3],
+    }
+    .build(width)
+    .unwrap();
+    let g1 = GeneratorConfig::T1_PeriodicMotif {
+        motif: vec![0, 1, 2, 3],
+    }
+    .build(width)
+    .unwrap();
+    let mut env = NoisyEnvironment::new(
+        arkhe::env::MultiChannelProductGenerator::new(vec![g0, g1]).unwrap(),
+        NoiseModel::None,
+        SeedBank::new(9),
+    )
+    .unwrap();
+
+    let mut target = ArkheLearner::new_with_transferred_palette(
+        width,
+        2,
+        WireDelayMode::Combinational,
+        EconomyConfig::default(),
+        GrowthConfig {
+            sleep_schedule: SleepSchedule::ConsistencyOnly,
+            palette_transfer_enabled: true,
+            ..GrowthConfig::default()
+        },
+        SeedBank::new(10),
+        exported,
+    )
+    .unwrap();
+
+    let report = run_wake_sleep_episode(&mut target, &mut env, 1_024, 0, u64::MAX);
+    assert!(
+        report.sleep_telemetry.sleep_segments_executed >= 1,
+        "expected grounded comparator-free sleep segment to execute, got {:?}",
+        report.sleep_telemetry
+    );
+    assert_eq!(target.m4c_telemetry().palette_entries_retired, 1);
+    assert!((target.m4c_telemetry().palette_bits_reclaimed - expected_bits).abs() < 1e-11);
+    assert!(target.editable().axiom_library().is_empty());
 }

@@ -13,6 +13,29 @@ impl ArkheLearner {
         free_run_preds: &[Vec<u64>],
         composed_old_to_new: &mut [Option<NodeId>],
     ) {
+        if self.growth_config.palette_transfer_enabled
+            && matches!(
+                schedule,
+                SleepSchedule::ConsistencyOnly | SleepSchedule::ConsistencyReplay
+            )
+        {
+            let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+            self.editable.set_current_tick(now_tick);
+            self.editable.record_axiom_usage(now_tick);
+            let w_obs = u64::from(self.economy_config.juvenile_ticks)
+                .saturating_add((self.growth_config.diagnostic_window as u64).saturating_mul(2));
+            let (retired, _) = self.retire_unused_axioms(w_obs);
+            if retired > 0 {
+                self.ledger.last_committed_code_bits = self
+                    .editable
+                    .active_code_bits_with_tax(self.economy_config.split_code_tax);
+            }
+            self.m4c_telemetry.max_reuse_depth = self
+                .m4c_telemetry
+                .max_reuse_depth
+                .max(self.editable.axiom_library().max_reuse_depth());
+        }
+
         // Opt-in M4b Phase 2 Charter §4.3 macro exploration & verified transactional promotion.
         if self.growth_config.consolidation_enabled
             && matches!(
@@ -52,6 +75,27 @@ impl ArkheLearner {
                 comp_elig_sig ^= (m as u64).wrapping_mul(17) ^ bits;
                 comp_elig_sig = comp_elig_sig.wrapping_mul(1099511628211u64);
             }
+            let grounded_ports: Vec<bool> = if self.growth_config.palette_transfer_enabled {
+                let num_out = usize::from(self.editable.circuit().num_outputs());
+                (0..num_out)
+                    .map(|p| {
+                        self.channel_is_grounded(p)
+                            && !voided_ports.get(p).copied().unwrap_or(false)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if self.growth_config.palette_transfer_enabled {
+                for (p, &g) in grounded_ports.iter().enumerate() {
+                    let v = voided_ports.get(p).copied().unwrap_or(false);
+                    let bits = u64::from(g) | (u64::from(v) << 1);
+                    comp_elig_sig ^= ((p as u64) + 1).wrapping_mul(31) ^ bits;
+                    comp_elig_sig = comp_elig_sig.wrapping_mul(1099511628211u64);
+                }
+                comp_elig_sig ^= self.editable.axiom_library().len() as u64;
+                comp_elig_sig = comp_elig_sig.wrapping_mul(1099511628211u64);
+            }
             let consolidation_key = (
                 self.editable.structure_epoch(),
                 comp_count,
@@ -62,10 +106,15 @@ impl ArkheLearner {
                 comp_elig_sig,
             );
             if self.last_completed_consolidation_key != Some(consolidation_key) {
-                let label = format!("tick={}", self.tick);
+                let promotion_tick = if self.growth_config.palette_transfer_enabled {
+                    self.compute_ledger.total_substrate_ticks().max(self.tick)
+                } else {
+                    self.tick
+                };
+                let label = format!("tick={promotion_tick}");
                 let ctx = PromotionSegmentContext {
                     provenance_label: &label,
-                    promotion_tick: self.tick,
+                    promotion_tick,
                     segment_loopback_disagreements,
                     comp_active_eval_ticks: &comp_active_ticks,
                     comp_suspended_ticks: &comp_susp_ticks,
@@ -77,6 +126,8 @@ impl ArkheLearner {
                     reward_mode: self.economy_config.reward_mode,
                     split_code_tax: self.economy_config.split_code_tax,
                     explorer_config: self.growth_config.explorer_config,
+                    palette_transfer_enabled: self.growth_config.palette_transfer_enabled,
+                    grounded_ports,
                 };
                 let pre_g1 = self
                     .consolidation_telemetry
@@ -236,6 +287,16 @@ impl ArkheLearner {
                                 self.last_exhausted_consolidation_budget = None;
                             }
                         }
+                    }
+                    if self.growth_config.palette_transfer_enabled {
+                        self.m4c_telemetry.cones_rejected_markov_blanket = self
+                            .consolidation_telemetry
+                            .explorer
+                            .cones_rejected_markov_blanket;
+                        self.m4c_telemetry.max_reuse_depth = self
+                            .m4c_telemetry
+                            .max_reuse_depth
+                            .max(self.editable.axiom_library().max_reuse_depth());
                     }
                     let post = &self.consolidation_telemetry;
                     if post.promotions_committed == pre_promo {

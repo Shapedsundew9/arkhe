@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::metrics::mdl::{AxiomEntry, AxiomLibrary};
 use crate::metrics::{
     MacroDef, MacroNode, PaletteCircuit, PointForecastScorer, SubgraphInstance,
     circuit_code_bits_with_tax, expand_macros_to_primitives, palette_circuit_code_bits_with_tax,
@@ -32,7 +33,7 @@ use crate::structural::proof_checker::{
     search_compatible_live_state_for_lhs_metered,
 };
 use crate::structural::sleep::FactBuffer;
-use crate::structural::surgery::{EditableCircuit, register_mapping};
+use crate::structural::surgery::{EditableCircuit, port_is_cone_mature, register_mapping};
 use crate::substrate::{Circuit, Edge, NodeId, ScalarState, SignalSink, SignalSource};
 
 const LEDGER_TOL_BITS: f64 = 1e-9;
@@ -84,6 +85,9 @@ pub struct ConsolidationTelemetry {
     /// Frozen conservative conversion rates from consolidation operations into node-evals (`G4B.1`).
     #[serde(default)]
     pub work_rates: ConsolidationWorkRates,
+    /// Cones rejected by the §4.4 Markov-blanket admission filter across consolidation attempts (`M4c`).
+    #[serde(default)]
+    pub cones_rejected_markov_blanket: u64,
 }
 
 /// Exact 4-term Charter §3.4 & §4.3 epistemic MDL comparison on identical wake data and scorers.
@@ -390,6 +394,10 @@ pub struct PromotionSegmentContext<'a> {
     pub reward_mode: RewardMode,
     pub split_code_tax: bool,
     pub explorer_config: ExplorerConfig,
+    /// Enable M4c comparator-free grounded sleep & §3.1.7 Grounded-Cone Guard (`DR #60`).
+    pub palette_transfer_enabled: bool,
+    /// Per-channel grounding mask (`channel_is_grounded(p) && !voided_ports[p]`).
+    pub grounded_ports: Vec<bool>,
 }
 
 /// Executes Charter §4.3 exploration, independent certification, 4-term MDL gate, and causal checks.
@@ -462,7 +470,16 @@ pub fn evaluate_charter_43_promotion_budgeted(
             max_active_eval_ticks = max_active_eval_ticks.max(act);
         }
     }
-    if active_agreeing_comps == 0 {
+    let num_in = usize::from(editable.circuit().num_inputs());
+    let num_out = usize::from(editable.circuit().num_outputs());
+    let comparator_free_grounded_ok = ctx.palette_transfer_enabled
+        && comparators.is_empty()
+        && total_disagreements == 0
+        && (0..num_out).any(|p| {
+            ctx.grounded_ports.get(p).copied().unwrap_or(false)
+                && !ctx.voided_ports.get(p).copied().unwrap_or(false)
+        });
+    if active_agreeing_comps == 0 && !comparator_free_grounded_ok {
         telemetry.promotions_rejected_gate1_loopback += 1;
         return finish_none(evals_spent, telemetry);
     }
@@ -477,8 +494,15 @@ pub fn evaluate_charter_43_promotion_budgeted(
         return finish_none(evals_spent, telemetry);
     }
 
-    let num_in = usize::from(editable.circuit().num_inputs());
-    let num_out = usize::from(editable.circuit().num_outputs());
+    let effective_explorer_config = if ctx.palette_transfer_enabled {
+        ExplorerConfig {
+            palette_transfer_enabled: true,
+            ..ctx.explorer_config
+        }
+    } else {
+        ctx.explorer_config
+    };
+
     let mut replay_inputs = Vec::with_capacity(ctx.fact_buffer.len());
     let mut replay_facts = Vec::with_capacity(ctx.fact_buffer.len());
     let mut wake_means = vec![0.0f64; num_out];
@@ -567,7 +591,7 @@ pub fn evaluate_charter_43_promotion_budgeted(
     // plus live-state search and independent reset+live proof+recheck headroom (`~8 * semantic_probe_ticks * pre_nodes`).
     let live_and_proof_reserve = pre_nodes_u64
         .saturating_mul(8)
-        .saturating_mul(ctx.explorer_config.semantic_probe_ticks.max(1) as u64)
+        .saturating_mul(effective_explorer_config.semantic_probe_ticks.max(1) as u64)
         .saturating_mul(rates.proof_checker_transition_node_eval);
     let downstream_reserve_evals = pre_graph_ops
         .saturating_mul(rates.extraction_reencoding_graph_op_eval)
@@ -579,7 +603,7 @@ pub fn evaluate_charter_43_promotion_budgeted(
         &pre_circuit,
         comparators,
         ctx.split_code_tax,
-        &ctx.explorer_config,
+        &effective_explorer_config,
         remaining_budget(evals_spent),
         rates,
         Some(&comp_susp_or_voided),
@@ -588,6 +612,9 @@ pub fn evaluate_charter_43_promotion_budgeted(
     let exp_evals = exploration.telemetry.charged_explorer_evals();
     evals_spent = evals_spent.saturating_add(exp_evals);
     accumulate_explorer_telemetry(&mut telemetry.explorer, &exploration.telemetry);
+    telemetry.cones_rejected_markov_blanket = telemetry
+        .cones_rejected_markov_blanket
+        .saturating_add(exploration.telemetry.cones_rejected_markov_blanket);
     if exploration.telemetry.budget_exhausted {
         telemetry.consolidation_budget_exhausted =
             telemetry.consolidation_budget_exhausted.saturating_add(1);
@@ -663,16 +690,24 @@ pub fn evaluate_charter_43_promotion_budgeted(
         comparators.iter().map(|c| c.scorer.clone()).collect();
     let mut pre_replay_cache: Option<(f64, f64)> = None;
 
-    let (l_palette_before, l_circuit_before) = match editable.active_palette() {
-        Some(pc) => match palette_circuit_code_bits_with_tax(pc, ctx.split_code_tax) {
-            Ok(v) => v,
-            Err(_) => return finish_none(evals_spent, telemetry),
-        },
-        None => (
-            0.0,
-            circuit_code_bits_with_tax(&pre_circuit, 0, ctx.split_code_tax),
-        ),
-    };
+    let (l_palette_before, l_circuit_before) =
+        if ctx.palette_transfer_enabled && !editable.axiom_library().is_empty() {
+            match persistent_before_mdl_bits(editable, &pre_circuit, ctx.split_code_tax) {
+                Ok(v) => v,
+                Err(_) => return finish_none(evals_spent, telemetry),
+            }
+        } else {
+            match editable.active_palette() {
+                Some(pc) => match palette_circuit_code_bits_with_tax(pc, ctx.split_code_tax) {
+                    Ok(v) => v,
+                    Err(_) => return finish_none(evals_spent, telemetry),
+                },
+                None => (
+                    0.0,
+                    circuit_code_bits_with_tax(&pre_circuit, 0, ctx.split_code_tax),
+                ),
+            }
+        };
 
     for proposal in &exploration.proposals {
         // Skip proposals that touch an already-active Call instance's internal primitives.
@@ -685,33 +720,56 @@ pub fn evaluate_charter_43_promotion_budgeted(
         }
 
         // Gate (i)/(iv): ensure no comparator on promoted routes is suspended/voided, and >= 1
-        // active non-suspended comparator agrees on those promoted routes.
+        // active non-suspended comparator agrees on those promoted routes (or comparator-free
+        // grounded mode under M4c), plus §3.1.7 Grounded-Cone Guard when palette_transfer_enabled.
         let mut route_touched_comp = vec![false; comparators.len()];
+        let mut grounded_guard_ok = true;
         for orig in &proposal.target_origins {
+            let orig_nodes_mature = !ctx.palette_transfer_enabled
+                || (!orig.host_nodes.is_empty()
+                    && orig.host_nodes.iter().all(|n| {
+                        editable
+                            .economy()
+                            .nodes()
+                            .get(n.index())
+                            .is_some_and(|e| e.juvenile_ticks == 0)
+                    }));
+            if !orig_nodes_mature {
+                grounded_guard_ok = false;
+            }
             match orig.causal_role {
                 HostConeRole::AltOnly(c_idx) => {
                     if let Some(slot) = route_touched_comp.get_mut(c_idx) {
                         *slot = true;
                     }
-                }
-                HostConeRole::PrimaryOnly | HostConeRole::InterfacePreserving => {
-                    let mut fwd_nodes: BTreeSet<NodeId> = orig.host_nodes.iter().copied().collect();
-                    let mut queue: Vec<NodeId> = orig.host_nodes.clone();
-                    let mut reached_sinks: BTreeSet<SignalSink> = BTreeSet::new();
-                    while let Some(cur) = queue.pop() {
-                        for edge in pre_circuit.edges() {
-                            if let SignalSource::NodeOut { node: s, .. } = edge.src
-                                && s == cur
-                            {
-                                reached_sinks.insert(edge.dst);
-                                if let SignalSink::NodeIn { node: d, .. } = edge.dst
-                                    && fwd_nodes.insert(d)
-                                {
-                                    queue.push(d);
-                                }
-                            }
+                    if ctx.palette_transfer_enabled {
+                        let comp_ok = comparators.get(c_idx).is_some_and(|comp| {
+                            let tp = usize::from(comp.target_port);
+                            let g = ctx.grounded_ports.get(tp).copied().unwrap_or(false);
+                            let v = ctx.voided_ports.get(tp).copied().unwrap_or(false);
+                            g && !v
+                                && port_is_cone_mature(
+                                    &pre_circuit,
+                                    editable.economy(),
+                                    comp.target_port,
+                                )
+                        });
+                        let reached_sinks = collect_forward_sinks(&pre_circuit, &orig.host_nodes);
+                        let any_voided = reached_sinks.iter().any(|sink| match sink {
+                            SignalSink::BoundaryOut(p) => ctx
+                                .voided_ports
+                                .get(usize::from(*p))
+                                .copied()
+                                .unwrap_or(false),
+                            SignalSink::NodeIn { .. } => false,
+                        });
+                        if !comp_ok || any_voided {
+                            grounded_guard_ok = false;
                         }
                     }
+                }
+                HostConeRole::PrimaryOnly | HostConeRole::InterfacePreserving => {
+                    let reached_sinks = collect_forward_sinks(&pre_circuit, &orig.host_nodes);
                     for (c_idx, comp) in comparators.iter().enumerate() {
                         let touches_sub = reached_sinks.contains(&SignalSink::NodeIn {
                             node: comp.sub_node,
@@ -724,6 +782,29 @@ pub fn evaluate_charter_43_promotion_budgeted(
                             && reached_sinks.contains(&SignalSink::BoundaryOut(comp.target_port));
                         if touches_sub || touches_target_out {
                             route_touched_comp[c_idx] = true;
+                        }
+                    }
+                    if ctx.palette_transfer_enabled {
+                        let mut mature_grounded_out = 0usize;
+                        let mut voided_out = 0usize;
+                        for sink in &reached_sinks {
+                            if let SignalSink::BoundaryOut(p) = *sink {
+                                let tp = usize::from(p);
+                                let voided = ctx.voided_ports.get(tp).copied().unwrap_or(false);
+                                if voided {
+                                    voided_out += 1;
+                                    continue;
+                                }
+                                let grounded = ctx.grounded_ports.get(tp).copied().unwrap_or(false);
+                                if grounded
+                                    && port_is_cone_mature(&pre_circuit, editable.economy(), p)
+                                {
+                                    mature_grounded_out += 1;
+                                }
+                            }
+                        }
+                        if voided_out > 0 || mature_grounded_out == 0 {
+                            grounded_guard_ok = false;
                         }
                     }
                 }
@@ -752,7 +833,8 @@ pub fn evaluate_charter_43_promotion_budgeted(
                 touched_active_agreeing_count += 1;
             }
         }
-        if touched_suspended_comp_count > 0
+        if (ctx.palette_transfer_enabled && !grounded_guard_ok)
+            || touched_suspended_comp_count > 0
             || (!comparators.is_empty()
                 && ((touched_any_comp && touched_active_agreeing_count == 0)
                     || (!touched_any_comp && suspended_comps > 0)))
@@ -826,7 +908,7 @@ pub fn evaluate_charter_43_promotion_budgeted(
                     &orig.body,
                     iface,
                     &rhs_live_regs,
-                    ctx.explorer_config.proof_budget,
+                    effective_explorer_config.proof_budget,
                     remaining_budget(evals_spent),
                 );
             let live_cost = live_evals.saturating_mul(rates.live_state_search_node_eval);
@@ -878,11 +960,11 @@ pub fn evaluate_charter_43_promotion_budgeted(
                         proof_ok = false;
                         break;
                     }
-                    ctx.explorer_config
+                    effective_explorer_config
                         .proof_budget
                         .clamp_step_allowance(max_steps)
                 }
-                None => ctx.explorer_config.proof_budget,
+                None => effective_explorer_config.proof_budget,
             };
             let Ok(cert) = certify_and_seal_equivalence(
                 pre_circuit.width(),
@@ -926,11 +1008,11 @@ pub fn evaluate_charter_43_promotion_budgeted(
                         proof_ok = false;
                         break;
                     }
-                    ctx.explorer_config
+                    effective_explorer_config
                         .proof_budget
                         .clamp_step_allowance(max_steps)
                 }
-                None => ctx.explorer_config.proof_budget,
+                None => effective_explorer_config.proof_budget,
             };
             let (rechecked, recheck_steps, _, _) =
                 check_equivalence_certificate(&cert, clamped_recheck);
@@ -1196,7 +1278,17 @@ pub fn evaluate_charter_43_promotion_budgeted(
             .saturating_add(post_graph_ops);
 
         let Ok((l_palette_after, l_circuit_after)) =
-            palette_circuit_code_bits_with_tax(&promoted_pc, ctx.split_code_tax)
+            (if ctx.palette_transfer_enabled && !editable.axiom_library().is_empty() {
+                persistent_after_mdl_bits(
+                    editable,
+                    &promoted_pc,
+                    ctx.split_code_tax,
+                    ctx.promotion_tick,
+                )
+            } else {
+                palette_circuit_code_bits_with_tax(&promoted_pc, ctx.split_code_tax)
+                    .map_err(|e| format!("{e}"))
+            })
         else {
             telemetry.promotions_rejected_gate3_nonpositive_b += 1;
             continue;
@@ -1345,6 +1437,114 @@ pub fn evaluate_charter_43_promotion_budgeted(
     }
 
     finish_none(evals_spent, telemetry)
+}
+
+fn collect_forward_sinks(circuit: &Circuit, host_nodes: &[NodeId]) -> BTreeSet<SignalSink> {
+    let mut fwd_nodes: BTreeSet<NodeId> = host_nodes.iter().copied().collect();
+    let mut queue: Vec<NodeId> = host_nodes.to_vec();
+    let mut reached_sinks: BTreeSet<SignalSink> = BTreeSet::new();
+    while let Some(cur) = queue.pop() {
+        for edge in circuit.edges() {
+            if let SignalSource::NodeOut { node: s, .. } = edge.src
+                && s == cur
+            {
+                reached_sinks.insert(edge.dst);
+                if let SignalSink::NodeIn { node: d, .. } = edge.dst
+                    && fwd_nodes.insert(d)
+                {
+                    queue.push(d);
+                }
+            }
+        }
+    }
+    reached_sinks
+}
+
+fn persistent_before_mdl_bits(
+    editable: &EditableCircuit,
+    pre_circuit: &Circuit,
+    split_code_tax: bool,
+) -> Result<(f64, f64), String> {
+    let lib = editable.axiom_library();
+    let pal_bits = lib
+        .description_bits_with_tax(split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    let aligned_pc = if let Some(pc) = editable.active_palette() {
+        let mut pc_to_lib = Vec::with_capacity(pc.palette.len());
+        for def in &pc.palette {
+            let lib_idx = lib
+                .entries
+                .iter()
+                .position(|e| &e.def == def)
+                .ok_or_else(|| "active palette entry missing from AxiomLibrary".to_owned())?;
+            pc_to_lib.push(lib_idx);
+        }
+        let mut mapped = pc.clone();
+        for mn in &mut mapped.nodes {
+            if let MacroNode::Call { macro_id } = mn {
+                *macro_id = *pc_to_lib
+                    .get(*macro_id)
+                    .ok_or_else(|| "invalid palette macro_id".to_owned())?;
+            }
+        }
+        mapped.palette = lib.level0_palette_defs();
+        mapped
+    } else {
+        PaletteCircuit {
+            width: pre_circuit.width(),
+            num_inputs: pre_circuit.num_inputs(),
+            num_outputs: pre_circuit.num_outputs(),
+            wire_delay: pre_circuit.wire_delay(),
+            palette: lib.level0_palette_defs(),
+            nodes: pre_circuit
+                .nodes()
+                .iter()
+                .copied()
+                .map(MacroNode::Primitive)
+                .collect(),
+            edges: pre_circuit.edges().to_vec(),
+        }
+    };
+    let (_, circ_bits) = palette_circuit_code_bits_with_tax(&aligned_pc, split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    Ok((pal_bits, circ_bits))
+}
+
+fn persistent_after_mdl_bits(
+    editable: &EditableCircuit,
+    promoted_pc: &PaletteCircuit,
+    split_code_tax: bool,
+    promotion_tick: u64,
+) -> Result<(f64, f64), String> {
+    let mut next_lib: AxiomLibrary = editable.axiom_library().clone();
+    next_lib.split_code_tax = split_code_tax;
+    let mut pc_to_lib = Vec::with_capacity(promoted_pc.palette.len());
+    for def in &promoted_pc.palette {
+        if let Some(lib_idx) = next_lib.entries.iter().position(|e| &e.def == def) {
+            pc_to_lib.push(lib_idx);
+        } else {
+            let lib_idx = next_lib.entries.len();
+            next_lib
+                .entries
+                .push(AxiomEntry::from_level1(def.clone(), None, promotion_tick));
+            pc_to_lib.push(lib_idx);
+        }
+    }
+    let mut aligned_pc = promoted_pc.clone();
+    for mn in &mut aligned_pc.nodes {
+        if let MacroNode::Call { macro_id } = mn {
+            *macro_id = *pc_to_lib
+                .get(*macro_id)
+                .ok_or_else(|| "invalid promoted macro_id".to_owned())?;
+        }
+    }
+    aligned_pc.palette = next_lib.level0_palette_defs();
+    let pal_bits = next_lib
+        .description_bits_with_tax(split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    let (_, circ_bits) = palette_circuit_code_bits_with_tax(&aligned_pc, split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    Ok((pal_bits, circ_bits))
 }
 
 fn build_promoted_palette_and_mapping(
@@ -1597,6 +1797,9 @@ pub fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &Explorer
     dst.cones_filtered_comparator += src.cones_filtered_comparator;
     dst.cones_filtered_causal_mix += src.cones_filtered_causal_mix;
     dst.cones_filtered_gate1_route += src.cones_filtered_gate1_route;
+    dst.cones_rejected_markov_blanket = dst
+        .cones_rejected_markov_blanket
+        .saturating_add(src.cones_rejected_markov_blanket);
     dst.stopped_for_downstream_reserve |= src.stopped_for_downstream_reserve;
     dst.compositions_attempted += src.compositions_attempted;
     dst.compositions_inserted += src.compositions_inserted;
@@ -1655,6 +1858,7 @@ pub fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &Explorer
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::baselines::{PredictorBaseline, TickBudget};
     use crate::env::FiniteStateGenerator;
     use crate::rng::SeedBank;
@@ -1738,5 +1942,275 @@ mod tests {
         assert_eq!(learner.editable().circuit(), &pre_circuit);
         assert_eq!(learner.editable().state().registers(), pre_regs.as_slice());
         assert!(learner.editable().active_palette().is_none());
+    }
+
+    fn build_three_copy_4node_circuit(detach_copies: bool) -> (Circuit, FactBuffer) {
+        use crate::substrate::{Primitive, Width};
+        let width = Width::new(4).unwrap();
+        let (num_in, num_out) = if detach_copies { (5, 2) } else { (3, 3) };
+        let mut c = Circuit::new(width, num_in, num_out, WireDelayMode::Combinational);
+        if detach_copies {
+            for ch in 0..2u16 {
+                c.connect(SignalSource::BoundaryIn(ch), SignalSink::BoundaryOut(ch));
+            }
+        }
+        for copy_idx in 0..3u16 {
+            let in_port = if detach_copies {
+                2 + copy_idx
+            } else {
+                copy_idx
+            };
+            let sp1 = c.add_node(Primitive::Split);
+            let add1 = c.add_node(Primitive::Add);
+            let sp2 = c.add_node(Primitive::Split);
+            let add2 = c.add_node(Primitive::Add);
+            c.connect(
+                SignalSource::BoundaryIn(in_port),
+                SignalSink::NodeIn { node: sp1, port: 0 },
+            );
+            c.connect(
+                SignalSource::NodeOut { node: sp1, port: 0 },
+                SignalSink::NodeIn {
+                    node: add1,
+                    port: 0,
+                },
+            );
+            c.connect(
+                SignalSource::NodeOut { node: sp1, port: 1 },
+                SignalSink::NodeIn {
+                    node: add1,
+                    port: 1,
+                },
+            );
+            c.connect(
+                SignalSource::NodeOut {
+                    node: add1,
+                    port: 0,
+                },
+                SignalSink::NodeIn { node: sp2, port: 0 },
+            );
+            c.connect(
+                SignalSource::NodeOut { node: sp2, port: 0 },
+                SignalSink::NodeIn {
+                    node: add2,
+                    port: 0,
+                },
+            );
+            c.connect(
+                SignalSource::NodeOut { node: sp2, port: 1 },
+                SignalSink::NodeIn {
+                    node: add2,
+                    port: 1,
+                },
+            );
+            if detach_copies {
+                // Leave each 4-node cone ending at an unused Eqz (detached from all BoundaryOut ports).
+                let dead_eqz = c.add_node(Primitive::Eqz);
+                c.connect(
+                    SignalSource::NodeOut {
+                        node: add2,
+                        port: 0,
+                    },
+                    SignalSink::NodeIn {
+                        node: dead_eqz,
+                        port: 0,
+                    },
+                );
+            } else {
+                c.connect(
+                    SignalSource::NodeOut {
+                        node: add2,
+                        port: 0,
+                    },
+                    SignalSink::BoundaryOut(copy_idx),
+                );
+            }
+        }
+        let mut fb = FactBuffer::new(num_in, 16);
+        for t in 0..8u64 {
+            if detach_copies {
+                let inp = [
+                    t % 16,
+                    (t + 1) % 16,
+                    (t + 2) % 16,
+                    (t + 3) % 16,
+                    (t + 4) % 16,
+                ];
+                fb.push_frame_with_state(&inp, 0, &[]);
+            } else {
+                let inp = [t % 16, (t + 1) % 16, (t + 2) % 16];
+                let fact = [(inp[0] * 4) % 16, (inp[1] * 4) % 16, (inp[2] * 4) % 16];
+                fb.push_frame_with_state(&fact, 0, &[]);
+            }
+        }
+        (c, fb)
+    }
+
+    #[test]
+    fn dr60_grounded_cone_guard_accepts_grounded_multi_copy_and_rejects_ungrounded_voided_or_detached()
+     {
+        let (circuit, fb) = build_three_copy_4node_circuit(false);
+        let econ = EconomyConfig {
+            juvenile_ticks: 0,
+            ..EconomyConfig::default()
+        };
+        let editable = EditableCircuit::new(circuit, econ).unwrap();
+
+        // 1. Control: palette_transfer_enabled = false keeps M4b Gate (i) rejection.
+        let mut tel_m4b = ConsolidationTelemetry::default();
+        let ctx_m4b = PromotionSegmentContext {
+            provenance_label: "m4b-ctrl",
+            promotion_tick: 10,
+            segment_loopback_disagreements: &[],
+            comp_active_eval_ticks: &[],
+            comp_suspended_ticks: &[],
+            voided_ports: &[false, false, false],
+            sb_kt_match_required_any: false,
+            sb_kt_match_passed_any: None,
+            free_run_preds: &[],
+            fact_buffer: &fb,
+            reward_mode: RewardMode::default(),
+            split_code_tax: true,
+            explorer_config: ExplorerConfig::default(),
+            palette_transfer_enabled: false,
+            grounded_ports: vec![true, true, true],
+        };
+        assert!(evaluate_charter_43_promotion(&editable, &ctx_m4b, &mut tel_m4b).is_none());
+        assert_eq!(tel_m4b.promotions_rejected_gate1_loopback, 1);
+
+        // 2. M4c comparator-free grounded multi-copy promotion passes cleanly.
+        let mut tel_ok = ConsolidationTelemetry::default();
+        let ctx_ok = PromotionSegmentContext {
+            palette_transfer_enabled: true,
+            grounded_ports: vec![true, true, true],
+            ..ctx_m4b
+        };
+        let promo = evaluate_charter_43_promotion(&editable, &ctx_ok, &mut tel_ok);
+        assert!(
+            promo.is_some(),
+            "expected grounded comparator-free ClassARepeat promotion, got telemetry={tel_ok:?}"
+        );
+        assert_eq!(tel_ok.promotions_committed, 1);
+
+        // 3. Channel 2 ungrounded: §3.1.7 Grounded-Cone Guard blocks multi-copy promotion.
+        let mut tel_ungrounded = ConsolidationTelemetry::default();
+        let ctx_ungrounded = PromotionSegmentContext {
+            palette_transfer_enabled: true,
+            grounded_ports: vec![true, true, false],
+            ..ctx_m4b
+        };
+        assert!(
+            evaluate_charter_43_promotion(&editable, &ctx_ungrounded, &mut tel_ungrounded)
+                .is_none()
+        );
+        assert!(tel_ungrounded.promotions_rejected_gate1_loopback >= 1);
+
+        // 4. Channel 2 voided: §3.1.7 Grounded-Cone Guard blocks promotion.
+        let mut tel_voided = ConsolidationTelemetry::default();
+        let ctx_voided = PromotionSegmentContext {
+            palette_transfer_enabled: true,
+            grounded_ports: vec![true, true, true],
+            voided_ports: &[false, false, true],
+            ..ctx_m4b
+        };
+        assert!(evaluate_charter_43_promotion(&editable, &ctx_voided, &mut tel_voided).is_none());
+        assert!(tel_voided.promotions_rejected_gate1_loopback >= 1);
+
+        // 5. Detached free-rider copies (reach 0 BoundaryOuts): §3.1.7 Grounded-Cone Guard rejects.
+        let (detached_c, detached_fb) = build_three_copy_4node_circuit(true);
+        let detached_ed = EditableCircuit::new(detached_c, econ).unwrap();
+        let mut tel_det = ConsolidationTelemetry::default();
+        let ctx_det = PromotionSegmentContext {
+            palette_transfer_enabled: true,
+            grounded_ports: vec![true, true],
+            voided_ports: &[false, false],
+            fact_buffer: &detached_fb,
+            ..ctx_m4b
+        };
+        assert!(evaluate_charter_43_promotion(&detached_ed, &ctx_det, &mut tel_det).is_none());
+        assert_eq!(tel_det.promotions_committed, 0);
+        if tel_det.proposals_generated > 0 {
+            assert!(tel_det.promotions_rejected_gate1_loopback >= 1);
+        }
+    }
+
+    #[test]
+    fn dr60_gate1_still_rejects_when_comparators_present_and_suspended_or_disagreeing() {
+        use crate::substrate::{Primitive, Width};
+        let width = Width::new(4).unwrap();
+        let mut c = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+        let sp = c.add_node(Primitive::Split);
+        let sp2 = c.add_node(Primitive::Split);
+        let sub = c.add_node(Primitive::Sub);
+        let eqz = c.add_node(Primitive::Eqz);
+        c.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: sp, port: 0 },
+        );
+        c.connect(
+            SignalSource::NodeOut { node: sp, port: 0 },
+            SignalSink::NodeIn { node: sp2, port: 0 },
+        );
+        c.connect(
+            SignalSource::NodeOut { node: sp2, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        c.connect(
+            SignalSource::NodeOut { node: sp2, port: 1 },
+            SignalSink::NodeIn { node: sub, port: 0 },
+        );
+        c.connect(
+            SignalSource::NodeOut { node: sp, port: 1 },
+            SignalSink::NodeIn { node: sub, port: 1 },
+        );
+        c.connect(
+            SignalSource::NodeOut { node: sub, port: 0 },
+            SignalSink::NodeIn { node: eqz, port: 0 },
+        );
+
+        let econ = EconomyConfig {
+            juvenile_ticks: 0,
+            ..EconomyConfig::default()
+        };
+        let mut editable = EditableCircuit::new(c, econ).unwrap();
+        editable
+            .economy_mut()
+            .register_comparator(sub, eqz, 0, 1, 1)
+            .unwrap();
+        let mut fb = FactBuffer::new(1, 8);
+        fb.push_frame_with_state(&[1], 0, &[]);
+
+        // Suspended comparator -> Gate (i) must still reject even with palette_transfer_enabled = true.
+        let mut tel_susp = ConsolidationTelemetry::default();
+        let ctx_susp = PromotionSegmentContext {
+            provenance_label: "comp-susp",
+            promotion_tick: 1,
+            segment_loopback_disagreements: &[0],
+            comp_active_eval_ticks: &[0],
+            comp_suspended_ticks: &[10],
+            voided_ports: &[false],
+            sb_kt_match_required_any: false,
+            sb_kt_match_passed_any: None,
+            free_run_preds: &[],
+            fact_buffer: &fb,
+            reward_mode: RewardMode::default(),
+            split_code_tax: true,
+            explorer_config: ExplorerConfig::default(),
+            palette_transfer_enabled: true,
+            grounded_ports: vec![true],
+        };
+        assert!(evaluate_charter_43_promotion(&editable, &ctx_susp, &mut tel_susp).is_none());
+        assert_eq!(tel_susp.promotions_rejected_gate1_loopback, 1);
+
+        // Disagreeing comparator -> Gate (i) must still reject.
+        let mut tel_dis = ConsolidationTelemetry::default();
+        let ctx_dis = PromotionSegmentContext {
+            segment_loopback_disagreements: &[1],
+            comp_active_eval_ticks: &[10],
+            comp_suspended_ticks: &[0],
+            ..ctx_susp
+        };
+        assert!(evaluate_charter_43_promotion(&editable, &ctx_dis, &mut tel_dis).is_none());
+        assert_eq!(tel_dis.promotions_rejected_gate1_loopback, 1);
     }
 }
