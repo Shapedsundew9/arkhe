@@ -290,6 +290,41 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
     compute_lag_bound: bool,
     audit: &mut GrowthEvalAudit,
 ) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
+    propose_sprout_band_scored_internal_audited_with_macro_cache(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        min_tau,
+        max_tau,
+        telemetry,
+        compute_lag_bound,
+        audit,
+        true,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    min_tau: u8,
+    max_tau: u8,
+    telemetry: &mut SproutTelemetry,
+    compute_lag_bound: bool,
+    audit: &mut GrowthEvalAudit,
+    allow_macro_screen: bool,
+    macro_cache: Option<&mut MacroScreenCache>,
+) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
     let len = diag.len();
     if len < growth_config.diagnostic_window {
         return Ok((None, false));
@@ -346,7 +381,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
 
     let palette_active =
         growth_config.palette_transfer_enabled && !editable.axiom_library().is_empty();
-    if !diagnostics.growth_criterion_met && !palette_active {
+    if !diagnostics.growth_criterion_met && !(palette_active && allow_macro_screen) {
         if !compute_lag_bound {
             return Ok((None, true));
         }
@@ -440,7 +475,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
             }
         }
 
-        if candidates.is_empty() && !palette_active {
+        if candidates.is_empty() && !(palette_active && allow_macro_screen) {
             if !feature_pairs.is_empty() {
                 telemetry.lag_horizon_bound += 1;
             }
@@ -690,7 +725,12 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
         .flatten()
         .any(|cand| cand.e_cand == 0 && cand.circuit.node_count().saturating_sub(base_nodes) <= 1);
 
-    if palette_active && !has_1op_exact && !audit.budget_cap_hit && budget.remaining() > 0 {
+    if palette_active
+        && allow_macro_screen
+        && !has_1op_exact
+        && !audit.budget_cap_hit
+        && budget.remaining() > 0
+    {
         let w_diag = growth_config.diagnostic_window.max(1);
         let width = editable.circuit().width();
         let off = residuals.len().saturating_sub(w_diag);
@@ -708,7 +748,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
                 base
             }
         };
-        let macro_candidates = screen_macro_candidates(
+        let macro_candidates = screen_macro_candidates_cached(
             &MacroScreenRequest {
                 editable,
                 obs_window,
@@ -726,6 +766,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
             budget,
             telemetry,
             audit,
+            macro_cache,
         );
         for motif in macro_candidates {
             if audit.budget_cap_hit || budget.remaining() == 0 {

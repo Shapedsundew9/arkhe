@@ -23,12 +23,12 @@ use crate::structural::graph_edit::{
 };
 use crate::structural::growth::{
     AutonomousRingProposal, BudgetExhaustionSource, DiagnosticBuffer, ExcisionMode, GrowthConfig,
-    GrowthError, GrowthEvalAudit, RedundancySproutProposal, ScoredSproutProposal, SproutTelemetry,
-    assign_stage3_juvenile_ticks, check_deeper_lag_for_port_audited, diagnose_residual,
-    effective_juvenile_ticks, evaluate_comparator_ring_promotion_audited, observation_horizon,
-    port_cone_register_depth, port_primary_cone_is_mature,
-    propose_autonomous_delay_ring_scored_audited, propose_redundancy_sprout_audited,
-    propose_sprout_band_scored_internal_audited,
+    GrowthError, GrowthEvalAudit, MacroScreenCache, RedundancySproutProposal, ScoredSproutProposal,
+    SproutTelemetry, assign_stage3_juvenile_ticks, check_deeper_lag_for_port_audited,
+    diagnose_residual, effective_juvenile_ticks, evaluate_comparator_ring_promotion_audited,
+    observation_horizon, port_cone_register_depth, port_primary_cone_is_mature,
+    propose_autonomous_delay_ring_scored_audited, propose_redundancy_sprout_audited_with_macro,
+    propose_sprout_band_scored_internal_audited_with_macro_cache,
 };
 use crate::structural::live::node_output_values;
 use crate::structural::promotion::{
@@ -92,6 +92,8 @@ pub struct PortDevelopmentalState {
     pub stage2_exhausted: bool,
     pub stage3_exhausted: bool,
     pub scored_last_observe: bool,
+    pub last_stage2_macro_screen: Option<(u64, usize, bool)>,
+    pub last_stage2_macro_screen_tick: u64,
 }
 
 impl PortDevelopmentalState {
@@ -108,6 +110,8 @@ impl PortDevelopmentalState {
             stage2_exhausted: false,
             stage3_exhausted: false,
             scored_last_observe: false,
+            last_stage2_macro_screen: None,
+            last_stage2_macro_screen_tick: 0,
         }
     }
 }
@@ -1151,9 +1155,54 @@ impl ArkheLearner {
         {
             return true;
         }
-        if !self.growth_config.palette_transfer_enabled
-            || !self.editable.economy().comparators().is_empty()
-        {
+        if !self.growth_config.palette_transfer_enabled {
+            return false;
+        }
+        let lib = self.editable.axiom_library();
+        if !lib.is_empty() {
+            let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+            let w_obs = u64::from(self.economy_config.juvenile_ticks)
+                .saturating_add((self.growth_config.diagnostic_window as u64).saturating_mul(2));
+            let n_entries = lib.entries.len();
+            let mut used: Vec<bool> = lib
+                .entries
+                .iter()
+                .map(|e| e.active_call_count > 0)
+                .collect();
+            if let Some(pc) = self.editable.active_palette() {
+                for mn in &pc.nodes {
+                    if let crate::metrics::MacroNode::Call { macro_id } = *mn {
+                        let lib_idx = pc
+                            .palette
+                            .get(macro_id)
+                            .and_then(|def| lib.entries.iter().position(|e| &e.def == def))
+                            .unwrap_or(macro_id);
+                        if let Some(slot) = used.get_mut(lib_idx) {
+                            *slot = true;
+                        }
+                    }
+                }
+            }
+            for caller_id in (0..n_entries).rev() {
+                if used[caller_id]
+                    && let Some(ref hb) = lib.entries[caller_id].hierarchical_body
+                {
+                    for mn in &hb.nodes {
+                        if let crate::metrics::MacroNode::Call { macro_id: callee } = *mn
+                            && callee < n_entries
+                        {
+                            used[callee] = true;
+                        }
+                    }
+                }
+            }
+            if (0..n_entries).any(|idx| {
+                !used[idx] && now_tick.saturating_sub(lib.entries[idx].last_active_tick) >= w_obs
+            }) {
+                return true;
+            }
+        }
+        if !self.editable.economy().comparators().is_empty() {
             return false;
         }
         let num_out = usize::from(self.editable.circuit().num_outputs());

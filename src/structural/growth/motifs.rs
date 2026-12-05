@@ -1445,11 +1445,29 @@ fn push_unique_binding(
     }
 }
 
-pub(super) fn screen_macro_candidates(
+type MacroTraceKey = (usize, Vec<SourceFeature>);
+type MacroTraceOuts = Vec<(Vec<u64>, Vec<u64>)>;
+type SeqScreenKey = (
+    usize,
+    usize,
+    u16,
+    Vec<SourceFeature>,
+    usize,
+    Vec<SourceFeature>,
+);
+
+#[derive(Default)]
+pub(crate) struct MacroScreenCache {
+    traces: BTreeMap<MacroTraceKey, MacroTraceOuts>,
+    seq_traces: BTreeMap<SeqScreenKey, Vec<Vec<u64>>>,
+}
+
+pub(super) fn screen_macro_candidates_cached(
     req: &MacroScreenRequest<'_>,
     budget: &mut TickBudget,
     telemetry: &mut SproutTelemetry,
     audit: &mut GrowthEvalAudit,
+    mut cache: Option<&mut MacroScreenCache>,
 ) -> Vec<CandidateMotif> {
     let library = req.editable.axiom_library();
     let w_diag = req.target_eval.len();
@@ -1501,6 +1519,21 @@ pub(super) fn screen_macro_candidates(
 
     let find_feat_traces = |sf: &SourceFeature| -> Option<&(SourceFeature, Vec<u64>, Vec<u64>)> {
         feature_lookup.iter().find(|(s, _, _)| s == sf)
+    };
+
+    if req.min_tau > 1
+        && !feature_lookup.iter().any(|(sf, _, _)| {
+            let lag = source_feature_lag(sf);
+            source_is_cross_channel(sf, req.out_port) && lag >= req.min_tau && lag <= req.max_tau
+        })
+    {
+        return Vec::new();
+    }
+
+    let host_reserve = if audit.max_additional_node_evals.is_some() {
+        (circuit.node_count().max(1) as u64).saturating_mul(req.baseline.w_replay as u64)
+    } else {
+        0
     };
 
     // Rank candidate binding features up to `candidate_feature_cap` (`6`).
@@ -1680,19 +1713,44 @@ pub(super) fn screen_macro_candidates(
             if !ok_inputs {
                 continue;
             }
-            let Some(outs) = step_macro_def_metered(
-                &entry.def,
-                entry.expanded_node_count as u64,
-                req.obs_window,
-                req.baseline,
-                width,
-                w_diag,
-                &input_traces,
-                budget,
-                telemetry,
-                audit,
-            ) else {
-                break;
+            let outs = if let Some(cached) = cache
+                .as_deref()
+                .and_then(|c| c.traces.get(&(macro_id, binding.clone())))
+            {
+                cached.clone()
+            } else {
+                let macro_nodes = entry
+                    .expanded_node_count
+                    .max(entry.def.body.node_count())
+                    .max(1) as u64;
+                let needed_evals = macro_nodes.saturating_mul(req.baseline.w_replay as u64);
+                if let Some(cap) = audit.max_additional_node_evals {
+                    let rem = cap.saturating_sub(audit.total_evals());
+                    if rem < needed_evals.saturating_add(host_reserve) {
+                        audit.budget_cap_hit = true;
+                        telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
+                        break;
+                    }
+                }
+                let Some(computed) = step_macro_def_metered(
+                    &entry.def,
+                    entry.expanded_node_count as u64,
+                    req.obs_window,
+                    req.baseline,
+                    width,
+                    w_diag,
+                    &input_traces,
+                    budget,
+                    telemetry,
+                    audit,
+                ) else {
+                    break;
+                };
+                if let Some(c) = cache.as_deref_mut() {
+                    c.traces
+                        .insert((macro_id, binding.clone()), computed.clone());
+                }
+                computed
             };
             for (out_idx, (full_tr, eval_tr)) in outs.into_iter().enumerate() {
                 if eval_tr.len() == w_diag {
@@ -2064,21 +2122,56 @@ pub(super) fn screen_macro_candidates(
                             continue;
                         }
                         seq_budget_per_outer -= 1;
-                        let Some(outs) = step_macro_def_metered(
-                            &outer_entry.def,
-                            outer_entry.expanded_node_count as u64,
-                            req.obs_window,
-                            req.baseline,
-                            width,
-                            w_diag,
-                            &input_traces,
-                            budget,
-                            telemetry,
-                            audit,
-                        ) else {
-                            break 'outer_seq;
+                        let seq_key = (
+                            outer_macro_id,
+                            inner_spec.macro_id,
+                            inner_spec.output_idx,
+                            inner_spec.input_bindings.clone(),
+                            inner_target_input,
+                            other_bindings.clone(),
+                        );
+                        let eval_outs: Vec<Vec<u64>> = if let Some(cached) =
+                            cache.as_deref().and_then(|c| c.seq_traces.get(&seq_key))
+                        {
+                            cached.clone()
+                        } else {
+                            let macro_nodes = outer_entry
+                                .expanded_node_count
+                                .max(outer_entry.def.body.node_count())
+                                .max(1) as u64;
+                            let needed_evals =
+                                macro_nodes.saturating_mul(req.baseline.w_replay as u64);
+                            if let Some(cap) = audit.max_additional_node_evals {
+                                let rem = cap.saturating_sub(audit.total_evals());
+                                if rem < needed_evals.saturating_add(host_reserve) {
+                                    audit.budget_cap_hit = true;
+                                    telemetry
+                                        .record_budget_exhausted(BudgetExhaustionSource::EvalCap);
+                                    break 'outer_seq;
+                                }
+                            }
+                            let Some(outs) = step_macro_def_metered(
+                                &outer_entry.def,
+                                outer_entry.expanded_node_count as u64,
+                                req.obs_window,
+                                req.baseline,
+                                width,
+                                w_diag,
+                                &input_traces,
+                                budget,
+                                telemetry,
+                                audit,
+                            ) else {
+                                break 'outer_seq;
+                            };
+                            let collected: Vec<Vec<u64>> =
+                                outs.into_iter().map(|(_, eval_tr)| eval_tr).collect();
+                            if let Some(c) = cache.as_deref_mut() {
+                                c.seq_traces.insert(seq_key, collected.clone());
+                            }
+                            collected
                         };
-                        for (out_idx, (_, eval_tr)) in outs.into_iter().enumerate() {
+                        for (out_idx, eval_tr) in eval_outs.into_iter().enumerate() {
                             if eval_tr.len() != w_diag {
                                 continue;
                             }

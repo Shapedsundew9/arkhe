@@ -548,6 +548,8 @@ impl ArkheLearner {
                 self.port_states[q].stage2_mature_at_tick = 0;
                 self.port_states[q].stage2_exhausted = false;
                 self.port_states[q].stage3_exhausted = false;
+                self.port_states[q].last_stage2_macro_screen = None;
+                self.port_states[q].last_stage2_macro_screen_tick = 0;
             }
         }
     }

@@ -60,13 +60,15 @@ pub use sprout::{
     propose_sprout_scored_with_telemetry, propose_sprout_with_telemetry,
 };
 
+pub(crate) use motifs::MacroScreenCache;
 pub(crate) use redundancy::{
-    evaluate_comparator_ring_promotion_audited, propose_redundancy_sprout_audited,
+    evaluate_comparator_ring_promotion_audited, propose_redundancy_sprout_audited_with_macro,
 };
 pub(crate) use redundancy_eval::{assign_stage3_juvenile_ticks, port_primary_cone_is_mature};
 pub(crate) use ring::propose_autonomous_delay_ring_scored_audited;
 pub(crate) use sprout::{
     check_deeper_lag_for_port_audited, propose_sprout_band_scored_internal_audited,
+    propose_sprout_band_scored_internal_audited_with_macro_cache,
 };
 
 use diagnostics::{
@@ -76,7 +78,7 @@ use diagnostics::{
 use features::fill_lagged_boundary_values;
 use motifs::{
     MacroScreenRequest, materialize_macro_alt_with_comparator, materialize_macro_candidate_palette,
-    materialize_motif_with_stack, motif_has_band_cross_feature, screen_macro_candidates,
+    materialize_motif_with_stack, motif_has_band_cross_feature, screen_macro_candidates_cached,
     source_is_cross_channel,
 };
 #[cfg(test)]

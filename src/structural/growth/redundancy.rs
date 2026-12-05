@@ -690,6 +690,33 @@ pub(crate) fn propose_redundancy_sprout_audited(
     telemetry: &mut SproutTelemetry,
     audit: &mut GrowthEvalAudit,
 ) -> Result<Option<RedundancySproutProposal>, GrowthError> {
+    propose_redundancy_sprout_audited_with_macro(
+        editable,
+        obs_window,
+        diag,
+        growth_config,
+        economy_config,
+        budget,
+        out_port,
+        telemetry,
+        audit,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn propose_redundancy_sprout_audited_with_macro(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    diag: &DiagnosticBuffer,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    budget: &mut TickBudget,
+    out_port: u16,
+    telemetry: &mut SproutTelemetry,
+    audit: &mut GrowthEvalAudit,
+    allow_macro_screen: bool,
+) -> Result<Option<RedundancySproutProposal>, GrowthError> {
     if !growth_config.redundancy_sprouting || !growth_config.is_valid() {
         return Ok(None);
     }
@@ -859,6 +886,7 @@ pub(crate) fn propose_redundancy_sprout_audited(
             }
         }
 
+        let mut macro_cache = MacroScreenCache::default();
         'band_loop: for (min_tau, max_tau) in bands {
             if budget.remaining() == 0 {
                 break;
@@ -1001,6 +1029,7 @@ pub(crate) fn propose_redundancy_sprout_audited(
                     current_cap = next_cap;
                 }
                 if palette_active
+                    && allow_macro_screen
                     && !candidates
                         .iter()
                         .any(|c| c.pre.tier == 1 && c.pre.e_alt_diag == 0)
@@ -1024,7 +1053,7 @@ pub(crate) fn propose_redundancy_sprout_audited(
                         .collect();
                     let e_cand_upper =
                         (e_null_diag as isize) - (growth_config.min_match_gain as isize);
-                    let macro_candidates = screen_macro_candidates(
+                    let macro_candidates = screen_macro_candidates_cached(
                         &MacroScreenRequest {
                             editable,
                             obs_window,
@@ -1042,6 +1071,7 @@ pub(crate) fn propose_redundancy_sprout_audited(
                         budget,
                         telemetry,
                         audit,
+                        Some(&mut macro_cache),
                     );
                     for motif in macro_candidates {
                         if audit.budget_cap_hit || budget.remaining() == 0 {
