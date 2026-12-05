@@ -11,7 +11,7 @@ use crate::structural::proof_checker::{
     ProofOutcome, certify_and_seal_equivalence_with_isomorphism, extract_reset_registers,
     extract_subcircuit_with_crossing_edges, verify_palette_circuit_disjoint_call_registers,
 };
-use crate::substrate::{Circuit, Edge, NodeId, SignalSink, SignalSource};
+use crate::substrate::{Circuit, Edge, NodeId, Primitive, SignalSink, SignalSource};
 
 use super::cones::{HierarchicalSeededCone, PaletteExpansionMap, passes_markov_blanket_filter};
 use super::explorer::HierarchicalMacroProposal;
@@ -359,6 +359,16 @@ pub(super) fn extract_updated_eclasses(
         let Some((best_key, best_body)) = candidate_bodies.first() else {
             continue;
         };
+        if config.palette_transfer_enabled
+            && !best_body.nodes().iter().any(|p| {
+                matches!(
+                    p,
+                    Primitive::Add | Primitive::Sub | Primitive::Mul | Primitive::Eqz
+                )
+            })
+        {
+            continue;
+        }
 
         let macro_def = MacroDef {
             name: format!("m4b_{:012x}", fnv1a_key(best_key)),
@@ -1179,6 +1189,19 @@ pub(super) fn extract_hierarchical_equivalence_group(
             .then_with(|| a.3.pnodes.cmp(&b.3.pnodes))
     });
     let best_hc = candidates.first()?.3;
+    if config.palette_transfer_enabled
+        && !best_hc.canon_hb.nodes.iter().any(|mn| {
+            matches!(
+                mn,
+                MacroNode::Call { .. }
+                    | MacroNode::Primitive(
+                        Primitive::Add | Primitive::Sub | Primitive::Mul | Primitive::Eqz
+                    )
+            )
+        })
+    {
+        return None;
+    }
     let best_key = &best_hc.base.canonical_key;
     let best_m = best_hc.base.canonical_body.num_inputs();
     let best_p = best_hc.base.canonical_body.num_outputs();

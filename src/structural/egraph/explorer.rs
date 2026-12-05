@@ -1236,6 +1236,7 @@ pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
     // 1. Direct same-canonical-key (`ClassARepeat`) multi-instance Level-2 factoring.
     for (ckey, indices) in &seeded_by_form {
         if telemetry.budget_exhausted
+            || (!proposals_by_key.is_empty() && budget.remaining().is_some())
             || speculative_reserve_reached(
                 !proposals_by_key.is_empty(),
                 downstream_reserve_evals,
@@ -1272,47 +1273,13 @@ pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
     }
 
     // 2. Cross-form semantic signature join over hierarchical cones (`m <= 4, p <= 2`).
+    // Under a finite sleep budget, once ClassARepeat already built a strictly-saving
+    // Level-2 proposal, short-circuit speculative cross-form semantic joins so
+    // downstream verification and commit keep the full remaining sleep budget.
     let mut verified_pair_certs = verified_pair_certs;
-    let mut by_arity: BTreeMap<(u16, u16, bool), Vec<String>> = BTreeMap::new();
-    for (ckey, cbody) in &form_circuits {
-        by_arity
-            .entry((
-                cbody.num_inputs(),
-                cbody.num_outputs(),
-                cbody.wire_delay() == WireDelayMode::TicksPerHop,
-            ))
-            .or_default()
-            .push(ckey.clone());
-    }
-    let mut arity_groups: Vec<(ArityOrderKey, Vec<String>)> = by_arity
-        .into_iter()
-        .filter(|(_, keys)| keys.len() >= 2)
-        .map(|((m, p, tph), mut keys)| {
-            keys.sort_by(|a, b| occam_circuit_cmp(&form_circuits[a], a, &form_circuits[b], b));
-            let first = &form_circuits[&keys[0]];
-            (
-                (
-                    usize::from(m) + usize::from(p),
-                    first.node_count(),
-                    first.delay_count(),
-                    m,
-                    p,
-                    tph,
-                ),
-                keys,
-            )
-        })
-        .collect();
-    arity_groups.sort_by_key(|a| a.0);
-
-    let mut form_keys: Vec<String> = form_circuits.keys().cloned().collect();
-    form_keys.sort();
-    let form_id: BTreeMap<String, usize> = form_keys
-        .iter()
-        .enumerate()
-        .map(|(i, k)| (k.clone(), i))
-        .collect();
-    let mut uf_parent: Vec<usize> = (0..form_keys.len()).collect();
+    let mut merged_any = false;
+    let mut uf_parent: Vec<usize> = Vec::new();
+    let mut form_id: BTreeMap<String, usize> = BTreeMap::new();
     let uf_find = |parent: &mut [usize], mut x: usize| -> usize {
         while parent[x] != x {
             parent[x] = parent[parent[x]];
@@ -1320,101 +1287,106 @@ pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
         }
         x
     };
-
-    let mut diag_sig_cache: BTreeMap<String, Vec<u64>> = BTreeMap::new();
-    let mut probe_sig_cache: BTreeMap<String, Vec<u64>> = BTreeMap::new();
-    let mut checked_join_pairs: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut merged_any = false;
-
-    'arity: for ((_, _, _, m, p, _), keys) in arity_groups {
-        if telemetry.budget_exhausted
-            || speculative_reserve_reached(
-                !proposals_by_key.is_empty(),
-                downstream_reserve_evals,
-                &budget,
-                0,
-                &mut telemetry,
-            )
-        {
-            break 'arity;
+    if proposals_by_key.is_empty() || budget.remaining().is_none() {
+        let mut by_arity: BTreeMap<(u16, u16, bool), Vec<String>> = BTreeMap::new();
+        for (ckey, cbody) in &form_circuits {
+            by_arity
+                .entry((
+                    cbody.num_inputs(),
+                    cbody.num_outputs(),
+                    cbody.wire_delay() == WireDelayMode::TicksPerHop,
+                ))
+                .or_default()
+                .push(ckey.clone());
         }
-        let in_perms = all_permutations(usize::from(m));
-        let out_perms = all_permutations(usize::from(p));
-        let mut sig_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
-        if m <= 1 {
-            for ckey in &keys {
-                if let Some(cached) = probe_sig_cache.get(ckey) {
-                    if !cached.is_empty() {
-                        sig_buckets
-                            .entry(cached.clone())
-                            .or_default()
-                            .push(ckey.clone());
-                    }
-                    continue;
-                }
-                if speculative_reserve_reached(
+        let mut arity_groups: Vec<(ArityOrderKey, Vec<String>)> = by_arity
+            .into_iter()
+            .filter(|(_, keys)| keys.len() >= 2)
+            .map(|((m, p, tph), mut keys)| {
+                keys.sort_by(|a, b| occam_circuit_cmp(&form_circuits[a], a, &form_circuits[b], b));
+                let first = &form_circuits[&keys[0]];
+                (
+                    (
+                        usize::from(m) + usize::from(p),
+                        first.node_count(),
+                        first.delay_count(),
+                        m,
+                        p,
+                        tph,
+                    ),
+                    keys,
+                )
+            })
+            .collect();
+        arity_groups.sort_by_key(|a| a.0);
+
+        let mut form_keys: Vec<String> = form_circuits.keys().cloned().collect();
+        form_keys.sort();
+        form_id = form_keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k.clone(), i))
+            .collect();
+        uf_parent = (0..form_keys.len()).collect();
+
+        let mut diag_sig_cache: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+        let mut probe_sig_cache: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+        let mut checked_join_pairs: BTreeSet<(String, String)> = BTreeSet::new();
+
+        'arity: for ((_, _, _, m, p, _), keys) in arity_groups {
+            if telemetry.budget_exhausted
+                || speculative_reserve_reached(
                     !proposals_by_key.is_empty(),
                     downstream_reserve_evals,
                     &budget,
                     0,
                     &mut telemetry,
-                ) {
-                    break 'arity;
-                }
-                let Some(sig) = compute_semantic_probe_signature_budgeted(
-                    &form_circuits[ckey],
-                    config.semantic_probe_ticks,
-                    &mut telemetry,
-                    &mut budget,
-                ) else {
-                    break 'arity;
-                };
-                probe_sig_cache.insert(ckey.clone(), sig.clone());
-                if !sig.is_empty() {
-                    sig_buckets.entry(sig).or_default().push(ckey.clone());
-                }
+                )
+            {
+                break 'arity;
             }
-        } else {
-            let mut diag_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
-            for ckey in &keys {
-                if let Some(cached) = diag_sig_cache.get(ckey) {
-                    if !cached.is_empty() {
-                        diag_buckets
-                            .entry(cached.clone())
-                            .or_default()
-                            .push(ckey.clone());
+            let in_perms = all_permutations(usize::from(m));
+            let out_perms = all_permutations(usize::from(p));
+            let mut sig_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
+            if m <= 1 {
+                for ckey in &keys {
+                    if let Some(cached) = probe_sig_cache.get(ckey) {
+                        if !cached.is_empty() {
+                            sig_buckets
+                                .entry(cached.clone())
+                                .or_default()
+                                .push(ckey.clone());
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                if telemetry.budget_exhausted
-                    || speculative_reserve_reached(
+                    if speculative_reserve_reached(
                         !proposals_by_key.is_empty(),
                         downstream_reserve_evals,
                         &budget,
                         0,
                         &mut telemetry,
-                    )
-                {
-                    break 'arity;
+                    ) {
+                        break 'arity;
+                    }
+                    let Some(sig) = compute_semantic_probe_signature_budgeted(
+                        &form_circuits[ckey],
+                        config.semantic_probe_ticks,
+                        &mut telemetry,
+                        &mut budget,
+                    ) else {
+                        break 'arity;
+                    };
+                    probe_sig_cache.insert(ckey.clone(), sig.clone());
+                    if !sig.is_empty() {
+                        sig_buckets.entry(sig).or_default().push(ckey.clone());
+                    }
                 }
-                let Some(dsig) = compute_diagonal_probe_signature_budgeted(
-                    &form_circuits[ckey],
-                    config.semantic_probe_ticks,
-                    &mut telemetry,
-                    &mut budget,
-                ) else {
-                    break 'arity;
-                };
-                diag_sig_cache.insert(ckey.clone(), dsig.clone());
-                if !dsig.is_empty() {
-                    diag_buckets.entry(dsig).or_default().push(ckey.clone());
-                }
-            }
-            for bucket in diag_buckets.values().filter(|b| b.len() >= 2) {
-                for ckey in bucket {
-                    if let Some(cached) = probe_sig_cache.get(ckey) {
+            } else {
+                let mut diag_buckets: BTreeMap<Vec<u64>, Vec<String>> = BTreeMap::new();
+                for ckey in &keys {
+                    if let Some(cached) = diag_sig_cache.get(ckey) {
                         if !cached.is_empty() {
-                            sig_buckets
+                            diag_buckets
                                 .entry(cached.clone())
                                 .or_default()
                                 .push(ckey.clone());
@@ -1432,7 +1404,7 @@ pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
                     {
                         break 'arity;
                     }
-                    let Some(sig) = compute_semantic_probe_signature_budgeted(
+                    let Some(dsig) = compute_diagonal_probe_signature_budgeted(
                         &form_circuits[ckey],
                         config.semantic_probe_ticks,
                         &mut telemetry,
@@ -1440,130 +1412,168 @@ pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
                     ) else {
                         break 'arity;
                     };
-                    probe_sig_cache.insert(ckey.clone(), sig.clone());
-                    if !sig.is_empty() {
-                        sig_buckets.entry(sig).or_default().push(ckey.clone());
+                    diag_sig_cache.insert(ckey.clone(), dsig.clone());
+                    if !dsig.is_empty() {
+                        diag_buckets.entry(dsig).or_default().push(ckey.clone());
+                    }
+                }
+                for bucket in diag_buckets.values().filter(|b| b.len() >= 2) {
+                    for ckey in bucket {
+                        if let Some(cached) = probe_sig_cache.get(ckey) {
+                            if !cached.is_empty() {
+                                sig_buckets
+                                    .entry(cached.clone())
+                                    .or_default()
+                                    .push(ckey.clone());
+                            }
+                            continue;
+                        }
+                        if telemetry.budget_exhausted
+                            || speculative_reserve_reached(
+                                !proposals_by_key.is_empty(),
+                                downstream_reserve_evals,
+                                &budget,
+                                0,
+                                &mut telemetry,
+                            )
+                        {
+                            break 'arity;
+                        }
+                        let Some(sig) = compute_semantic_probe_signature_budgeted(
+                            &form_circuits[ckey],
+                            config.semantic_probe_ticks,
+                            &mut telemetry,
+                            &mut budget,
+                        ) else {
+                            break 'arity;
+                        };
+                        probe_sig_cache.insert(ckey.clone(), sig.clone());
+                        if !sig.is_empty() {
+                            sig_buckets.entry(sig).or_default().push(ckey.clone());
+                        }
                     }
                 }
             }
-        }
 
-        for bkeys in sig_buckets.into_values().filter(|b| b.len() >= 2) {
-            for i in 0..bkeys.len() {
-                for j in (i + 1)..bkeys.len() {
-                    if telemetry.budget_exhausted
-                        || telemetry.semantic_joins_attempted >= config.max_semantic_joins
-                    {
-                        break 'arity;
-                    }
-                    let (lhs_key, rhs_key) = (&bkeys[i], &bkeys[j]);
-                    let pair_norm = if lhs_key <= rhs_key {
-                        (lhs_key.clone(), rhs_key.clone())
-                    } else {
-                        (rhs_key.clone(), lhs_key.clone())
-                    };
-                    if !checked_join_pairs.insert(pair_norm) {
-                        continue;
-                    }
-                    let ra = uf_find(&mut uf_parent, form_id[lhs_key]);
-                    let rb = uf_find(&mut uf_parent, form_id[rhs_key]);
-                    if ra == rb {
-                        continue;
-                    }
-                    let lhs_body = &form_circuits[lhs_key];
-                    let rhs_body = &form_circuits[rhs_key];
-                    if is_trivial_h7(lhs_body, rhs_body)
-                        || is_one_step_supplied_rewrite(lhs_body, rhs_body)
-                    {
-                        continue;
-                    }
-                    let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
-                        continue;
-                    };
-                    let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
-                        continue;
-                    };
-                    let pair_nodes = (lhs_body.node_count().max(1) as u64)
-                        .saturating_add(rhs_body.node_count().max(1) as u64)
-                        .saturating_mul(rates.proof_checker_transition_node_eval);
+            for bkeys in sig_buckets.into_values().filter(|b| b.len() >= 2) {
+                for i in 0..bkeys.len() {
+                    for j in (i + 1)..bkeys.len() {
+                        if telemetry.budget_exhausted
+                            || telemetry.semantic_joins_attempted >= config.max_semantic_joins
+                        {
+                            break 'arity;
+                        }
+                        let (lhs_key, rhs_key) = (&bkeys[i], &bkeys[j]);
+                        let pair_norm = if lhs_key <= rhs_key {
+                            (lhs_key.clone(), rhs_key.clone())
+                        } else {
+                            (rhs_key.clone(), lhs_key.clone())
+                        };
+                        if !checked_join_pairs.insert(pair_norm) {
+                            continue;
+                        }
+                        let ra = uf_find(&mut uf_parent, form_id[lhs_key]);
+                        let rb = uf_find(&mut uf_parent, form_id[rhs_key]);
+                        if ra == rb {
+                            continue;
+                        }
+                        let lhs_body = &form_circuits[lhs_key];
+                        let rhs_body = &form_circuits[rhs_key];
+                        if is_trivial_h7(lhs_body, rhs_body)
+                            || is_one_step_supplied_rewrite(lhs_body, rhs_body)
+                        {
+                            continue;
+                        }
+                        let Ok(lhs_reset) = extract_reset_registers(lhs_body) else {
+                            continue;
+                        };
+                        let Ok(rhs_reset) = extract_reset_registers(rhs_body) else {
+                            continue;
+                        };
+                        let pair_nodes = (lhs_body.node_count().max(1) as u64)
+                            .saturating_add(rhs_body.node_count().max(1) as u64)
+                            .saturating_mul(rates.proof_checker_transition_node_eval);
 
-                    'perm: for ip in &in_perms {
-                        for op in &out_perms {
-                            if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
-                                break 'arity;
-                            }
-                            let Some(rem_steps) = (match budget.remaining() {
-                                Some(rem) => {
-                                    let avail = if !proposals_by_key.is_empty() {
-                                        rem.saturating_sub(downstream_reserve_evals)
-                                    } else {
-                                        rem
-                                    };
-                                    let steps = usize::try_from(avail / pair_nodes.max(1))
-                                        .unwrap_or(usize::MAX);
-                                    if steps == 0 {
-                                        telemetry.budget_exhausted = true;
-                                        None
-                                    } else {
-                                        Some(config.proof_budget.clamp_step_allowance(steps))
+                        'perm: for ip in &in_perms {
+                            for op in &out_perms {
+                                if telemetry.semantic_joins_attempted >= config.max_semantic_joins {
+                                    break 'arity;
+                                }
+                                let Some(rem_steps) = (match budget.remaining() {
+                                    Some(rem) => {
+                                        let avail = if !proposals_by_key.is_empty() {
+                                            rem.saturating_sub(downstream_reserve_evals)
+                                        } else {
+                                            rem
+                                        };
+                                        let steps = usize::try_from(avail / pair_nodes.max(1))
+                                            .unwrap_or(usize::MAX);
+                                        if steps == 0 {
+                                            telemetry.budget_exhausted = true;
+                                            None
+                                        } else {
+                                            Some(config.proof_budget.clamp_step_allowance(steps))
+                                        }
                                     }
-                                }
-                                None => Some(config.proof_budget),
-                            }) else {
-                                break 'arity;
-                            };
-                            telemetry.semantic_joins_attempted += 1;
-                            let iface = PortBijectionSpec {
-                                in_perm_rhs_to_lhs: ip.clone(),
-                                out_perm_rhs_to_lhs: op.clone(),
-                            };
-                            let Ok(cert) = certify_and_seal_equivalence(
-                                host_pc.width,
-                                host_pc.wire_delay,
-                                lhs_body.clone(),
-                                rhs_body.clone(),
-                                iface.clone(),
-                                ExplicitStateRelation {
-                                    lhs_reset_regs: lhs_reset.clone(),
-                                    rhs_reset_regs: rhs_reset.clone(),
-                                    live_pairs: vec![],
-                                },
-                                false,
-                                rem_steps,
-                            ) else {
-                                continue;
-                            };
-                            telemetry.checker_steps += cert.checker_steps;
-                            let step_eval_cost =
-                                (cert.checker_steps as u64).saturating_mul(pair_nodes);
-                            telemetry.proof_checker_node_steps = telemetry
-                                .proof_checker_node_steps
-                                .saturating_add(step_eval_cost);
-                            budget.charge_actual(
-                                &mut telemetry.charged_proof_checker_evals,
-                                step_eval_cost,
-                            );
-                            match cert.outcome {
-                                ProofOutcome::ProvenCombinational { .. }
-                                | ProofOutcome::ProvenSequential { .. }
-                                | ProofOutcome::ProvenIsomorphic { .. } => {
-                                    telemetry.semantic_joins_verified += 1;
-                                    let ra = uf_find(&mut uf_parent, form_id[lhs_key]);
-                                    let rb = uf_find(&mut uf_parent, form_id[rhs_key]);
-                                    if ra != rb {
-                                        uf_parent[rb] = ra;
-                                        merged_any = true;
+                                    None => Some(config.proof_budget),
+                                }) else {
+                                    break 'arity;
+                                };
+                                telemetry.semantic_joins_attempted += 1;
+                                let iface = PortBijectionSpec {
+                                    in_perm_rhs_to_lhs: ip.clone(),
+                                    out_perm_rhs_to_lhs: op.clone(),
+                                };
+                                let Ok(cert) = certify_and_seal_equivalence(
+                                    host_pc.width,
+                                    host_pc.wire_delay,
+                                    lhs_body.clone(),
+                                    rhs_body.clone(),
+                                    iface.clone(),
+                                    ExplicitStateRelation {
+                                        lhs_reset_regs: lhs_reset.clone(),
+                                        rhs_reset_regs: rhs_reset.clone(),
+                                        live_pairs: vec![],
+                                    },
+                                    false,
+                                    rem_steps,
+                                ) else {
+                                    continue;
+                                };
+                                telemetry.checker_steps += cert.checker_steps;
+                                let step_eval_cost =
+                                    (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                                telemetry.proof_checker_node_steps = telemetry
+                                    .proof_checker_node_steps
+                                    .saturating_add(step_eval_cost);
+                                budget.charge_actual(
+                                    &mut telemetry.charged_proof_checker_evals,
+                                    step_eval_cost,
+                                );
+                                match cert.outcome {
+                                    ProofOutcome::ProvenCombinational { .. }
+                                    | ProofOutcome::ProvenSequential { .. }
+                                    | ProofOutcome::ProvenIsomorphic { .. } => {
+                                        telemetry.semantic_joins_verified += 1;
+                                        let ra = uf_find(&mut uf_parent, form_id[lhs_key]);
+                                        let rb = uf_find(&mut uf_parent, form_id[rhs_key]);
+                                        if ra != rb {
+                                            uf_parent[rb] = ra;
+                                            merged_any = true;
+                                        }
+                                        verified_pair_certs.insert(
+                                            (lhs_key.clone(), rhs_key.clone()),
+                                            (cert, iface),
+                                        );
+                                        break 'perm;
                                     }
-                                    verified_pair_certs
-                                        .insert((lhs_key.clone(), rhs_key.clone()), (cert, iface));
-                                    break 'perm;
-                                }
-                                ProofOutcome::Unknown { .. } => {
-                                    telemetry.proof_unknown_count += 1;
-                                }
-                                ProofOutcome::Refuted { .. }
-                                | ProofOutcome::Incompatible { .. } => {
-                                    telemetry.proof_refuted_count += 1;
+                                    ProofOutcome::Unknown { .. } => {
+                                        telemetry.proof_unknown_count += 1;
+                                    }
+                                    ProofOutcome::Refuted { .. }
+                                    | ProofOutcome::Incompatible { .. } => {
+                                        telemetry.proof_refuted_count += 1;
+                                    }
                                 }
                             }
                         }

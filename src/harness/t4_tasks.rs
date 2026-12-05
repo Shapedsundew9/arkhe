@@ -1651,12 +1651,12 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
         let lfsr_src_gen = T4GeneratorSpec::MultiComposedTarget {
             instances: vec![
                 ComposedInstanceSpec {
-                    driver_0: lfsr_cfg(if k == 1 { lfsr_deg7() } else { lfsr_deg7_c() }),
+                    driver_0: lfsr_cfg(if k == 1 { lfsr_deg7_b() } else { lfsr_deg7_c() }),
                     driver_1: None,
                     combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
                 },
                 ComposedInstanceSpec {
-                    driver_0: lfsr_cfg(if k == 1 { lfsr_deg7_c() } else { lfsr_deg7_d() }),
+                    driver_0: lfsr_cfg(if k == 1 { lfsr_deg7_e() } else { lfsr_deg7_d() }),
                     driver_1: None,
                     combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
                 },
