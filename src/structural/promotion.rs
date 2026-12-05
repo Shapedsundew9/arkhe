@@ -660,25 +660,8 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             .active_palette_runtime()
             .is_some_and(|rt| !rt.call_runtimes().is_empty());
 
-    let exploration = explore_h7_macro_proposals_budgeted_with_gate1(
-        &pre_circuit,
-        comparators,
-        ctx.split_code_tax,
-        &effective_explorer_config,
-        remaining_budget(evals_spent),
-        rates,
-        Some(&comp_susp_or_voided),
-        downstream_reserve_evals,
-    );
-    let exp_evals = exploration.telemetry.charged_explorer_evals();
-    evals_spent = evals_spent.saturating_add(exp_evals);
-    accumulate_explorer_telemetry(&mut telemetry.explorer, &exploration.telemetry);
-    telemetry.cones_rejected_markov_blanket = telemetry
-        .cones_rejected_markov_blanket
-        .saturating_add(exploration.telemetry.cones_rejected_markov_blanket);
-    let mut any_explorer_budget_exhausted = exploration.telemetry.budget_exhausted;
-
-    let hier_proposals = if has_active_calls && !any_explorer_budget_exhausted {
+    let mut any_explorer_budget_exhausted = false;
+    let hier_proposals = if has_active_calls {
         let host_pc = editable.current_palette_circuit_over_library();
         if expand_macros_to_primitives(&host_pc).ok().as_ref() == Some(&pre_circuit) {
             let hier_exploration = explore_level2_hierarchical_proposals_budgeted(
@@ -708,7 +691,30 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         Vec::new()
     };
 
-    let total_proposals = exploration.proposals.len() + hier_proposals.len();
+    let l1_proposals = if !any_explorer_budget_exhausted {
+        let exploration = explore_h7_macro_proposals_budgeted_with_gate1(
+            &pre_circuit,
+            comparators,
+            ctx.split_code_tax,
+            &effective_explorer_config,
+            remaining_budget(evals_spent),
+            rates,
+            Some(&comp_susp_or_voided),
+            downstream_reserve_evals,
+        );
+        let exp_evals = exploration.telemetry.charged_explorer_evals();
+        evals_spent = evals_spent.saturating_add(exp_evals);
+        accumulate_explorer_telemetry(&mut telemetry.explorer, &exploration.telemetry);
+        telemetry.cones_rejected_markov_blanket = telemetry
+            .cones_rejected_markov_blanket
+            .saturating_add(exploration.telemetry.cones_rejected_markov_blanket);
+        any_explorer_budget_exhausted |= exploration.telemetry.budget_exhausted;
+        exploration.proposals
+    } else {
+        Vec::new()
+    };
+
+    let total_proposals = l1_proposals.len() + hier_proposals.len();
     if any_explorer_budget_exhausted {
         telemetry.consolidation_budget_exhausted =
             telemetry.consolidation_budget_exhausted.saturating_add(1);
@@ -805,8 +811,8 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
 
     let has_hier_candidates = !hier_proposals.is_empty();
     let mut candidates: Vec<ProposalCandidate<'_>> =
-        Vec::with_capacity(exploration.proposals.len() + hier_proposals.len());
-    for prop in &exploration.proposals {
+        Vec::with_capacity(l1_proposals.len() + hier_proposals.len());
+    for prop in &l1_proposals {
         candidates.push(ProposalCandidate::Level1(prop));
     }
     for prop in &hier_proposals {

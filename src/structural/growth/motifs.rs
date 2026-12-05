@@ -2133,10 +2133,26 @@ pub(super) fn screen_macro_candidates_cached(
                         ct.input_bindings.iter().map(source_feature_lag).sum::<u8>(),
                     )
                 });
-                let inner_limit = if outer_arity == 1 { cap } else { cap.min(3) };
+                let boundary_pair_count = inner_indices
+                    .iter()
+                    .filter(|&&idx| {
+                        let ct = &cached_traces[idx];
+                        ct.macro_id != outer_macro_id
+                            && ct.input_bindings.len() == 2
+                            && ct
+                                .input_bindings
+                                .iter()
+                                .all(|sf| matches!(sf, SourceFeature::BoundaryIn(_)))
+                    })
+                    .count();
+                let inner_limit = if outer_arity == 1 {
+                    cap.max(boundary_pair_count)
+                } else {
+                    cap.min(3)
+                };
                 inner_indices.truncate(inner_limit);
 
-                let mut seq_budget_per_outer = cap;
+                let mut seq_budget_per_outer = inner_limit;
                 'outer_seq: for inner_idx in inner_indices {
                     let inner_ct = &cached_traces[inner_idx];
                     let inner_spec = MacroCallSpec {

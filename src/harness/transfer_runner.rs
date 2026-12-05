@@ -17,7 +17,7 @@ use crate::harness::paired_runner::{
 use crate::harness::study::{BindingCounters, BindingTraceRecord};
 use crate::harness::t4_tasks::{
     T4EnvGenerator, T4Family, T4Regime, T4SourceCensusOutcome, T4SubTaskSpec, T4TaskPairSpec,
-    t4_task_registry,
+    modular_eqz_delay_source_subtask, rhythm_kernel_source_subtask, t4_task_registry,
 };
 use crate::metrics::mdl::AxiomLibrary;
 use crate::metrics::{
@@ -1095,7 +1095,7 @@ pub fn select_unrelated_library(
         T4Family::RhythmRecombination => &["spatial_ca_kernel", "modular_eqz_delay"],
         T4Family::SharedTapLfsr => &["spatial_ca_kernel", "modular_eqz_delay", "rhythm_kernel"],
         T4Family::SpatialCa => &["rhythm_kernel", "shared_tap_lfsr"],
-        T4Family::Level2Composite => &["rhythm_kernel", "spatial_ca_kernel"],
+        T4Family::Level2Composite => &["rhythm_kernel", "modular_eqz_delay"],
         T4Family::UnrelatedControl => &["modular_eqz_delay", "spatial_ca_kernel"],
     };
 
@@ -1319,6 +1319,18 @@ pub fn run_t4_seed_batch(
             unique_sources
                 .entry((sb.source_id.clone(), task.width.bits(), task.regime))
                 .or_insert_with(|| sb.clone());
+        }
+        if task.family == T4Family::Level2Composite {
+            unique_sources
+                .entry(("rhythm_kernel".to_owned(), task.width.bits(), task.regime))
+                .or_insert_with(|| rhythm_kernel_source_subtask(task.width, task.regime));
+            unique_sources
+                .entry((
+                    "modular_eqz_delay".to_owned(),
+                    task.width.bits(),
+                    task.regime,
+                ))
+                .or_insert_with(|| modular_eqz_delay_source_subtask(task.width, task.regime));
         }
     }
 
