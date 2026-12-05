@@ -4521,7 +4521,7 @@ mod tests {
 
         for safe in [
             0u32, 9_980, 10_020, 20_060, 20_100, 29_980, 30_020, 39_980, 40_020, 49_980, 50_020,
-            50_200, 59_980, 60_200,
+            50_200, 59_980, 60_300,
         ] {
             assert!(
                 check_milestone_seed_range("verify-m3", u64::from(safe), u64::from(20u32), false)
@@ -4529,6 +4529,7 @@ mod tests {
                 "expected safe seed range at {safe}"
             );
         }
+        assert!(check_milestone_seed_range("verify-m3", 60_200, 20, true).is_err());
     }
 
     #[test]

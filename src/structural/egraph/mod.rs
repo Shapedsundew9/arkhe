@@ -434,6 +434,9 @@ pub struct ExplorerTelemetry {
     pub excluded_trivial_identities: usize,
     /// Candidates rejected as 1-step read-backs of a single supplied rewrite rule.
     pub excluded_one_step_rewrites: usize,
+    /// Candidates skipped under `palette_transfer_enabled` because they contain only pure routing/delay primitives (`Delay`/`Split`/`Const`) with no computational operator (`Add`/`Sub`/`Mul`/`Eqz` or `MacroNode::Call`).
+    #[serde(default)]
+    pub excluded_pure_shift_cones: u64,
     /// True iff elementary rewriting reached fixed-point saturation without hitting node/step caps.
     pub saturated: bool,
     /// True iff any e-graph, composition, rewrite, or join cap was reached (`>= max_*`).

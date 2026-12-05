@@ -66,7 +66,13 @@ impl ArkheLearner {
         let rem_ticks = end_tick_opt.map_or(0, |end| {
             end.saturating_sub(self.compute_ledger.total_substrate_ticks())
         });
-        let reserved = rem_ticks.saturating_mul(curr_nodes.saturating_add(sens_per_tick));
+        let reserved = rem_ticks
+            .saturating_mul(curr_nodes.saturating_add(sens_per_tick))
+            .saturating_add(self.max_remaining_r3_warmup_evals(
+                self.editable.circuit(),
+                self.editable.compiled(),
+                rem_ticks,
+            ));
         self.raw_total_node_evals()
             .saturating_add(extra_evals)
             .saturating_add(reserved)
@@ -1547,7 +1553,7 @@ impl ArkheLearner {
 
             // Step A: Reversible Wake Driver Handoff over trailing W_diag ticks.
             if e_alt < e_primary && (flux_alt - flux_primary) > delta_l_comp {
-                let _ = self.perform_comparator_handoff(comp_idx);
+                let _ = self.try_commit_handoff_within_envelope(comp_idx, 0);
             }
 
             // Step B: Irreversible Two-Clause Refutation Pruning over full W_obs horizon.

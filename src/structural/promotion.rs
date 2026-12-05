@@ -2147,6 +2147,9 @@ pub fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &Explorer
     dst.excluded_class_a_repeats += src.excluded_class_a_repeats;
     dst.excluded_trivial_identities += src.excluded_trivial_identities;
     dst.excluded_one_step_rewrites += src.excluded_one_step_rewrites;
+    dst.excluded_pure_shift_cones = dst
+        .excluded_pure_shift_cones
+        .saturating_add(src.excluded_pure_shift_cones);
     dst.saturated |= src.saturated;
     dst.truncated |= src.truncated;
     dst.cone_subsets_visited = dst

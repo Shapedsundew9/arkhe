@@ -1934,4 +1934,86 @@ mod phase2a_tests {
             Err(GrowthError::InvalidAxiomLibrary(_))
         ));
     }
+
+    #[test]
+    fn can_afford_extra_node_evals_reserves_r3_warmup_in_parity_with_remaining_budget() {
+        let mut learner = ArkheLearner::new_with_config(
+            Width::BITS_1,
+            1,
+            WireDelayMode::Combinational,
+            EconomyConfig::default(),
+            GrowthConfig {
+                sleep_schedule: SleepSchedule::ConsistencyReplay,
+                palette_transfer_enabled: true,
+                ..GrowthConfig::default()
+            },
+            SeedBank::new(3167),
+        )
+        .unwrap();
+        let macro_def = stateful_acc_macro(Width::BITS_1, WireDelayMode::Combinational);
+        let pc = PaletteCircuit {
+            width: Width::BITS_1,
+            num_inputs: 1,
+            num_outputs: 1,
+            wire_delay: WireDelayMode::Combinational,
+            palette: vec![macro_def],
+            nodes: vec![MacroNode::Call { macro_id: 0 }],
+            edges: vec![
+                Edge {
+                    src: SignalSource::BoundaryIn(0),
+                    dst: SignalSink::NodeIn {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    hops: 0,
+                },
+                Edge {
+                    src: SignalSource::NodeOut {
+                        node: NodeId(0),
+                        port: 0,
+                    },
+                    dst: SignalSink::BoundaryOut(0),
+                    hops: 0,
+                },
+            ],
+        };
+        let old_n = learner.editable().circuit().node_count();
+        learner
+            .editable_mut()
+            .install_active_palette(pc, &vec![None; old_n], &[1], 0)
+            .unwrap();
+        // Set an envelope spanning remaining ticks so `max_remaining_r3_warmup_evals > 0`.
+        let end_tick = 200u64;
+        let rem_ticks = end_tick;
+        let r3_reserve = learner.max_remaining_r3_warmup_evals(
+            learner.editable.circuit(),
+            learner.editable.compiled(),
+            rem_ticks,
+        );
+        assert!(
+            r3_reserve > 0,
+            "expected positive R3 warmup reserve with ConsistencyReplay sleep schedule"
+        );
+        let curr_nodes = learner.editable.circuit().node_count() as u64;
+        let sens = learner
+            .current_wake_sensitivity_evals()
+            .max(learner.last_wake_sens_evals);
+        let slack = 10u64;
+        let cap = learner
+            .raw_total_node_evals()
+            .saturating_add(rem_ticks.saturating_mul(curr_nodes.saturating_add(sens)))
+            .saturating_add(r3_reserve)
+            .saturating_add(slack);
+        learner.set_episode_node_eval_envelope(Some(cap), Some(end_tick));
+
+        let rem_budget = learner
+            .remaining_candidate_node_eval_budget()
+            .expect("envelope set");
+        assert_eq!(rem_budget, slack);
+        assert!(learner.can_afford_extra_node_evals(rem_budget));
+        assert!(
+            !learner.can_afford_extra_node_evals(rem_budget + 1),
+            "can_afford_extra_node_evals must reserve max_remaining_r3_warmup_evals just like remaining_candidate_node_eval_budget"
+        );
+    }
 }

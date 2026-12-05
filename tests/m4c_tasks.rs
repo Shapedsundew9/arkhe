@@ -327,9 +327,9 @@ fn m4c_exploratory_seed_guard_blocks_reserved_and_holdout_banks() {
 
     assert_eq!(M4C_EXPLORATORY_BLOCKED_BANKS.len(), 3);
 
-    // Every closed HOLDOUT_BANKS range must also be rejected
+    // Every HOLDOUT_BANKS range must stay closed in exploratory commands (only M4c allows --holdout under verify-m4c)
     for spec in HOLDOUT_BANKS {
-        assert!(!spec.allow_with_flag);
+        assert_eq!(spec.allow_with_flag, spec.label == "M4c");
         assert!(check_m4c_exploratory_seed_range("m4c_phase1_census", spec.start, 1).is_err());
         assert!(
             check_m4c_exploratory_seed_range("m4c_phase1_census", spec.end_inclusive, 1).is_err()

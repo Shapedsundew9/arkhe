@@ -367,6 +367,8 @@ pub(super) fn extract_updated_eclasses(
                 )
             })
         {
+            telemetry.excluded_pure_shift_cones =
+                telemetry.excluded_pure_shift_cones.saturating_add(1);
             continue;
         }
 
@@ -1200,6 +1202,7 @@ pub(super) fn extract_hierarchical_equivalence_group(
             )
         })
     {
+        telemetry.excluded_pure_shift_cones = telemetry.excluded_pure_shift_cones.saturating_add(1);
         return None;
     }
     let best_key = &best_hc.base.canonical_key;

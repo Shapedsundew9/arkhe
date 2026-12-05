@@ -1391,3 +1391,56 @@ fn class_a_repeat_multi_copy_factoring_and_port_canonicalization_with_certificat
         }
     }
 }
+
+#[test]
+fn excluded_pure_shift_cones_telemetry_tracks_skipped_routing_chains() {
+    // Two disjoint 3-node pure-Delay chains (`m=1, p=1, nodes=3` -> `m+p < nodes`)
+    // pass the Markov-blanket filter and contain no computational operator (`Add|Sub|Mul|Eqz`).
+    let mut host = Circuit::new(Width::BITS_1, 2, 2, WireDelayMode::Combinational);
+    for port in 0..2u16 {
+        let d0 = host.add_node(Primitive::delay_zero());
+        let d1 = host.add_node(Primitive::delay_zero());
+        let d2 = host.add_node(Primitive::delay_zero());
+        host.connect(
+            SignalSource::BoundaryIn(port),
+            SignalSink::NodeIn { node: d0, port: 0 },
+        );
+        host.connect(
+            SignalSource::NodeOut { node: d0, port: 0 },
+            SignalSink::NodeIn { node: d1, port: 0 },
+        );
+        host.connect(
+            SignalSource::NodeOut { node: d1, port: 0 },
+            SignalSink::NodeIn { node: d2, port: 0 },
+        );
+        host.connect(
+            SignalSource::NodeOut { node: d2, port: 0 },
+            SignalSink::BoundaryOut(port),
+        );
+    }
+
+    let off_res = explore_h7_macro_proposals(&host, &[], true, &ExplorerConfig::default());
+    assert_eq!(off_res.telemetry.excluded_pure_shift_cones, 0);
+
+    let m4c_cfg = ExplorerConfig {
+        palette_transfer_enabled: true,
+        ..ExplorerConfig::default()
+    };
+    let on_res = explore_h7_macro_proposals(&host, &[], true, &m4c_cfg);
+    assert!(
+        on_res.telemetry.excluded_pure_shift_cones > 0,
+        "expected excluded_pure_shift_cones > 0 under palette_transfer_enabled=true, tel={:?}",
+        on_res.telemetry
+    );
+    assert!(
+        on_res.proposals.is_empty(),
+        "pure-shift chains must not produce transferable proposals"
+    );
+
+    let mut acc = ExplorerTelemetry::default();
+    crate::structural::promotion::accumulate_explorer_telemetry(&mut acc, &on_res.telemetry);
+    assert_eq!(
+        acc.excluded_pure_shift_cones,
+        on_res.telemetry.excluded_pure_shift_cones
+    );
+}

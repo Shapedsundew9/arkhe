@@ -758,6 +758,13 @@ const M4B_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     allow_with_flag: false,
     status_note: "consumed once at 65a6a2b under S3 #53 and permanently closed",
 };
+const M4C_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M4c",
+    start: 60_200,
+    end_inclusive: 60_299,
+    allow_with_flag: true,
+    status_note: "pre-registered M4c single-shot holdout bank (DR #62); requires --holdout and S3 authorization",
+};
 
 /// Holdout banks guarded by the existing verification and exploration commands.
 ///
@@ -810,6 +817,7 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     M4B_CONF_V2,
     M4B_CONF_V3,
     M4B_HOLDOUT,
+    M4C_HOLDOUT,
 ];
 
 const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[HoldoutRangeSpec {
@@ -991,11 +999,24 @@ pub fn check_milestone_seed_range(
     if m4c_exploratory {
         return check_m4c_exploratory_seed_range(suite_id, seed_offset, total_seeds);
     }
+    if suite_id != "verify-m4c" {
+        let closed_m4c = HoldoutRangeSpec {
+            allow_with_flag: false,
+            ..M4C_HOLDOUT
+        };
+        check_seed_range_holdouts(
+            suite_id,
+            seed_offset,
+            total_seeds,
+            false,
+            std::slice::from_ref(&closed_m4c),
+        )?;
+    }
     check_seed_range_holdouts(
         suite_id,
         seed_offset,
         total_seeds,
-        allow_holdout && !m4a_exploratory,
+        allow_holdout && suite_id == "verify-m4c",
         HOLDOUT_BANKS,
     )?;
     if m4a_exploratory {
@@ -1645,13 +1666,30 @@ mod tests {
             (2_620, 20),
             (20_280, 20),
             (20_600, 20),
-            (60_200, 20),
+            (60_300, 20),
         ] {
             assert!(
                 check_milestone_seed_range("census-m4b", start, len, false).is_ok(),
                 "expected safe exploratory range {start}..+{len}"
             );
         }
+        assert!(check_milestone_seed_range("census-m4b", 60_200, 20, false).is_err());
+        assert!(check_milestone_seed_range("census-m4b", 60_200, 20, true).is_err());
+        // DR #62 M4c holdout isolation: 60_200..=60_299 is allowed ONLY for verify-m4c with
+        // allow_holdout = true; every other suite rejects it even with --holdout.
+        assert!(check_milestone_seed_range("verify-m4c", 60_200, 100, false).is_err());
+        assert!(check_milestone_seed_range("verify-m4c", 60_200, 100, true).is_ok());
+        assert!(check_milestone_seed_range("verify-m4c", 60_250, 1, false).is_err());
+        assert!(check_milestone_seed_range("verify-m4c", 60_250, 1, true).is_ok());
+        assert!(check_milestone_seed_range("verify-m4b", 60_200, 100, true).is_err());
+        assert!(check_milestone_seed_range("verify-m4b", 60_200, 20, true).is_err());
+        assert!(check_milestone_seed_range("verify-m4a", 60_200, 100, true).is_err());
+        assert!(check_milestone_seed_range("verify-m3", 60_200, 100, true).is_err());
+        assert!(check_milestone_seed_range("verify-m2b", 60_200, 100, true).is_err());
+        assert!(check_milestone_seed_range("verify-m2a", 60_200, 100, true).is_err());
+        assert!(check_milestone_seed_range("explore-m4c", 60_200, 100, true).is_err());
+        assert!(check_study_seed_range("study-m4c", 60_200, 100, false).is_err());
+        assert!(check_study_seed_range("study-m4c", 60_200, 100, true).is_err());
         // DR #53 / DR #54 / DR #56 / Phase 5: M4b holdout 60100..=60199 and consumed confirmation
         // 20300..=20599 are permanently unconditionally closed (`allow_with_flag: false`), and
         // 2420..=2619 remains blocked in exploratory commands.
