@@ -1446,9 +1446,13 @@ fn evaluate_g4c5(ctx: EvalSlice<'_>) -> M4cGateReport {
     }
 
     let mut pooled_overrides = BankTailMetricMap::new();
+    let mut noisy_regrets = Vec::new();
     for (t_idx, task) in ctx.tasks.iter().enumerate() {
         let eps = &ctx.outcomes_by_task[t_idx];
         let regrets: Vec<f64> = eps.iter().map(|e| e.target_kt_regret_ca).collect();
+        if task.regime == T4Regime::Noisy {
+            noisy_regrets.extend_from_slice(&regrets);
+        }
         let deltas: Vec<f64> = eps.iter().map(|e| e.delta_l_ac).collect();
         let b_ret = eps.iter().filter(|e| e.arm_b_unrelated_retired).count();
         let c_ret = eps.iter().filter(|e| e.arm_c_unrelated_retired).count();
@@ -1491,11 +1495,16 @@ fn evaluate_g4c5(ctx: EvalSlice<'_>) -> M4cGateReport {
         stratified.noisy.as_ref(),
         "G4C.5:Noisy",
         &mut col.failures,
-        |t| {
-            common_tail(t)
-                && tail_val(t, "g4c5_regret_ca_p95").is_some_and(|v| v <= G4C5_NOISY_KT_REGRET_TOL)
-        },
+        common_tail,
     );
+    let noisy_stratum_p95 = sorted_percentile(&noisy_regrets, 0.95);
+    let noisy_stratum_p95_ok =
+        noisy_regrets.is_empty() || noisy_stratum_p95 <= G4C5_NOISY_KT_REGRET_TOL;
+    if !noisy_stratum_p95_ok {
+        col.failures.push(format!(
+            "G4C.5: Noisy stratum g4c5_regret_ca_p95 {noisy_stratum_p95:.5} > {G4C5_NOISY_KT_REGRET_TOL}"
+        ));
+    }
 
     let unrel_rate = if unrelated_k2_noisy_total == 0 {
         0.0
@@ -1516,11 +1525,11 @@ fn evaluate_g4c5(ctx: EvalSlice<'_>) -> M4cGateReport {
 
     col.into_report(
         "G4C.5",
-        "DR #62 G4C.5: Common-Stream Non-Inferiority & Palette Retirement (§4.4) (universal nonneg_mdl=1.0; Clean>=0.93, Noisy>=0.90, UnrelatedControl:k2:noisy Arm B ret>=0.90)",
+        "DR #62 G4C.5: Common-Stream Non-Inferiority & Palette Retirement (§4.4) (universal nonneg_mdl=1.0; Clean>=0.93, Noisy>=0.90, Noisy stratum regret_ca_p95<=0.05, UnrelatedControl:k2:noisy Arm B ret>=0.90)",
         stratified,
         false,
         clean_ok && noisy_ok,
-        universal_nonneg_mdl_ok && unrel_ok,
+        universal_nonneg_mdl_ok && unrel_ok && noisy_stratum_p95_ok,
     )
 }
 
@@ -2015,5 +2024,77 @@ mod tests {
         };
         let bad_g5 = evaluate_g4c5(bad_ctx);
         assert!(!bad_g5.passed);
+    }
+
+    #[test]
+    fn verify_g4c5_enforces_pooled_noisy_stratum_p95_without_false_per_task_cliff() {
+        let tasks = t4_task_registry();
+        let controls = mock_controls_ok();
+        let noisy_indices: Vec<usize> = tasks
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, t)| (t.regime == T4Regime::Noisy).then_some(idx))
+            .collect();
+        assert_eq!(noisy_indices.len(), 10);
+
+        // Single Noisy task with 7/100 (7%) regret_ca = 0.06 (> 0.05) passes per-task FWER
+        // (93/100 >= 0.90) and keeps pooled Noisy-stratum p95 <= 0.05 (7/1000 = 0.7%).
+        let mut single_task_cliff_owned: Vec<Vec<PairedTransferCaseOutcome>> = tasks
+            .iter()
+            .map(|t| (0..100u64).map(|s| mock_case(t, s, true)).collect())
+            .collect();
+        let first_noisy = noisy_indices[0];
+        // Spread 7 failures across all 5 banks (2, 2, 1, 1, 1) so bank homogeneity passes.
+        for seed_idx in [0, 1, 20, 21, 40, 60, 80] {
+            single_task_cliff_owned[first_noisy][seed_idx].target_kt_regret_ca = 0.06;
+        }
+        let single_refs: Vec<Vec<&PairedTransferCaseOutcome>> = single_task_cliff_owned
+            .iter()
+            .map(|row| row.iter().collect())
+            .collect();
+        let single_ctx = EvalSlice {
+            tasks: &tasks,
+            outcomes_by_task: &single_refs,
+            controls: &controls,
+            banks: 5,
+            seeds_per_bank: 20,
+            enforce_pooled_cp: true,
+        };
+        let single_g5 = evaluate_g4c5(single_ctx);
+        assert!(single_g5.passed, "{:?}", single_g5.failures);
+
+        // 6/100 episodes per Noisy task at regret_ca = 0.06 (60/1000 = 6% pooled) still passes
+        // per-task FWER (94/100 >= 0.90) but breaches pooled Noisy-stratum p95 <= 0.05.
+        let mut pooled_breach_owned: Vec<Vec<PairedTransferCaseOutcome>> = tasks
+            .iter()
+            .map(|t| (0..100u64).map(|s| mock_case(t, s, true)).collect())
+            .collect();
+        for &idx in &noisy_indices {
+            for seed_idx in [0, 20, 21, 40, 60, 80] {
+                pooled_breach_owned[idx][seed_idx].target_kt_regret_ca = 0.06;
+            }
+        }
+        let pooled_refs: Vec<Vec<&PairedTransferCaseOutcome>> = pooled_breach_owned
+            .iter()
+            .map(|row| row.iter().collect())
+            .collect();
+        let pooled_ctx = EvalSlice {
+            tasks: &tasks,
+            outcomes_by_task: &pooled_refs,
+            controls: &controls,
+            banks: 5,
+            seeds_per_bank: 20,
+            enforce_pooled_cp: true,
+        };
+        let pooled_g5 = evaluate_g4c5(pooled_ctx);
+        assert!(!pooled_g5.passed);
+        assert!(
+            pooled_g5
+                .failures
+                .iter()
+                .any(|f| f.contains("Noisy stratum g4c5_regret_ca_p95")),
+            "{:?}",
+            pooled_g5.failures
+        );
     }
 }
