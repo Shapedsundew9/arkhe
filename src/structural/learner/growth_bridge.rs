@@ -173,7 +173,7 @@ impl ArkheLearner {
             self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
-        self.commit_sprout(port_idx, prop.circuit, prop.effective_juvenile_ticks)
+        self.commit_sprout(port_idx, prop)
     }
 
     pub(super) fn try_commit_ring_within_envelope(
@@ -613,12 +613,7 @@ impl ArkheLearner {
             .min(global_budget.remaining())
     }
 
-    pub(super) fn commit_sprout(
-        &mut self,
-        port_idx: usize,
-        sprout_circ: Circuit,
-        effective_juvenile_ticks: u32,
-    ) -> bool {
+    pub(super) fn commit_sprout(&mut self, port_idx: usize, prop: ScoredSproutProposal) -> bool {
         let port_sprouts = self.port_states[port_idx].port_sprout_events;
         if port_sprouts == 0 || port_sprouts == 1 {
             self.record_epoch_snapshot(port_idx, port_sprouts as usize, true);
@@ -634,11 +629,35 @@ impl ArkheLearner {
         let old_to_new: Vec<Option<NodeId>> = (0..self.editable.circuit().node_count())
             .map(|i| Some(NodeId(i as u32)))
             .collect();
-        if self
+        let l_pre = self
             .editable
-            .recompile_preserving_state(sprout_circ, &old_to_new)
-            .is_ok()
-        {
+            .active_code_bits_with_tax(self.economy_config.split_code_tax);
+        let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+        let effective_juvenile_ticks = prop.effective_juvenile_ticks;
+        let macro_calls_added = prop.macro_calls_added;
+        let has_macro = prop.palette_circuit.is_some();
+        let edit_ok = if let Some(pc) = prop.palette_circuit {
+            self.editable
+                .splice_macro_call_motif(pc, &old_to_new, None, now_tick)
+                .is_ok()
+        } else {
+            self.editable
+                .recompile_preserving_state(prop.circuit, &old_to_new)
+                .is_ok()
+        };
+        if edit_ok {
+            if has_macro {
+                self.m4c_telemetry.macro_sprout_accepted =
+                    self.m4c_telemetry.macro_sprout_accepted.saturating_add(1);
+                self.m4c_telemetry.target_wake_macro_calls = self
+                    .m4c_telemetry
+                    .target_wake_macro_calls
+                    .saturating_add(macro_calls_added);
+                self.m4c_telemetry.max_reuse_depth = self
+                    .m4c_telemetry
+                    .max_reuse_depth
+                    .max(self.editable.axiom_library().max_reuse_depth());
+            }
             let mut surviving = vec![false; self.editable.circuit().node_count()];
             for new_id in old_to_new.iter().flatten() {
                 if let Some(slot) = surviving.get_mut(new_id.index()) {
@@ -657,11 +676,24 @@ impl ArkheLearner {
                 }
             }
             self.record_structure_energy_delta(&pre_energies, &old_to_new);
-            self.ledger.on_sprout(
-                self.editable.circuit(),
-                self.economy_config.split_code_tax,
-                &old_to_new,
-            );
+            if self.growth_config.palette_transfer_enabled {
+                let l_post = self
+                    .editable
+                    .active_code_bits_with_tax(self.economy_config.split_code_tax);
+                self.ledger.on_sprout_with_code_bits(
+                    self.editable.circuit(),
+                    self.economy_config.split_code_tax,
+                    &old_to_new,
+                    l_pre,
+                    l_post,
+                );
+            } else {
+                self.ledger.on_sprout(
+                    self.editable.circuit(),
+                    self.economy_config.split_code_tax,
+                    &old_to_new,
+                );
+            }
             self.editable
                 .economy_mut()
                 .assign_sprout_debts(&self.ledger.node_debts);
@@ -699,6 +731,9 @@ impl ArkheLearner {
         let ring_delay_nodes = ring_prop.ring_delay_nodes;
         let period = ring_prop.period;
         let template = ring_prop.template;
+        let l_pre = self
+            .editable
+            .active_code_bits_with_tax(self.economy_config.split_code_tax);
         if self
             .editable
             .recompile_preserving_state(ring_prop.candidate_circuit, &old_to_new)
@@ -706,11 +741,24 @@ impl ArkheLearner {
         {
             self.record_structure_energy_delta(&pre_energies, &old_to_new);
             self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
-            self.ledger.on_sprout(
-                self.editable.circuit(),
-                self.economy_config.split_code_tax,
-                &old_to_new,
-            );
+            if self.growth_config.palette_transfer_enabled {
+                let l_post = self
+                    .editable
+                    .active_code_bits_with_tax(self.economy_config.split_code_tax);
+                self.ledger.on_sprout_with_code_bits(
+                    self.editable.circuit(),
+                    self.economy_config.split_code_tax,
+                    &old_to_new,
+                    l_pre,
+                    l_post,
+                );
+            } else {
+                self.ledger.on_sprout(
+                    self.editable.circuit(),
+                    self.economy_config.split_code_tax,
+                    &old_to_new,
+                );
+            }
             self.editable
                 .economy_mut()
                 .assign_sprout_debts(&self.ledger.node_debts);
@@ -908,21 +956,58 @@ impl ArkheLearner {
         let alt_mask = proposal.alt_channel_mask;
         let autonomous_ring = proposal.autonomous_ring;
         let primary_tph_split = proposal.primary_tph_split;
-
-        if self
+        let palette_circuit = proposal.palette_circuit;
+        let macro_calls_added = proposal.macro_calls_added;
+        let l_pre = self
             .editable
-            .recompile_preserving_state(proposal.circuit, &old_to_new)
-            .is_err()
-        {
+            .active_code_bits_with_tax(self.economy_config.split_code_tax);
+        let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
+        let has_macro = palette_circuit.is_some();
+
+        let edit_ok = if let Some(pc) = palette_circuit {
+            self.editable
+                .splice_macro_call_motif(pc, &old_to_new, None, now_tick)
+                .is_ok()
+        } else {
+            self.editable
+                .recompile_preserving_state(proposal.circuit, &old_to_new)
+                .is_ok()
+        };
+        if !edit_ok {
             return false;
+        }
+        if has_macro {
+            self.m4c_telemetry.macro_sprout_accepted =
+                self.m4c_telemetry.macro_sprout_accepted.saturating_add(1);
+            self.m4c_telemetry.target_wake_macro_calls = self
+                .m4c_telemetry
+                .target_wake_macro_calls
+                .saturating_add(macro_calls_added);
+            self.m4c_telemetry.max_reuse_depth = self
+                .m4c_telemetry
+                .max_reuse_depth
+                .max(self.editable.axiom_library().max_reuse_depth());
         }
         self.record_structure_energy_delta(&pre_energies, &old_to_new);
         self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
-        self.ledger.on_sprout(
-            self.editable.circuit(),
-            self.economy_config.split_code_tax,
-            &old_to_new,
-        );
+        if self.growth_config.palette_transfer_enabled {
+            let l_post = self
+                .editable
+                .active_code_bits_with_tax(self.economy_config.split_code_tax);
+            self.ledger.on_sprout_with_code_bits(
+                self.editable.circuit(),
+                self.economy_config.split_code_tax,
+                &old_to_new,
+                l_pre,
+                l_post,
+            );
+        } else {
+            self.ledger.on_sprout(
+                self.editable.circuit(),
+                self.economy_config.split_code_tax,
+                &old_to_new,
+            );
+        }
         self.editable
             .economy_mut()
             .assign_sprout_debts(&self.ledger.node_debts);

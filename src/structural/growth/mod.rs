@@ -3,18 +3,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::baselines::{ObservationWindow, TickBudget};
-use crate::metrics::mdl::StrippedRingCodeBase;
-use crate::metrics::{PointForecastScorer, circuit_code_bits_with_tax, facts_code_bits};
+use crate::metrics::mdl::{AxiomLibrary, StrippedRingCodeBase};
+use crate::metrics::{
+    MacroNode, PaletteCircuit, PointForecastScorer, circuit_code_bits_with_tax,
+    expand_macros_to_primitives, facts_code_bits,
+};
 use crate::rng::SeedBank;
 use crate::structural::economy::{
     ComparatorSite, EconomyConfig, EconomyState, score_with_reward_mode,
 };
 use crate::structural::graph_edit::{
-    build_autonomous_ring, build_autonomous_ring_source, cone_channel_mask, derivation_cone_info,
-    is_pure_boundary_split, materialize_const_loop, source_has_cycle, source_register_depth,
-    splice_comparator_onto_port, stack_output_binary_op, swap_comparator_driver, tap_source,
+    SplicedComparator, build_autonomous_ring, build_autonomous_ring_source, cone_channel_mask,
+    derivation_cone_info, is_pure_boundary_split, materialize_const_loop, source_has_cycle,
+    source_register_depth, splice_comparator_onto_port, stack_output_binary_op,
+    swap_comparator_driver, tap_source,
 };
 use crate::structural::live::node_output_values;
+use crate::structural::proof_checker::verify_palette_circuit_disjoint_call_registers;
 use crate::structural::sensitivity::{
     ComparatorTarget, assemble_causal_ancestry, assemble_causal_ancestry_with_comparators,
     counterfactual_sensitivity_audited, counterfactual_sensitivity_with_comparators_audited,
@@ -69,7 +74,11 @@ use diagnostics::{
     score_singleton_normalized,
 };
 use features::fill_lagged_boundary_values;
-use motifs::{materialize_motif_with_stack, motif_has_band_cross_feature, source_is_cross_channel};
+use motifs::{
+    MacroScreenRequest, materialize_macro_alt_with_comparator, materialize_macro_candidate_palette,
+    materialize_motif_with_stack, motif_has_band_cross_feature, screen_macro_candidates,
+    source_is_cross_channel,
+};
 #[cfg(test)]
 use priming::{PrimingOutcome, prime_non_surviving_registers};
 use priming::{
@@ -87,6 +96,36 @@ use replay::{
 };
 use sprout::{is_better_mdl, sprout_rank_scale};
 use sprout_comb::{SproutMotifOutcome, evaluate_sprout_motif};
+
+pub(super) fn staged_code_bits_over_palette(
+    editable: &EditableCircuit,
+    staged: &Circuit,
+    staged_pc: Option<&PaletteCircuit>,
+    survivor_map: &[Option<NodeId>],
+    split_code_tax: bool,
+) -> f64 {
+    if let Some(pc) = staged_pc {
+        return editable
+            .palette_code_bits_for(pc, split_code_tax)
+            .unwrap_or_else(|_| circuit_code_bits_with_tax(staged, 0, split_code_tax));
+    }
+    if editable.active_palette().is_none() {
+        let mut lvl0_pc = PaletteCircuit::from_level0(staged);
+        lvl0_pc.palette = editable.axiom_library().level0_palette_defs();
+        return editable
+            .palette_code_bits_for(&lvl0_pc, split_code_tax)
+            .unwrap_or_else(|_| circuit_code_bits_with_tax(staged, 0, split_code_tax));
+    }
+    let mut probe_ed = editable.clone();
+    if probe_ed
+        .recompile_preserving_state(staged.clone(), survivor_map)
+        .is_ok()
+    {
+        probe_ed.active_code_bits_with_tax(split_code_tax)
+    } else {
+        circuit_code_bits_with_tax(staged, 0, split_code_tax)
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn propose_sprout_band_scored_internal(
@@ -510,6 +549,12 @@ pub struct SproutTelemetry {
     /// Share of `sprout_budget_exhausted` refused by a wake/sleep structural-edit affordability cap.
     #[serde(default)]
     pub surgery_cap_exhausted: u64,
+    /// Count of macro candidate evaluations attempted across Stage 2 and Stage 3.
+    #[serde(default)]
+    pub macro_sprout_attempts: u64,
+    /// Total `1:1` expanded-primitive evaluations charged during macro candidate screening/replay.
+    #[serde(default)]
+    pub macro_candidate_evals: u64,
 }
 
 /// Limit that refused a replay evaluation and incremented `sprout_budget_exhausted`.
@@ -605,7 +650,24 @@ pub enum SourceFeature {
     LagRes { port: u16, tau: u8 },
 }
 
-/// A candidate micro-motif in Level-0 bank $\mathcal{K}(u_1, u_2)$ (Charter §3.3 & M1b §4.3).
+/// Specification for an atomic [`MacroNode::Call`] candidate with bound input signals (`M4c §4.4`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MacroCallSpec {
+    pub macro_id: usize,
+    pub output_idx: u16,
+    pub input_bindings: Vec<SourceFeature>,
+}
+
+/// Binary combiner operation used by macro-extended wake candidates (`M4c §4.4`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MacroCombineOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+/// A candidate micro-motif in Level-0 bank $\mathcal{K}(u_1, u_2)$ (Charter §3.3 & M1b §4.3)
+/// or transferred atomic macro bank (`M4c §4.4`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CandidateMotif {
     // 1. Unary / Direct Receptors
@@ -627,6 +689,47 @@ pub enum CandidateMotif {
     AddEqz(SourceFeature, SourceFeature),
     MulEqz(SourceFeature, SourceFeature),
     MulEqzPair(SourceFeature, SourceFeature),
+    // 5. Palette-Transferred Atomic Macro Motifs (M4c §4.4)
+    MacroCall {
+        macro_id: usize,
+        output_idx: u16,
+        input_bindings: Vec<SourceFeature>,
+    },
+    MacroEqz(MacroCallSpec),
+    MacroBinOpFeature {
+        op: MacroCombineOp,
+        call: MacroCallSpec,
+        feature: SourceFeature,
+        eqz_call: bool,
+        call_on_rhs: bool,
+    },
+    MacroComposeSequential {
+        outer_macro_id: usize,
+        outer_output_idx: u16,
+        inner: MacroCallSpec,
+        inner_target_input: u16,
+        other_bindings: Vec<SourceFeature>,
+    },
+    MacroBinOpPair {
+        op: MacroCombineOp,
+        lhs: MacroCallSpec,
+        rhs: MacroCallSpec,
+    },
+}
+
+impl CandidateMotif {
+    /// Returns `true` iff this motif invokes at least one palette macro call.
+    #[must_use]
+    pub const fn is_macro_motif(&self) -> bool {
+        matches!(
+            self,
+            Self::MacroCall { .. }
+                | Self::MacroEqz(_)
+                | Self::MacroBinOpFeature { .. }
+                | Self::MacroComposeSequential { .. }
+                | Self::MacroBinOpPair { .. }
+        )
+    }
 }
 
 /// Rolling buffer of post-juvenile frames for residual diagnosis and feature extraction.
@@ -653,6 +756,10 @@ pub struct ScoredSproutProposal {
     pub j_cand: f64,
     /// Unified per-node debt-amortization juvenile maturation horizon (`M2B-B1`).
     pub effective_juvenile_ticks: u32,
+    /// Optional [`PaletteCircuit`] carrying newly sprouted `MacroNode::Call` sites.
+    pub palette_circuit: Option<PaletteCircuit>,
+    /// Number of newly sprouted `MacroNode::Call` nodes added by this proposal.
+    pub macro_calls_added: u64,
 }
 
 /// Autonomous delay ring proposal under channel noise (§4.5).
@@ -703,6 +810,10 @@ pub struct RedundancySproutProposal {
     pub autonomous_ring: Option<(usize, Vec<u64>, Vec<NodeId>)>,
     /// Populated when splicing a comparator in `TicksPerHop` inserted a `Split` on an autonomous primary cycle.
     pub primary_tph_split: Option<NodeId>,
+    /// Optional [`PaletteCircuit`] carrying newly sprouted `MacroNode::Call` sites for `alt`.
+    pub palette_circuit: Option<PaletteCircuit>,
+    /// Number of newly sprouted `MacroNode::Call` nodes added by `alt`.
+    pub macro_calls_added: u64,
 }
 
 #[cfg(test)]

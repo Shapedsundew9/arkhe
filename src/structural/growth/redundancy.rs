@@ -1,21 +1,28 @@
 use super::*;
 
-fn rank_stage3_candidates(candidates: &mut Vec<EvaluatedStage3Pre>) {
+struct Stage3CandidateEntry {
+    pre: EvaluatedStage3Pre,
+    palette_circuit: Option<PaletteCircuit>,
+    macro_calls_added: u64,
+}
+
+fn rank_stage3_candidates(candidates: &mut Vec<Stage3CandidateEntry>) {
     // Total strict MDL ordering within each tier: lower J (`L(C) + facts_code_bits`), then error count, alt mask, nodes.
-    let cmp_within_tier = |a: &EvaluatedStage3Pre, b: &EvaluatedStage3Pre| {
-        a.j_cand
-            .total_cmp(&b.j_cand)
-            .then_with(|| a.e_alt_diag.cmp(&b.e_alt_diag))
-            .then_with(|| a.alt_channel_mask.cmp(&b.alt_channel_mask))
-            .then_with(|| a.staged.node_count().cmp(&b.staged.node_count()))
+    let cmp_within_tier = |a: &Stage3CandidateEntry, b: &Stage3CandidateEntry| {
+        a.pre
+            .j_cand
+            .total_cmp(&b.pre.j_cand)
+            .then_with(|| a.pre.e_alt_diag.cmp(&b.pre.e_alt_diag))
+            .then_with(|| a.pre.alt_channel_mask.cmp(&b.pre.alt_channel_mask))
+            .then_with(|| a.pre.staged.node_count().cmp(&b.pre.staged.node_count()))
     };
     let mut exact_tier1 = Vec::new();
     let mut inexact_tier1 = Vec::new();
     let mut tier2 = Vec::new();
     for cand in candidates.drain(..) {
-        if cand.tier == 1 && cand.e_alt_diag == 0 {
+        if cand.pre.tier == 1 && cand.pre.e_alt_diag == 0 {
             exact_tier1.push(cand);
-        } else if cand.tier == 1 {
+        } else if cand.pre.tier == 1 {
             inexact_tier1.push(cand);
         } else {
             tier2.push(cand);
@@ -29,7 +36,7 @@ fn rank_stage3_candidates(candidates: &mut Vec<EvaluatedStage3Pre>) {
     // remaining Tier 1 vs best Tier 2 using `j_cand` (with MDL tie-break favoring Tier 1).
     candidates.extend(exact_tier1);
     let tier1_head_beats_tier2 = match (inexact_tier1.first(), tier2.first()) {
-        (Some(t1), Some(t2)) => t1.j_cand <= t2.j_cand + MDL_TIE_BREAK_EPS,
+        (Some(t1), Some(t2)) => t1.pre.j_cand <= t2.pre.j_cand + MDL_TIE_BREAK_EPS,
         (Some(_), None) => true,
         _ => false,
     };
@@ -40,9 +47,305 @@ fn rank_stage3_candidates(candidates: &mut Vec<EvaluatedStage3Pre>) {
     } else if !tier2.is_empty() {
         candidates.push(tier2.remove(0));
     }
-    let mut rest: Vec<EvaluatedStage3Pre> = inexact_tier1.into_iter().chain(tier2).collect();
-    rest.sort_by(|a, b| cmp_within_tier(a, b).then_with(|| a.tier.cmp(&b.tier)));
+    let mut rest: Vec<Stage3CandidateEntry> = inexact_tier1.into_iter().chain(tier2).collect();
+    rest.sort_by(|a, b| cmp_within_tier(a, b).then_with(|| a.pre.tier.cmp(&b.pre.tier)));
     candidates.extend(rest);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage3_measure_z_alt_and_survive_with_palette(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    out_port: u16,
+    primary_channel_mask: u64,
+    pre: &EvaluatedStage3Pre,
+    staged_pc: Option<&PaletteCircuit>,
+    telemetry: &mut SproutTelemetry,
+    audit: &mut GrowthEvalAudit,
+) -> Option<(usize, f64, u32)> {
+    let staged = &pre.staged;
+    let alt_src = staged
+        .edges()
+        .iter()
+        .find(|e| {
+            e.dst
+                == SignalSink::NodeIn {
+                    node: pre.sub_node,
+                    port: 1,
+                }
+        })?
+        .src;
+    let is_tph = staged.wire_delay() == WireDelayMode::TicksPerHop;
+    let d_alt = source_register_depth(staged, alt_src) + usize::from(is_tph);
+    let num_outputs = usize::from(staged.num_outputs());
+    let w_replay = obs_window.len();
+    let w_diag = growth_config.diagnostic_window.max(1);
+    let eval_start = w_replay.saturating_sub(w_diag);
+
+    let l_curr = editable.active_code_bits_with_tax(economy_config.split_code_tax);
+    let l_cand = staged_code_bits_over_palette(
+        editable,
+        staged,
+        staged_pc,
+        &pre.old_to_new,
+        economy_config.split_code_tax,
+    );
+    let mut sim = editable.clone();
+    if let Some(pc) = staged_pc {
+        sim.splice_macro_call_motif(pc.clone(), &pre.old_to_new, None, editable.current_tick())
+            .ok()?;
+    } else {
+        sim.recompile_preserving_state(staged.clone(), &pre.old_to_new)
+            .ok()?;
+    }
+    let mut sim_ledger = MarginalDebtLedger {
+        last_committed_code_bits: l_curr,
+        ..MarginalDebtLedger::default()
+    };
+    sim_ledger.on_sprout_with_code_bits(
+        sim.circuit(),
+        economy_config.split_code_tax,
+        &pre.old_to_new,
+        l_curr,
+        l_cand,
+    );
+    sim.economy_mut()
+        .assign_sprout_debts(&sim_ledger.node_debts);
+
+    let mut is_survivor = vec![false; sim.circuit().node_count()];
+    for &mapped in pre.old_to_new.iter().flatten() {
+        if mapped.index() < is_survivor.len() {
+            is_survivor[mapped.index()] = true;
+        }
+    }
+
+    let comp_idx = sim
+        .register_comparator(
+            pre.sub_node,
+            pre.eqz_node,
+            out_port,
+            primary_channel_mask,
+            pre.alt_channel_mask,
+        )
+        .ok()?;
+
+    let seed_regs = |sim_mut: &mut EditableCircuit, align_tick: u64| -> bool {
+        let mut regs = sim_mut.state().registers().to_vec();
+        if let Some((snap_epoch, snap_regs)) = obs_window.state_snapshot_at(0)
+            && snap_epoch == editable.structure_epoch()
+        {
+            if let Some(split_node) = pre.primary_tph_split
+                && let Some(adj_regs) =
+                    crate::structural::graph_edit::advance_tph_autonomous_ring_phase(
+                        editable.circuit(),
+                        editable.compiled(),
+                        snap_regs,
+                        sim_mut.circuit(),
+                        sim_mut.compiled(),
+                        &pre.old_to_new,
+                        out_port,
+                        split_node,
+                        pre.sub_node,
+                    )
+            {
+                regs = adj_regs;
+            } else {
+                let reg_map = register_mapping(
+                    editable.circuit(),
+                    sim_mut.circuit(),
+                    editable.compiled(),
+                    sim_mut.compiled(),
+                    &pre.old_to_new,
+                );
+                for (old_r, new_r) in reg_map.iter().enumerate() {
+                    if let Some(nr) = new_r
+                        && old_r < snap_regs.len()
+                    {
+                        regs[*nr] = snap_regs[old_r];
+                    }
+                }
+            }
+        }
+        if let Some((period, ref mu, ref delay_nodes)) = pre.autonomous_ring {
+            for (j, &delay_node) in delay_nodes.iter().enumerate() {
+                let Some(reg_idx) = explicit_delay_register_index(sim_mut.circuit(), delay_node)
+                else {
+                    return false;
+                };
+                regs[reg_idx] = mu[((align_tick as usize) + (period - 1 - j)) % period];
+            }
+        }
+        sim_mut.set_registers(&regs).is_ok()
+    };
+
+    let mut z_sim = sim.clone();
+    for (idx, &surv) in is_survivor.iter().enumerate() {
+        if !surv && let Some(node_econ) = z_sim.economy_mut().node_mut(idx) {
+            node_econ.juvenile_ticks = (w_replay as u32).saturating_add(1);
+        }
+    }
+    if !seed_regs(&mut z_sim, obs_window.start_tick()) {
+        return None;
+    }
+    let targets = z_sim.comparator_targets();
+    let seed_bank = SeedBank::new(0);
+    let sample_count = growth_config.sensitivity_sample_count;
+    let node_count = sim.circuit().node_count();
+    let zeros_maint = vec![0.0; node_count];
+    let mut predictions = vec![0u64; num_outputs];
+    let mut z_sum = 0.0f64;
+    let mut z_ticks = 0usize;
+    let mut pos_credit_sums = vec![0.0; node_count];
+    let mut eval_ticks = 0usize;
+    for (idx, frame) in obs_window.frames().iter().enumerate() {
+        let input = if idx == 0 {
+            obs_window.prior_frame()
+        } else {
+            &obs_window.frames()[idx - 1]
+        };
+        let score_tick = idx >= eval_start;
+        let compute_ancestry = d_alt > 0 || score_tick;
+        let (node_credit, z_tick, _) = replay_causal_tick(
+            &mut z_sim,
+            input,
+            frame,
+            &mut predictions,
+            &zeros_maint,
+            &targets,
+            sample_count,
+            economy_config,
+            seed_bank,
+            idx as u64,
+            score_tick,
+            compute_ancestry,
+            Some(comp_idx),
+            None,
+            audit,
+        )?;
+        if score_tick {
+            if let Some(zt) = z_tick {
+                z_sum += zt;
+                z_ticks += 1;
+            }
+            for (v, &c) in node_credit.iter().enumerate() {
+                pos_credit_sums[v] += c.max(0.0);
+            }
+            eval_ticks += 1;
+        }
+    }
+    let z_alt = if z_ticks > 0 {
+        z_sum / (z_ticks as f64)
+    } else {
+        0.0
+    };
+    let base_eff_juv =
+        effective_comparator_juvenile_ticks(d_alt, z_alt, economy_config, growth_config);
+    let eff_juv = if economy_config.juvenile_ticks > 0 && is_survivor.iter().any(|&s| !s) {
+        compute_debt_amortization_juvenile_ticks(
+            &is_survivor,
+            &sim_ledger.node_debts,
+            &pos_credit_sums,
+            eval_ticks,
+            d_alt,
+            base_eff_juv,
+            (z_alt + COMPARATOR_PRIMITIVE_COUNT as f64).max(1.0),
+            economy_config,
+            growth_config,
+            Some(telemetry),
+        )?
+    } else {
+        base_eff_juv
+    };
+
+    let sim_circuit = sim.circuit().clone();
+    assign_stage3_juvenile_ticks(
+        &sim_circuit,
+        sim.economy_mut(),
+        &is_survivor,
+        eff_juv,
+        economy_config,
+        growth_config,
+    );
+    if eff_juv == 0 {
+        let ok = is_survivor
+            .iter()
+            .enumerate()
+            .filter(|&(_, &surv)| !surv)
+            .all(|(idx, _)| sim.economy().nodes()[idx].energy > sim_ledger.node_debts[idx]);
+        return ok.then_some((d_alt, z_alt, eff_juv));
+    }
+
+    if !seed_regs(&mut sim, obs_window.start_tick()) {
+        return None;
+    }
+    let j_ticks = eff_juv as usize;
+    let ring_period = pre.autonomous_ring.as_ref().map(|(p, _, _)| *p);
+    let cycle_len = ring_period
+        .map(|p| (w_replay - (w_replay % p)).max(p).min(w_replay))
+        .unwrap_or(w_replay);
+    let reactive_warmup = d_alt.min(w_replay / 2);
+    let settled_chunk = w_replay.saturating_sub(reactive_warmup).max(1);
+
+    let sim_node_count = sim_circuit.node_count() as u64;
+    for step_idx in 0..j_ticks {
+        let frame_idx = if ring_period.is_some() {
+            step_idx % cycle_len
+        } else if step_idx < w_replay {
+            step_idx
+        } else {
+            let offset = (step_idx - w_replay) % settled_chunk;
+            if offset == 0 {
+                if !seed_regs(&mut sim, obs_window.start_tick()) {
+                    return None;
+                }
+                for w in 0..reactive_warmup {
+                    let w_in = if w == 0 {
+                        obs_window.prior_frame()
+                    } else {
+                        &obs_window.frames()[w - 1]
+                    };
+                    if !audit.try_reserve_replay(sim_node_count) {
+                        return None;
+                    }
+                    sim.step(w_in, &mut predictions).ok()?;
+                }
+            }
+            reactive_warmup + offset
+        };
+
+        let input = if frame_idx == 0 {
+            obs_window.prior_frame()
+        } else {
+            &obs_window.frames()[frame_idx - 1]
+        };
+        let truth = &obs_window.frames()[frame_idx];
+        replay_causal_tick(
+            &mut sim,
+            input,
+            truth,
+            &mut predictions,
+            &zeros_maint,
+            &targets,
+            sample_count,
+            economy_config,
+            seed_bank,
+            step_idx as u64,
+            true,
+            true,
+            None,
+            None,
+            audit,
+        )?;
+    }
+
+    let survived = is_survivor
+        .iter()
+        .enumerate()
+        .filter(|&(_, &surv)| !surv)
+        .all(|(idx, _)| sim.economy().nodes()[idx].energy > sim_ledger.node_debts[idx]);
+    survived.then_some((d_alt, z_alt, eff_juv))
 }
 
 /// Checks whether an existing autonomous delay-ring comparator branch (`comp.alt_channel_mask == 0`
@@ -442,7 +745,28 @@ pub(crate) fn propose_redundancy_sprout_audited(
     };
     let e_null_diag = truth_slice.len().saturating_sub(modal_counts);
 
-    let mut candidates: Vec<EvaluatedStage3Pre> = Vec::new();
+    let palette_active =
+        growth_config.palette_transfer_enabled && !editable.axiom_library().is_empty();
+    let eval_len_stage3 = baseline
+        .w_replay
+        .saturating_sub(baseline.eval_start_idx.saturating_sub(baseline.start_idx))
+        as u64;
+    let rescore_j_with_palette =
+        |eval: &mut EvaluatedStage3Pre, staged_pc: Option<&PaletteCircuit>| {
+            if palette_active {
+                let l_cand_pal = staged_code_bits_over_palette(
+                    editable,
+                    &eval.staged,
+                    staged_pc,
+                    &eval.old_to_new,
+                    economy_config.split_code_tax,
+                );
+                eval.j_cand = l_cand_pal
+                    + facts_code_bits(eval.staged.width(), eval_len_stage3, eval.e_alt_diag as u64);
+            }
+        };
+
+    let mut candidates: Vec<Stage3CandidateEntry> = Vec::new();
     let mut budget_hit = false;
     let mut blocked_by_max_nodes = 0usize;
 
@@ -500,7 +824,14 @@ pub(crate) fn propose_redundancy_sprout_audited(
                     telemetry,
                     audit,
                 ) {
-                    Some(Ok(eval)) => candidates.push(eval),
+                    Some(Ok(mut eval)) => {
+                        rescore_j_with_palette(&mut eval, None);
+                        candidates.push(Stage3CandidateEntry {
+                            pre: eval,
+                            palette_circuit: None,
+                            macro_calls_added: 0,
+                        });
+                    }
                     Some(Err(())) => {
                         budget_hit = true;
                         break;
@@ -635,7 +966,14 @@ pub(crate) fn propose_redundancy_sprout_audited(
                                 telemetry,
                                 audit,
                             ) {
-                                Some(Ok(eval)) => candidates.push(eval),
+                                Some(Ok(mut eval)) => {
+                                    rescore_j_with_palette(&mut eval, None);
+                                    candidates.push(Stage3CandidateEntry {
+                                        pre: eval,
+                                        palette_circuit: None,
+                                        macro_calls_added: 0,
+                                    });
+                                }
                                 Some(Err(())) => {
                                     break 'band_loop;
                                 }
@@ -643,7 +981,10 @@ pub(crate) fn propose_redundancy_sprout_audited(
                             }
                         }
                     }
-                    if candidates.iter().any(|c| c.tier == 1 && c.e_alt_diag == 0) {
+                    if candidates
+                        .iter()
+                        .any(|c| c.pre.tier == 1 && c.pre.e_alt_diag == 0)
+                    {
                         break;
                     }
                     if !iterative_deepening
@@ -659,12 +1000,118 @@ pub(crate) fn propose_redundancy_sprout_audited(
                     }
                     current_cap = next_cap;
                 }
-                if candidates.iter().any(|c| c.tier == 1 && c.e_alt_diag == 0) {
+                if palette_active
+                    && !candidates
+                        .iter()
+                        .any(|c| c.pre.tier == 1 && c.pre.e_alt_diag == 0)
+                    && !audit.budget_cap_hit
+                    && budget.remaining() > 0
+                    && let Ok(base_diag) = diagnose_stage3_values(
+                        circuit.width(),
+                        &truth_slice,
+                        pool,
+                        *growth_config,
+                        min_tau,
+                        max_tau,
+                    )
+                {
+                    let w_diag = growth_config.diagnostic_window.max(1);
+                    let width = circuit.width();
+                    let off = truth_slice.len().saturating_sub(w_diag);
+                    let target_eval: Vec<u64> = truth_slice[off..]
+                        .iter()
+                        .map(|&v| width.normalize(v))
+                        .collect();
+                    let e_cand_upper =
+                        (e_null_diag as isize) - (growth_config.min_match_gain as isize);
+                    let macro_candidates = screen_macro_candidates(
+                        &MacroScreenRequest {
+                            editable,
+                            obs_window,
+                            features: pool,
+                            diagnostics: &base_diag,
+                            target_eval: &target_eval,
+                            e_cand_upper,
+                            growth_config,
+                            out_port,
+                            min_tau,
+                            max_tau,
+                            is_epoch_1: true,
+                            baseline: &baseline,
+                        },
+                        budget,
+                        telemetry,
+                        audit,
+                    );
+                    for motif in macro_candidates {
+                        if audit.budget_cap_hit || budget.remaining() == 0 {
+                            break;
+                        }
+                        let key = format!("{motif:?}");
+                        if !evaluated_motifs.insert(key) {
+                            continue;
+                        }
+                        let Some((staged_pc, staged, spliced, alt_src, macro_calls_added)) =
+                            materialize_macro_alt_with_comparator(editable, &motif, out_port)
+                        else {
+                            continue;
+                        };
+                        telemetry.macro_sprout_attempts =
+                            telemetry.macro_sprout_attempts.saturating_add(1);
+                        let evals_before = audit.candidate_replay_node_evals;
+                        let pre_res = evaluate_stage3_candidate_pre(
+                            editable,
+                            obs_window,
+                            growth_config,
+                            economy_config,
+                            budget,
+                            out_port,
+                            primary_channel_mask,
+                            &excl,
+                            &baseline,
+                            e_null_diag,
+                            staged,
+                            spliced,
+                            alt_src,
+                            None,
+                            &mut blocked_by_max_nodes,
+                            telemetry,
+                            audit,
+                        );
+                        telemetry.macro_candidate_evals =
+                            telemetry.macro_candidate_evals.saturating_add(
+                                audit
+                                    .candidate_replay_node_evals
+                                    .saturating_sub(evals_before),
+                            );
+                        match pre_res {
+                            Some(Ok(mut eval)) => {
+                                rescore_j_with_palette(&mut eval, Some(&staged_pc));
+                                candidates.push(Stage3CandidateEntry {
+                                    pre: eval,
+                                    palette_circuit: Some(staged_pc),
+                                    macro_calls_added,
+                                });
+                            }
+                            Some(Err(())) => {
+                                break 'band_loop;
+                            }
+                            None => {}
+                        }
+                    }
+                }
+                if candidates
+                    .iter()
+                    .any(|c| c.pre.tier == 1 && c.pre.e_alt_diag == 0)
+                {
                     break;
                 }
             }
 
-            if candidates.iter().any(|c| c.tier == 1 && c.e_alt_diag == 0) {
+            if candidates
+                .iter()
+                .any(|c| c.pre.tier == 1 && c.pre.e_alt_diag == 0)
+            {
                 break;
             }
         }
@@ -684,37 +1131,64 @@ pub(crate) fn propose_redundancy_sprout_audited(
         if audit.budget_cap_hit {
             break;
         }
-        if let Some((d_alt, z_alt, eff_juv)) = stage3_measure_z_alt_and_survive(
-            editable,
-            obs_window,
-            growth_config,
-            economy_config,
-            out_port,
-            primary_channel_mask,
-            &cand,
-            telemetry,
-            audit,
-        ) {
-            let old_nodes = cand.old_to_new.len();
-            let new_nodes = (old_nodes..cand.staged.node_count())
+        let measure_res = if palette_active {
+            let evals_before = audit.candidate_replay_node_evals;
+            let res = stage3_measure_z_alt_and_survive_with_palette(
+                editable,
+                obs_window,
+                growth_config,
+                economy_config,
+                out_port,
+                primary_channel_mask,
+                &cand.pre,
+                cand.palette_circuit.as_ref(),
+                telemetry,
+                audit,
+            );
+            if cand.macro_calls_added > 0 {
+                telemetry.macro_candidate_evals = telemetry.macro_candidate_evals.saturating_add(
+                    audit
+                        .candidate_replay_node_evals
+                        .saturating_sub(evals_before),
+                );
+            }
+            res
+        } else {
+            stage3_measure_z_alt_and_survive(
+                editable,
+                obs_window,
+                growth_config,
+                economy_config,
+                out_port,
+                primary_channel_mask,
+                &cand.pre,
+                telemetry,
+                audit,
+            )
+        };
+        if let Some((d_alt, z_alt, eff_juv)) = measure_res {
+            let old_nodes = cand.pre.old_to_new.len();
+            let new_nodes = (old_nodes..cand.pre.staged.node_count())
                 .map(|i| NodeId(u32::try_from(i).expect("fits in u32")))
                 .collect();
             return Ok(Some(RedundancySproutProposal {
-                circuit: cand.staged,
-                old_to_new: cand.old_to_new,
-                sub_node: cand.sub_node,
-                eqz_node: cand.eqz_node,
+                circuit: cand.pre.staged,
+                old_to_new: cand.pre.old_to_new,
+                sub_node: cand.pre.sub_node,
+                eqz_node: cand.pre.eqz_node,
                 new_nodes,
                 d_alt,
                 z_alt,
                 effective_juvenile_ticks: eff_juv,
                 primary_channel_mask,
-                alt_channel_mask: cand.alt_channel_mask,
-                e_alt_diag: cand.e_alt_diag,
-                j_cand: cand.j_cand,
-                tier: cand.tier,
-                autonomous_ring: cand.autonomous_ring,
-                primary_tph_split: cand.primary_tph_split,
+                alt_channel_mask: cand.pre.alt_channel_mask,
+                e_alt_diag: cand.pre.e_alt_diag,
+                j_cand: cand.pre.j_cand,
+                tier: cand.pre.tier,
+                autonomous_ring: cand.pre.autonomous_ring,
+                primary_tph_split: cand.pre.primary_tph_split,
+                palette_circuit: cand.palette_circuit,
+                macro_calls_added: cand.macro_calls_added,
             }));
         }
         if audit.budget_cap_hit {

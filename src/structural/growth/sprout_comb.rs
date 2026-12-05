@@ -8,6 +8,8 @@ pub(super) enum SproutMotifOutcome {
         delta_flux: f64,
         is_1_op: bool,
         effective_juvenile_ticks: u32,
+        palette_circuit: Option<PaletteCircuit>,
+        macro_calls_added: u64,
     },
     BlockedMaxNodes,
     Rejected,
@@ -173,7 +175,21 @@ const fn comb_source_min_nodes(sf: &SourceFeature) -> usize {
     }
 }
 
-fn comb_motif_min_added_nodes(width: Width, motif: &CandidateMotif, is_epoch_1: bool) -> usize {
+fn macro_spec_min_nodes(spec: &MacroCallSpec, library: &AxiomLibrary) -> usize {
+    let body_nodes = library
+        .entries
+        .get(spec.macro_id)
+        .map_or(1, |e| e.expanded_node_count.max(e.def.body.node_count()));
+    let binding_nodes: usize = spec.input_bindings.iter().map(comb_source_min_nodes).sum();
+    body_nodes.saturating_add(binding_nodes)
+}
+
+fn comb_motif_min_added_nodes(
+    width: Width,
+    motif: &CandidateMotif,
+    is_epoch_1: bool,
+    library: &AxiomLibrary,
+) -> usize {
     let stack = usize::from(!is_epoch_1);
     match motif {
         CandidateMotif::ConstLoop(_) => 2 + stack,
@@ -203,6 +219,47 @@ fn comb_motif_min_added_nodes(width: Width, motif: &CandidateMotif, is_epoch_1: 
         CandidateMotif::MulEqzPair(u1, u2) => {
             comb_source_min_nodes(u1) + comb_source_min_nodes(u2) + 3 + stack
         }
+        CandidateMotif::MacroCall {
+            macro_id,
+            output_idx,
+            input_bindings,
+        } => {
+            let spec = MacroCallSpec {
+                macro_id: *macro_id,
+                output_idx: *output_idx,
+                input_bindings: input_bindings.clone(),
+            };
+            macro_spec_min_nodes(&spec, library) + stack
+        }
+        CandidateMotif::MacroEqz(spec) => macro_spec_min_nodes(spec, library) + 1 + stack,
+        CandidateMotif::MacroBinOpFeature {
+            call,
+            feature,
+            eqz_call,
+            ..
+        } => {
+            macro_spec_min_nodes(call, library)
+                + usize::from(*eqz_call)
+                + comb_source_min_nodes(feature)
+                + 1
+                + stack
+        }
+        CandidateMotif::MacroComposeSequential {
+            outer_macro_id,
+            inner,
+            other_bindings,
+            ..
+        } => {
+            let outer_nodes = library
+                .entries
+                .get(*outer_macro_id)
+                .map_or(1, |e| e.expanded_node_count.max(e.def.body.node_count()));
+            let other_nodes: usize = other_bindings.iter().map(comb_source_min_nodes).sum();
+            outer_nodes + macro_spec_min_nodes(inner, library) + other_nodes + stack
+        }
+        CandidateMotif::MacroBinOpPair { lhs, rhs, .. } => {
+            macro_spec_min_nodes(lhs, library) + macro_spec_min_nodes(rhs, library) + 1 + stack
+        }
     }
 }
 
@@ -214,15 +271,16 @@ impl FastCombPlan {
         out_port: u16,
         is_epoch_1: bool,
         max_nodes: usize,
+        library: &AxiomLibrary,
     ) -> FastCombPrep {
-        if !baseline.can_fast_comb {
-            return FastCombPrep::Fallback;
-        }
         let width = circuit.width();
         let base_nodes = circuit.nodes().len();
-        let min_added = comb_motif_min_added_nodes(width, motif, is_epoch_1);
+        let min_added = comb_motif_min_added_nodes(width, motif, is_epoch_1, library);
         if base_nodes.saturating_add(min_added) > max_nodes {
             return FastCombPrep::BlockedMaxNodes;
+        }
+        if !baseline.can_fast_comb || motif.is_macro_motif() {
+            return FastCombPrep::Fallback;
         }
         let n_in = baseline.num_inputs;
         let src = |sf: &SourceFeature| CombSourceSpec::from_feature(sf, n_in, out_port, is_epoch_1);
@@ -307,6 +365,11 @@ impl FastCombPlan {
                     s1.max_added_nodes() + s2.max_added_nodes() + 5 + stack_max,
                 )
             }),
+            CandidateMotif::MacroCall { .. }
+            | CandidateMotif::MacroEqz(_)
+            | CandidateMotif::MacroBinOpFeature { .. }
+            | CandidateMotif::MacroComposeSequential { .. }
+            | CandidateMotif::MacroBinOpPair { .. } => None,
         }) else {
             return FastCombPrep::Fallback;
         };
@@ -489,7 +552,285 @@ impl FastCombPlan {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn verify_stage2_debt_amortization_and_survival_with_palette(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    staged: &Circuit,
+    staged_compiled: &CompiledCircuit,
+    staged_pc: Option<&PaletteCircuit>,
+    l_curr: f64,
+    l_cand: f64,
+    baseline: &BaselineReplayMetrics,
+    out_port: u16,
+    d_cone: usize,
+    base_eff_juv: u32,
+    telemetry: Option<&mut SproutTelemetry>,
+    audit: &mut GrowthEvalAudit,
+) -> Option<u32> {
+    let old_n = editable.circuit().node_count();
+    let old_to_new: Vec<Option<NodeId>> = (0..old_n).map(|i| Some(NodeId(i as u32))).collect();
+    let mut sim_template = editable.clone();
+    if let Some(pc) = staged_pc {
+        sim_template
+            .splice_macro_call_motif(pc.clone(), &old_to_new, None, editable.current_tick())
+            .ok()?;
+    } else {
+        sim_template
+            .recompile_preserving_state(staged.clone(), &old_to_new)
+            .ok()?;
+    }
+    let mut sim_ledger = MarginalDebtLedger {
+        last_committed_code_bits: l_curr,
+        ..MarginalDebtLedger::default()
+    };
+    sim_ledger.on_sprout_with_code_bits(
+        sim_template.circuit(),
+        economy_config.split_code_tax,
+        &old_to_new,
+        l_curr,
+        l_cand,
+    );
+    sim_template
+        .economy_mut()
+        .assign_sprout_debts(&sim_ledger.node_debts);
+
+    let num_outputs = usize::from(staged_compiled.num_outputs());
+    for q in 0..num_outputs {
+        if port_cone_changed(
+            editable.circuit(),
+            sim_template.circuit(),
+            &old_to_new,
+            q as u16,
+        ) {
+            sim_template
+                .economy_mut()
+                .port_scorer_mut(q)
+                .reset_predictor_counts();
+        }
+    }
+
+    let node_count = sim_template.circuit().node_count();
+    let is_survivor: Vec<bool> = (0..node_count).map(|idx| idx < old_n).collect();
+    let targets = sim_template.comparator_targets();
+    let zeros_maint = vec![0.0; node_count];
+    let mut predictions = vec![0u64; num_outputs];
+    let seed_bank = SeedBank::new(0);
+    let sample_count = growth_config.sensitivity_sample_count;
+    let w_obs = obs_window.len();
+    let replay_start = baseline.start_idx;
+    let eval_start = baseline.eval_start_idx;
+
+    let seed_stage2_regs = |sim_mut: &mut EditableCircuit, align_idx: usize| {
+        let fresh = ScalarState::new(staged_compiled);
+        let mut staged_regs = fresh.registers().to_vec();
+        if let Some((snap_epoch, snap_regs)) = obs_window.state_snapshot_at(align_idx)
+            && snap_epoch == editable.structure_epoch()
+        {
+            let reg_map = register_mapping(
+                editable.circuit(),
+                staged,
+                editable.compiled(),
+                staged_compiled,
+                &old_to_new,
+            );
+            for (old_r, new_r) in reg_map.iter().enumerate() {
+                if let Some(nr) = new_r
+                    && old_r < snap_regs.len()
+                    && *nr < staged_regs.len()
+                {
+                    staged_regs[*nr] = snap_regs[old_r];
+                }
+            }
+        }
+        let _ = sim_mut.set_registers(&staged_regs);
+    };
+
+    let mut r_sim = sim_template.clone();
+    for (idx, &surv) in is_survivor.iter().enumerate() {
+        if !surv && let Some(node_econ) = r_sim.economy_mut().node_mut(idx) {
+            node_econ.juvenile_ticks = (w_obs as u32).saturating_add(1);
+        }
+    }
+    seed_stage2_regs(&mut r_sim, replay_start);
+    let mut pos_credit_sums = vec![0.0; node_count];
+    let mut z_tot_sum = 0.0f64;
+    let mut eval_ticks = 0usize;
+    for idx in replay_start..w_obs {
+        let input = if idx == 0 {
+            obs_window.prior_frame()
+        } else {
+            &obs_window.frames()[idx - 1]
+        };
+        let truth = &obs_window.frames()[idx];
+        let score_tick = idx >= eval_start;
+        let compute_ancestry = d_cone > 0 || score_tick;
+        let (node_credit, _, z_sink) = replay_causal_tick(
+            &mut r_sim,
+            input,
+            truth,
+            &mut predictions,
+            &zeros_maint,
+            &targets,
+            sample_count,
+            economy_config,
+            seed_bank,
+            idx as u64,
+            score_tick,
+            compute_ancestry,
+            None,
+            Some(usize::from(out_port)),
+            audit,
+        )?;
+        if score_tick {
+            for (v, &c) in node_credit.iter().enumerate() {
+                pos_credit_sums[v] += c.max(0.0);
+            }
+            z_tot_sum += z_sink.unwrap_or(0.0);
+            eval_ticks += 1;
+        }
+    }
+    let z_tot = if eval_ticks > 0 {
+        (z_tot_sum / eval_ticks as f64).max(1.0)
+    } else {
+        1.0
+    };
+
+    let t_juv = compute_debt_amortization_juvenile_ticks(
+        &is_survivor,
+        &sim_ledger.node_debts,
+        &pos_credit_sums,
+        eval_ticks,
+        d_cone,
+        base_eff_juv,
+        z_tot,
+        economy_config,
+        growth_config,
+        telemetry,
+    )?;
+
+    let mut grad_sim = sim_template;
+    let sim_circuit = grad_sim.circuit().clone();
+    assign_stage3_juvenile_ticks(
+        &sim_circuit,
+        grad_sim.economy_mut(),
+        &is_survivor,
+        t_juv,
+        economy_config,
+        growth_config,
+    );
+    seed_stage2_regs(&mut grad_sim, replay_start);
+
+    let j_ticks = t_juv as usize;
+    let w_span = w_obs.saturating_sub(replay_start).max(1);
+    let reactive_warmup = d_cone.min(w_span / 2);
+    let settled_chunk = w_span.saturating_sub(reactive_warmup).max(1);
+    let sim_node_count = sim_circuit.node_count() as u64;
+    for step_idx in 0..j_ticks {
+        let frame_idx = if step_idx < w_span {
+            replay_start + step_idx
+        } else {
+            let offset = (step_idx - w_span) % settled_chunk;
+            if offset == 0 {
+                seed_stage2_regs(&mut grad_sim, replay_start);
+                for w in 0..reactive_warmup {
+                    let w_idx = replay_start + w;
+                    let w_in = if w_idx == 0 {
+                        obs_window.prior_frame()
+                    } else {
+                        &obs_window.frames()[w_idx - 1]
+                    };
+                    if !audit.try_reserve_replay(sim_node_count) {
+                        return None;
+                    }
+                    grad_sim.step(w_in, &mut predictions).ok()?;
+                }
+            }
+            replay_start + reactive_warmup + offset
+        };
+        let input = if frame_idx == 0 {
+            obs_window.prior_frame()
+        } else {
+            &obs_window.frames()[frame_idx - 1]
+        };
+        let truth = &obs_window.frames()[frame_idx];
+        replay_causal_tick(
+            &mut grad_sim,
+            input,
+            truth,
+            &mut predictions,
+            &zeros_maint,
+            &targets,
+            sample_count,
+            economy_config,
+            seed_bank,
+            step_idx as u64,
+            true,
+            true,
+            None,
+            None,
+            audit,
+        )?;
+    }
+
+    let survived = is_survivor
+        .iter()
+        .enumerate()
+        .filter(|&(_, &surv)| !surv)
+        .all(|(idx, _)| grad_sim.economy().nodes()[idx].energy > sim_ledger.node_debts[idx]);
+    survived.then_some(t_juv)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate_sprout_motif(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    out_port: u16,
+    motif: &CandidateMotif,
+    is_epoch_1: bool,
+    allow_epoch1_1op_bypass: bool,
+    baseline: &BaselineReplayMetrics,
+    budget: Option<&mut TickBudget>,
+    mut telemetry: Option<&mut SproutTelemetry>,
+    audit: &mut GrowthEvalAudit,
+) -> SproutMotifOutcome {
+    let is_macro = motif.is_macro_motif();
+    if is_macro && (!growth_config.palette_transfer_enabled || editable.axiom_library().is_empty())
+    {
+        return SproutMotifOutcome::Rejected;
+    }
+    if is_macro && let Some(tel) = telemetry.as_deref_mut() {
+        tel.macro_sprout_attempts = tel.macro_sprout_attempts.saturating_add(1);
+    }
+    let evals_before = audit.candidate_replay_node_evals;
+    let outcome = evaluate_sprout_motif_inner(
+        editable,
+        obs_window,
+        growth_config,
+        economy_config,
+        out_port,
+        motif,
+        is_epoch_1,
+        allow_epoch1_1op_bypass,
+        baseline,
+        budget,
+        telemetry.as_deref_mut(),
+        audit,
+    );
+    if is_macro && let Some(tel) = telemetry {
+        let delta_evals = audit
+            .candidate_replay_node_evals
+            .saturating_sub(evals_before);
+        tel.macro_candidate_evals = tel.macro_candidate_evals.saturating_add(delta_evals);
+    }
+    outcome
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_sprout_motif_inner(
     editable: &EditableCircuit,
     obs_window: &ObservationWindow,
     growth_config: &GrowthConfig,
@@ -532,6 +873,7 @@ pub(super) fn evaluate_sprout_motif(
         out_port,
         is_epoch_1,
         max_nodes,
+        editable.axiom_library(),
     ) {
         FastCombPrep::BlockedMaxNodes => return SproutMotifOutcome::BlockedMaxNodes,
         FastCombPrep::Plan(plan) => {
@@ -558,8 +900,18 @@ pub(super) fn evaluate_sprout_motif(
         FastCombPrep::Fallback => {}
     }
 
-    let mut staged = editable.circuit().clone();
-    materialize_candidate(&mut staged, motif, out_port);
+    let (staged_pc, staged, macro_calls_added) = if motif.is_macro_motif() {
+        let Some((pc, expanded, _, calls_added)) =
+            materialize_macro_candidate_palette(editable, motif, out_port)
+        else {
+            return SproutMotifOutcome::Rejected;
+        };
+        (Some(pc), expanded, calls_added)
+    } else {
+        let mut s = editable.circuit().clone();
+        materialize_candidate(&mut s, motif, out_port);
+        (None, s, 0)
+    };
     if staged.nodes().len() > max_nodes {
         return SproutMotifOutcome::BlockedMaxNodes;
     }
@@ -785,8 +1137,25 @@ pub(super) fn evaluate_sprout_motif(
     }
 
     let delta_flux = flux_cand - baseline.flux_curr;
-    let l_cand = circuit_code_bits_with_tax(&staged, 0, economy_config.split_code_tax);
-    let delta_l_sprout = (l_cand - baseline.l_curr).max(0.0);
+    let palette_active =
+        growth_config.palette_transfer_enabled && !editable.axiom_library().is_empty();
+    let l_curr = if palette_active {
+        editable.active_code_bits_with_tax(economy_config.split_code_tax)
+    } else {
+        baseline.l_curr
+    };
+    let l_cand = if palette_active {
+        staged_code_bits_over_palette(
+            editable,
+            &staged,
+            staged_pc.as_ref(),
+            &baseline.survivor_map,
+            economy_config.split_code_tax,
+        )
+    } else {
+        circuit_code_bits_with_tax(&staged, 0, economy_config.split_code_tax)
+    };
+    let delta_l_sprout = (l_cand - l_curr).max(0.0);
     let is_1_op = is_epoch_1
         && matches!(
             motif,
@@ -847,27 +1216,48 @@ pub(super) fn evaluate_sprout_motif(
             1.0
         };
         let j_mat_cand = l_cand + amort_scale * facts_cand;
-        let j_mat_curr = baseline.l_curr + amort_scale * baseline.facts_curr;
+        let j_mat_curr = l_curr + amort_scale * baseline.facts_curr;
         if j_mat_cand >= j_mat_curr {
             return SproutMotifOutcome::Rejected;
         }
     }
 
     let effective_juvenile_ticks = if economy_config.juvenile_ticks > 0 && new_nodes > 0 {
-        let Some(t_juv) = verify_stage2_debt_amortization_and_survival(
-            editable,
-            obs_window,
-            growth_config,
-            economy_config,
-            &staged,
-            &staged_compiled,
-            baseline,
-            out_port,
-            d_cone,
-            eff_juv_base,
-            telemetry.as_deref_mut(),
-            audit,
-        ) else {
+        let amortized = if palette_active {
+            verify_stage2_debt_amortization_and_survival_with_palette(
+                editable,
+                obs_window,
+                growth_config,
+                economy_config,
+                &staged,
+                &staged_compiled,
+                staged_pc.as_ref(),
+                l_curr,
+                l_cand,
+                baseline,
+                out_port,
+                d_cone,
+                eff_juv_base,
+                telemetry.as_deref_mut(),
+                audit,
+            )
+        } else {
+            verify_stage2_debt_amortization_and_survival(
+                editable,
+                obs_window,
+                growth_config,
+                economy_config,
+                &staged,
+                &staged_compiled,
+                baseline,
+                out_port,
+                d_cone,
+                eff_juv_base,
+                telemetry.as_deref_mut(),
+                audit,
+            )
+        };
+        let Some(t_juv) = amortized else {
             if audit.budget_cap_hit {
                 if let Some(tel) = telemetry {
                     tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
@@ -888,5 +1278,7 @@ pub(super) fn evaluate_sprout_motif(
         delta_flux,
         is_1_op,
         effective_juvenile_ticks,
+        palette_circuit: staged_pc,
+        macro_calls_added,
     }
 }
