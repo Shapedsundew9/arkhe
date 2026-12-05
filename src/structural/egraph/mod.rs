@@ -32,7 +32,6 @@ mod tests;
 
 pub use cones::extract_seeded_host_cones;
 pub(crate) use explorer::explore_h7_macro_proposals_budgeted_with_gate1;
-#[allow(unused_imports)]
 pub(crate) use explorer::{
     HierarchicalMacroProposal, explore_level2_hierarchical_proposals_budgeted,
 };

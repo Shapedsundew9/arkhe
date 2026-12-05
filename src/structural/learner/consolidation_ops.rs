@@ -165,13 +165,42 @@ impl ArkheLearner {
                 if !deferred_on_backoff {
                     self.consolidation_telemetry.explorer.budget_exhausted = false;
                     let mut post_edit_shortfall: Option<(u64, u64, u64)> = None;
-                    let (promo_opt, consol_evals_used) = evaluate_charter_43_promotion_budgeted(
-                        &self.editable,
-                        &ctx,
-                        &mut self.consolidation_telemetry,
-                        remaining_consolidation_budget,
-                    );
-                    if let Some((archive, promo_old_to_new, post_promo_regs)) = promo_opt {
+                    let (promo_opt, consol_evals_used) = if self
+                        .growth_config
+                        .palette_transfer_enabled
+                    {
+                        crate::structural::promotion::evaluate_charter_43_promotion_with_hierarchy_budgeted(
+                            &self.editable,
+                            &ctx,
+                            &mut self.consolidation_telemetry,
+                            remaining_consolidation_budget,
+                        )
+                    } else {
+                        let (opt, spent) = evaluate_charter_43_promotion_budgeted(
+                            &self.editable,
+                            &ctx,
+                            &mut self.consolidation_telemetry,
+                            remaining_consolidation_budget,
+                        );
+                        (
+                            opt.map(|(archive, old_to_new_nodes, post_promo_regs)| {
+                                crate::structural::promotion::EvaluatedPromotion {
+                                    archive,
+                                    old_to_new_nodes,
+                                    post_promo_regs,
+                                    hierarchical_body: None,
+                                }
+                            }),
+                            spent,
+                        )
+                    };
+                    if let Some(eval_promo) = promo_opt {
+                        let crate::structural::promotion::EvaluatedPromotion {
+                            archive,
+                            old_to_new_nodes: promo_old_to_new,
+                            post_promo_regs,
+                            hierarchical_body,
+                        } = eval_promo;
                         let post_targets: Vec<ComparatorTarget> = archive
                             .comparator_sites_after
                             .iter()
@@ -242,15 +271,32 @@ impl ArkheLearner {
                                 .collect();
                             let pre_node_debts = self.ledger.node_debts.clone();
                             let pre_debt_paid = self.ledger.debt_paid.clone();
-                            if self
-                                .editable
-                                .apply_macro_promotion(
-                                    archive.promoted_palette_circuit.clone(),
-                                    &promo_old_to_new,
-                                    &post_promo_regs,
-                                )
-                                .is_ok()
-                            {
+                            let committed_ok = if let Some(ref hb) = hierarchical_body {
+                                self.editable
+                                    .apply_hierarchical_macro_promotion(
+                                        archive.promoted_palette_circuit.clone(),
+                                        &archive.macro_def,
+                                        hb,
+                                        &promo_old_to_new,
+                                        &post_promo_regs,
+                                    )
+                                    .is_ok()
+                            } else {
+                                self.editable
+                                    .apply_macro_promotion(
+                                        archive.promoted_palette_circuit.clone(),
+                                        &promo_old_to_new,
+                                        &post_promo_regs,
+                                    )
+                                    .is_ok()
+                            };
+                            if committed_ok {
+                                if hierarchical_body.is_some() {
+                                    self.m4c_telemetry.level2_promotions_committed = self
+                                        .m4c_telemetry
+                                        .level2_promotions_committed
+                                        .saturating_add(1);
+                                }
                                 self.record_structure_energy_delta(
                                     &pre_energies,
                                     &promo_old_to_new,
@@ -285,14 +331,23 @@ impl ArkheLearner {
                                 self.promotion_archives.push(archive);
                                 self.last_completed_consolidation_key = None;
                                 self.last_exhausted_consolidation_budget = None;
+                            } else {
+                                self.consolidation_telemetry.promotions_committed = self
+                                    .consolidation_telemetry
+                                    .promotions_committed
+                                    .saturating_sub(1);
                             }
                         }
                     }
                     if self.growth_config.palette_transfer_enabled {
                         self.m4c_telemetry.cones_rejected_markov_blanket = self
                             .consolidation_telemetry
-                            .explorer
-                            .cones_rejected_markov_blanket;
+                            .cones_rejected_markov_blanket
+                            .max(
+                                self.consolidation_telemetry
+                                    .explorer
+                                    .cones_rejected_markov_blanket,
+                            );
                         self.m4c_telemetry.max_reuse_depth = self
                             .m4c_telemetry
                             .max_reuse_depth

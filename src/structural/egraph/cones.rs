@@ -203,7 +203,6 @@ fn cone_touches_suspended_comparator(
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub(super) struct HierarchicalSeededCone {
     pub base: SeededHostCone,
@@ -214,7 +213,6 @@ pub(super) struct HierarchicalSeededCone {
     pub reuse_depth: usize,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub(super) struct PaletteExpansionMap {
     pub pnode_exp_nodes: Vec<Vec<NodeId>>,
@@ -222,7 +220,6 @@ pub(super) struct PaletteExpansionMap {
     pub call_out_srcs: Vec<Vec<SignalSource>>,
 }
 
-#[allow(dead_code)]
 pub(super) fn build_palette_expansion_map(
     host_pc: &PaletteCircuit,
 ) -> Result<PaletteExpansionMap, String> {
@@ -346,7 +343,6 @@ fn map_palette_edge_to_expanded(
     Ok((exp_src, exp_dst))
 }
 
-#[allow(dead_code)]
 pub(super) fn extract_hierarchical_body_with_crossing_edges(
     host_pc: &PaletteCircuit,
     pnodes: &[NodeId],
@@ -450,7 +446,6 @@ pub(super) fn extract_hierarchical_body_with_crossing_edges(
     Ok(HierarchicalMacroBody { nodes, edges })
 }
 
-#[allow(dead_code)]
 pub(super) fn permute_hierarchical_body_ports(
     hb: &HierarchicalMacroBody,
     in_perm_rhs_to_canon: &[usize],
@@ -485,7 +480,6 @@ pub(super) fn permute_hierarchical_body_ports(
     }
 }
 
-#[allow(dead_code)]
 pub(super) fn expand_hierarchical_body_with_palette(
     host_pc: &PaletteCircuit,
     hb: &HierarchicalMacroBody,
@@ -540,7 +534,6 @@ pub(super) fn collect_candidate_sets_sorted(
     )
 }
 
-#[allow(dead_code)]
 pub(super) fn collect_hierarchical_candidate_sets_sorted(
     host_pc: &PaletteCircuit,
     protected_pnodes: &BTreeSet<NodeId>,
@@ -1008,7 +1001,6 @@ pub(super) fn extract_wave_cones_budgeted(
     out
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn extract_hierarchical_wave_cones_budgeted(
     host_pc: &PaletteCircuit,

@@ -1088,7 +1088,6 @@ pub(crate) fn explore_h7_macro_proposals_budgeted_with_gate1(
 }
 
 /// Level-2 hierarchical macro consolidation proposal enclosing active [`MacroNode::Call`] sites.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HierarchicalMacroProposal {
     pub base: EGraphMacroProposal,
@@ -1101,14 +1100,12 @@ pub(crate) struct HierarchicalMacroProposal {
 }
 
 /// Result of bounded Level-2 hierarchical exploration over a [`PaletteCircuit`].
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HierarchicalExplorationResult {
     pub proposals: Vec<HierarchicalMacroProposal>,
     pub telemetry: ExplorerTelemetry,
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
     axiom_library: &AxiomLibrary,

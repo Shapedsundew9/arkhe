@@ -859,7 +859,6 @@ pub(super) fn fnv1a_key(s: &str) -> u64 {
     h
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub(super) struct HierarchicalSubgraphInstance {
     pub pnodes: Vec<NodeId>,
@@ -867,7 +866,6 @@ pub(super) struct HierarchicalSubgraphInstance {
     pub p_output_edges: Vec<(SignalSource, SignalSink)>,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub(super) struct PromotedHierarchicalPalette {
     pub pc: PaletteCircuit,
@@ -876,7 +874,6 @@ pub(super) struct PromotedHierarchicalPalette {
     pub new_pnode_to_old_pnode: Vec<Option<usize>>,
 }
 
-#[allow(dead_code)]
 pub(super) fn replace_disjoint_pnodes_with_hierarchical_macro(
     host_pc: &PaletteCircuit,
     exp_map: &PaletteExpansionMap,
@@ -1056,7 +1053,6 @@ pub(super) fn replace_disjoint_pnodes_with_hierarchical_macro(
     })
 }
 
-#[allow(dead_code)]
 pub(super) fn evaluate_hierarchical_whole_graph_cost(
     axiom_library: &AxiomLibrary,
     host_pc: &PaletteCircuit,
@@ -1110,7 +1106,6 @@ pub(super) fn evaluate_hierarchical_whole_graph_cost(
     })
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn extract_hierarchical_equivalence_group(
     axiom_library: &AxiomLibrary,

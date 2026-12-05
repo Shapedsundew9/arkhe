@@ -10,11 +10,11 @@
 //!    product-state bisimulation) + disjointness + causal-support invariance + isolated private
 //!    registers per call + zero comparator drop/duplication.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::metrics::mdl::{AxiomEntry, AxiomLibrary};
+use crate::metrics::mdl::{AxiomEntry, AxiomLibrary, HierarchicalMacroBody};
 use crate::metrics::{
     MacroDef, MacroNode, PaletteCircuit, PointForecastScorer, SubgraphInstance,
     circuit_code_bits_with_tax, expand_macros_to_primitives, palette_circuit_code_bits_with_tax,
@@ -22,15 +22,16 @@ use crate::metrics::{
 };
 use crate::structural::economy::{ComparatorSite, RewardMode, score_with_reward_mode};
 use crate::structural::egraph::{
-    AXIOM_SET_VERSION, ConsolidationWorkRates, ExplorerConfig, ExplorerDerivationKind,
-    ExplorerTelemetry, HostConeRole, explore_h7_macro_proposals_budgeted_with_gate1,
+    AXIOM_SET_VERSION, ConsolidationWorkRates, EGraphMacroProposal, ExplorerConfig,
+    ExplorerDerivationKind, ExplorerTelemetry, HierarchicalMacroProposal, HostConeRole,
+    explore_h7_macro_proposals_budgeted_with_gate1, explore_level2_hierarchical_proposals_budgeted,
 };
 use crate::structural::graph_edit::cone_channel_mask;
 use crate::structural::proof_checker::{
     EquivalenceProofCertificate, ExplicitStateRelation, LiveStatePairSpec, PortBijectionSpec,
     ProofOutcome, certify_and_seal_equivalence, check_equivalence_certificate,
     extract_reset_registers, map_subcircuit_registers_to_host,
-    search_compatible_live_state_for_lhs_metered,
+    search_compatible_live_state_for_lhs_metered, verify_palette_circuit_disjoint_call_registers,
 };
 use crate::structural::sleep::FactBuffer;
 use crate::structural::surgery::{EditableCircuit, port_is_cone_mature, register_mapping};
@@ -415,6 +416,14 @@ pub fn evaluate_charter_43_promotion(
 /// Tuple returned when a promotion candidate clears all Charter §4.3 gates under a budget.
 pub type BudgetedPromotionCandidate = (PromotionArchive, Vec<Option<NodeId>>, Vec<u64>);
 
+/// Internal promotion outcome carrying optional Level-2+ hierarchical body metadata.
+pub(crate) struct EvaluatedPromotion {
+    pub archive: PromotionArchive,
+    pub old_to_new_nodes: Vec<Option<NodeId>>,
+    pub post_promo_regs: Vec<u64>,
+    pub hierarchical_body: Option<HierarchicalMacroBody>,
+}
+
 /// Budgeted twin of [`evaluate_charter_43_promotion`] enforcing conservative logical-work parity
 /// against `max_consolidation_evals` (`G4B.1`, `DR #52`) and halting cleanly if budget cannot cover the next step.
 pub fn evaluate_charter_43_promotion_budgeted(
@@ -423,6 +432,52 @@ pub fn evaluate_charter_43_promotion_budgeted(
     telemetry: &mut ConsolidationTelemetry,
     max_consolidation_evals: Option<u64>,
 ) -> (Option<BudgetedPromotionCandidate>, u64) {
+    let (opt, spent) = evaluate_charter_43_promotion_with_hierarchy_budgeted(
+        editable,
+        ctx,
+        telemetry,
+        max_consolidation_evals,
+    );
+    (
+        opt.map(|ep| (ep.archive, ep.old_to_new_nodes, ep.post_promo_regs)),
+        spent,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum ProposalCandidate<'a> {
+    Level1(&'a EGraphMacroProposal),
+    Level2(&'a HierarchicalMacroProposal),
+}
+
+impl<'a> ProposalCandidate<'a> {
+    fn base(self) -> &'a EGraphMacroProposal {
+        match self {
+            Self::Level1(p) => p,
+            Self::Level2(p) => &p.base,
+        }
+    }
+
+    fn is_level2(self) -> bool {
+        matches!(self, Self::Level2(_))
+    }
+
+    fn reuse_depth(self) -> usize {
+        match self {
+            Self::Level1(_) => 1,
+            Self::Level2(p) => p.reuse_depth,
+        }
+    }
+}
+
+/// Budgeted Charter §4.3 evaluation exploring both Level-1 and (when active calls exist under
+/// `palette_transfer_enabled`) Level-2 hierarchical macro proposals.
+pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
+    editable: &EditableCircuit,
+    ctx: &PromotionSegmentContext<'_>,
+    telemetry: &mut ConsolidationTelemetry,
+    max_consolidation_evals: Option<u64>,
+) -> (Option<EvaluatedPromotion>, u64) {
     let rates = ConsolidationWorkRates::canonical_v1();
     telemetry.work_rates = rates;
     let mut evals_spent = 0u64;
@@ -599,6 +654,12 @@ pub fn evaluate_charter_43_promotion_budgeted(
         .saturating_add(replay_est.saturating_mul(2))
         .saturating_add(live_and_proof_reserve);
 
+    let has_active_calls = ctx.palette_transfer_enabled
+        && !editable.axiom_library().is_empty()
+        && editable
+            .active_palette_runtime()
+            .is_some_and(|rt| !rt.call_runtimes().is_empty());
+
     let exploration = explore_h7_macro_proposals_budgeted_with_gate1(
         &pre_circuit,
         comparators,
@@ -615,15 +676,48 @@ pub fn evaluate_charter_43_promotion_budgeted(
     telemetry.cones_rejected_markov_blanket = telemetry
         .cones_rejected_markov_blanket
         .saturating_add(exploration.telemetry.cones_rejected_markov_blanket);
-    if exploration.telemetry.budget_exhausted {
+    let mut any_explorer_budget_exhausted = exploration.telemetry.budget_exhausted;
+
+    let hier_proposals = if has_active_calls && !any_explorer_budget_exhausted {
+        let host_pc = editable.current_palette_circuit_over_library();
+        if expand_macros_to_primitives(&host_pc).ok().as_ref() == Some(&pre_circuit) {
+            let hier_exploration = explore_level2_hierarchical_proposals_budgeted(
+                editable.axiom_library(),
+                &host_pc,
+                &pre_circuit,
+                comparators,
+                ctx.split_code_tax,
+                &effective_explorer_config,
+                remaining_budget(evals_spent),
+                rates,
+                Some(&comp_susp_or_voided),
+                downstream_reserve_evals,
+            );
+            let hier_evals = hier_exploration.telemetry.charged_explorer_evals();
+            evals_spent = evals_spent.saturating_add(hier_evals);
+            accumulate_explorer_telemetry(&mut telemetry.explorer, &hier_exploration.telemetry);
+            telemetry.cones_rejected_markov_blanket = telemetry
+                .cones_rejected_markov_blanket
+                .saturating_add(hier_exploration.telemetry.cones_rejected_markov_blanket);
+            any_explorer_budget_exhausted |= hier_exploration.telemetry.budget_exhausted;
+            hier_exploration.proposals
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+
+    let total_proposals = exploration.proposals.len() + hier_proposals.len();
+    if any_explorer_budget_exhausted {
         telemetry.consolidation_budget_exhausted =
             telemetry.consolidation_budget_exhausted.saturating_add(1);
-        if exploration.proposals.is_empty() {
+        if total_proposals == 0 {
             return finish_none(evals_spent, telemetry);
         }
     }
-    telemetry.proposals_generated += exploration.proposals.len() as u64;
-    if exploration.proposals.is_empty() {
+    telemetry.proposals_generated += total_proposals as u64;
+    if total_proposals == 0 {
         return finish_none(evals_spent, telemetry);
     }
 
@@ -709,13 +803,47 @@ pub fn evaluate_charter_43_promotion_budgeted(
             }
         };
 
-    for proposal in &exploration.proposals {
-        // Skip proposals that touch an already-active Call instance's internal primitives.
-        if proposal.target_origins.iter().any(|orig| {
-            orig.host_nodes
-                .iter()
-                .any(|n| existing_call_nodes.contains(n))
-        }) {
+    let has_hier_candidates = !hier_proposals.is_empty();
+    let mut candidates: Vec<ProposalCandidate<'_>> =
+        Vec::with_capacity(exploration.proposals.len() + hier_proposals.len());
+    for prop in &exploration.proposals {
+        candidates.push(ProposalCandidate::Level1(prop));
+    }
+    for prop in &hier_proposals {
+        candidates.push(ProposalCandidate::Level2(prop));
+    }
+    if has_hier_candidates {
+        candidates.sort_by(|a, b| {
+            b.base()
+                .structural_cost
+                .net_savings_bits
+                .total_cmp(&a.base().structural_cost.net_savings_bits)
+                .then_with(|| b.reuse_depth().cmp(&a.reuse_depth()))
+                .then_with(|| a.base().macro_name.cmp(&b.base().macro_name))
+        });
+    }
+
+    let existing_call_priv_by_pnode: BTreeMap<usize, Vec<u64>> =
+        editable.per_call_private_registers().into_iter().collect();
+    let mut best_l1: Option<EvaluatedPromotion> = None;
+    let mut best_l2: Option<EvaluatedPromotion> = None;
+    let mut aborted_for_budget = false;
+
+    for cand in candidates {
+        if has_hier_candidates
+            && ((cand.is_level2() && best_l2.is_some()) || (!cand.is_level2() && best_l1.is_some()))
+        {
+            continue;
+        }
+        let proposal = cand.base();
+        // Skip Level-1 proposals that touch an already-active Call instance's internal primitives.
+        if !cand.is_level2()
+            && proposal.target_origins.iter().any(|orig| {
+                orig.host_nodes
+                    .iter()
+                    .any(|n| existing_call_nodes.contains(n))
+            })
+        {
             continue;
         }
 
@@ -919,7 +1047,9 @@ pub fn evaluate_charter_43_promotion_budgeted(
             if live_exhausted {
                 telemetry.consolidation_budget_exhausted =
                     telemetry.consolidation_budget_exhausted.saturating_add(1);
-                return finish_none(evals_spent, telemetry);
+                aborted_for_budget = true;
+                live_map_ok = false;
+                break;
             }
             let Some(lhs_live_regs) = lhs_live_opt else {
                 telemetry.promotions_rejected_unmappable_state += 1;
@@ -928,6 +1058,9 @@ pub fn evaluate_charter_43_promotion_budgeted(
             };
             per_origin_lhs_live.push(lhs_live_regs.clone());
             live_pairs_by_idx.push((inst_idx, lhs_live_regs, rhs_live_regs));
+        }
+        if aborted_for_budget {
+            break;
         }
         if !live_map_ok {
             continue;
@@ -1052,49 +1185,78 @@ pub fn evaluate_charter_43_promotion_budgeted(
         if proof_budget_exhausted {
             telemetry.consolidation_budget_exhausted =
                 telemetry.consolidation_budget_exhausted.saturating_add(1);
-            return finish_none(evals_spent, telemetry);
+            aborted_for_budget = true;
+            break;
         }
         if !proof_ok {
             continue;
         }
 
-        // Build SubgraphInstances with macro canonical port indices.
-        let m = usize::from(proposal.macro_def.input_arity);
-        let p = usize::from(proposal.macro_def.output_arity);
-        let instances: Vec<SubgraphInstance> = proposal
-            .target_origins
-            .iter()
-            .zip(&proposal.origin_bijections)
-            .map(|(orig, iface)| {
-                let mut input_edges =
-                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); m];
-                for (rhs_in, &lhs_in) in iface.in_perm_rhs_to_lhs.iter().enumerate() {
-                    input_edges[lhs_in] = orig.input_edges[rhs_in];
-                }
-                let mut output_edges =
-                    vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); p];
-                for (rhs_out, &lhs_out) in iface.out_perm_rhs_to_lhs.iter().enumerate() {
-                    output_edges[lhs_out] = orig.output_edges[rhs_out];
-                }
-                SubgraphInstance {
-                    nodes: orig.host_nodes.iter().copied().collect(),
-                    input_edges,
-                    output_edges,
-                }
-            })
-            .collect();
+        let (promoted_pc, palette_macro_id, old_to_new_nodes, new_pnode_to_old_pnode, hier_body) =
+            match cand {
+                ProposalCandidate::Level1(l1_prop) => {
+                    // Build SubgraphInstances with macro canonical port indices.
+                    let m = usize::from(l1_prop.macro_def.input_arity);
+                    let p = usize::from(l1_prop.macro_def.output_arity);
+                    let instances: Vec<SubgraphInstance> = l1_prop
+                        .target_origins
+                        .iter()
+                        .zip(&l1_prop.origin_bijections)
+                        .map(|(orig, iface)| {
+                            let mut input_edges =
+                                vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); m];
+                            for (rhs_in, &lhs_in) in iface.in_perm_rhs_to_lhs.iter().enumerate() {
+                                input_edges[lhs_in] = orig.input_edges[rhs_in];
+                            }
+                            let mut output_edges =
+                                vec![(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0)); p];
+                            for (rhs_out, &lhs_out) in iface.out_perm_rhs_to_lhs.iter().enumerate()
+                            {
+                                output_edges[lhs_out] = orig.output_edges[rhs_out];
+                            }
+                            SubgraphInstance {
+                                nodes: orig.host_nodes.iter().copied().collect(),
+                                input_edges,
+                                output_edges,
+                            }
+                        })
+                        .collect();
 
-        let (promoted_pc, palette_macro_id, old_to_new_nodes) =
-            match build_promoted_palette_and_mapping(
-                editable.active_palette(),
-                &pre_circuit,
-                &proposal.macro_def,
-                &instances,
-            ) {
-                Ok(built) => built,
-                Err(_) => {
-                    telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
-                    continue;
+                    match build_promoted_palette_and_mapping(
+                        editable.active_palette(),
+                        &pre_circuit,
+                        &l1_prop.macro_def,
+                        &instances,
+                    ) {
+                        Ok(mapped) => (
+                            mapped.pc,
+                            mapped.macro_id,
+                            mapped.old_exp_to_new_exp,
+                            mapped.new_pnode_to_old_pnode,
+                            None,
+                        ),
+                        Err(_) => {
+                            telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
+                            continue;
+                        }
+                    }
+                }
+                ProposalCandidate::Level2(l2_prop) => {
+                    if verify_palette_circuit_disjoint_call_registers(
+                        &l2_prop.promoted_palette_circuit,
+                    )
+                    .is_err()
+                    {
+                        telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
+                        continue;
+                    }
+                    (
+                        l2_prop.promoted_palette_circuit.clone(),
+                        l2_prop.new_macro_id,
+                        l2_prop.old_exp_to_new_exp.clone(),
+                        l2_prop.new_pnode_to_old_pnode.clone(),
+                        Some(l2_prop.hierarchical_body.clone()),
+                    )
                 }
             };
 
@@ -1205,15 +1367,10 @@ pub fn evaluate_charter_43_promotion_budgeted(
         }
 
         // Inject each new Call's verified private registers into `post_promo_regs` + inspect isolation.
+        // Surviving Calls are mapped strictly by `new_pnode_to_old_pnode` (`old_p_idx`, never a blind cursor).
         let mut per_call_private_regs = Vec::new();
         let mut exp_cursor = 0usize;
         let mut new_call_cursor = 0usize;
-        let existing_call_priv: Vec<Vec<u64>> = editable
-            .per_call_private_registers()
-            .into_iter()
-            .map(|(_, r)| r)
-            .collect();
-        let mut old_call_cursor = 0usize;
 
         for (p_idx, &mnode) in promoted_pc.nodes.iter().enumerate() {
             match mnode {
@@ -1234,14 +1391,25 @@ pub fn evaluate_charter_43_promotion_budgeted(
                         gate4_ok = false;
                         break;
                     };
-                    let priv_regs = if macro_id == palette_macro_id {
-                        let regs = per_origin_lhs_live[new_call_cursor].clone();
-                        new_call_cursor += 1;
-                        regs
+                    let priv_regs = if let Some(old_p_idx) =
+                        new_pnode_to_old_pnode.get(p_idx).copied().flatten()
+                    {
+                        let Some(regs) = existing_call_priv_by_pnode.get(&old_p_idx) else {
+                            gate4_ok = false;
+                            break;
+                        };
+                        regs.clone()
                     } else {
-                        let regs = existing_call_priv[old_call_cursor].clone();
-                        old_call_cursor += 1;
-                        regs
+                        if macro_id != palette_macro_id {
+                            gate4_ok = false;
+                            break;
+                        }
+                        let Some(regs) = per_origin_lhs_live.get(new_call_cursor) else {
+                            gate4_ok = false;
+                            break;
+                        };
+                        new_call_cursor += 1;
+                        regs.clone()
                     };
                     if priv_regs.len() != call_reg_map.body_reg_to_host_reg.len() {
                         gate4_ok = false;
@@ -1255,6 +1423,9 @@ pub fn evaluate_charter_43_promotion_budgeted(
                     per_call_private_regs.push((p_idx, priv_regs));
                 }
             }
+        }
+        if new_call_cursor != per_origin_lhs_live.len() {
+            gate4_ok = false;
         }
         if !gate4_ok {
             telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
@@ -1271,25 +1442,33 @@ pub fn evaluate_charter_43_promotion_budgeted(
             post_graph_ops.saturating_mul(rates.extraction_reencoding_graph_op_eval),
             telemetry,
         ) {
-            return finish_none(evals_spent, telemetry);
+            aborted_for_budget = true;
+            break;
         }
         telemetry.gate_check_graph_ops = telemetry
             .gate_check_graph_ops
             .saturating_add(post_graph_ops);
 
-        let Ok((l_palette_after, l_circuit_after)) =
-            (if ctx.palette_transfer_enabled && !editable.axiom_library().is_empty() {
-                persistent_after_mdl_bits(
-                    editable,
-                    &promoted_pc,
-                    ctx.split_code_tax,
-                    ctx.promotion_tick,
-                )
-            } else {
-                palette_circuit_code_bits_with_tax(&promoted_pc, ctx.split_code_tax)
-                    .map_err(|e| format!("{e}"))
-            })
-        else {
+        let Ok((l_palette_after, l_circuit_after)) = (if let Some(ref hb) = hier_body {
+            persistent_after_hierarchical_mdl_bits(
+                editable,
+                &promoted_pc,
+                &proposal.macro_def,
+                hb,
+                ctx.split_code_tax,
+                ctx.promotion_tick,
+            )
+        } else if ctx.palette_transfer_enabled && !editable.axiom_library().is_empty() {
+            persistent_after_mdl_bits(
+                editable,
+                &promoted_pc,
+                ctx.split_code_tax,
+                ctx.promotion_tick,
+            )
+        } else {
+            palette_circuit_code_bits_with_tax(&promoted_pc, ctx.split_code_tax)
+                .map_err(|e| format!("{e}"))
+        }) else {
             telemetry.promotions_rejected_gate3_nonpositive_b += 1;
             continue;
         };
@@ -1303,7 +1482,8 @@ pub fn evaluate_charter_43_promotion_budgeted(
                 pre_replay_steps.saturating_mul(rates.mdl_replay_node_eval),
                 telemetry,
             ) {
-                return finish_none(evals_spent, telemetry);
+                aborted_for_budget = true;
+                break;
             }
             telemetry.mdl_replay_node_steps = telemetry
                 .mdl_replay_node_steps
@@ -1328,7 +1508,8 @@ pub fn evaluate_charter_43_promotion_budgeted(
             after_replay_steps.saturating_mul(rates.mdl_replay_node_eval),
             telemetry,
         ) {
-            return finish_none(evals_spent, telemetry);
+            aborted_for_budget = true;
+            break;
         }
         telemetry.mdl_replay_node_steps = telemetry
             .mdl_replay_node_steps
@@ -1384,7 +1565,7 @@ pub fn evaluate_charter_43_promotion_budgeted(
             schema_version: 1,
             provenance_label: ctx.provenance_label.to_owned(),
             promotion_tick: ctx.promotion_tick,
-            original_circuit: pre_circuit,
+            original_circuit: pre_circuit.clone(),
             comparator_sites_before: comp_sites_before,
             comparator_sites_after: comp_sites_after_tuples,
             macro_def: proposal.macro_def.clone(),
@@ -1405,7 +1586,7 @@ pub fn evaluate_charter_43_promotion_budgeted(
             promoted_palette_circuit: promoted_pc,
             expanded_after_circuit: expanded_after,
             certificates,
-            host_pre_promotion_regs: pre_regs,
+            host_pre_promotion_regs: pre_regs.clone(),
             host_post_promotion_regs: post_promo_regs.clone(),
             per_call_private_regs,
             gate1_loopback: LoopbackGateEvidence {
@@ -1416,27 +1597,61 @@ pub fn evaluate_charter_43_promotion_budgeted(
             },
             gate2_fact_stats: FactStatsRecord {
                 wake_buffer_frames: ctx.fact_buffer.len(),
-                wake_buffer_fact_means: wake_means,
+                wake_buffer_fact_means: wake_means.clone(),
                 sleep_loopback_frames,
-                sleep_loopback_fact_means: loopback_means,
+                sleep_loopback_fact_means: loopback_means.clone(),
                 sb_kt_match_required: ctx.sb_kt_match_required_any,
                 sb_kt_match_passed: ctx.sb_kt_match_passed_any,
             },
             gate3_mdl_ledger: ledger,
-            replay_inputs_and_facts: Some((replay_inputs, replay_facts)),
+            replay_inputs_and_facts: Some((replay_inputs.clone(), replay_facts.clone())),
         };
 
-        telemetry.promotions_committed += 1;
-        telemetry.consolidation_node_evals = telemetry
-            .consolidation_node_evals
-            .saturating_add(evals_spent);
-        return (
-            Some((archive, old_to_new_nodes, post_promo_regs)),
-            evals_spent,
-        );
+        let evaluated = EvaluatedPromotion {
+            archive,
+            old_to_new_nodes,
+            post_promo_regs,
+            hierarchical_body: hier_body,
+        };
+        if !has_hier_candidates {
+            telemetry.promotions_committed += 1;
+            telemetry.consolidation_node_evals = telemetry
+                .consolidation_node_evals
+                .saturating_add(evals_spent);
+            return (Some(evaluated), evals_spent);
+        }
+        if cand.is_level2() {
+            best_l2 = Some(evaluated);
+        } else {
+            best_l1 = Some(evaluated);
+        }
+        if best_l1.is_some() && best_l2.is_some() {
+            break;
+        }
     }
 
-    finish_none(evals_spent, telemetry)
+    let winner = match (best_l2, best_l1) {
+        (Some(l2), Some(l1)) => {
+            if l2.archive.gate3_mdl_ledger.savings_b_bits
+                >= l1.archive.gate3_mdl_ledger.savings_b_bits
+            {
+                l2
+            } else {
+                l1
+            }
+        }
+        (Some(l2), None) => l2,
+        (None, Some(l1)) => l1,
+        (None, None) => {
+            let _ = aborted_for_budget;
+            return finish_none(evals_spent, telemetry);
+        }
+    };
+    telemetry.promotions_committed += 1;
+    telemetry.consolidation_node_evals = telemetry
+        .consolidation_node_evals
+        .saturating_add(evals_spent);
+    (Some(winner), evals_spent)
 }
 
 fn collect_forward_sinks(circuit: &Circuit, host_nodes: &[NodeId]) -> BTreeSet<SignalSink> {
@@ -1547,12 +1762,73 @@ fn persistent_after_mdl_bits(
     Ok((pal_bits, circ_bits))
 }
 
+fn persistent_after_hierarchical_mdl_bits(
+    editable: &EditableCircuit,
+    promoted_pc: &PaletteCircuit,
+    new_macro_def: &MacroDef,
+    hierarchical_body: &HierarchicalMacroBody,
+    split_code_tax: bool,
+    promotion_tick: u64,
+) -> Result<(f64, f64), String> {
+    let mut next_lib: AxiomLibrary = editable.axiom_library().clone();
+    next_lib.split_code_tax = split_code_tax;
+    let caller_id = next_lib
+        .push_verified_hierarchical(
+            new_macro_def.name.clone(),
+            new_macro_def.body.width(),
+            new_macro_def.input_arity,
+            new_macro_def.output_arity,
+            new_macro_def.wire_delay,
+            hierarchical_body.nodes.clone(),
+            hierarchical_body.edges.clone(),
+            None,
+            promotion_tick,
+        )
+        .map_err(|e| format!("{e}"))?;
+    if next_lib.entries[caller_id].def != *new_macro_def {
+        return Err("hierarchical macro def disagrees with AxiomLibrary expansion".to_owned());
+    }
+    next_lib.validate_acyclic().map_err(|e| format!("{e}"))?;
+    let mut pc_to_lib = Vec::with_capacity(promoted_pc.palette.len());
+    for (pc_idx, def) in promoted_pc.palette.iter().enumerate() {
+        if next_lib.entries.get(pc_idx).is_some_and(|e| &e.def == def) {
+            pc_to_lib.push(pc_idx);
+        } else if let Some(lib_idx) = next_lib.entries.iter().position(|e| &e.def == def) {
+            pc_to_lib.push(lib_idx);
+        } else {
+            return Err("promoted palette entry missing from hierarchical AxiomLibrary".to_owned());
+        }
+    }
+    let mut aligned_pc = promoted_pc.clone();
+    for mn in &mut aligned_pc.nodes {
+        if let MacroNode::Call { macro_id } = mn {
+            *macro_id = *pc_to_lib
+                .get(*macro_id)
+                .ok_or_else(|| "invalid promoted hierarchical macro_id".to_owned())?;
+        }
+    }
+    aligned_pc.palette = next_lib.level0_palette_defs();
+    let pal_bits = next_lib
+        .description_bits_with_tax(split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    let (_, circ_bits) = palette_circuit_code_bits_with_tax(&aligned_pc, split_code_tax)
+        .map_err(|e| format!("{e}"))?;
+    Ok((pal_bits, circ_bits))
+}
+
+struct PromotedPaletteMapping {
+    pc: PaletteCircuit,
+    macro_id: usize,
+    old_exp_to_new_exp: Vec<Option<NodeId>>,
+    new_pnode_to_old_pnode: Vec<Option<usize>>,
+}
+
 fn build_promoted_palette_and_mapping(
     existing_palette: Option<&PaletteCircuit>,
     expanded_circuit: &Circuit,
     new_macro_def: &MacroDef,
     new_instances: &[SubgraphInstance],
-) -> Result<(PaletteCircuit, usize, Vec<Option<NodeId>>), String> {
+) -> Result<PromotedPaletteMapping, String> {
     let n = expanded_circuit.node_count();
     let mut replaced_owner: Vec<Option<usize>> = vec![None; n];
     for (inst_idx, inst) in new_instances.iter().enumerate() {
@@ -1576,7 +1852,13 @@ fn build_promoted_palette_and_mapping(
                 kept_cursor += 1;
             }
         }
-        return Ok((pc, 0, old_to_new));
+        let new_pnode_to_old_pnode = vec![None; pc.nodes.len()];
+        return Ok(PromotedPaletteMapping {
+            pc,
+            macro_id: 0,
+            old_exp_to_new_exp: old_to_new,
+            new_pnode_to_old_pnode,
+        });
     }
 
     let old_pc = existing_palette.expect("checked Some");
@@ -1609,6 +1891,7 @@ fn build_promoted_palette_and_mapping(
     let mut nodes = Vec::new();
     let mut old_exp_to_new_exp: Vec<Option<NodeId>> = vec![None; n];
     let mut pnode_to_new_pnode: Vec<Option<NodeId>> = vec![None; old_pc.nodes.len()];
+    let mut new_pnode_to_old_pnode: Vec<Option<usize>> = Vec::new();
     let mut new_exp_cursor = 0usize;
     let mut exp_i = 0usize;
 
@@ -1618,6 +1901,7 @@ fn build_promoted_palette_and_mapping(
                 if replaced_owner[exp_i].is_none() {
                     let new_p_id = NodeId(nodes.len() as u32);
                     pnode_to_new_pnode[old_p_idx] = Some(new_p_id);
+                    new_pnode_to_old_pnode.push(Some(old_p_idx));
                     nodes.push(MacroNode::Primitive(prim));
                     old_exp_to_new_exp[exp_i] = Some(NodeId(new_exp_cursor as u32));
                     new_exp_cursor += 1;
@@ -1628,6 +1912,7 @@ fn build_promoted_palette_and_mapping(
                 let blen = old_pc.palette[macro_id].body.node_count();
                 let new_p_id = NodeId(nodes.len() as u32);
                 pnode_to_new_pnode[old_p_idx] = Some(new_p_id);
+                new_pnode_to_old_pnode.push(Some(old_p_idx));
                 nodes.push(MacroNode::Call { macro_id });
                 for k in 0..blen {
                     old_exp_to_new_exp[exp_i + k] = Some(NodeId((new_exp_cursor + k) as u32));
@@ -1641,6 +1926,7 @@ fn build_promoted_palette_and_mapping(
     let mut new_call_pnodes = Vec::with_capacity(new_instances.len());
     for _ in new_instances {
         let p_id = NodeId(nodes.len() as u32);
+        new_pnode_to_old_pnode.push(None);
         nodes.push(MacroNode::Call {
             macro_id: new_macro_id,
         });
@@ -1789,7 +2075,12 @@ fn build_promoted_palette_and_mapping(
         edges,
     };
     let _ = expand_macros_to_primitives(&pc).map_err(|e| format!("{e}"))?;
-    Ok((pc, new_macro_id, old_exp_to_new_exp))
+    Ok(PromotedPaletteMapping {
+        pc,
+        macro_id: new_macro_id,
+        old_exp_to_new_exp,
+        new_pnode_to_old_pnode,
+    })
 }
 
 pub fn accumulate_explorer_telemetry(dst: &mut ExplorerTelemetry, src: &ExplorerTelemetry) {

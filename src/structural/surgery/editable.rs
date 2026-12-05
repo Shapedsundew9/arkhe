@@ -1,6 +1,6 @@
-use crate::metrics::mdl::{AxiomEntry, AxiomLibrary};
+use crate::metrics::mdl::{AxiomEntry, AxiomLibrary, HierarchicalMacroBody};
 use crate::metrics::{
-    MacroNode, PaletteCircuit, PaletteMdlError, allocate_circuit_description_bits,
+    MacroDef, MacroNode, PaletteCircuit, PaletteMdlError, allocate_circuit_description_bits,
     circuit_code_bits_with_tax, expand_macros_to_primitives, palette_circuit_code_bits_with_tax,
 };
 use crate::structural::economy::{EconomyConfig, EconomyError, EconomyState};
@@ -509,6 +509,132 @@ impl EditableCircuit {
         )
     }
 
+    /// Transactionally appends a verified Level-2+ hierarchical macro (`reuse_depth >= 2`) to
+    /// [`AxiomLibrary`] and installs `next_palette_circuit` onto this [`EditableCircuit`].
+    ///
+    /// Strictly preserves `0..caller_id` callee indices, validates the resulting library via
+    /// [`verify_axiom_library`], verifies disjoint per-call registers via
+    /// [`verify_palette_circuit_disjoint_call_registers`], checks non-mutating atomic-vs-expanded
+    /// shadow parity (`0` mismatches), and commits atomically via
+    /// [`Self::install_active_palette`]. Any error leaves `self` completely unmutated.
+    pub fn apply_hierarchical_macro_promotion(
+        &mut self,
+        next_palette_circuit: PaletteCircuit,
+        new_macro_def: &MacroDef,
+        hierarchical_body: &HierarchicalMacroBody,
+        old_to_new_nodes: &[Option<NodeId>],
+        next_flat_regs: &[u64],
+    ) -> Result<usize, SurgeryError> {
+        if !self.palette_transfer_enabled {
+            return Err(SurgeryError::InvalidNodeMapping);
+        }
+        if old_to_new_nodes.len() != self.circuit.node_count() {
+            return Err(SurgeryError::InvalidNodeMapping);
+        }
+        if new_macro_def.body.width() != self.circuit.width()
+            || new_macro_def.wire_delay != self.circuit.wire_delay()
+        {
+            return Err(SurgeryError::InvalidNodeMapping);
+        }
+        verify_palette_circuit_disjoint_call_registers(&next_palette_circuit)
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+        let expanded = expand_macros_to_primitives(&next_palette_circuit)
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+        let compiled = expanded.compile()?;
+        if next_flat_regs.len() != compiled.total_registers() {
+            return Err(SurgeryError::InvalidNodeMapping);
+        }
+
+        let split_tax = self.economy.config().split_code_tax;
+        let mut next_lib = self.axiom_library.clone();
+        next_lib.split_code_tax = split_tax;
+        next_lib
+            .validate_acyclic()
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+
+        let expected_caller_id = next_lib.len();
+        let caller_id = next_lib
+            .push_verified_hierarchical(
+                new_macro_def.name.clone(),
+                new_macro_def.body.width(),
+                new_macro_def.input_arity,
+                new_macro_def.output_arity,
+                new_macro_def.wire_delay,
+                hierarchical_body.nodes.clone(),
+                hierarchical_body.edges.clone(),
+                None,
+                self.current_tick,
+            )
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+        if caller_id != expected_caller_id {
+            return Err(SurgeryError::InvalidNodeMapping);
+        }
+        let pushed_entry = next_lib
+            .entries
+            .get(caller_id)
+            .ok_or(SurgeryError::InvalidNodeMapping)?;
+        if pushed_entry.reuse_depth < 2 || pushed_entry.def != *new_macro_def {
+            return Err(SurgeryError::InvalidNodeMapping);
+        }
+        verify_axiom_library(&next_lib, ProofBudget::default())
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+
+        // Align next_palette_circuit onto `next_lib` without creating unverified Level-1 entries.
+        let mut pc_to_lib = Vec::with_capacity(next_palette_circuit.palette.len());
+        for (pc_idx, def) in next_palette_circuit.palette.iter().enumerate() {
+            if next_lib.entries.get(pc_idx).is_some_and(|e| &e.def == def) {
+                pc_to_lib.push(pc_idx);
+            } else if let Some(lib_idx) = next_lib.entries.iter().position(|e| &e.def == def) {
+                pc_to_lib.push(lib_idx);
+            } else {
+                return Err(SurgeryError::InvalidNodeMapping);
+            }
+        }
+        let mut probe_pc = next_palette_circuit.clone();
+        for mn in &mut probe_pc.nodes {
+            if let MacroNode::Call { macro_id } = mn {
+                *macro_id = *pc_to_lib
+                    .get(*macro_id)
+                    .ok_or(SurgeryError::InvalidNodeMapping)?;
+            }
+        }
+        probe_pc.palette = next_lib.level0_palette_defs();
+
+        // Non-mutating atomic-vs-expanded shadow parity probe before touching `self`.
+        let mut probe_rt =
+            ActivePaletteRuntime::build_with_tax(probe_pc, next_flat_regs, split_tax)?;
+        let mut probe_state = ScalarState::new(&compiled);
+        probe_state.set_registers(&compiled, next_flat_regs)?;
+        let num_in = usize::from(expanded.num_inputs());
+        let num_out = usize::from(expanded.num_outputs());
+        let mut atomic_out = vec![0u64; num_out];
+        let mut expanded_out = vec![0u64; num_out];
+        let probe_inputs = [
+            vec![0u64; num_in],
+            vec![expanded.width().normalize(1); num_in],
+        ];
+        for inp in &probe_inputs {
+            probe_rt
+                .step_atomic(inp, &mut atomic_out)
+                .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+            probe_state
+                .step(&compiled, inp, &mut expanded_out)
+                .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+            if atomic_out != expanded_out {
+                return Err(SurgeryError::InvalidNodeMapping);
+            }
+        }
+
+        self.install_active_palette_with_library(
+            next_palette_circuit,
+            old_to_new_nodes,
+            next_flat_regs,
+            self.current_tick,
+            Some(next_lib),
+        )?;
+        Ok(caller_id)
+    }
+
     /// Installs an active promoted [`PaletteCircuit`] and synchronizes the persistent
     /// [`AxiomLibrary`] at `current_tick` when `palette_transfer_enabled` is `true`.
     pub fn install_active_palette(
@@ -517,6 +643,23 @@ impl EditableCircuit {
         old_to_new_nodes: &[Option<NodeId>],
         next_flat_regs: &[u64],
         current_tick: u64,
+    ) -> Result<(), SurgeryError> {
+        self.install_active_palette_with_library(
+            next_palette_circuit,
+            old_to_new_nodes,
+            next_flat_regs,
+            current_tick,
+            None,
+        )
+    }
+
+    fn install_active_palette_with_library(
+        &mut self,
+        next_palette_circuit: PaletteCircuit,
+        old_to_new_nodes: &[Option<NodeId>],
+        next_flat_regs: &[u64],
+        current_tick: u64,
+        prebuilt_lib: Option<AxiomLibrary>,
     ) -> Result<(), SurgeryError> {
         if old_to_new_nodes.len() != self.circuit.node_count() {
             return Err(SurgeryError::InvalidNodeMapping);
@@ -563,7 +706,8 @@ impl EditableCircuit {
 
         if self.palette_transfer_enabled {
             let effective_tick = self.current_tick.max(current_tick);
-            let mut next_lib = self.axiom_library.clone();
+            let strict_prebuilt = prebuilt_lib.is_some();
+            let mut next_lib = prebuilt_lib.unwrap_or_else(|| self.axiom_library.clone());
             next_lib.split_code_tax = split_tax;
             let mut pc_to_lib = Vec::with_capacity(next_palette_circuit.palette.len());
             for (pc_idx, def) in next_palette_circuit.palette.iter().enumerate() {
@@ -571,6 +715,8 @@ impl EditableCircuit {
                     pc_to_lib.push(pc_idx);
                 } else if let Some(lib_idx) = next_lib.entries.iter().position(|e| &e.def == def) {
                     pc_to_lib.push(lib_idx);
+                } else if strict_prebuilt {
+                    return Err(SurgeryError::InvalidNodeMapping);
                 } else {
                     let lib_idx = next_lib.entries.len();
                     next_lib.entries.push(AxiomEntry::from_level1(
