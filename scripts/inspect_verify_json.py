@@ -160,7 +160,7 @@ def _fmt_regime(reg: dict[str, Any] | None) -> str:
     return " ".join(parts) if parts else "-"
 
 
-def summarize_artifact(path: Path, *, show_tails: bool = False) -> str:
+def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str | None = None) -> str:
     raw = path.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     doc = json.loads(raw.decode("utf-8"))
@@ -206,6 +206,63 @@ def summarize_artifact(path: Path, *, show_tails: bool = False) -> str:
             lines.append(
                 "  TOTALS: " + " ".join(f"{key}={_sum_counters(vals)}" for key, vals in totals.items())
             )
+    elif isinstance(doc.get("summaries"), list) and doc["summaries"] and isinstance(doc["summaries"][0], dict) and "task_id" in doc["summaries"][0]:
+        # Case 2b: M4c transfer/characterisation JSON report (`summaries` list)
+        wall = doc.get("wall_clock_seconds")
+        proj200 = doc.get("projected_200_seed_seconds")
+        wall_s = f" wall={wall:.2f}s" if isinstance(wall, (int, float)) else ""
+        proj_s = f" proj200={proj200 / 60.0:.2f}m" if isinstance(proj200, (int, float)) else ""
+        mce = doc.get("max_conservation_err")
+        mce_s = f"{mce:.2e}" if isinstance(mce, (int, float)) else str(_counter(doc, "max_conservation_err"))
+        lines.append(
+            f"M4C_CHAR: seeds={_counter(doc, 'seed_offset')}+{_counter(doc, 'seeds')}{wall_s}{proj_s} "
+            f"excl={_counter(doc, 'total_excluded_cases')} cert_fail={_counter(doc, 'total_cert_failures')} "
+            f"atomic_mm={_counter(doc, 'total_atomic_mismatches')} dag={_counter(doc, 'total_dag_violations')} "
+            f"alias={_counter(doc, 'total_aliasing_violations')} max_cons_err={mce_s}"
+        )
+        matched = [
+            s for s in doc["summaries"]
+            if isinstance(s, dict)
+            and (not task_filter or task_filter.lower() in str(s.get("task_id") or "").lower())
+        ]
+        for s in matched:
+            n = s.get("seeds", "?")
+            dr58 = s.get("dr58_totals") if isinstance(s.get("dr58_totals"), dict) else {}
+            blk = _counter(dr58, "sprout_blocked_max_nodes")
+            bex = _counter(dr58, "sprout_budget_exhausted")
+            cons = _counter(s, "total_consolidation_budget_exhausted")
+            lines.append(
+                f"  TASK {s.get('task_id', '?')}: G4C1={s.get('g4c1_pass_count', '?')}/{n} "
+                f"G4C2={s.get('g4c2_pass_count', '?')}/{n} SrcProm={s.get('source_promoted_episodes', '?')} "
+                f"WakeCall={s.get('target_wake_macro_calls_episodes', '?')} "
+                f"Lock(A/B/C)={s.get('arm_a_locked_count', '?')}/{s.get('arm_b_locked_count', '?')}/{s.get('arm_c_locked_count', '?')} "
+                f"BeatAB={s.get('strict_beat_ab_count', '?')}/{n} L2={s.get('level2_promoted_episodes', '?')} "
+                f"Ret(B/C)={s.get('arm_b_unrelated_retired_count', '?')}/{s.get('arm_c_unrelated_retired_count', '?')} "
+                f"excl={s.get('excluded_cases', '?')} blk={blk} bex={bex} cons={cons}"
+            )
+    elif isinstance(doc.get("rows"), list) and ("source_zero_yield_tasks" in doc or "total_sprout_blocked_max_nodes" in doc):
+        # Case 2c: M4c source/Arm-A census JSON report (`rows` list)
+        wall = doc.get("wall_clock_seconds")
+        proj200 = doc.get("projected_200_seed_seconds")
+        wall_s = f" wall={wall:.2f}s" if isinstance(wall, (int, float)) else ""
+        proj_s = f" proj200={proj200 / 60.0:.2f}m" if isinstance(proj200, (int, float)) else ""
+        zy = doc.get("source_zero_yield_tasks") or []
+        lines.append(
+            f"M4C_CENSUS: seeds={_counter(doc, 'seed_offset')}+{_counter(doc, 'seeds')}{wall_s}{proj_s} "
+            f"blocked_max_nodes={_counter(doc, 'total_sprout_blocked_max_nodes')} zero_yield={len(zy)}"
+        )
+        for row in doc["rows"]:
+            if not isinstance(row, dict):
+                continue
+            tid = str(row.get("task_id") or row.get("family") or "?")
+            if task_filter and task_filter.lower() not in tid.lower():
+                continue
+            preview = " ".join(
+                f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}"
+                for k, v in list(row.items())[:8]
+                if k != "task_id" and not isinstance(v, (dict, list))
+            )
+            lines.append(f"  ROW {tid}: {preview}")
     else:
         # Case 2: verify_* / explore_* / census_* / pilot_* JSON artifact
         verdict = next(
@@ -289,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("paths", nargs="+", help="One or more JSON artifact files to summarize.")
     parser.add_argument("--tails", action="store_true", help="Print preview of Option D tail_metrics entries.")
+    parser.add_argument("--task", help="Optional substring filter for per-task rows in M4c transfer/census reports.")
     args = parser.parse_args(argv)
 
     exit_code = 0
@@ -301,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 2
             continue
         try:
-            print(summarize_artifact(p, show_tails=args.tails))
+            print(summarize_artifact(p, show_tails=args.tails, task_filter=args.task))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"ERROR: failed to parse {p}: {exc}", file=sys.stderr)
             exit_code = 2

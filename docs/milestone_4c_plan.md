@@ -216,10 +216,10 @@ In Milestone M4b, **cached input (`257.73M`) was `22.5×` larger than uncached i
    - **Never open `docs/archive/*` (`346 KB`)** during M4c unless tracing a specific `DR #` anchor via `rg -n` + a `<= 40`-line slice.
    - **Never read `src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, or `src/verify_m4a/`**—M4c plugs into [`src/harness/`](../src/harness/paired_runner.rs) and [`src/stats.rs`](../src/stats.rs).
    - **Never full-read `*_tests.rs` or `tests.rs` files** to understand production logic; read production modules only and append new tests at the bottom or in `tests/m4c_*.rs`.
-2. **Non-truncating CodeGraph-first lookups:** Query Lazy MCP `codegraph_explore` with **`maxFiles: 3` or `4`** and **`1–3` symbol names** (or CLI `codegraph explore --max-files 3 "<symbols>"`) before `read_file`. Treat returned CodeGraph source blocks as already read—do not re-read those lines.
+2. **Worktree-safe non-truncating CodeGraph-first lookups:** Query Lazy MCP `codegraph_explore` with **`maxFiles: 3` or `4`** and **`1–3` symbol names** (when available) or CLI **`codegraph explore -p /workspaces/arkhe --max-files 3 "<symbols>"`** before `read_file`. Always pass **`-p /workspaces/arkhe`** from `workspace: "share"` git worktrees (since `.codegraph/` is gitignored and absent in worktree CWDs). Treat returned CodeGraph source blocks as already read—do not re-read those lines.
 3. **Wide-line Markdown slicing:** On [`foundational_research_charter_v3.md`](foundational_research_charter_v3.md) or [`parameter_inventory.md`](parameter_inventory.md), locate target lines with `rg -n` and read `<= 40`-line slices.
 4. **Never ingest raw JSON or JSONL dumps:** Never `read_file` or `cat` verification JSONs or `--binding-trace` JSONLs, and never write ad-hoc inline Python heredocs. Always use:
-   - `python3 scripts/inspect_verify_json.py <report.json> --tails`
+   - `python3 scripts/inspect_verify_json.py <report.json> --tails [--task <substr>]`
    - `python3 scripts/binding_attribution.py <trace.jsonl> --by task`
    - `python3 scripts/binding_compare.py <base_prefix> <variant_prefix>`
 
@@ -241,7 +241,7 @@ In Milestone M4b, **cached input (`257.73M`) was `22.5×` larger than uncached i
 
 1. **Line-1-only `@mention` & `<= 3 KB` board posts:** Offload briefs/tables `> 2.5 KB` to `<artifact-dir>/scratch/brief_<phase>.md` or `docs/`; never write `@` mentions in prose or backticks.
 2. **Effort tiering & `W9` checkpoints:** Spawn fresh workers (never `fork: "coordinator"`): `gemini-4-hydrogen-high` for Phases 0, 1, 3, 4, 5, verifiers, and monitor; `gemini-4-hydrogen-xhigh` strictly for Phases 2a–2b; `gemini-4-carbon-high` on-demand for Chief Scientist (`mentions_only: true`). Checkpoint and respawn fresh before compaction `#1` / `>= 300K` ctx.
-3. **Cold-cache quota hygiene (`W8`) & CodeGraph freshness:** Freeze spawns at `<= 18%` quota; pause at `<= 15%` (`TimerCondition: "never"`); kill finished/`>= 200K` workers and `>= 180K` Chief Scientist before a 5h cooldown. Run `codegraph index` immediately after every symbol-changing commit on `main` before spawning the verifier or next worker.
+3. **Cold-cache quota hygiene (`W8`) & CodeGraph freshness:** Freeze spawns and Chief Scientist wakes at **`<= 22%`** quota; pause at **`<= 18%`** (`TimerCondition: "never"`); kill finished/`>= 200K` workers, kill `@monitor` on every 5h pause (and on `[W9_MONITOR_RESET]` at `>= 40K` ctx) to respawn it fresh at `~12K`, and kill `>= 180K` Chief Scientist before a 5h cooldown. Run `codegraph index` immediately after every symbol-changing commit on `main` before spawning the verifier or next worker.
 
 ---
 

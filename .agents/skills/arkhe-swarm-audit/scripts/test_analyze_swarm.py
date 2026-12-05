@@ -210,6 +210,81 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertIn("[CHECKPOINT compactions]", md)
         self.assertIn("## 5. Repo Structural, Duplication & Doc Token-Drag Scan", md)
 
+    def test_worktree_normalization_named_cfg_test_manual_pause_and_pre_refactor_receipt(self) -> None:
+        # Add Rust file with named #[cfg(test)] mod phase2a_tests + canonical pre_m4c refactor receipt
+        (self.repo / "src" / "named_tests.rs").write_text(
+            "pub fn f() {}\n" * 600
+            + "#[cfg(test)]\nmod phase2a_tests {\n"
+            + "    fn t() {}\n" * 450
+            + "}\n",
+            encoding="utf-8",
+        )
+        ev = self.repo / "docs" / "evidence" / "m4b"
+        ev.mkdir(parents=True, exist_ok=True)
+        (ev / "retained_baselines_pre_m4c_refactor.json").write_text("{}", encoding="utf-8")
+
+        rs = az.scan_repo_structure(self.repo)
+        self.assertIsNotNone(rs)
+        assert rs is not None
+        # Named #[cfg(test)] module must be counted accurately (not 0L!)
+        nt = next(m for m in rs["monolith_rs"] if m["path"] == "src/named_tests.rs")
+        self.assertEqual(nt["prod_lines"], 600)
+        self.assertGreaterEqual(nt["inline_test_lines"], 450)
+        # Canonical pre-milestone refactor receipt must NOT be flagged prunable
+        self.assertEqual(rs["deletable_evidence_jsons"], 0)
+
+        # Worktree path normalization strips /worktrees/<id>/swarm-<worker>/ and quotes
+        self.assertEqual(
+            az.normalize_read_path(
+                '"/home/vscode/.gemini/antigravity-cli/worktrees/fdd64ebf/swarm-phase3c-abc/src/harness/t4_tasks.rs"',
+                self.repo,
+            ),
+            "src/harness/t4_tasks.rs",
+        )
+
+        # Manual-pause stall reset extracted from coordinator schedule prompt when no [quota] warning fired
+        self._write_t(
+            self.swarm_id,
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-05T06:12:35Z",
+                    "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 5000,
+                    "cache_read_tokens": 10000,
+                    "output_tokens": 200,
+                    "tool_calls": [
+                        {
+                            "name": "schedule",
+                            "arguments": {
+                                "DurationSeconds": 10597,
+                                "Prompt": "[quota-resume] 5h quota window refreshed (2026-12-05T09:06:13Z).",
+                            },
+                        }
+                    ],
+                },
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-05T09:09:26Z",
+                    "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 15000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 200,
+                    "tool_calls": [],
+                },
+            ],
+        )
+        # Clear 429 file so stall relies solely on schedule reset hint
+        for mp in (self.brain / self.swarm_id / ".system_generated" / "messages").glob("*.json"):
+            mp.unlink()
+        rep = az.analyze_swarm(self.brain, self.swarm_id, repo_dir=self.repo)
+        st = rep["wall_clock"]["stalls"][-1]
+        self.assertEqual(st["reset_utc"], "2026-12-05T09:06:13Z")
+        self.assertGreater(st["cooldown_s"], 9000)
+        self.assertLess(st["post_reset_wait_s"], 300)
+
 
 if __name__ == "__main__":
     unittest.main()

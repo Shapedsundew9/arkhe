@@ -36,6 +36,10 @@ QUOTA_RE = re.compile(
     r"\((?P<pct>\d+)%\s+remaining,\s+resets at\s+(?P<resets>[^)\s]+)\)",
     re.IGNORECASE,
 )
+MODELS_QUOTA_ENTRY_RE = re.compile(
+    r'"(?P<model>gemini-4-[^"]+)"\s*:\s*\{[^{}]*"quota_remaining"\s*:\s*"(?P<pct>\d+)%"[^{}]*"quota_resets"\s*:\s*"(?P<resets>[^"]+)"',
+    re.IGNORECASE,
+)
 ERR_429_RE = re.compile(
     r"RESOURCE_EXHAUSTED\s*\(code\s*429\).*?Resets in\s+(?P<resets_in>[0-9hms]+)",
     re.IGNORECASE | re.DOTALL,
@@ -134,13 +138,16 @@ class WatchdogConfig:
     swarm_id: str
     state_file: Path
     interval: int = 90
+    fast_strike_interval: int = 30
     min_watch_secs: float = 11.0
     board_post_warn_bytes: int = 4096
-    quota_pause_pct: int = 15
+    quota_pause_pct: int = 18
     heartbeat_active_mins: int = 30
     heartbeat_uncached_tokens: int = 2_500_000
+    heartbeat_weighted_tokens: int = 2_500_000
     worker_ctx_warn: int = 300_000
     verifier_ctx_warn: int = 150_000
+    monitor_ctx_warn: int = 40_000
     max_compactions: int = 1
     w6_short_secs: int = 900
     w6_long_secs: int = 1800
@@ -159,6 +166,7 @@ class CheckResult:
     ps_summary: str = "none"
     swarm_done: bool = False
     quota_pause_triggered: bool = False
+    has_near_strike: bool = False
     deltas: int = 0
 
 
@@ -174,12 +182,48 @@ def init_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("last_quota", None)
     state.setdefault("last_heartbeat_ts", 0.0)
     state.setdefault("window_uncached_since_hb", 0)
+    state.setdefault("window_weighted_since_hb", 0)
     state.setdefault("active_since_hb", False)
     state.setdefault("quota_paused_reset", None)
     state.setdefault("authorized_tokens", [])
     state.setdefault("hygiene_last_seq", 0)
     state.setdefault("size_last_seq", 0)
     return state
+
+
+def parse_models_quota(content: str) -> tuple[int, str, str] | None:
+    """Passively extract lowest Gemini pool (pct, resets_iso, model) from a swarm{action:'models'} JSON result."""
+    if "quota_remaining" not in content and "quotas" not in content:
+        return None
+    best: tuple[int, str, str] | None = None
+    brace = content.find("{")
+    if brace >= 0:
+        try:
+            doc = json.loads(content[brace:])
+            quotas = doc.get("quotas") if isinstance(doc, dict) else None
+            if isinstance(quotas, dict):
+                for mname, qinfo in quotas.items():
+                    if not str(mname).startswith("gemini-4-") or not isinstance(qinfo, dict):
+                        continue
+                    raw_pct = str(qinfo.get("quota_remaining") or "").strip()
+                    resets = str(qinfo.get("quota_resets") or "").strip()
+                    m = re.match(r"^(\d+)%?$", raw_pct)
+                    if not m or not resets:
+                        continue
+                    pct = int(m.group(1))
+                    if best is None or pct < best[0]:
+                        best = (pct, resets, str(mname))
+        except json.JSONDecodeError:
+            pass
+    if best is not None:
+        return best
+    for match in MODELS_QUOTA_ENTRY_RE.finditer(content):
+        pct = int(match.group("pct"))
+        resets = match.group("resets").strip()
+        mname = match.group("model")
+        if best is None or pct < best[0]:
+            best = (pct, resets, mname)
+    return best
 
 
 def run_shell(cmd: list[str], cwd: Path | None = None) -> str:
@@ -525,6 +569,44 @@ def inspect_once(
                         ):
                             latest_quota = cand
 
+            # W8 passive zero-token harvest: parse swarm{action:"models"} JSON results from ANY member
+            if rtype == "GENERIC" and ("\"models\"" in content or "quota_remaining" in content) and "gemini-4-" in content:
+                models_scan = content
+                if "quota_remaining" not in models_scan or "content" in (obj.get("truncated_fields") or []):
+                    full_m = load_full_row_content(tpath, step_idx)
+                    if full_m:
+                        models_scan = full_m
+                parsed_mq = parse_models_quota(models_scan)
+                if parsed_mq:
+                    mpct, mresets, mmodel = parsed_mq
+                    mreset_dt = parse_iso_utc(mresets)
+                    if mreset_dt and mreset_dt > now_dt:
+                        cand = {
+                            "pct": mpct,
+                            "resets": mresets,
+                            "ts": created_at or now_dt.isoformat(),
+                            "source": f"{name}:models",
+                            "model": mmodel,
+                        }
+                        if (
+                            latest_quota is None
+                            or cand["resets"] > str(latest_quota.get("resets") or "")
+                            or (
+                                cand["resets"] == latest_quota.get("resets")
+                                and cand["ts"] >= str(latest_quota.get("ts") or "")
+                            )
+                        ):
+                            latest_quota = cand
+                            row_dt = parse_iso_utc(created_at)
+                            row_ts = row_dt.timestamp() if row_dt else now_ts
+                            if row_ts >= float(state.get("last_heartbeat_ts", 0.0)):
+                                state["last_heartbeat_ts"] = row_ts
+                                state["window_uncached_since_hb"] = 0
+                                state["window_weighted_since_hb"] = 0
+                                state["active_since_hb"] = False
+                            if mpct >= 90:
+                                state["quota_paused_reset"] = None
+
             if init_only:
                 continue
 
@@ -532,10 +614,15 @@ def inspect_once(
             if rtype == "PLANNER_RESPONSE":
                 unc = int(obj.get("input_tokens") or 0)
                 cr = int(obj.get("cache_read_tokens") or 0)
+                out = int(obj.get("output_tokens") or 0)
                 tot_ctx = unc + cr
                 peak_ctx = max(peak_ctx, tot_ctx)
                 if name != "monitor":
-                    state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + unc
+                    p_dt = parse_iso_utc(created_at)
+                    if p_dt is None or p_dt.timestamp() >= float(state.get("last_heartbeat_ts", 0.0)):
+                        state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + unc
+                        weighted = unc + int(0.05 * cr) + (3 * out)
+                        state["window_weighted_since_hb"] = int(state.get("window_weighted_since_hb", 0)) + weighted
 
                 for tc in obj.get("tool_calls") or []:
                     tname = str(tc.get("name") or "")
@@ -558,6 +645,14 @@ def inspect_once(
 
             elif rtype == "CHECKPOINT":
                 ws["compactions"] = int(ws.get("compactions", 0)) + 1
+                cp_unc = int(obj.get("input_tokens") or 0)
+                cp_cr = int(obj.get("cache_read_tokens") or 0)
+                cp_out = int(obj.get("output_tokens") or 0)
+                if name != "monitor":
+                    state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + cp_unc
+                    state["window_weighted_since_hb"] = (
+                        int(state.get("window_weighted_since_hb", 0)) + cp_unc + int(0.05 * cp_cr) + (3 * cp_out)
+                    )
                 if name not in ("coordinator", "monitor", "chief-scientist"):
                     ckey = f"w9_cp:{cid}:{ws['compactions']}"
                     if ws["compactions"] >= cfg.max_compactions and not state["alerted_keys"].get(ckey):
@@ -616,27 +711,42 @@ def inspect_once(
                 elif exit_code == 0 and "Command exited with code 0" in scan_content:
                     ws["compile_streak"] = 0
 
-        # W9: context-ceiling check for implementation workers and verifiers
-        if not init_only and peak_ctx > 0 and name not in ("coordinator", "monitor", "chief-scientist"):
-            threshold = cfg.verifier_ctx_warn if name.startswith("verifier") else cfg.worker_ctx_warn
-            if peak_ctx >= threshold:
-                ckey = f"w9_ctx:{cid}:{threshold}"
-                if not state["alerted_keys"].get(ckey):
-                    state["alerted_keys"][ckey] = True
-                    res.alerts.append(
-                        f"[W9_CTX] {name} reached {peak_ctx:,} tokens (limit {threshold:,}); finish atomic step & respawn fresh."
-                    )
+        # W9: context-ceiling check for implementation workers, verifiers, and stateless @monitor self-reset
+        if not init_only and peak_ctx > 0:
+            if name == "monitor":
+                if peak_ctx >= cfg.monitor_ctx_warn:
+                    mkey = f"w9_mon_reset:{cid}:{cfg.monitor_ctx_warn}"
+                    if not state["alerted_keys"].get(mkey):
+                        state["alerted_keys"][mkey] = True
+                        res.alerts.append(
+                            f"[W9_MONITOR_RESET] monitor reached {peak_ctx:,} tokens (limit {cfg.monitor_ctx_warn:,}); post to coordinator for fresh monitor respawn (state persists on disk)."
+                        )
+            elif name not in ("coordinator", "chief-scientist"):
+                threshold = cfg.verifier_ctx_warn if name.startswith("verifier") else cfg.worker_ctx_warn
+                if peak_ctx >= threshold:
+                    ckey = f"w9_ctx:{cid}:{threshold}"
+                    if not state["alerted_keys"].get(ckey):
+                        state["alerted_keys"][ckey] = True
+                        res.alerts.append(
+                            f"[W9_CTX] {name} reached {peak_ctx:,} tokens (limit {threshold:,}); finish atomic step & respawn fresh."
+                        )
+
+        if not init_only and name not in ("coordinator", "monitor", "chief-scientist"):
+            if any(v >= 1 for v in (ws.get("test_streaks") or {}).values()) or int(ws.get("compile_streak", 0)) >= 2:
+                res.has_near_strike = True
 
     state["last_quota"] = latest_quota
 
     # ------------------------------------------------------------------
-    # 5. Evaluate W8 Pre-Emptive Quota Pause & Active-Work Heartbeat
+    # 5. Evaluate W8 Pre-Emptive Quota Pause & Adaptive Active-Work Heartbeat
     # ------------------------------------------------------------------
+    active_quota_pct: int | None = None
     if latest_quota:
         q_pct = int(latest_quota.get("pct", 100))
         q_resets = str(latest_quota.get("resets") or "")
         q_reset_dt = parse_iso_utc(q_resets)
         if q_reset_dt and q_reset_dt > now_dt:
+            active_quota_pct = q_pct
             if q_pct <= cfg.quota_pause_pct:
                 paused_info = state.get("quota_paused_reset")
                 should_alert = (
@@ -664,12 +774,28 @@ def inspect_once(
         elif state.get("active_since_hb"):
             elapsed_mins = (now_ts - last_hb) / 60.0
             unc_since_hb = int(state.get("window_uncached_since_hb", 0))
-            if elapsed_mins >= cfg.heartbeat_active_mins or unc_since_hb >= cfg.heartbeat_uncached_tokens:
+            weighted_since_hb = int(state.get("window_weighted_since_hb", 0))
+            eff_mins = cfg.heartbeat_active_mins
+            eff_weighted = cfg.heartbeat_weighted_tokens
+            if active_quota_pct is not None:
+                if active_quota_pct <= 25:
+                    eff_mins = min(eff_mins, 5)
+                    eff_weighted = min(eff_weighted, 800_000)
+                elif active_quota_pct <= 40:
+                    eff_mins = min(eff_mins, 10)
+                    eff_weighted = min(eff_weighted, 1_500_000)
+            if (
+                elapsed_mins >= eff_mins
+                or unc_since_hb >= cfg.heartbeat_uncached_tokens
+                or weighted_since_hb >= eff_weighted
+            ):
                 state["last_heartbeat_ts"] = now_ts
                 state["window_uncached_since_hb"] = 0
+                state["window_weighted_since_hb"] = 0
                 state["active_since_hb"] = False
+                q_tag = f", last_q={active_quota_pct}%" if active_quota_pct is not None else ""
                 res.alerts.append(
-                    f"[W8_HEARTBEAT] Active work ({elapsed_mins:.0f}m, +{unc_since_hb:,} unc tok). Run swarm{{action:'models'}} and --record-quota."
+                    f"[W8_HEARTBEAT] Active work ({elapsed_mins:.0f}m/{eff_mins}m, +{unc_since_hb:,} unc, +{weighted_since_hb:,} wtok{q_tag}). Run swarm{{action:'models'}} and --record-quota."
                 )
 
     # ------------------------------------------------------------------
@@ -789,9 +915,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Initial delay before first --watch check (>10s max WaitMsBeforeAsync so swarm_wait never swallows synchronous alerts).",
     )
     parser.add_argument("--board-warn-bytes", type=int, default=4096, help="W1_SIZE board post byte warning threshold.")
-    parser.add_argument("--quota-pause-pct", type=int, default=15, help="W8 pre-emptive pause percentage.")
-    parser.add_argument("--heartbeat-active-mins", type=int, default=30, help="Active minutes between quota heartbeats.")
-    parser.add_argument("--record-quota", type=int, help="Persist authoritative quota % from swarm{action:'models'}.")
+    parser.add_argument("--quota-pause-pct", type=int, default=18, help="W8 pre-emptive pause percentage (default 18).")
+    parser.add_argument("--heartbeat-active-mins", type=int, default=30, help="Base active minutes between quota heartbeats (tightens automatically <=40%% / <=25%%).")
+    parser.add_argument("--monitor-ctx-warn", type=int, default=40000, help="W9_MONITOR_RESET context token ceiling for stateless monitor respawn.")
+    parser.add_argument("--record-quota", type=int, help="Persist authoritative quota %% from swarm{action:'models'}.")
     parser.add_argument("--record-reset", help="Persist authoritative ISO-8601 reset timestamp with --record-quota.")
     parser.add_argument("--clear-pause", action="store_true", help="Clear quota-pause marker after resume.")
     args = parser.parse_args(argv)
@@ -813,6 +940,7 @@ def main(argv: list[str] | None = None) -> int:
         board_post_warn_bytes=max(1024, int(args.board_warn_bytes)),
         quota_pause_pct=args.quota_pause_pct,
         heartbeat_active_mins=args.heartbeat_active_mins,
+        monitor_ctx_warn=max(15000, int(args.monitor_ctx_warn)),
     )
     state = init_state_dict(load_json_file(state_file, {}))
 
@@ -820,6 +948,7 @@ def main(argv: list[str] | None = None) -> int:
         state["quota_paused_reset"] = None
         state["last_heartbeat_ts"] = cfg.now().timestamp()
         state["window_uncached_since_hb"] = 0
+        state["window_weighted_since_hb"] = 0
         state["active_since_hb"] = False
         save_json_atomic(state_file, state)
         if not (args.init or args.once or args.watch or args.record_quota is not None):
@@ -837,6 +966,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         state["last_heartbeat_ts"] = now_dt.timestamp()
         state["window_uncached_since_hb"] = 0
+        state["window_weighted_since_hb"] = 0
         state["active_since_hb"] = False
         if int(args.record_quota) >= 90:
             state["quota_paused_reset"] = None
@@ -869,7 +999,8 @@ def main(argv: list[str] | None = None) -> int:
         if res.alerts or res.swarm_done or res.quota_pause_triggered:
             print(format_output(res, cfg.max_output_lines))
             return 0
-        time.sleep(cfg.interval)
+        sleep_s = min(cfg.interval, cfg.fast_strike_interval) if res.has_near_strike else cfg.interval
+        time.sleep(sleep_s)
 
 
 if __name__ == "__main__":

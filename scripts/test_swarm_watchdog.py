@@ -397,6 +397,142 @@ class SwarmWatchdogTests(unittest.TestCase):
         # Must exceed Antigravity's 10,000ms max WaitMsBeforeAsync so swarm_wait never swallows synchronous exit
         self.assertGreater(sleeps[0], 10.0)
 
+    def test_cli_help_exits_zero_without_percent_format_error(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as cm:
+                sw.main(["--help"])
+        self.assertEqual(cm.exception.code, 0)
+        self.assertIn("--record-quota", buf.getvalue())
+        self.assertIn("--monitor-ctx-warn", buf.getvalue())
+
+    def test_w8_passive_models_scraping_updates_quota_and_triggers_18pct_pause(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        # Coordinator runs swarm{action:'models'} whose truncated JSON lives in transcript_full.jsonl
+        full_p = self.brain / self.swarm_id / ".system_generated" / "logs" / "transcript_full.jsonl"
+        full_p.parent.mkdir(parents=True, exist_ok=True)
+        models_payload = json.dumps(
+            {
+                "models": ["gemini-4-hydrogen-high", "gemini-4-carbon-high"],
+                "quotas": {
+                    "gemini-4-hydrogen-high": {
+                        "quota_remaining": "21%",
+                        "quota_resets": "2026-11-26T02:14:58Z",
+                    },
+                    "gemini-4-carbon-high": {
+                        "quota_remaining": "21%",
+                        "quota_resets": "2026-11-26T02:14:58Z",
+                    },
+                },
+            }
+        )
+        full_p.write_text(
+            json.dumps(
+                {
+                    "step_index": 50,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-25T22:39:50Z",
+                    "content": "Completed At: 2026-11-25T22:39:50Z\n" + models_payload,
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self._append_transcript(
+            self.swarm_id,
+            [
+                {
+                    "step_index": 50,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-25T22:39:50Z",
+                    "truncated_fields": ["content"],
+                    "content": '{"models":["gemini-4-hydrogen-high","gemini-4-carbon-high"]',
+                }
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(res.quota_pause_triggered)
+        self.assertEqual(state["last_quota"]["pct"], 21)
+        self.assertEqual(state["last_quota"]["source"], "coordinator:models")
+        self.assertEqual(state["window_weighted_since_hb"], 0)
+
+        # Now quota drops to 18% via another passive models check -> triggers W8_PAUSE at default 18%
+        models_18 = models_payload.replace("21%", "18%")
+        self._append_transcript(
+            self.swarm_id,
+            [
+                {
+                    "step_index": 55,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-25T22:39:55Z",
+                    "content": models_18,
+                }
+            ],
+        )
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(res2.quota_pause_triggered)
+        self.assertTrue(any("[W8_PAUSE]" in a and "18%" in a for a in res2.alerts))
+
+    def test_w8_adaptive_heartbeat_and_weighted_token_trigger_on_low_quota_burst(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        state["last_quota"] = {
+            "pct": 21,
+            "resets": "2026-11-26T02:14:58Z",
+            "ts": "2026-11-25T22:38:00Z",
+            "source": "coordinator:models",
+            "model": "gemini-4-carbon-high",
+        }
+        state["last_heartbeat_ts"] = datetime(2026, 11, 25, 22, 38, 0, tzinfo=timezone.utc).timestamp()
+        # Only 2 min elapsed and 150K uncached, BUT 12M cached + 40K thinking output -> 150K + 600K + 120K = 870K wtok >= 800K!
+        self._append_transcript(
+            "cs-0001",
+            [
+                {
+                    "step_index": 10,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:39:50Z",
+                    "input_tokens": 150_000,
+                    "cache_read_tokens": 12_000_000,
+                    "output_tokens": 40_000,
+                }
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W8_HEARTBEAT]" in a and "last_q=21%" in a for a in res.alerts))
+
+    def test_w9_monitor_self_reset_and_near_strike_fast_poll(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        # Monitor grows to 42K tokens -> emits W9_MONITOR_RESET once
+        self._append_transcript(
+            "mon-0001",
+            [
+                {
+                    "step_index": 40,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 42_000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 200,
+                }
+            ],
+        )
+        # Worker hits strike #1 (near-strike) -> res.has_near_strike must be True
+        self._append_transcript(
+            "w-0001",
+            [
+                {"step_index": 20, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 21, "type": "GENERIC", "content": "test tricky_gate ... FAILED\nCommand exited with code 101."},
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W9_MONITOR_RESET]" in a and "42,000" in a for a in res.alerts))
+        self.assertTrue(res.has_near_strike)
+        # Second pass does not re-emit W9_MONITOR_RESET for same monitor cid
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("[W9_MONITOR_RESET]" in a for a in res2.alerts))
+
 
 if __name__ == "__main__":
     unittest.main()

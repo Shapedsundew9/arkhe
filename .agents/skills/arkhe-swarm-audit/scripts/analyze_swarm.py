@@ -45,6 +45,61 @@ TEST_FAIL_RE = re.compile(r"^test\s+(?P<name>\S+)\s+\.\.\.\s+FAILED\b", re.MULTI
 EXIT_CODE_RE = re.compile(r"Command exited with code\s+(?P<code>\d+)")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
 RG_GREP_PREFIX_RE = re.compile(r'^\s*"?(?:rg|grep)\b')
+WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
+SCRATCH_PREFIX_RE = re.compile(r"^.*?/brain/[^/]+/scratch/")
+ISO_UTC_RE = re.compile(r"(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)")
+
+
+def normalize_read_path(raw: str, repo_dir: Path | None = None) -> str:
+    """Normalize read_file paths across workspace:share git worktrees and repo root."""
+    p = raw.strip().strip('"').strip("'")
+    if not p:
+        return ""
+    if repo_dir:
+        prefix = str(repo_dir).rstrip("/") + "/"
+        if p.startswith(prefix):
+            p = p[len(prefix) :]
+    p = WORKTREE_PREFIX_RE.sub("", p)
+    p = SCRATCH_PREFIX_RE.sub("<scratch>/", p)
+    return p
+
+
+def count_inline_cfg_test_lines(lines: list[str]) -> int:
+    """Count total lines inside all #[cfg(test)] items/modules via brace-depth matching."""
+    test_lines = 0
+    i = 0
+    n = len(lines)
+    while i < n:
+        if re.match(r"^\s*#\[cfg\(test\)\]", lines[i]):
+            start = i
+            j = i + 1
+            while j < n and (
+                lines[j].strip().startswith("#[")
+                or lines[j].strip().startswith("//")
+                or lines[j].strip() == ""
+            ):
+                j += 1
+            if j >= n:
+                test_lines += n - start
+                break
+            if ";" in lines[j] and "{" not in lines[j]:
+                test_lines += j - start + 1
+                i = j + 1
+                continue
+            k = j
+            depth = lines[k].count("{") - lines[k].count("}")
+            while depth == 0 and k + 1 < n and "{" not in lines[k] and ";" not in lines[k]:
+                k += 1
+                depth += lines[k].count("{") - lines[k].count("}")
+            if depth > 0:
+                while k + 1 < n and depth > 0:
+                    k += 1
+                    depth += lines[k].count("{") - lines[k].count("}")
+            test_lines += k - start + 1
+            i = k + 1
+            continue
+        i += 1
+    return test_lines
 
 
 def parse_iso(raw: str | None) -> datetime | None:
@@ -191,6 +246,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     direct_mentions: Counter[str] = Counter()
     casual_mentions: Counter[str] = Counter()
     board_total_bytes = 0
+    pause_reset_hints: list[tuple[datetime, datetime]] = []
 
     for row in board_rows:
         author = str(row.get("agent") or "?")
@@ -204,6 +260,12 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             oversized_posts.append(
                 {"seq": seq, "agent": author, "bytes": blen, "preview": text.splitlines()[0][:80] if text else ""}
             )
+        if "[quota-pause]" in text.lower():
+            p_ts = parse_iso(row.get("created_at") or row.get("timestamp"))
+            m_iso = ISO_UTC_RE.search(text)
+            r_dt = parse_iso(m_iso.group(1)) if m_iso else None
+            if p_ts and r_dt:
+                pause_reset_hints.append((p_ts, r_dt))
         d_m, c_m = find_midbody_mentions(text, all_member_names, author)
         for t in d_m:
             direct_mentions[t] += 1
@@ -249,6 +311,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     quota_warnings: list[dict[str, Any]] = []
     grind_events: list[dict[str, Any]] = []
     global_file_reads: Counter[str] = Counter()
+    global_file_agents: dict[str, set[str]] = defaultdict(set)
     user_restarts: list[dict[str, Any]] = []
     still_running_after_done: list[str] = []
 
@@ -277,6 +340,10 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         cp_cache = 0
         cp_out = 0
         peak_ctx = 0
+        pre_code_ctx = 0
+        saw_any_edit = False
+        cold_calls = 0
+        cold_unc_in = 0
         compactions = 0
         models_used: Counter[str] = Counter()
         reads = 0
@@ -351,6 +418,11 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 cache += c
                 out += o
                 peak_ctx = max(peak_ctx, u + c)
+                if not saw_any_edit:
+                    pre_code_ctx = max(pre_code_ctx, u + c)
+                if c == 0:
+                    cold_calls += 1
+                    cold_unc_in += u
                 model_totals[mname]["calls"] += 1
                 model_totals[mname]["unc_in"] += u
                 model_totals[mname]["cache"] += c
@@ -380,17 +452,22 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                             args = {"raw": args}
                     if tname == "read_file":
                         reads += 1
-                        p = str(args.get("Path") or args.get("path") or "").strip('"')
-                        if repo_dir:
-                            prefix = str(repo_dir).rstrip("/") + "/"
-                            if p.startswith(prefix):
-                                p = p[len(prefix) :]
+                        p = normalize_read_path(str(args.get("Path") or args.get("path") or ""), repo_dir)
                         if p:
                             file_reads[p] += 1
                             global_file_reads[p] += 1
+                            global_file_agents[p].add(name)
                     elif tname in ("edit_file", "write_file"):
                         edits += 1
                         saw_edit = True
+                        saw_any_edit = True
+                    elif tname == "schedule":
+                        prompt_s = str(args.get("Prompt") or args.get("prompt") or "")
+                        if "quota-resume" in prompt_s.lower() and ts_dt:
+                            m_iso = ISO_UTC_RE.search(prompt_s)
+                            r_dt = parse_iso(m_iso.group(1)) if m_iso else None
+                            if r_dt:
+                                pause_reset_hints.append((ts_dt, r_dt))
                     elif tname == "call_mcp_tool":
                         if "codegraph" in str(args).lower():
                             cg_mcp += 1
@@ -499,6 +576,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 "cp_cache": cp_cache,
                 "cp_out": cp_out,
                 "peak_ctx": peak_ctx,
+                "pre_code_ctx": pre_code_ctx if saw_any_edit else 0,
+                "cold_calls": cold_calls,
+                "cold_unc_in": cold_unc_in,
                 "unc_in": unc_in,
                 "cache": cache,
                 "hit_pct": round(hit_pct, 1),
@@ -554,6 +634,11 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                     for qw in quota_warnings:
                         if abs((qw["dt"] - prev_t).total_seconds()) <= 900:
                             matched_reset = parse_iso(qw["resets"])
+                            break
+                if matched_reset is None:
+                    for p_dt, r_dt in pause_reset_hints:
+                        if abs((p_dt - prev_t).total_seconds()) <= 900:
+                            matched_reset = r_dt
                             break
 
                 if not (had_429 or matched_reset is not None or gap_s >= 3600):
@@ -624,7 +709,13 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     # File sizes for top repeatedly read files
     top_read_files: list[dict[str, Any]] = []
     for rel, cnt in global_file_reads.most_common(8):
-        entry: dict[str, Any] = {"path": rel, "reads": cnt, "lines": None, "est_tokens": None}
+        entry: dict[str, Any] = {
+            "path": rel,
+            "reads": cnt,
+            "agents": len(global_file_agents.get(rel, set())),
+            "lines": None,
+            "est_tokens": None,
+        }
         if repo_dir:
             fp = repo_dir / rel
             if fp.exists() and fp.is_file():
@@ -720,13 +811,8 @@ def scan_repo_structure(repo_dir: Path | None) -> dict[str, Any] | None:
                 re.findall(r"pub\s+(?:fn|const)\s+[A-Za-z0-9_]*(?:holdout|HOLDOUT|BLOCKED_BANKS)[A-Za-z0-9_]*", txt)
             )
             lines = txt.splitlines()
-            mod_test_idx = None
-            for idx in range(len(lines) - 1):
-                if re.match(r"^\s*#\[cfg\(test\)\]", lines[idx]) and re.match(r"^\s*mod\s+tests\b", lines[idx + 1]):
-                    mod_test_idx = idx
-                    break
-            prod_lines = mod_test_idx if mod_test_idx is not None else len(lines)
-            test_lines = len(lines) - prod_lines
+            test_lines = count_inline_cfg_test_lines(lines)
+            prod_lines = max(0, len(lines) - test_lines)
             if prod_lines > 1500 or test_lines > 400 or b > 70_000:
                 monolith_rs.append(
                     {
@@ -760,6 +846,7 @@ def scan_repo_structure(repo_dir: Path | None) -> dict[str, Any] | None:
                 nm = jp.name
                 is_canonical = (
                     nm.startswith("retained_baselines_closeout")
+                    or nm.startswith("retained_baselines_pre_m")
                     or ("_holdout" in nm)
                     or nm == "verdict.json"
                     or ("witness" in nm)
@@ -939,10 +1026,30 @@ def render_markdown(rep: dict[str, Any]) -> str:
                 f"  - `{ge['agent']}` hit **{ge['streak']} strikes** on `{ge['test']}` (starting step `{ge['step']}` @ `{ge['ts']}`)"
             )
     if rep["friction"]["top_read_files"]:
-        lines.append("- **Top Repeatedly-Read Files:**")
+        lines.append("- **Top Repeatedly-Read Files (normalized across worktrees):**")
         for tf in rep["friction"]["top_read_files"]:
             sz = f", {tf['lines']} lines (~{tf['est_tokens']:,} tok)" if tf["lines"] is not None else ""
-            lines.append(f"  - `{tf['path']}`: `{tf['reads']}` reads{sz}")
+            ag_s = f" across {tf['agents']} agents" if tf.get("agents") else ""
+            lines.append(f"  - `{tf['path']}`: `{tf['reads']}` reads{ag_s}{sz}")
+
+    pre_over = [
+        a for a in rep["agents"]
+        if a["name"] not in ("coordinator", "monitor", "chief-scientist")
+        and not a["name"].startswith("verifier")
+        and a.get("pre_code_ctx", 0) > 120_000
+    ]
+    if pre_over:
+        pre_over.sort(key=lambda a: -a["pre_code_ctx"])
+        top_pre = ", ".join(f"`{a['name']}` ({a['pre_code_ctx']:,})" for a in pre_over[:6])
+        lines.append(f"- **Pre-Code Exploration >120K Cap (`{len(pre_over)}` worker(s)):** {top_pre}")
+
+    cold_heavy = [a for a in rep["agents"] if a.get("cold_calls", 0) >= 3 and a.get("cold_unc_in", 0) >= 100_000]
+    if cold_heavy:
+        cold_heavy.sort(key=lambda a: -a["cold_unc_in"])
+        top_cold = ", ".join(
+            f"`{a['name']}` ({a['cold_calls']} cold = {a['cold_unc_in']:,} unc)" for a in cold_heavy[:5]
+        )
+        lines.append(f"- **Heavy Cold-Cache Wakes (`cac=0`):** {top_cold}")
 
     mon = next((a for a in rep["agents"] if a["name"] == "monitor"), None)
     if mon and (mon["max_queued_sys_run"] >= 5 or mon["inline_script_bytes"] > 5000):
