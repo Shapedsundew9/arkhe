@@ -2,6 +2,7 @@
 
 > [!NOTE]
 > **Status:** `Stage G and R0–R6 complete; ready for M5 Phase 1.`
+> **As executed:** Stage G + `R0`–`R5` landed together in `3d12b2f`; the `R6` receipt in `7b4a33c` (not one commit per phase). `fmt`, `clippy -D warnings`, full `cargo test --locked` (incl. `golden_traces`), all `scripts/` + `analyze_swarm` unittests, `check_size_budgets.py --all` and `check_doc_links.py` pass; test counts unchanged (`240` lib, `93` integration).
 > **Ordering:** Stage G is `0` Rust edits (Python, shell hooks, skills, docs), so `source_tree_fnv1a128` is unchanged and no golden/retained-baseline rerun is needed for it. Land it first so the `R0`–`R6` swarm run itself is protected. Then execute `R0`–`R6` cleanly on `main` before opening M5 Phase 1 (`k in {1, 2, 4, 8}`, `TRUNC`/`EXT`, `H9`), per [arkhe-orchestrator/SKILL.md](../.agents/skills/arkhe-orchestrator/SKILL.md) §1.1.
 
 **Baseline Audit:** Milestone M4c Phases 0–3 forensic audit (`fdd64ebf`, `464.27M` total tokens across `2,260` calls; `src/` Rust footprint `3,896,921 B` across `src/verify_*` `856,881 B` = `22.0%` + `14` holdout guard definitions).  
@@ -19,9 +20,9 @@ In M4c (`fdd64ebf`), cached input (`445.85M`) was **`29.7×` larger than uncache
 
 ### 1.1 Empirical M4c Read-Heat × Monolith Multiplier Table
 
-The exact files hammered most heavily during M4c are **also the exact files M5 (`k in {1, 2, 4, 8}`, `TRUNC`/`EXT`, width-consistent prequential scoring, `T5` tasks) will edit most heavily**:
+The exact files hammered most heavily during M4c are **also the exact files M5 (`k in {1, 2, 4, 8}`, `TRUNC`/`EXT`, width-consistent prequential scoring, `T5` tasks) will edit most heavily**. Sizes are the **pre-refactor** (`e10b564`) baseline; links point to the post-split modules (see §3.1 for current sizes):
 
-| File | Current Size (Lines / Bytes) | Prod vs. Inline `#[cfg(test)]` | M4c Reads (Agents) | M5 Edit Exposure |
+| File | Pre-Refactor Size (Lines / Bytes) | Prod vs. Inline `#[cfg(test)]` | M4c Reads (Agents) | M5 Edit Exposure |
 | :--- | :--- | :--- | :---: | :--- |
 | [`src/harness/t4_tasks/mod.rs`](../src/harness/t4_tasks/mod.rs) | `2,198L` / `78.0 KB` (`~19.5K` tok) | `2,198L` prod + `0L` test | **`125` (`20` ag)** | Pattern template for `t5_tasks`; retained in `verify-m4c` |
 | [`src/structural/promotion/mod.rs`](../src/structural/promotion/mod.rs) | `2,545L` / `107.8 KB` (`~27.0K` tok) | `2,187L` prod + `358L` test | **`92` (`18` ag)** | **High** (width-aware MDL & consolidation gates) |
@@ -49,11 +50,12 @@ Per [repo-common.md](instructions/repo-common.md) §Requirements and Rule 6:
 
 1. **Delete Closed-Milestone Exploratory Scaffolding (After M4c `S4` Closeout):**
    - Delete any temporary M4c exploratory CLI hooks or census-only helpers added during M4c Phases 1–3 that are not called by registered `verify-m4c`, `tests/m4c_*.rs`, or `docs/retained_baselines.json`.
-   - Audit [`src/verify_m4b/explore.rs`](../src/verify_m4b/explore.rs) (`1,462L` / `60.7 KB`): retain only the summary types and helpers actually imported by [`src/verify_m4b/verify.rs`](../src/verify_m4b/verify.rs) (moving shared summary structs cleanly into `src/verify_m4b/summary.rs` or `src/harness/`) and delete any unreferenced M4b exploratory-only functions and duplicate tests.
+   - Audit [`src/verify_m4b/explore.rs`](../src/verify_m4b/explore.rs) (`1,462L`) and `pilot.rs` for unreferenced M4b exploratory-only code.
    - Verify [`src/lib.rs`](../src/lib.rs) and [`src/main.rs`](../src/main.rs) expose **zero** `explore-*`, `census-*`, or `pilot-*` subcommands (only canonical `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, `verify-m4b`, `verify-m4c`).
+   - **Outcome:** every symbol in `explore.rs`/`pilot.rs` is still referenced, so both are unchanged (`explore.rs` stays grandfathered) and no `summary.rs` was created; no `explore-*`/`census-*`/`pilot-*` subcommands exist.
 2. **Unify the `14` Duplicated Holdout-Guard Definitions Onto Canonical [`src/stats.rs`](../src/stats.rs):**
-   - Currently `6` files define parallel holdout wrappers/constants (`check_m2a_seed_range_holdout`, `check_m2b_seed_range_holdout`, `check_m3_seed_range_holdout`, `check_m4a_seed_range_holdout` + `VERIFY_M4A_HOLDOUT_BANKS`, `check_m4b_seed_range_holdout` + `VERIFY_M4B_HOLDOUT_BANKS`, `check_explore_m4a_seed_range_holdout`).
-   - Route every `verify-m*` CLI entry point directly through [`src/stats.rs`](../src/stats.rs) (`HOLDOUT_BANKS` + `check_milestone_seed_range`), keeping at most thin re-exports where existing `tests/cli.rs` imports a symbol — eliminating split-brain holdout lists while preserving `100%` of permanent `allow_with_flag: false` closures.
+   - Route every `verify-m*` CLI entry point through [`src/stats.rs`](../src/stats.rs) (`HOLDOUT_BANKS` + `check_milestone_seed_range`), keeping at most thin wrappers where `tests/cli.rs` imports a symbol, while preserving every `allow_with_flag: false` closure.
+   - **Outcome (no `src/` change needed):** `check_m2a/m2b/m3/m4a_seed_range_holdout` and `check_explore_m4a_seed_range_holdout` were already one-call delegates to `check_milestone_seed_range`; `check_verify_m4b/m4c_seed_range` call it first and add only the exact single-shot bank check; and `VERIFY_M4A/M4B/M4C_HOLDOUT_BANKS` alias `stats::HOLDOUT_BANKS`. `R5` left them untouched.
 3. **Canonical `docs/evidence/` Hygiene:**
    - Keep **only** canonical closeout receipts (`retained_baselines_closeout*.json`), pre-milestone refactor handoff receipts (`retained_baselines_pre_m*_refactor.json`), single-shot holdout receipts (`verify_*_holdout*.json`), replayable witness JSONs (`reusable_axiom_*_witness.json`), and concise `phase5_holdout_attainment.md` summaries. Move the superseded `m3_v2/verdict.json` receipt to `docs/archive/m3_v2_verdict.json`.
    - Confirm zero intermediate `*_smoke*`, `*_dev*`, `*_conf*`, `*_char*`, or `*_pre_s3*` JSONs exist in `docs/evidence/m4c/` at M4c closeout.
@@ -65,34 +67,35 @@ Per [repo-common.md](instructions/repo-common.md) §Requirements and Rule 6:
 
 ### 3.1 Core Rust Engine & Harness Splits (M5 Hot Path — `500–1,400L` Prod Modules)
 
-| Target | Current Layout | Proposed Cohesive Layout (Zero Public API Breakage via `pub use`) | Expected Peak-Read Reduction |
+| Target | Pre-Refactor Layout | Implemented Layout (`pub use` re-exports, zero public API breakage) | Peak Prod-Module Read |
 | :--- | :--- | :--- | :--- |
-| **`src/structural/proof_checker/`** | `proof_checker.rs` (`2,599L` prod + `1,112L` inline tests) | `mod.rs` (types, `ProofBudget`, `EquivalenceProofCertificate`, `~450L`), `symbolic.rs` (bit-vector / state-relation verifier, `~900L`), `isomorphism.rs` (`DR #61` $O(\|V\|+\|E\|)$ `ProvenIsomorphic` + register mapping, `~850L`), `verify_calls.rs` (Level-2 hierarchical expansion audit, `~450L`), sibling `tests.rs` (`1,112L`, excluded from prod reads) | **`3,711L` $\to$ `450–900L` (`-76%`)** |
-| **`src/metrics/mdl/`** | `mdl.rs` (`2,776L` prod + `485L` inline tests) | `mod.rs` (`MdlBreakdown`, `NullCalibratedMdlError`, circuit allocation, `~750L`), `epistemic.rs` (epistemic trace & conservation, `~650L`), `palette.rs` (`MacroDef`, `HierarchicalMacroBody`, `Palette`, `AxiomLibrary`, `~1,350L`), sibling `tests.rs` (`485L`) | **`3,261L` $\to$ `650–1,350L` (`-59%`)** |
-| **`src/structural/promotion/`** | `promotion.rs` (`2,187L` prod + `358L` inline tests) | `mod.rs` (telemetry, `FourTermMdlLedger`, `PromotionArchive`, `~650L`), `gates.rs` (Charter §4.3 four-gate evaluator + grounded-cone guard, `~900L`), `commit.rs` (atomic promotion & retirement execution, `~650L`), sibling `tests.rs` (`358L`) | **`2,545L` $\to$ `650–900L` (`-65%`)** |
-| **`src/structural/surgery/editable/`** | `editable.rs` (`1,913L` prod + `728L` inline tests) | `mod.rs` (`EditableCircuit` core + `MarginalDebtLedger`, `~950L`), `macro_splice.rs` (`splice_macro_call_motif`, persistent `AxiomLibrary` remap/retire, `~950L`), sibling `tests.rs` (`728L`) | **`2,641L` $\to$ `~950L` (`-64%`)** |
-| **`src/structural/growth/motifs/`** | `motifs.rs` (`2,323L` prod) | `mod.rs` (`CandidateMotif` enum + shared scoring, `~750L`), `level0.rs` (Level-0 combinational/delay motifs, `~800L`), `macro_calls.rs` (`CandidateMotif::MacroCall` wake screening & binding, `~770L`) | **`2,323L` $\to$ `~770L` (`-67%`)** |
-| **`src/env/tiers/`** | `tiers.rs` (`1,881L` prod + `444L` inline tests) | `mod.rs` (`GeneratorError`, `GeneratorConfig`, shared ops, `~650L`), `spatial_ca.rs` (`SpatialCaRule` / `T3a`), `tier_gen.rs` (`TierGenerator` + multi-channel products, `~1,000L`), sibling `tests.rs` (`444L`) | **`2,325L` $\to$ `650–1,000L` (`-57%`)** |
-| **`src/harness/t4_tasks/`** | `t4_tasks.rs` (`2,198L` prod) | `mod.rs` (`T4Family`, `T4Regime`, registry, `~650L`), `generators.rs` (`T4EnvGenerator` & composed states, `~900L`), `specs.rs` (`T4SubTaskSpec`, `T4TaskPairSpec`, census outcomes, `~650L`) | **`2,198L` $\to$ `650–900L` (`-59%`)** |
-| **`src/harness/transfer_runner/`** | `transfer_runner.rs` (`1,834L` prod) | `mod.rs` (outcomes, `CommonEvalStream`, hoisting, `~900L`), `summary.rs` (`T4TaskCharSummary` aggregation & gate telemetry, `~930L`) | **`1,834L` $\to$ `~900L` (`-51%`)** |
-| **Inline Test Extraction (Other Hot/Cold Files)** | `learner/{mod,wake}.rs` (`784L` test), `stats.rs` (`434L` test), `verify_m3/{mod,detours}.rs` (`1,530L` test), `verify_m4b/{verify,proof}.rs` (`998L` test) | Move inline `#[cfg(test)]` blocks verbatim to sibling `*_tests.rs` / `tests.rs` files (`#[cfg(test)] mod tests;`) with zero assertion edits. | Removes **`~6,400L`** of inline tests from production reads |
+| **`src/structural/proof_checker/`** | `proof_checker.rs` (`2,599L` prod + `1,112L` tests) | `mod` `250L`, `symbolic` `771L`, `isomorphism` `695L`, `verify_calls` `936L`, `tests` `1,112L` | **`3,711L` $\to$ `936L` (`-75%`)** |
+| **`src/metrics/mdl/`** | `mdl.rs` (`2,776L` + `485L`) | `mod` `1,230L`, `epistemic` `255L`, `palette` `1,304L`, `tests` `484L` | **`3,261L` $\to$ `1,304L` (`-60%`)** |
+| **`src/structural/promotion/`** | `promotion.rs` (`2,187L` + `358L`) | `mod` `455L`, `evaluation` `1,249L`, `mapping` `500L`, `tests` `352L` | **`2,545L` $\to$ `1,249L` (`-51%`)** |
+| **`src/structural/surgery/editable/`** | `editable.rs` (`1,913L` + `728L`) | `mod` `293L`, `ledger` `212L`, `runtime` `672L`, `surgery` `760L`, `tests` `724L` | **`2,641L` $\to$ `760L` (`-71%`)** |
+| **`src/structural/growth/motifs/`** | `motifs.rs` (`2,323L`) | `mod` `15L`, `palette` `736L`, `screen` `1,049L`, `sources` `552L` | **`2,323L` $\to$ `1,049L` (`-55%`)** |
+| **`src/env/tiers/`** | `tiers.rs` (`1,881L` + `444L`) | `mod` `764L`, `spatial_ca` `129L`, `tier_gen` `1,002L`, `tests` `441L` | **`2,325L` $\to$ `1,002L` (`-57%`)** |
+| **`src/harness/t4_tasks/`** | `t4_tasks.rs` (`2,198L`) | `mod` `324L`, `generators` `1,047L`, `specs` `835L` | **`2,198L` $\to$ `1,047L` (`-52%`)** |
+| **`src/harness/transfer_runner/`** | `transfer_runner.rs` (`1,834L`) | `mod` `1,338L`, `summary` `389L`, `batch` `180L` | **`1,834L` $\to$ `1,338L` (`-27%`)** |
+| **Inline Test Extraction** | `learner/{mod,wake}.rs`, `stats.rs`, `verify_m3/{mod,detours}.rs`, `verify_m4b/{verify,proof}.rs` | Moved verbatim to `learner/{tests,wake_tests}.rs`, `stats_tests.rs`, `verify_m3/{tests,detours_tests}.rs`, `verify_m4b/{verify_tests,proof_tests}.rs`; zero assertion edits | Removes **`3,789L`** of inline tests from production reads |
 
 ### 3.2 Script Modularization (`scripts/check_retained_baselines.py`: `2,128L` $\to$ Package)
 
-Split [`scripts/check_retained_baselines.py`](../scripts/check_retained_baselines.py) (`84.8 KB`) into a thin CLI entry point (`scripts/check_retained_baselines.py`, `~300L` re-exporting all public functions so `test_check_retained_baselines.py` and external callers remain `100%` backward-compatible) backed by `scripts/baseline_checks/`:
+Implemented: [`scripts/check_retained_baselines.py`](../scripts/check_retained_baselines.py) is now a `274L` CLI entry point (`from baseline_checks import *`, so `test_check_retained_baselines.py` and external callers stay backward-compatible) backed by `scripts/baseline_checks/`:
 
-- `scripts/baseline_checks/provenance.py` (`fnv1a_128_hex`, `source_tree_fnv1a128`, `cargo_lock_fnv1a128`, `collect_live_provenance`, `_validate_provenance`)
-- `scripts/baseline_checks/stats_audit.py` (`binomial_lower_tail_p_value`, `clopper_pearson_lower_bound`, `_validate_multi_bank`, `_validate_task`, `_validate_stratum`, `_validate_tail_metrics`)
-- `scripts/baseline_checks/legacy_m3.py` (`_validate_m3_*` helpers, `~510L` isolated from M4+/M5 edits!)
-- `scripts/baseline_checks/suite_runner.py` (`validate_suite_report`, `_validate_h6_decision`, `_validate_arm_audit`, `bindings_requiring_disposition`)
+- `__init__.py` (`157L`: shared `ValidationError`, strict JSON parsing, re-exports)
+- `provenance.py` (`151L`: `fnv1a_128_hex`, `source_tree_fnv1a128`, `cargo_lock_fnv1a128`, `collect_live_provenance`, `_validate_provenance`)
+- `stats_audit.py` (`701L`: `binomial_lower_tail_p_value`, `clopper_pearson_lower_bound`, `_validate_multi_bank`, `_validate_task`, `_validate_stratum`, `_validate_tail_metrics`)
+- `legacy_m3.py` (`534L`: `_validate_m3_*` helpers, isolated from M4+/M5 edits)
+- `suite_runner.py` (`450L`: `validate_suite_report`, `_validate_h6_decision`, `_validate_arm_audit`, `bindings_requiring_disposition`)
 
 ### 3.3 Hot/Cold Documentation Slimming (`<= 40 KB` Active Docs, Explicit Slicing for the Charter Exception)
 
 | Doc | Current Size | Action (Preserving All Normative Charter §§0–10 Text) | Target Size |
 | :--- | ---: | :--- | ---: |
 | [`docs/foundational_research_charter_v3.md`](foundational_research_charter_v3.md) | `68,895 B` initially (`530L`) | Move non-normative §11 to `docs/archive/charter_intellectual_lineage.md` and condense completed M0–M4c §7 status cells. Keep protected Charter sections verbatim and use `<= 40`-line slices. The immutable sections alone are `51,691 B`, so the original `46,080 B` cap was infeasible. | **`60,382 B` after R0; approved maximum `61,440 B`** |
-| [`docs/parameter_inventory.md`](parameter_inventory.md) | `43,544 B` (`533L`) | Archive retired M4a/M4b/M4c verification and changelog detail to `docs/archive/parameter_changelog_m2_m4c.md`, keeping active M2a–M4c/M5 parameter rows concise. | **`<= 36,000 B`** |
-| [`docs/decision_records.md`](decision_records.md) | `25,434 B` actual | Archive full text of completed `DR #57`–`#62` to `docs/archive/decision_records_m4c.md` (keeping concise stubs in the active index and full active `DR #63+`). | **`<= 10,000 B`** |
+| [`docs/parameter_inventory.md`](parameter_inventory.md) | `43,544 B` (`533L`) | Archive retired M4a/M4b/M4c verification and changelog detail to `docs/archive/parameter_changelog_m2_m4c.md`, keeping active M2a–M4c/M5 parameter rows concise. | **`35,138 B` (target `<= 36,000 B`)** |
+| [`docs/decision_records.md`](decision_records.md) | `25,434 B` actual | Archive full text of completed `DR #57`–`#62` to `docs/archive/decision_records_m4c.md` (keeping concise stubs in the active index and full active `DR #63+`). | **`6,352 B` (target `<= 10,000 B`)** |
 | Completed M4c Plan | `52,696 B` | Archived [`docs/archive/milestone_4c_plan.md`](archive/milestone_4c_plan.md) after M4c `S4`, leaving only the next milestone plan active. | `0 B` in hot `docs/` |
 
 ---
@@ -103,12 +106,12 @@ Every potential conflict between this refactoring plan and existing repository r
 
 | Rule / Check / Skill | Potential Conflict | Considered Resolution (Zero Contradiction) |
 | :--- | :--- | :--- |
-| **`source_tree_fnv1a128` digest ([`check_retained_baselines.py`](../scripts/check_retained_baselines.py#L103))** | Refactoring `src/**/*.rs` changes `source_tree_fnv1a128`, whereas archived M3/M4a/M4b/M4c holdout JSONs record older digests. | **Already aligned in [repo-common.md](instructions/repo-common.md) Rule 6:** Archived `S3` holdout JSONs are immutable historical receipts for their commit SHA, *never* a freeze on refactoring `src/`. Re-certify behavior-preserving refactors via bit-identical `tests/golden_traces.rs` + `python3 scripts/check_retained_baselines.py --require-clean --rebuild` (on non-holdout retained suites) without ever re-running consumed holdouts, saving `docs/evidence/m4c/retained_baselines_pre_m5_refactor.json`. |
-| **`W3_HOLDOUT` in [`swarm_watchdog.py`](../scripts/swarm_watchdog.py#L702)** | Phase `R5` unifies duplicated holdout wrappers (`check_m2a_seed_range_holdout`..`VERIFY_M4B_HOLDOUT_BANKS`), touching `HOLDOUT_BANKS` / `allow_with_flag` identifiers and triggering `[W3_HOLDOUT]`. | **Explicit authorization:** `@coordinator` explicitly includes `"allow_with_flag"` / `"HOLDOUT_BANKS"` authorization in the `R5` brief on the board (which `swarm_watchdog.py:336` already recognizes in `auth_tokens`), and `verifier-r5` audits the diff line-by-line verifying every closed range stays `allow_with_flag: false` + `cargo test --locked --test cli`. |
+| **`source_tree_fnv1a128` digest ([`baseline_checks/provenance.py`](../scripts/baseline_checks/provenance.py#L32))** | Refactoring `src/**/*.rs` changes `source_tree_fnv1a128`, whereas archived M3/M4a/M4b/M4c holdout JSONs record older digests. | **Already aligned in [repo-common.md](instructions/repo-common.md) Rule 6:** Archived `S3` holdout JSONs are immutable historical receipts for their commit SHA, *never* a freeze on refactoring `src/`. Re-certify behavior-preserving refactors via bit-identical `tests/golden_traces.rs` + `python3 scripts/check_retained_baselines.py --require-clean --rebuild` (on non-holdout retained suites) without ever re-running consumed holdouts, saving `docs/evidence/m4c/retained_baselines_pre_m5_refactor.json`. |
+| **`W3_HOLDOUT` in [`swarm_watchdog.py`](../scripts/swarm_watchdog.py#L1082)** | Phase `R5` was expected to unify holdout wrappers, touching `HOLDOUT_BANKS` / `allow_with_flag` identifiers and triggering `[W3_HOLDOUT]`. | **Explicit authorization:** `@coordinator` includes `"allow_with_flag"` / `"HOLDOUT_BANKS"` authorization in the `R5` brief (the watchdog's `PROTECTED_HOLDOUT_PATTERNS` and coordinator `auth_tokens` keywords live at `swarm_watchdog.py:69–70` and `:505–512`), and `verifier-r5` confirms every closed range stays `allow_with_flag: false` + `cargo test --locked --test cli`. **As executed:** no holdout identifiers changed (§2.2). |
 | **`golden_traces.rs` ([repo-common.md](instructions/repo-common.md) Rule 4)** | Splitting `proof_checker`, `mdl`, `promotion`, `editable`, `motifs`, `tiers` must not alter any deterministic trace or RNG order. | **Zero behavior change:** Every `R1`–`R5` phase is purely structural (`pub use` re-exports, verbatim code moves). `verifier-r*` runs `cargo test --locked --test golden_traces` bit-identically with zero re-blessing. |
 | **`arkhe-orchestrator` §1.1 pre-flight timing** | [arkhe-orchestrator/SKILL.md](../.agents/skills/arkhe-orchestrator/SKILL.md) §1.1 checks for `docs/pre_m*_refactoring_plan.md` before Phase 1 of the *upcoming* milestone. | **Named `pre_m5_refactoring_plan.md` with explicit Timing Guardrail banner:** Does not block M4c Phases 4–5; automatically triggers at M5 startup pre-flight right after M4c `S4` closeout. |
-| **`analyze_swarm.py` prunable evidence heuristic** | `analyze_swarm.py` currently flags `retained_baselines_pre_m*_refactor.json` as prunable intermediate JSON, conflicting with `milestone_4c_plan.md` §2.1 (`DO NOT DELETE`). | **Update `analyze_swarm.py` in Stage A** to recognize `retained_baselines_pre_m*_refactor.json` as canonical handoff receipts alongside `retained_baselines_closeout*.json`. |
-| **`docs/foundational_research_charter_v3.md` Charter-Core Invariants** | Charter §§0–1 are immutable without Principal Investigator approval (`repo-common.md` Rule 7). | **Strictly untouched:** Phase `R0` touches *only* non-normative §11 (moving reading list to `docs/archive/` with a link) and completed `M0`–`M4c` status paragraphs in §7, leaving §§0–6 and §§8–10 byte-for-byte intact. |
+| **`analyze_swarm.py` prunable evidence heuristic** | `analyze_swarm.py` could flag `retained_baselines_pre_m*_refactor.json` as prunable intermediate JSON, conflicting with `milestone_4c_plan.md` §2.1 (`DO NOT DELETE`). | **Already resolved before execution** (`1590e2d`): `analyze_swarm.py` treats `retained_baselines_pre_m*` as canonical. Stage G (`G7`) added only `W10`–`W12` alert and pre-first-edit context counts. |
+| **`docs/foundational_research_charter_v3.md` Charter-Core Invariants** | Charter §§0–1 are immutable without Principal Investigator approval (`repo-common.md` Rule 7). | **Strictly untouched:** Phase `R0` touches *only* non-normative §11 (moved to `docs/archive/` with a link), completed `M0`–`M4c` status paragraphs in §7, and the Appendix A archive pointer (now listing DR #51–#56 and #57–#62 archives), leaving §§0–6 and §§8–10 byte-for-byte intact. |
 | **Parameter discipline ([repo-common.md](instructions/repo-common.md) §Architectural Integrity Rule 2)** | Stage G adds numeric thresholds (`120K`, `1,400L`, `40 KB`, respawn budget `3`). | Rule 2 covers constants in `src/structural/` and `src/verify_*/`. Stage G thresholds are **operational swarm limits**, not research parameters: they live in `WatchdogConfig`/CLI flags and `docs/size_budgets.json`, each with a one-line audit-derived rationale (§5.2). They are **not** added to `parameter_inventory.md`. |
 | **Size budgets vs. `R1`–`R5` splits** | `G0` blocks commits that grow over-budget files. | Splits only shrink grandfathered files, and new submodules/sibling `tests.rs` are designed `<= 1,400L`. Each `R*` worker runs `check_size_budgets.py --tighten` in its phase commit so the grandfathered list only shrinks. |
 | **`swarm_merge.py` vs. raw `git merge --ff-only && codegraph index`** | The orchestrator previously named a raw merge command. | The orchestration skill and shared instructions now use `python3 scripts/swarm_merge.py <branch>`; the internal `git merge --ff-only` is confined to that checked wrapper. Shepherd-on-conflict behavior is unchanged (`MERGE_FAIL not_ff`). |
@@ -142,7 +145,7 @@ Audit `fdd64ebf` showed that prompt-level rules do not stop a degraded agent. Wo
 
 ### 5.2 Phases
 
-Each phase is one commit. `G0`–`G5` and `G7` are single-agent jobs (a swarm is not needed). Thresholds are CLI flags with these defaults; the rationale is the audit evidence.
+Each phase was planned as one commit; as executed, Stage G landed in `3d12b2f` together with `R0`–`R5`. `G0`–`G5` and `G7` are single-agent jobs (a swarm is not needed). Thresholds are CLI flags with these defaults; the rationale is the audit evidence.
 
 **`G0` — Size budgets + local hooks** (prevents re-bloating after `R1`–`R5`)
 
@@ -155,7 +158,7 @@ Each phase is one commit. `G0`–`G5` and `G7` are single-agent jobs (a swarm is
   - `exempt: ["docs/archive/**"]`.
   - `slack_pct: 2`.
   - `evidence_json_allow`: regexes for `verify_*_holdout*.json`, `retained_baselines_closeout*.json`, `retained_baselines_pre_m*_refactor.json`, and `reusable_axiom_*_witness.json`.
-  - `grandfathered: {path: {lines|bytes: N}}`, generated by `--init-baseline`. After R0, `30` `.rs` files and `check_retained_baselines.py` plus its test remain grandfathered; the Charter has a specific enforced `61,440 B` maximum and archived plans are exempt.
+  - `grandfathered: {path: {lines|bytes: N}}`, generated by `--init-baseline`. After `R0`–`R5` and `--tighten`, `20` entries remain: `19` `.rs` files plus `scripts/test_check_retained_baselines.py` (`check_retained_baselines.py`, now `274L`, dropped off). The Charter has a specific enforced `61,440 B` maximum and archived plans are exempt.
 - **`scripts/check_size_budgets.py`** modes:
   - `--staged`: measures **index** content via `git diff --cached --name-only --diff-filter=ACMR` and `git show :<path>`.
   - `--range A..B`: files changed in the range, measured at `B`.
@@ -210,10 +213,11 @@ Each phase is one commit. `G0`–`G5` and `G7` are single-agent jobs (a swarm is
     - (e) Watchdog state: `last_quota.pct > 22` and `quota_paused_reset` is null. This is the orchestrator's no-spawn threshold.
     - (f) The model matches the role, using the same rule as `W1_MODEL`.
     - (g) The brief exists and is `<= 16 KB`.
-    - (h) **Respawn budget:** fewer than `3` prior spawn records for `--subphase` (initial + `2` respawns; the audit's `core1→core2→core3` churn is exactly the case to stop). On a budget failure, the coordinator must escalate to `@chief-scientist` and park the sub-phase. The only override is `--budget-override "DR #<n>"`, which is recorded.
+    - (h) **Respawn budget:** fewer than `3` prior spawn attempts for `--subphase` (initial + `2` respawns; the audit's `core1→core2→core3` churn is exactly the case to stop). **As implemented**, every attempt, including a *failed* preflight, is appended to `<state>/preflight/spawn_history.json` and counts toward the budget, so three failed preflights also park the sub-phase. On a budget failure, the coordinator must escalate to `@chief-scientist` and park the sub-phase. The only override is `--budget-override "DR #<n>"`, which is recorded.
+    - Also implemented: a `branch` check (the main worktree must be on `main`).
   - **Record:** `<state>/preflight/spawn_<name>.json` with `{result, main_head, subphase, model, ts}`.
 - **`--stage worker --name <n>`:** the worker's **mandatory first command** (the brief template gives the literal line), run from its worktree CWD via `python3 /workspaces/arkhe/scripts/swarm_preflight.py`.
-  - **Checks:**
+  - **Checks** (as implemented, (d) runs first, then (a), (b), (c), (e)):
     - (a) The CodeGraph probe from this CWD.
     - (b) The CWD is a git worktree whose HEAD descends from the spawn record's `main_head` (`git merge-base --is-ancestor`).
     - (c) The worktree is clean.
@@ -318,14 +322,14 @@ Each phase is one commit. `G0`–`G5` and `G7` are single-agent jobs (a swarm is
   - **Prose cleanup:** replace prose rules that are now enforced (`120K` cap, raw merge command) with one-line pointers, keeping the skill `<= 24 KB`.
 - **[repo-common.md](instructions/repo-common.md) §Agent Execution:** add one bullet: "Never bypass `.githooks` (`--no-verify`); on `*_FAIL` lines, post verbatim and stop."
 - **Audit tooling:** teach `analyze_swarm.py` to count `W10`–`W12` alerts and per-worker pre-first-edit context.
-- **Acceptance (all mechanical):**
-  - The unittest suite is green.
-  - A commit of a new `1,500L` `.rs` file is rejected with `SIZE_BUDGET_FAIL`.
-  - A `--no-verify` version of that commit fast-forwarded onto `main` raises `W12_BUDGET` in one tick.
-  - Preflight against a path with no `.codegraph/` returns `PREFLIGHT_FAIL ... codegraph`.
-  - A third spawn for one sub-phase returns `PREFLIGHT_FAIL ... respawn_budget`.
-  - The audit replay fires `W10_PROGRESS`.
-  - `git diff --stat <pre-G0>..HEAD -- src tests` is empty.
+- **Acceptance (all mechanical; verified post-execution, ✓ = re-run, T = covered by unittest):**
+  - ✓ The unittest suite is green.
+  - ✓ A commit of a new `1,500L` `.rs` file is rejected with `SIZE_BUDGET_FAIL`.
+  - T A `--no-verify` version of that commit fast-forwarded onto `main` raises `W12_BUDGET` in one tick.
+  - ✓ Preflight against a path with no `.codegraph/` returns `PREFLIGHT_FAIL ... codegraph`.
+  - T A fourth spawn attempt (after initial + `2` respawns) for one sub-phase returns `PREFLIGHT_FAIL ... respawn_budget`.
+  - T The audit replay fires `W10_PROGRESS`.
+  - `git diff --stat <pre-G0>..HEAD -- src tests` is empty: not separately checkable, as Stage G shares `3d12b2f` with `R1`–`R5`.
 
 ---
 
@@ -337,8 +341,8 @@ Every phase is sized for a single fresh, preflighted **`gemini-4-hydrogen-high`*
 | :---: | :--- | :--- | :--- |
 | **`R0`** | **Hot/Cold Doc Slimming & M4c Plan Archival:** Move Charter §11 to `docs/archive/charter_intellectual_lineage.md` and tighten closed M0–M4c §7 summaries (final size `60,382 B`, within the approved `61,440 B` maximum); archive closed M4c plan, `DR #57`–`#62`, and parameter changelog; verify zero non-canonical JSONs in `docs/evidence/`. | `check_doc_links.py`, `markdownlint-cli2`, empty `git diff -- src/` | Diff-first doc & Charter §§0–1 invariance audit (`0` Rust changes). |
 | **`R1`** | **Split `proof_checker/` & `metrics/mdl/`:** Decompose `proof_checker.rs` (`3,711L`) into `proof_checker/{mod,symbolic,isomorphism,verify_calls,tests}.rs` and `mdl.rs` (`3,261L`) into `metrics/mdl/{mod,epistemic,palette,tests}.rs` with `pub use` parity. | `cargo test --locked --lib`, `fmt --check`, `clippy -D warnings` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
-| **`R2`** | **Split `promotion/`, `surgery/editable/` & `growth/motifs/`:** Decompose `promotion.rs` (`2,545L`), `editable.rs` (`2,641L`), and `motifs.rs` (`2,323L`) + extract inline tests from `learner/{mod,wake}.rs` into sibling `tests.rs` files. | `cargo test --locked --lib`, `fmt --check`, `clippy -D warnings` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
-| **`R3`** | **Split `env/tiers/`, `harness/t4_tasks/` & `harness/transfer_runner/`:** Decompose `tiers.rs` (`2,325L`), `t4_tasks.rs` (`2,198L`), and `transfer_runner.rs` (`1,834L`) into cohesive `650–1,000L` submodules. | `cargo test --locked --lib`, `--test m4c_tasks --test m4c_transfer`, `fmt`, `clippy` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
-| **`R4`** | **Extract Inline Tests From `stats.rs` & Retained `verify_m*` + Prune Dead Explore Scaffolding:** Extract `~2,960L` of inline `#[cfg(test)]` blocks from `stats.rs`, `verify_m3/{mod,detours}.rs`, and `verify_m4b/{verify,proof}.rs` to sibling `*_tests.rs`; prune any unreferenced M4b/M4c exploratory-only helpers while keeping all `src/verify_m*` at top-level `src/`. | `cargo test --locked --lib`, `--test cli`, `fmt`, `clippy` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
-| **`R5`** | **Unify Holdout-Guard Wrappers (`14` $\to$ Canonical `src/stats.rs`) & Modularize `scripts/check_retained_baselines.py`:** Route `verify_m2a`..`verify_m4c` / `sleep_runner` directly through `src/stats.rs` `check_milestone_seed_range` (preserving every `allow_with_flag: false` seal); split `check_retained_baselines.py` (`2,128L`) into `scripts/baseline_checks/*` with full re-export compatibility. | `cargo test --locked --lib`, `--test cli`, `python3 -m unittest discover -s scripts -p "test_*.py"`, `fmt`, `clippy` | Full `cargo test --locked && cargo test --locked --test golden_traces` + holdout-seal audit. |
+| **`R2`** | **Split `promotion/`, `surgery/editable/` & `growth/motifs/`:** Decompose `promotion.rs` (`2,545L`), `editable.rs` (`2,641L`), and `motifs.rs` (`2,323L`) per §3.1 + extract inline tests from `learner/{mod,wake}.rs` into `learner/{tests,wake_tests}.rs`. | `cargo test --locked --lib`, `fmt --check`, `clippy -D warnings` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
+| **`R3`** | **Split `env/tiers/`, `harness/t4_tasks/` & `harness/transfer_runner/`:** Decompose `tiers.rs` (`2,325L`), `t4_tasks.rs` (`2,198L`), and `transfer_runner.rs` (`1,834L`) into the §3.1 submodules (`transfer_runner/mod.rs` landed at `1,338L`, above the `~900L` target but under `1,400L`). | `cargo test --locked --lib`, `--test m4c_tasks --test m4c_transfer`, `fmt`, `clippy` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
+| **`R4`** | **Extract Inline Tests From `stats.rs` & Retained `verify_m*` + Prune Dead Explore Scaffolding:** Extract `2,922L` of inline `#[cfg(test)]` blocks from `stats.rs`, `verify_m3/{mod,detours}.rs`, and `verify_m4b/{verify,proof}.rs` to sibling `*_tests.rs`; prune any unreferenced M4b/M4c exploratory-only helpers while keeping all `src/verify_m*` at top-level `src/`. **As executed:** none were unreferenced (§2.1). | `cargo test --locked --lib`, `--test cli`, `fmt`, `clippy` | Full `cargo test --locked && cargo test --locked --test golden_traces` (bit-identical). |
+| **`R5`** | **Unify Holdout-Guard Wrappers (`14` $\to$ Canonical `src/stats.rs`) & Modularize `scripts/check_retained_baselines.py`:** Route `verify_m2a`..`verify_m4c` / `sleep_runner` directly through `src/stats.rs` `check_milestone_seed_range` (preserving every `allow_with_flag: false` seal); split `check_retained_baselines.py` (`2,128L`) into `scripts/baseline_checks/*` with full re-export compatibility. **As executed:** routing was already in place (§2.2), so only the script split landed. | `cargo test --locked --lib`, `--test cli`, `python3 -m unittest discover -s scripts -p "test_*.py"`, `fmt`, `clippy` | Full `cargo test --locked && cargo test --locked --test golden_traces` + holdout-seal audit. |
 | **`R6`** | **Pre-M5 Retained-Baseline Re-Certification Receipt:** Run `python3 scripts/check_retained_baselines.py --require-clean --rebuild --json-out docs/evidence/m4c/retained_baselines_pre_m5_refactor.json`, inspect via `scripts/inspect_verify_json.py --tails`, update `docs/research_record.md` with receipt pointer, run `codegraph index`. | `check_retained_baselines.py --require-clean --rebuild`, `inspect_verify_json.py`, `check_doc_links.py`, `markdownlint-cli2` | **Complete:** receipt confirms `all_passed: true`, `git_dirty: false`, `excluded_cases == 0`, `sprout_blocked_max_nodes == 0`, and all `6` suites (`m2a`–`m4c`) green. |
