@@ -37,7 +37,7 @@ Record finite per-task extrema and 95th-percentile bounds emitted via `update_ma
 - **Fast development smoke only (non-confirmatory):** `0..20` (`20` seeds).
 - **Development multi-bank sweep:** `<explicit range, e.g. 20..1020 (50 × 20)>`
 - **Confirmation bank (`100` seeds = `5` banks $\times$ `20` seeds, fresh dev):** `<explicit range, e.g. 20200..=20299 for M4a+>`
-- **Holdout seeds (`100` seeds = `5` banks $\times$ `20` seeds, single-shot only, disjoint from permanently closed ranges `10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, and consumed confirmation `20300..=20599`):** `<explicit range, e.g. 60200..=60299>`
+- **Holdout seeds (`100` seeds = `5` banks $\times$ `20` seeds, single-shot only, disjoint from permanently closed ranges `10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `60200..=60299`, and consumed confirmation `20300..=20699`):** `<explicit range, e.g. 60300..=60399>`
 - **Unconditional closure of consumed holdout ranges:** Every consumed holdout range must be permanently closed with `allow_with_flag: false` in `HoldoutRangeSpec` across all CLI verification commands in the milestone closeout commit.
 - **Statistical Policy Option A (`src/stats.rs` `StratifiedGateAudit`):**
   1. Never pool `Clean` ($\varepsilon = 0.0$) and `Noisy` ($\varepsilon > 0.0$) tasks into one gate criterion.

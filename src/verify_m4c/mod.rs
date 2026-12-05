@@ -5,7 +5,7 @@
 //! [`crate::harness::transfer_runner`], scores all five pre-registered `DR #62` gates
 //! (`G4C.1`–`G4C.5`) via [`crate::stats::evaluate_stratified_from_bank_maps`] with finite Option D
 //! `tail_metrics`, runs embedded `G4C.2` controls (`controls`), and enforces strict holdout &
-//! partial-bank isolation (`60_200..=60_299`).
+//! partial-bank isolation (`60_200..=60_299`, consumed and permanently sealed under `DR #63`).
 
 pub mod controls;
 pub mod verify;

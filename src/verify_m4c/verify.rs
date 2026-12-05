@@ -65,7 +65,7 @@ pub const G4C5_NOISY_MAX_LOCK_REGRESSION_TICKS: u64 = 256;
 /// Pre-registered `UnrelatedControl:k2:noisy` unconditional Arm B retirement floor (`DR #62`).
 pub const G4C5_UNRELATED_K2_NOISY_ARM_B_RETIRE_MIN: f64 = 0.90;
 
-/// Exact single-shot M4c holdout seed offset (`60_200..=60_299`, `5 x 20`, `DR #62`).
+/// Exact single-shot M4c holdout seed offset (`60_200..=60_299`, `5 x 20`, `DR #62`; consumed and sealed under `DR #63`).
 pub const M4C_HOLDOUT_SEED_OFFSET: u64 = 60_200;
 /// Exact single-shot M4c holdout seeds per bank (`20`).
 pub const M4C_HOLDOUT_SEEDS_PER_BANK: usize = 20;
@@ -75,7 +75,7 @@ pub const M4C_HOLDOUT_BANKS_COUNT: usize = 5;
 /// Shared holdout isolation table for `verify-m4c`.
 pub const VERIFY_M4C_HOLDOUT_BANKS: &[HoldoutRangeSpec] = crate::stats::HOLDOUT_BANKS;
 
-/// Guards `verify-m4c` runs against closed `M1`–`M4b` holdouts and non-exact M4c holdout calls.
+/// Guards `verify-m4c` runs against closed `M1`–`M4c` holdouts and non-exact M4c holdout calls.
 ///
 /// # Errors
 ///
@@ -1960,9 +1960,10 @@ mod tests {
     fn verify_m4c_holdout_guard_enforces_exact_single_shot_and_closes_prior_ranges() {
         assert!(check_verify_m4c_seed_range(0, 20, 1, false).is_ok());
         assert!(check_verify_m4c_seed_range(3_200, 20, 10, false).is_ok());
-        assert!(check_verify_m4c_seed_range(20_600, 20, 5, false).is_ok());
+        // DR #63: consumed confirmation and single-shot holdout banks are permanently closed.
+        assert!(check_verify_m4c_seed_range(20_600, 20, 5, false).is_err());
         assert!(check_verify_m4c_seed_range(60_200, 20, 5, false).is_err());
-        assert!(check_verify_m4c_seed_range(60_200, 20, 5, true).is_ok());
+        assert!(check_verify_m4c_seed_range(60_200, 20, 5, true).is_err());
         // Partial / shifted / mismatched --holdout calls must be rejected.
         assert!(check_verify_m4c_seed_range(60_200, 20, 1, true).is_err());
         assert!(check_verify_m4c_seed_range(60_200, 10, 5, true).is_err());
@@ -1970,7 +1971,8 @@ mod tests {
         assert!(check_verify_m4c_seed_range(0, 20, 5, true).is_err());
         // Closed M1-M4b ranges unconditionally rejected even with --holdout.
         for closed in [
-            10_000, 20_300, 20_400, 20_500, 30_000, 40_000, 50_000, 50_100, 60_000, 60_100,
+            10_000, 20_300, 20_400, 20_500, 20_600, 30_000, 40_000, 50_000, 50_100, 60_000, 60_100,
+            60_200,
         ] {
             assert!(check_verify_m4c_seed_range(closed, 20, 1, false).is_err());
             assert!(check_verify_m4c_seed_range(closed, 20, 1, true).is_err());

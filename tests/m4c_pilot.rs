@@ -158,3 +158,44 @@ fn m4c_pilot_dr61_proven_isomorphic_tamper_checks() {
         assert!(check.passed, "{}: {}", check.id, check.detail);
     }
 }
+
+#[test]
+fn archived_m4c_level2_witness_replays_and_verifies_independently() {
+    use arkhe::structural::proof_checker::{
+        ProofBudget, check_equivalence_certificate, verify_axiom_library,
+        verify_palette_circuit_disjoint_call_registers,
+    };
+    use arkhe::verify_m4c::M4cLevel2WitnessExport;
+
+    let raw = include_str!("../docs/evidence/m4c/reusable_axiom_m4c_level2_witness.json");
+    let w: M4cLevel2WitnessExport =
+        serde_json::from_str(raw).expect("valid archived M4c Level-2 witness");
+    assert_eq!(w.task_id, "T4:Level2Composite:k2:clean");
+    assert_eq!(w.seed, 60_200);
+    assert_eq!(w.provenance.git_dirty, Some(false));
+
+    verify_axiom_library(&w.final_library, ProofBudget::default())
+        .expect("archived final_library re-verifies");
+    let arch = &w.promotion_archive;
+    assert!(!arch.certificates.is_empty());
+    for cert in arch.certificates.iter().chain(&w.certificates) {
+        let (out, _, _, _) = check_equivalence_certificate(cert, ProofBudget::default());
+        assert!(out.is_proven(), "witness certificate failed: {out:?}");
+    }
+    let expanded = arkhe::metrics::mdl::expand_macros_to_primitives(&arch.promoted_palette_circuit)
+        .expect("promoted palette circuit expands");
+    assert_eq!(expanded, arch.expanded_after_circuit);
+    arch.expanded_after_circuit
+        .compile()
+        .expect("expanded_after_circuit compiles");
+    verify_palette_circuit_disjoint_call_registers(&arch.promoted_palette_circuit)
+        .expect("disjoint per-call registers");
+    assert!(arch.gate3_mdl_ledger.savings_b_bits > 0.0);
+    assert!(arch.gate3_mdl_ledger.data_terms_invariant);
+
+    let entry = &w.final_library.entries[arch.palette_macro_id];
+    assert!(entry.reuse_depth >= 2 && w.reuse_depth >= 2);
+    assert!(w.final_library.active_distinct_source_families() >= 2);
+    assert!(w.active_distinct_source_families >= 2);
+    assert!(w.net_savings_bits > 0.0);
+}

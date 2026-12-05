@@ -97,7 +97,7 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     ];
     for (start, end) in [
         (10_000, 10_019),
-        (20_300, 20_599),
+        (20_300, 20_699),
         (30_000, 30_019),
         (40_000, 40_019),
         (50_000, 50_019),
@@ -201,9 +201,10 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         .find(|b| b.label == "M4c")
         .expect("M4c holdout bank registered under DR #62");
     assert_eq!((m4c_spec.start, m4c_spec.end_inclusive), (60_200, 60_299));
-    assert!(m4c_spec.allow_with_flag);
+    assert!(!m4c_spec.allow_with_flag);
     assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 5, false).is_err());
-    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 5, true).is_ok());
+    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 5, true).is_err());
+    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(20_600, 20, 5, true).is_err());
     assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 1, true).is_err());
     assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_100, 20, 5, true).is_err());
 }
@@ -842,10 +843,10 @@ fn cli_verify_m4b_refuses_holdout_and_partial_ranges() {
 
 #[test]
 fn cli_verify_m4c_refuses_holdout_and_partial_ranges() {
-    // 1. Without --holdout: refuse all closed M1-M4b ranges + M4c 60_200..=60_299.
+    // 1. Without --holdout: refuse all closed M1-M4c ranges.
     for seed_offset in [
-        "10000", "20300", "20400", "20500", "30000", "40000", "50000", "50100", "60000", "60100",
-        "60200", "60250", "60299",
+        "10000", "20300", "20400", "20500", "20600", "30000", "40000", "50000", "50100", "60000",
+        "60100", "60200", "60250", "60299",
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
             .args(["verify-m4c", "--seed-offset", seed_offset, "--seeds", "20"])
@@ -862,9 +863,11 @@ fn cli_verify_m4c_refuses_holdout_and_partial_ranges() {
         );
     }
 
-    // 2. With --holdout / --allow-holdout: unconditionally refuse all closed M1-M4b ranges.
+    // 2. With --holdout / --allow-holdout: unconditionally refuse all closed M1-M4c ranges,
+    //    including the consumed M4c confirmation and single-shot holdout banks (DR #63).
     for seed_offset in [
-        "10000", "20300", "20400", "20500", "30000", "40000", "50000", "50100", "60000", "60100",
+        "10000", "20300", "20400", "20500", "20600", "30000", "40000", "50000", "50100", "60000",
+        "60100", "60200",
     ] {
         for flag in ["--holdout", "--allow-holdout"] {
             let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))

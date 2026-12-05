@@ -178,6 +178,41 @@
           "artifact_name": "m4b_dev20.json"
         }
       }
+    },
+    "m4c": {
+      "subcommand": "verify-m4c",
+      "expected_gates": [
+        "G4C.1",
+        "G4C.2",
+        "G4C.3",
+        "G4C.4",
+        "G4C.5"
+      ],
+      "require_overall_passed": true,
+      "tiers": {
+        "standard": {
+          "args": [
+            "--banks",
+            "5",
+            "--seed-offset",
+            "3200",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m4c_dev100.json"
+        },
+        "fast": {
+          "args": [
+            "--banks",
+            "1",
+            "--seed-offset",
+            "0",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m4c_dev20.json"
+        }
+      }
     }
   },
   "requirements": {
@@ -403,6 +438,59 @@
           "g4b4_horizon_128_mean_delta_ac",
           "g4b4_horizon_256_mean_delta_ac",
           "g4b4_horizon_512_mean_delta_ac"
+        ]
+      }
+    },
+    "m4c": {
+      "G4C.1": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4c1_max_tick_diff",
+          "g4c1_max_conservation_err",
+          "g4c1_raw_ratio_c_max",
+          "g4c1_raw_ratio_c_p95",
+          "g4c1_transfer_excess_over_max_ab_max"
+        ]
+      },
+      "G4C.2": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4c2_max_cert_failures",
+          "g4c2_max_atomic_mismatches",
+          "g4c2_max_dag_violations",
+          "g4c2_max_register_aliasing_violations",
+          "g4c2_max_unretired_stale_macros"
+        ]
+      },
+      "G4C.3": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4c3_beat_ab_episodes",
+          "g4c3_speedup_ac_median_ticks",
+          "g4c3_speedup_bc_median_ticks",
+          "g4c3_source_promoted_episodes",
+          "g4c3_target_macro_sprouted_episodes"
+        ]
+      },
+      "G4C.4": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4c4_level2_promoted_episodes",
+          "g4c4_two_family_composed_episodes",
+          "g4c4_max_reuse_depth",
+          "g4c4_level2_min_net_savings_bits",
+          "g4c4_speedup_ac_median_ticks"
+        ]
+      },
+      "G4C.5": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g4c5_regret_ca_p95",
+          "g4c5_regret_ca_max",
+          "g4c5_delta_l_ac_p05",
+          "g4c5_arm_b_retired_episodes",
+          "g4c5_arm_c_retired_episodes",
+          "g4c5_unrelated_max_t_lock_regression"
         ]
       }
     }

@@ -28,9 +28,9 @@ behavior-preserving refactoring.
 - Keep clean and noisy strata separate, preserve per-task FWER and finite tail metrics,
   and never reopen consumed single-shot holdouts.
 - The [canonical holdout registry](../src/stats.rs) unconditionally closes all consumed
-  holdout and confirmation ranges, including `20_300..=20_599` and `60_100..=60_199`.
+  holdout and confirmation ranges, including `20_300..=20_699`, `60_100..=60_199`, and `60_200..=60_299`.
 - Retained baseline and closeout provenance is recorded in
-  [M3 v2](evidence/m3_v2/), [M4a](evidence/m4a/), and [M4b](evidence/m4b/).
+  [M3 v2](evidence/m3_v2/), [M4a](evidence/m4a/), [M4b](evidence/m4b/), and [M4c](evidence/m4c/).
 
 ## 3. Discovered Mathematical, Substrate, and Search Traps
 
@@ -103,3 +103,25 @@ The replayable witness [`m4b_f0f7c250777c612d`](evidence/m4b/reusable_axiom_m4b_
 is verified by `archived_reusable_axiom_m4b_witness_replays_and_verifies_independently`
 in [m4b_pilot.rs](../tests/m4b_pilot.rs); it is the handoff for M4c cross-task transfer.
 The [completed M4b plan](archive/milestone_4b_plan.md) retains pre-registration details.
+
+## 6. M4c Cross-Task Transfer & Level-2 Composition (`H8`) Attainment
+
+On clean `eefae81`, the single-shot holdout `60_200..=60_299` passed all five pre-registered
+gates (`G4C.1`–`G4C.5`, [`DR #62`](decision_records.md)) with `excluded_cases = 0`,
+`sprout_blocked_max_nodes = 0`, and finite Option D tails, reproducing the locked dev
+(`3_200..=3_399`) and untouched confirmation (`20_600..=20_699`) runs. The User, as Principal
+Investigator, authorized `S3` while the Chief Scientist was out of quota. The digest ledger,
+gate tables, and binding attribution are in
+[phase5_holdout_attainment.md](evidence/m4c/phase5_holdout_attainment.md).
+
+- **Clean stratum:** transfer and Level-2 composition succeed in `100%` of cases on every gate.
+- **Noisy stratum:** `G4C.3` `160/400` (CP99 `0.3430`), `G4C.4` `32/100` (CP99 `0.2156`), and
+  `G4C.5` `992/1000` (CP99 `0.9827`). The pre-registered pooled bounds pass, but the k=2 Noisy
+  related cells (`RhythmRecombination`, `SpatialCA`, `Level2Composite`) remain the frontier.
+- **Binding dispositions:** the eval/episode caps on those k=2 Noisy cells take disposition **(b)**.
+  A Derived Scaling Law for Noisy-regime eval/envelope allocation is owed in M5. All other bound
+  counters take **(a)** ([plan §6.1](milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
+- **Handoff witness:** [`reusable_axiom_m4c_level2_witness.json`](evidence/m4c/reusable_axiom_m4c_level2_witness.json)
+  (`T4:Level2Composite:k2:clean`, seed `60200`, `reuse_depth = 3`, two source families) is
+  re-verified by `archived_m4c_level2_witness_replays_and_verifies_independently` in
+  [m4c_pilot.rs](../tests/m4c_pilot.rs).

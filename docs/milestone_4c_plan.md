@@ -1,7 +1,7 @@
 # Milestone M4c: Cross-Task Axiom Transfer & Level-2 Composition (`T4` / `H8`) — Execution & Pre-Registration Plan
 
 **Date:** 2026-12-04  
-**Status:** `Phase 3 Locked (DR #62) — Ready for Phase 4` *(Phase 3 Pre-Registration Lock ratified under Chief Scientist `DR #62`; `G4C.1`–`G4C.5` thresholds, Option D tails, `k = 1` scope ledger, and `M4C_HOLDOUT` isolation guard locked; Phase 5 `S4` closeout shifts to `DR #63`)*  
+**Status:** `Phase 5 — Holdout Attained; S4 Closeout (DR #63)` *(Single-shot `60_200..=60_299` passed `G4C.1`–`G4C.5` on clean `eefae81` under User/PI `S3`; `60_200..=60_299` and `20_600..=20_699` sealed; evidence in [`docs/evidence/m4c/`](evidence/m4c/phase5_holdout_attainment.md))*  
 **Charter Links:** [Foundational Research Charter v3](foundational_research_charter_v3.md), [Parameter Inventory](parameter_inventory.md), [Research Record](research_record.md), [Decision Records](decision_records.md), [Repository Guidelines](instructions/repo-common.md)  
 **M4b Handoff Baseline:** Clean post-refactor + `DR #59` 5-suite baseline receipt [`retained_baselines_pre_m4c_refactor.json`](evidence/m4b/retained_baselines_pre_m4c_refactor.json) (`13620dc`, `27/27` gates passed, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`) and replayable Level-1 witness `m4b_f0f7c250777c612d` ([`reusable_axiom_m4b_witness.json`](evidence/m4b/reusable_axiom_m4b_witness.json), checked in [`tests/m4b_pilot.rs`](../tests/m4b_pilot.rs)).
 
@@ -145,7 +145,7 @@ All tails recorded via `update_max_finite` / `update_min_finite` in [`src/stats.
 
 ### 4.3 Disjoint Seed Bank Ledger & Retained-Baseline Gate
 
-All sealed ranges in [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `60_100..=60_199`, `20_300..=20_599`) stay permanently closed (`allow_with_flag: false`). M4c registers fresh disjoint ranges in [`src/stats.rs`](../src/stats.rs) before Phase 1 runs:
+All sealed ranges in [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `60_100..=60_199`, `20_300..=20_599`, and, after Phase 5a, `20_600..=20_699` and `60_200..=60_299`) stay permanently closed (`allow_with_flag: false`). M4c registers fresh disjoint ranges in [`src/stats.rs`](../src/stats.rs) before Phase 1 runs:
 
 | Stage | Seed Range (Inclusive) | Volume | Governance & Raw Output Policy |
 | :--- | :---: | :---: | :--- |
@@ -190,7 +190,14 @@ Populate from `bindings_requiring_disposition` in `check_retained_baselines.py -
 
 | Suite / Bank | Counter | Total | Attribution (task × port × arm; solved/unsolved) | Disposition | Rationale / Scaling Law Owner + Milestone |
 | :--- | :--- | ---: | :--- | :---: | :--- |
-| `<Populated in Phase 4–5>` | `<counter>` | `0` | `<pending>` | `<(a) / (b)>` | `<Chief Scientist DR #>` |
+| `m2a`–`m4b` retained suites | all bound counters | — | Unchanged from [`DR #59`](decision_records.md) attribution; `verifier-p4` `--require-clean --rebuild` pass at `eefae81` | **(a)** | Carried forward from `DR #59`. |
+| `verify-m4c` dev + conf + holdout | `sprout_blocked_max_nodes` / `replay_budget_exhausted` | `0` / `0` | Never bound (compute guardrail clean; `excluded_cases = 0`). | n/a | — |
+| `verify-m4c` dev + conf + holdout | `candidate_list_truncated` | `296,671` | Binds on `100%` of `29,200` case×gate rows, passing and failing alike (`DR #32` ranked-feature search bound, `candidate_feature_cap = 6`). | **(a)** | Search bound shared by all arms; non-discriminating. Owner: Chief Scientist (`DR #63`). |
+| `verify-m4c` dev + conf + holdout | `ring_period_bound` | `70` | `70` cases, all passing, all `T4:UnrelatedControl:k2:noisy` (control cell; no transferable structure expected). | **(a)** | Control cell; binding cannot convert a pass. Owner: Chief Scientist (`DR #63`). |
+| `verify-m4c` dev + conf + holdout | `lag_horizon_bound` | `1` | `1` case, passing, `T4:RhythmRecombination:k1:noisy`. | **(a)** | Isolated, passing. Owner: Chief Scientist (`DR #63`). |
+| `verify-m4c` dev + conf + holdout | `surgery_cap_exhausted` | `173` | `68` cases, all `T4:SharedTapLfsr:k2:noisy`; `271` passing vs `1` failing case×gate rows. | **(a)** | Effectively non-binding on outcome. Owner: Chief Scientist (`DR #63`). |
+| `verify-m4c` dev + conf + holdout | `eval_cap_exhausted` / `episode_envelope_exhausted` on Clean, all `k = 1`, and `UnrelatedControl` cells | — | Bind on passing cases (H5 equal-compute caps); Clean strata `100%` on every gate. | **(a)** | Equal-compute parity caps per `DR #59` precedent. Owner: Chief Scientist (`DR #63`). |
+| `verify-m4c` dev + conf + holdout | `eval_cap_exhausted` / `episode_envelope_exhausted` on k=2 Noisy related cells | `eval` `1,847,439` / `episode` `107,306` (all cells) | Failing `G4C.3` cases: `RhythmRecombination:k2:noisy` `381` (eval-bound `377`), `SpatialCA:k2:noisy` `309` (`299`), `Level2Composite:k2:noisy` `276` (`273`), `SharedTapLfsr:k2:noisy` `7` (`7`); eval cap binds on `98.1%` of all failing vs `79.5%` of all passing case×gate rows. | **(b)** | Extends Chief Scientist ruling #12 (`DR #62` Option A addendum). No paired budget-relaxation rerun rules the cap out as the Noisy k=2 limiter, so a Derived Scaling Law for Noisy-regime eval/envelope allocation is owed. Owner: Chief Scientist + structural-growth, **Milestone M5**. |
 
 ---
 
@@ -252,10 +259,10 @@ In Milestone M4b, **cached input (`257.73M`) was `22.5×` larger than uncached i
 ## 9. User Sign-Off & Attainment Record
 
 - **Plan & Phases 0–3 sign-off:** Approved by User (2026-12-04, /swarm execute docs/milestone_4c_plan.md)
-- **Phase 0 cleanup commit & clean doc/link gate:** `<To be filled>`
-- **Phase 1 `T4` census (`3_000..=3_199`) & Phase 2a/2b pilot (`tests/m4c_pilot.rs`) commits:** `<To be filled>`
+- **Phase 0 cleanup commit & clean doc/link gate:** `f675815`
+- **Phase 1 `T4` census (`3_000..=3_199`) & Phase 2a/2b pilot (`tests/m4c_pilot.rs`) commits:** Phase 1 `50d9b82`, `d0e5d4d` (`DR #60` `8558139`); Phase 2a `88f8c8b`..`ec5e9fb`; Phase 2b `adb0e3f`..`5093c95`.
 - **Phase 3 pre-registration lock (`DR #62`, `G4C.1`–`G4C.5`, `60_200..=60_299` registered):** Landed in Phase 3i (`DR #62`, `S4` closeout shifts to `DR #63`): R3 warmup envelope parity in `can_afford_extra_node_evals`, Rule-3 `excluded_pure_shift_cones` telemetry, suite-scoped `M4C_HOLDOUT` (`60_200..=60_299`, `allow_with_flag: true` strictly for `verify-m4c --holdout`), and locked `G4C.1`–`G4C.5` thresholds / Option D `tail_metrics` / `k = 1` scope ledger.
-- **Phase 4 retained baselines (`check_retained_baselines.py --require-clean`), dev (`3_200..=3_399`) & confirmation (`20_600..=20_699`):** `<To be filled>`
-- **Phase 5 `S3` authorization, single-shot holdout (`60_200..=60_299`), Level-2 witness & `S4` closeout (`DR #63`):** `<To be filled>`
-- **Binding dispositions (§6.1) complete & consumed holdout closure (`allow_with_flag: false` for `20_600..=20_699`, `60_200..=60_299`):** `<To be filled>`
+- **Phase 4 retained baselines (`check_retained_baselines.py --require-clean`), dev (`3_200..=3_399`) & confirmation (`20_600..=20_699`):** `4404502`..`eefae81` (`DR #62` Option A pooled-Noisy `G4C.5` p95 addendum). On clean `eefae81`: dev `10 × 20` and untouched confirmation `5 × 20` passed all five gates (`excluded_cases = 0`, `93` finite tail maps); `verifier-p4` passed `cargo test --locked` and `check_retained_baselines.py --require-clean --rebuild` (golden traces + `m2a`/`m2b`/`m3`/`m4a`/`m4b`). Digests in [phase5_holdout_attainment.md](evidence/m4c/phase5_holdout_attainment.md).
+- **Phase 5 `S3` authorization, single-shot holdout (`60_200..=60_299`), Level-2 witness & `S4` closeout (`DR #63`):** `S3` authorized by User/PI (2026-12-05) on `eefae81` with the Chief Scientist parked out of quota. Holdout passed `G4C.1`–`G4C.5` (`G4C.3` Noisy `160/400` CP99 `0.3430`; `G4C.4` Noisy `32/100` CP99 `0.2156`; `G4C.5` Noisy `992/1000` CP99 `0.9827`; Clean `100%`), `excluded_cases = 0`; Level-2 witness ([`reusable_axiom_m4c_level2_witness.json`](evidence/m4c/reusable_axiom_m4c_level2_witness.json), `reuse_depth = 3`) independently re-verified in [`tests/m4c_pilot.rs`](../tests/m4c_pilot.rs). `S4`: see `DR #63`.
+- **Binding dispositions (§6.1) complete & consumed holdout closure (`allow_with_flag: false` for `20_600..=20_699`, `60_200..=60_299`):** §6.1 complete (accepted by User/PI as Level-2 authority); both ranges sealed in `Phase 5a`.
 - **Final `source_tree_fnv1a128` & independent review status:** `<To be filled>`

@@ -122,7 +122,7 @@ These rules apply to **all** agent sessions (solo main agents, subagents, and sw
    - `Clean` ($\varepsilon = 0.0$) and `Noisy` ($\varepsilon > 0.0$) tasks are stratified separately (`StratifiedGateAudit`);
    - Each stratum enforces pooled 99% Clopper–Pearson + 1% homogeneity, per-task FWER binomial lower-tail & homogeneity at $\alpha = 0.01 / M_{\text{stratum}}$, per-seed `Clean` task conjunction, and finite per-task Option D `tail_metrics`;
    - **Prose-only or pooled-only sign-off claims are forbidden:** before any `S3` holdout authorization or `S4` closeout request, workers/coordinators must run `python3 scripts/check_retained_baselines.py --require-clean` (which forbids `--fast`, `--skip-golden`, and `git_dirty: true`), inspect verification/baseline JSON provenance and `StratifiedGateAudit` / `tail_metrics` deterministically via `python3 scripts/inspect_verify_json.py <path.json> [--tails]` (never bespoke ad-hoc inline Python heredocs), and attach its verified JSON evidence alongside regime-stratified per-task FWER and `tail_metrics` outputs. Archived `S3` holdout JSON digests (`git_commit_sha` + `source_tree_fnv1a128` in `docs/evidence/m*/verify_*_holdout_*.json`) are immutable historical receipts for their commit SHA—**never** a freeze on refactoring `src/`; behavior-preserving structural refactorings, dead-code deletions, and harness unifications re-certify via `golden_traces` + `check_retained_baselines.py --require-clean --rebuild` on non-holdout retained suites without ever re-running consumed holdouts;
-   - **Single canonical holdout registry & permanent unconditional closure:** `src/stats.rs` (`HOLDOUT_BANKS` / `HoldoutRangeSpec`) is the single canonical holdout registry (do not duplicate per-milestone holdout-guard wrappers). In every milestone closeout commit, consumed holdout ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, consumed confirmation banks `20300..=20599`, and future consumed holdouts) must be set to `allow_with_flag: false` so they are rejected even when `--holdout` is passed.
+   - **Single canonical holdout registry & permanent unconditional closure:** `src/stats.rs` (`HOLDOUT_BANKS` / `HoldoutRangeSpec`) is the single canonical holdout registry (do not duplicate per-milestone holdout-guard wrappers). In every milestone closeout commit, consumed holdout ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `60200..=60299`, consumed confirmation banks `20300..=20699`, and future consumed holdouts) must be set to `allow_with_flag: false` so they are rejected even when `--holdout` is passed.
 7. **Decision rights, Charter-Core Invariants & two-level escalation hierarchy (see Charter §7.1).**
    - **Charter-Core Invariants (Immutable without User / Principal Investigator Sign-Off):**
      1. **Overarching Charter purpose & epistemological premise ([Charter §§0–1](../foundational_research_charter_v3.md#0-purpose-in-one-paragraph)):**
@@ -134,10 +134,10 @@ These rules apply to **all** agent sessions (solo main agents, subagents, and sw
         every level of the hierarchy is auditable.
      2. **Holdout Seed Bank Isolation:** Pre-registered single-shot holdout banks (`10000..=10019`,
         `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`,
-        `60100..=60199`, and future 100-seed milestone holdouts) are never inspected during development
+        `60100..=60199`, `60200..=60299`, and future 100-seed milestone holdouts) are never inspected during development
         or used to tune thresholds. Consumed ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`,
-        `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, and consumed confirmation
-        banks `20300..=20599`) remain permanently and unconditionally closed (`allow_with_flag: false`)
+        `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `60200..=60299`, and consumed
+        confirmation banks `20300..=20699`) remain permanently and unconditionally closed (`allow_with_flag: false`)
         in CLI code (`HoldoutRangeSpec`).
    - **Implementation Workers (`gemini-4-hydrogen-high` default; `gemini-4-hydrogen-xhigh` reserved for mathematically complex core-engine phases; phase authors & per-phase `@verifier`):**
      Always spawned fresh (**never** `fork: "coordinator"`). Strictly bound to the parameters,

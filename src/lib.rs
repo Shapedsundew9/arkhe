@@ -179,7 +179,7 @@ pub enum Commands {
         /// Number of consecutive seed banks to score.
         #[arg(long, default_value_t = 1)]
         banks: usize,
-        /// Pre-registered M4c single-shot holdout bank (`60200..=60299` via exact `--banks 5 --seed-offset 60200 --seeds 20 --holdout`; prior M1–M4b banks are permanently closed).
+        /// Reserved holdout override flag; consumed M1–M4c holdout and confirmation banks (`60200..=60299`, `20600..=20699`, etc.) are permanently closed.
         #[arg(long, alias = "allow-holdout", default_value_t = false)]
         holdout: bool,
         /// Opt-in `R-G4` study flags and `--binding-trace <PATH>`.

@@ -134,6 +134,13 @@ cargo run --locked --release -- verify-m4b --seed-offset 0 --seeds 20
 cargo run --locked --release -- verify-m4b --banks 5 --seed-offset 2420 --seeds 20
 ```
 
+1. Run the Milestone 4c cross-task transfer and Level-2 composition verification suite (`G4C.1`–`G4C.5`; `20600..=20699` and `60200..=60299` are permanently closed unconditionally, with `S3` evidence archived in `docs/evidence/m4c/`):
+
+```bash
+cargo run --locked --release -- verify-m4c --seed-offset 0 --seeds 20
+cargo run --locked --release -- verify-m4c --banks 5 --seed-offset 3200 --seeds 20
+```
+
 1. Inspect analytical $\varepsilon$-machine and Reeds–Sloane ground-truth yardsticks for a generator:
 
 ```bash
