@@ -8,7 +8,7 @@ use crate::metrics::{
 };
 use crate::structural::proof_checker::{
     EquivalenceProofCertificate, ExplicitStateRelation, PortBijectionSpec, ProofBudget,
-    ProofOutcome, certify_and_seal_equivalence, extract_reset_registers,
+    ProofOutcome, certify_and_seal_equivalence_with_isomorphism, extract_reset_registers,
     extract_subcircuit_with_crossing_edges, verify_palette_circuit_disjoint_call_registers,
 };
 use crate::substrate::{Circuit, Edge, NodeId, SignalSink, SignalSource};
@@ -429,6 +429,7 @@ pub(super) fn extract_updated_eclasses(
                         best_body,
                         &cone.body,
                         config.proof_budget,
+                        config.palette_transfer_enabled,
                         telemetry,
                         budget,
                     ) {
@@ -480,7 +481,12 @@ pub(super) fn extract_updated_eclasses(
                         }
                         None => config.proof_budget,
                     };
-                    let Ok(cert) = certify_and_seal_equivalence(
+                    let allow_iso = config.palette_transfer_enabled && budget.remaining().is_some();
+                    let iso_max_steps = budget.remaining().map(|rem| {
+                        usize::try_from(rem / rates.proof_checker_transition_node_eval.max(1))
+                            .unwrap_or(usize::MAX)
+                    });
+                    let Ok(cert) = certify_and_seal_equivalence_with_isomorphism(
                         host_circuit.width(),
                         host_circuit.wire_delay(),
                         best_body.clone(),
@@ -493,25 +499,37 @@ pub(super) fn extract_updated_eclasses(
                         },
                         false,
                         clamped_budget,
+                        allow_iso,
+                        iso_max_steps,
                     ) else {
                         all_proven = false;
                         break;
                     };
                     telemetry.checker_steps += cert.checker_steps;
-                    let step_eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                    let is_iso = matches!(cert.outcome, ProofOutcome::ProvenIsomorphic { .. });
+                    let step_eval_cost = if is_iso {
+                        (cert.checker_steps as u64)
+                            .saturating_mul(rates.proof_checker_transition_node_eval)
+                    } else {
+                        (cert.checker_steps as u64).saturating_mul(pair_nodes)
+                    };
                     telemetry.proof_checker_node_steps = telemetry
                         .proof_checker_node_steps
                         .saturating_add(step_eval_cost);
                     budget
                         .charge_actual(&mut telemetry.charged_proof_checker_evals, step_eval_cost);
-                    if !matches!(
-                        cert.outcome,
-                        ProofOutcome::ProvenCombinational { .. }
-                            | ProofOutcome::ProvenSequential { .. }
-                    ) {
+                    if !cert.outcome.is_proven() {
                         if matches!(cert.outcome, ProofOutcome::Unknown { .. }) {
                             telemetry.proof_unknown_count += 1;
-                            if budget.remaining().is_some_and(|r| r < pair_nodes) {
+                            let min_needed = if config.palette_transfer_enabled {
+                                rates.proof_checker_transition_node_eval
+                            } else {
+                                pair_nodes
+                            };
+                            if budget
+                                .remaining()
+                                .is_some_and(|r| r < min_needed.max(pair_nodes))
+                            {
                                 telemetry.budget_exhausted = true;
                                 break;
                             }
@@ -624,6 +642,7 @@ pub(super) fn find_proven_bijection_budgeted(
     lhs: &Circuit,
     rhs: &Circuit,
     budget_cfg: ProofBudget,
+    allow_structural_isomorphism: bool,
     telemetry: &mut ExplorerTelemetry,
     budget: &mut ExplorerBudget,
 ) -> Option<(EquivalenceProofCertificate, PortBijectionSpec)> {
@@ -651,11 +670,15 @@ pub(super) fn find_proven_bijection_budgeted(
                 }
                 None => budget_cfg,
             };
+            let iso_max_steps = budget.remaining().map(|rem| {
+                usize::try_from(rem / budget.rates.proof_checker_transition_node_eval.max(1))
+                    .unwrap_or(usize::MAX)
+            });
             let iface = PortBijectionSpec {
                 in_perm_rhs_to_lhs: ip.clone(),
                 out_perm_rhs_to_lhs: op,
             };
-            let Ok(cert) = certify_and_seal_equivalence(
+            let Ok(cert) = certify_and_seal_equivalence_with_isomorphism(
                 lhs.width(),
                 lhs.wire_delay(),
                 lhs.clone(),
@@ -668,17 +691,23 @@ pub(super) fn find_proven_bijection_budgeted(
                 },
                 false,
                 clamped,
+                allow_structural_isomorphism,
+                iso_max_steps,
             ) else {
                 continue;
             };
             telemetry.checker_steps += cert.checker_steps;
-            let eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+            let eval_cost = if matches!(cert.outcome, ProofOutcome::ProvenIsomorphic { .. }) {
+                (cert.checker_steps as u64)
+                    .saturating_mul(budget.rates.proof_checker_transition_node_eval)
+            } else {
+                (cert.checker_steps as u64).saturating_mul(pair_nodes)
+            };
             telemetry.proof_checker_node_steps =
                 telemetry.proof_checker_node_steps.saturating_add(eval_cost);
             budget.charge_actual(&mut telemetry.charged_proof_checker_evals, eval_cost);
             match cert.outcome {
-                ProofOutcome::ProvenCombinational { .. }
-                | ProofOutcome::ProvenSequential { .. } => {
+                ref o if o.is_proven() => {
                     return Some((cert, iface));
                 }
                 ProofOutcome::Unknown { .. } => {
@@ -1233,6 +1262,7 @@ pub(super) fn extract_hierarchical_equivalence_group(
                     &macro_def.body,
                     &cone.body,
                     config.proof_budget,
+                    config.palette_transfer_enabled,
                     telemetry,
                     budget,
                 ) {
@@ -1284,7 +1314,11 @@ pub(super) fn extract_hierarchical_equivalence_group(
                     }
                     None => config.proof_budget,
                 };
-                let Ok(cert) = certify_and_seal_equivalence(
+                let iso_max_steps = budget.remaining().map(|rem| {
+                    usize::try_from(rem / rates.proof_checker_transition_node_eval.max(1))
+                        .unwrap_or(usize::MAX)
+                });
+                let Ok(cert) = certify_and_seal_equivalence_with_isomorphism(
                     host_pc.width,
                     host_pc.wire_delay,
                     macro_def.body.clone(),
@@ -1297,21 +1331,25 @@ pub(super) fn extract_hierarchical_equivalence_group(
                     },
                     false,
                     clamped_budget,
+                    config.palette_transfer_enabled,
+                    iso_max_steps,
                 ) else {
                     all_proven = false;
                     break;
                 };
                 telemetry.checker_steps += cert.checker_steps;
-                let step_eval_cost = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+                let step_eval_cost =
+                    if matches!(cert.outcome, ProofOutcome::ProvenIsomorphic { .. }) {
+                        (cert.checker_steps as u64)
+                            .saturating_mul(rates.proof_checker_transition_node_eval)
+                    } else {
+                        (cert.checker_steps as u64).saturating_mul(pair_nodes)
+                    };
                 telemetry.proof_checker_node_steps = telemetry
                     .proof_checker_node_steps
                     .saturating_add(step_eval_cost);
                 budget.charge_actual(&mut telemetry.charged_proof_checker_evals, step_eval_cost);
-                if !matches!(
-                    cert.outcome,
-                    ProofOutcome::ProvenCombinational { .. }
-                        | ProofOutcome::ProvenSequential { .. }
-                ) {
+                if !cert.outcome.is_proven() {
                     if matches!(cert.outcome, ProofOutcome::Unknown { .. }) {
                         telemetry.proof_unknown_count += 1;
                         if budget.remaining().is_some_and(|r| r < pair_nodes) {

@@ -24,7 +24,7 @@ use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::rng::SeedBank;
 use crate::stats::GateRegime;
 use crate::structural::proof_checker::{
-    ProofBudget, ProofOutcome, check_equivalence_certificate, verify_axiom_library,
+    ProofBudget, check_equivalence_certificate, verify_axiom_library,
 };
 use crate::structural::{
     ArkheLearner, ConsolidationTelemetry, EconomyConfig, ExplorerConfig, GrowthConfig,
@@ -2069,10 +2069,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
     for arch in learner.promotion_archives() {
         for cert in &arch.certificates {
             let (outcome, _, _, _) = check_equivalence_certificate(cert, ProofBudget::default());
-            if !matches!(
-                outcome,
-                ProofOutcome::ProvenCombinational { .. } | ProofOutcome::ProvenSequential { .. }
-            ) {
+            if !outcome.is_proven() {
                 certificate_failures += 1;
             }
         }

@@ -29,7 +29,7 @@ use crate::stats::{GateRegime, percentile_sorted, update_max_finite, update_min_
 use crate::structural::economy::score_with_reward_mode;
 use crate::structural::learner::M4cTelemetry;
 use crate::structural::proof_checker::{
-    ProofBudget, ProofOutcome, check_equivalence_certificate, verify_axiom_library,
+    ProofBudget, check_equivalence_certificate, verify_axiom_library,
     verify_palette_circuit_disjoint_call_registers,
 };
 use crate::structural::sleep::{EpistemicConservationReport, verify_epistemic_mdl_conservation};
@@ -499,10 +499,7 @@ fn verify_soundness_and_staleness(
     for arch in learner.promotion_archives() {
         for cert in &arch.certificates {
             let (outcome, _, _, _) = check_equivalence_certificate(cert, ProofBudget::default());
-            if !matches!(
-                outcome,
-                ProofOutcome::ProvenCombinational { .. } | ProofOutcome::ProvenSequential { .. }
-            ) {
+            if !outcome.is_proven() {
                 cert_failures += 1;
             }
         }
@@ -745,10 +742,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
     for arch in learner.promotion_archives() {
         for cert in &arch.certificates {
             let (outcome, _, _, _) = check_equivalence_certificate(cert, ProofBudget::default());
-            if !matches!(
-                outcome,
-                ProofOutcome::ProvenCombinational { .. } | ProofOutcome::ProvenSequential { .. }
-            ) {
+            if !outcome.is_proven() {
                 certificate_failures += 1;
             }
         }

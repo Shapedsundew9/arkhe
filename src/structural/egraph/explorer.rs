@@ -905,7 +905,8 @@ pub(crate) fn explore_h7_macro_proposals_budgeted_with_gate1(
                                 );
                                 match cert.outcome {
                                     ProofOutcome::ProvenCombinational { .. }
-                                    | ProofOutcome::ProvenSequential { .. } => {
+                                    | ProofOutcome::ProvenSequential { .. }
+                                    | ProofOutcome::ProvenIsomorphic { .. } => {
                                         telemetry.semantic_joins_verified += 1;
                                         let Some(merged) = egraph.union(
                                             lhs_cid,
@@ -1544,7 +1545,8 @@ pub(crate) fn explore_level2_hierarchical_proposals_budgeted(
                             );
                             match cert.outcome {
                                 ProofOutcome::ProvenCombinational { .. }
-                                | ProofOutcome::ProvenSequential { .. } => {
+                                | ProofOutcome::ProvenSequential { .. }
+                                | ProofOutcome::ProvenIsomorphic { .. } => {
                                     telemetry.semantic_joins_verified += 1;
                                     let ra = uf_find(&mut uf_parent, form_id[lhs_key]);
                                     let rb = uf_find(&mut uf_parent, form_id[rhs_key]);

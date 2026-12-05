@@ -29,9 +29,10 @@ use crate::structural::egraph::{
 use crate::structural::graph_edit::cone_channel_mask;
 use crate::structural::proof_checker::{
     EquivalenceProofCertificate, ExplicitStateRelation, LiveStatePairSpec, PortBijectionSpec,
-    ProofOutcome, certify_and_seal_equivalence, check_equivalence_certificate,
+    ProofOutcome, certify_and_seal_equivalence_with_isomorphism, check_equivalence_certificate,
     extract_reset_registers, map_subcircuit_registers_to_host,
-    search_compatible_live_state_for_lhs_metered, verify_palette_circuit_disjoint_call_registers,
+    search_compatible_live_state_for_lhs_metered_with_isomorphism,
+    verify_palette_circuit_disjoint_call_registers,
 };
 use crate::structural::sleep::FactBuffer;
 use crate::structural::surgery::{EditableCircuit, port_is_cone_mature, register_mapping};
@@ -653,6 +654,17 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         .saturating_mul(2)
         .saturating_add(replay_est.saturating_mul(2))
         .saturating_add(live_and_proof_reserve);
+    // DR #61 Q2 derived linear hierarchical reserve: by vertex-disjointness of packed host
+    // origins (`sum(|V_i|+|E_i|) <= pre_graph_ops`), verified O(|V|+|E|) structural isomorphism
+    // across live mapping, certify, and independent recheck needs at most `6 * pre_graph_ops`.
+    let hier_live_and_proof_reserve = pre_graph_ops
+        .saturating_mul(6)
+        .saturating_mul(rates.proof_checker_transition_node_eval);
+    let hier_downstream_reserve_evals = pre_graph_ops
+        .saturating_mul(rates.extraction_reencoding_graph_op_eval)
+        .saturating_mul(2)
+        .saturating_add(replay_est.saturating_mul(2))
+        .saturating_add(hier_live_and_proof_reserve);
 
     let has_active_calls = ctx.palette_transfer_enabled
         && !editable.axiom_library().is_empty()
@@ -674,7 +686,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 remaining_budget(evals_spent),
                 rates,
                 Some(&comp_susp_or_voided),
-                downstream_reserve_evals,
+                hier_downstream_reserve_evals,
             );
             let hier_evals = hier_exploration.telemetry.charged_explorer_evals();
             evals_spent = evals_spent.saturating_add(hier_evals);
@@ -691,28 +703,29 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         Vec::new()
     };
 
-    let l1_proposals = if !any_explorer_budget_exhausted {
-        let exploration = explore_h7_macro_proposals_budgeted_with_gate1(
-            &pre_circuit,
-            comparators,
-            ctx.split_code_tax,
-            &effective_explorer_config,
-            remaining_budget(evals_spent),
-            rates,
-            Some(&comp_susp_or_voided),
-            downstream_reserve_evals,
-        );
-        let exp_evals = exploration.telemetry.charged_explorer_evals();
-        evals_spent = evals_spent.saturating_add(exp_evals);
-        accumulate_explorer_telemetry(&mut telemetry.explorer, &exploration.telemetry);
-        telemetry.cones_rejected_markov_blanket = telemetry
-            .cones_rejected_markov_blanket
-            .saturating_add(exploration.telemetry.cones_rejected_markov_blanket);
-        any_explorer_budget_exhausted |= exploration.telemetry.budget_exhausted;
-        exploration.proposals
-    } else {
-        Vec::new()
-    };
+    let l1_proposals =
+        if !any_explorer_budget_exhausted && !(has_active_calls && !hier_proposals.is_empty()) {
+            let exploration = explore_h7_macro_proposals_budgeted_with_gate1(
+                &pre_circuit,
+                comparators,
+                ctx.split_code_tax,
+                &effective_explorer_config,
+                remaining_budget(evals_spent),
+                rates,
+                Some(&comp_susp_or_voided),
+                downstream_reserve_evals,
+            );
+            let exp_evals = exploration.telemetry.charged_explorer_evals();
+            evals_spent = evals_spent.saturating_add(exp_evals);
+            accumulate_explorer_telemetry(&mut telemetry.explorer, &exploration.telemetry);
+            telemetry.cones_rejected_markov_blanket = telemetry
+                .cones_rejected_markov_blanket
+                .saturating_add(exploration.telemetry.cones_rejected_markov_blanket);
+            any_explorer_budget_exhausted |= exploration.telemetry.budget_exhausted;
+            exploration.proposals
+        } else {
+            Vec::new()
+        };
 
     let total_proposals = l1_proposals.len() + hier_proposals.len();
     if any_explorer_budget_exhausted {
@@ -1037,13 +1050,15 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 .map(|&h_r| pre_regs[h_r])
                 .collect();
             let (lhs_live_opt, live_evals, live_exhausted) =
-                search_compatible_live_state_for_lhs_metered(
+                search_compatible_live_state_for_lhs_metered_with_isomorphism(
                     &proposal.macro_def.body,
                     &orig.body,
                     iface,
                     &rhs_live_regs,
                     effective_explorer_config.proof_budget,
-                    remaining_budget(evals_spent),
+                    remaining_budget(evals_spent)
+                        .map(|r| r / rates.live_state_search_node_eval.max(1)),
+                    ctx.palette_transfer_enabled,
                 );
             let live_cost = live_evals.saturating_mul(rates.live_state_search_node_eval);
             evals_spent = evals_spent.saturating_add(live_cost);
@@ -1105,7 +1120,11 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 }
                 None => effective_explorer_config.proof_budget,
             };
-            let Ok(cert) = certify_and_seal_equivalence(
+            let iso_max_steps = remaining_budget(evals_spent).map(|rem| {
+                usize::try_from(rem / rates.proof_checker_transition_node_eval.max(1))
+                    .unwrap_or(usize::MAX)
+            });
+            let Ok(cert) = certify_and_seal_equivalence_with_isomorphism(
                 pre_circuit.width(),
                 pre_circuit.wire_delay(),
                 proposal.macro_def.body.clone(),
@@ -1122,12 +1141,19 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 },
                 is_stateful,
                 clamped_proof,
+                ctx.palette_transfer_enabled,
+                iso_max_steps,
             ) else {
                 telemetry.promotions_rejected_proof += 1;
                 proof_ok = false;
                 break;
             };
-            let cert_evals = (cert.checker_steps as u64).saturating_mul(pair_nodes);
+            let is_iso = matches!(cert.outcome, ProofOutcome::ProvenIsomorphic { .. });
+            let cert_evals = if is_iso {
+                (cert.checker_steps as u64).saturating_mul(rates.proof_checker_transition_node_eval)
+            } else {
+                (cert.checker_steps as u64).saturating_mul(pair_nodes)
+            };
             evals_spent = evals_spent.saturating_add(cert_evals);
             telemetry.explorer.checker_steps += cert.checker_steps;
             telemetry.explorer.proof_checker_node_steps = telemetry
@@ -1139,9 +1165,14 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 .charged_proof_checker_evals
                 .saturating_add(cert_evals);
 
+            let recheck_unit = if is_iso {
+                rates.proof_checker_transition_node_eval.max(1)
+            } else {
+                pair_nodes.max(1)
+            };
             let clamped_recheck = match remaining_budget(evals_spent) {
                 Some(rem) => {
-                    let max_steps = usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);
+                    let max_steps = usize::try_from(rem / recheck_unit).unwrap_or(usize::MAX);
                     if max_steps == 0 {
                         proof_budget_exhausted = true;
                         proof_ok = false;
@@ -1155,7 +1186,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             };
             let (rechecked, recheck_steps, _, _) =
                 check_equivalence_certificate(&cert, clamped_recheck);
-            let recheck_evals = (recheck_steps as u64).saturating_mul(pair_nodes);
+            let recheck_evals = (recheck_steps as u64).saturating_mul(recheck_unit);
             evals_spent = evals_spent.saturating_add(recheck_evals);
             telemetry.explorer.checker_steps += recheck_steps;
             telemetry.explorer.proof_checker_node_steps = telemetry
@@ -1168,14 +1199,15 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 .saturating_add(recheck_evals);
             match rechecked {
                 ProofOutcome::ProvenCombinational { .. }
-                | ProofOutcome::ProvenSequential { .. } => {
+                | ProofOutcome::ProvenSequential { .. }
+                | ProofOutcome::ProvenIsomorphic { .. } => {
                     certificates.push(cert);
                 }
                 ProofOutcome::Unknown { .. } => {
                     telemetry.promotions_rejected_proof += 1;
                     telemetry.promotions_rejected_proof_unknown += 1;
                     telemetry.explorer.proof_unknown_count += 1;
-                    if remaining_budget(evals_spent).is_some_and(|r| r < pair_nodes) {
+                    if remaining_budget(evals_spent).is_some_and(|r| r < recheck_unit) {
                         proof_budget_exhausted = true;
                     }
                     proof_ok = false;
