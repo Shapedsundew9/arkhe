@@ -42,6 +42,8 @@ class SyncAgentShimsTest(unittest.TestCase):
         _, text = sync_agent_shims.render_skill("coordinator")
         self.assertNotIn("Harness-restricted", text)
         self.assertIn("harness/copilot.md", text)
+        custom_skill = sync_agent_shims.SKILLS_DIR / "arkhe-instructions" / "SKILL.md"
+        self.assertNotIn(custom_skill, sync_agent_shims.stale_shim_files(sync_agent_shims.expected_shims()))
 
     def test_orphaned_generated_skill_is_detected_but_hand_written_skill_is_not(self) -> None:
         expected = sync_agent_shims.expected_shims()

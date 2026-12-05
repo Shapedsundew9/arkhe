@@ -89,7 +89,8 @@ models per harness (`python3 scripts/agent_roles.py model <role> --harness <h>`)
 abstract primitives (`spawn-fresh`, `post`, `sleep-until-addressed`, `scratch-dir`, …) that each
 [harness document](harness/) maps to concrete tools: [Antigravity CLI](harness/antigravity.md) and
 [VS Code GitHub Copilot](harness/copilot.md). A solo agent working directly with the User follows this
-file and, when it takes on a role, that role's document.
+file and, when it takes on a role, that role's document. Contributors changing the instruction system
+follow the [authoring guide](README.md).
 
 ## Architectural Integrity & Parameter Discipline
 

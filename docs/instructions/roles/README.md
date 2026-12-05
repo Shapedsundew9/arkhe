@@ -10,7 +10,8 @@ Harness-neutral role definitions for Arkhe agents. Every agent reads, in order:
 Roles, capability tiers, and per-harness model IDs are defined once in
 [`agent_roles.json`](../agent_roles.json). The vendor entry files (`.agents/skills/*/SKILL.md`,
 `.github/agents/*.agent.md`) are **generated** thin shims — edit the role documents or the registry, then
-run `python3 scripts/sync_agent_shims.py` (the pre-commit hook runs `--check`).
+run `python3 scripts/sync_agent_shims.py` (the pre-commit hook runs `--check --staged`). For changes to
+the instruction system itself, follow the [authoring guide](../README.md).
 
 ## Roles
 

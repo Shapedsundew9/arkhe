@@ -20,7 +20,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 
 ```text
 .
-├── .agents/              # generated skill shims (see docs/instructions/)
+├── .agents/              # generated role shims + instruction-authoring skill
 ├── .devcontainer/
 ├── .github/              # Copilot entry file + generated agent shims
 ├── docs/
@@ -36,6 +36,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   ├── instructions/
 │   │   ├── harness/          # per-harness primitive mappings
 │   │   ├── roles/            # vendor-neutral agent role contracts
+│   │   ├── README.md         # authoring guide for AI instructions
 │   │   ├── agent_roles.json  # role → tier → per-harness model registry
 │   │   └── repo-common.md
 │   ├── templates/
@@ -53,11 +54,13 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   ├── binding_compare.py
 │   ├── build.rs
 │   ├── check_doc_links.py
+│   ├── check_agent_instruction_architecture.py
 │   ├── check_retained_baselines.py
 │   ├── inspect_verify_json.py
 │   ├── swarm_watchdog.py
 │   ├── sync_agent_shims.py
 │   ├── test_check_retained_baselines.py
+│   ├── test_check_agent_instruction_architecture.py
 │   ├── test_inspect_verify_json.py
 │   └── test_swarm_watchdog.py
 ├── src/
