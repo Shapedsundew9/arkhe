@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Tests for the agent role registry (agent_roles.py) and generated shims (sync_agent_shims.py)."""
+
+from __future__ import annotations
+
+import unittest
+
+import agent_roles
+import sync_agent_shims
+
+
+class AgentRolesTest(unittest.TestCase):
+    def test_strict_check_pins_chief_scientist_and_exempts_coordinator_and_monitor(self) -> None:
+        self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high")[0])
+        self.assertFalse(agent_roles.check_model("chief_scientist", "gemini-4-carbon-xhigh")[0])
+        self.assertTrue(agent_roles.check_model("coordinator", "anything")[0])
+        self.assertTrue(agent_roles.check_model("monitor", "anything")[0])
+
+    def test_workers_and_verifiers_need_implementer_tier(self) -> None:
+        self.assertTrue(agent_roles.check_model("phase1", "gemini-4-hydrogen-xhigh")[0])
+        self.assertFalse(agent_roles.check_model("phase1", "gemini-4-carbon-high")[0])
+        self.assertEqual(agent_roles.role_for_member("verifier-p2"), "verifier")
+        self.assertFalse(agent_roles.check_model("verifier-p2", "gemini-4-neon-high")[0])
+
+    def test_non_strict_check_accepts_any_effort_of_tier(self) -> None:
+        ok, _ = agent_roles.check_model("chief-scientist", "gemini-4-carbon-xhigh", strict=False)
+        self.assertTrue(ok)
+
+    def test_effort_is_encoded_only_where_the_harness_supports_it(self) -> None:
+        self.assertEqual(agent_roles.resolve_model("implementation-worker", "antigravity", "xhigh"), "gemini-4-hydrogen-xhigh")
+        copilot = agent_roles.resolve_model("implementation-worker", "copilot", "xhigh")
+        self.assertEqual(copilot, agent_roles.tier_models("implementation-worker", "copilot")[0])
+
+
+class SyncAgentShimsTest(unittest.TestCase):
+    def test_committed_shims_are_up_to_date(self) -> None:
+        self.assertEqual(sync_agent_shims.main(["--check"]), 0)
+
+    def test_harness_restricted_skill_carries_guard(self) -> None:
+        _, text = sync_agent_shims.render_skill("watchdog")
+        self.assertIn("Harness-restricted", text)
+        _, text = sync_agent_shims.render_skill("coordinator")
+        self.assertNotIn("Harness-restricted", text)
+        self.assertIn("harness/copilot.md", text)
+
+    def test_orphaned_generated_skill_is_detected_but_hand_written_skill_is_not(self) -> None:
+        expected = sync_agent_shims.expected_shims()
+        watchdog = sync_agent_shims.SKILLS_DIR / "arkhe-watchdog" / "SKILL.md"
+        reduced = {p: t for p, t in expected.items() if p != watchdog}
+        self.assertEqual(sync_agent_shims.stale_shim_files(reduced), [watchdog])
+        self.assertEqual(sync_agent_shims.stale_shim_files(expected), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

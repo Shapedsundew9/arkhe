@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import agent_roles
 from swarm_common import (
     DEFAULT_BRAIN_DIR as DEFAULT_BRAIN_DIR_PATH,
     DEFAULT_REPO_DIR as DEFAULT_REPO_DIR_PATH,
@@ -44,8 +45,9 @@ QUOTA_RE = re.compile(
     r"\((?P<pct>\d+)%\s+remaining,\s+resets at\s+(?P<resets>[^)\s]+)\)",
     re.IGNORECASE,
 )
+QUOTA_POOL_PREFIX = agent_roles.quota_pool_prefix("antigravity") or ""
 MODELS_QUOTA_ENTRY_RE = re.compile(
-    r'"(?P<model>gemini-4-[^"]+)"\s*:\s*\{[^{}]*"quota_remaining"\s*:\s*"(?P<pct>\d+)%"[^{}]*"quota_resets"\s*:\s*"(?P<resets>[^"]+)"',
+    r'"(?P<model>' + re.escape(QUOTA_POOL_PREFIX) + r'[^"]+)"\s*:\s*\{[^{}]*"quota_remaining"\s*:\s*"(?P<pct>\d+)%"[^{}]*"quota_resets"\s*:\s*"(?P<resets>[^"]+)"',
     re.IGNORECASE,
 )
 ERR_429_RE = re.compile(
@@ -328,7 +330,7 @@ def parse_models_quota(content: str) -> tuple[int, str, str] | None:
             quotas = doc.get("quotas") if isinstance(doc, dict) else None
             if isinstance(quotas, dict):
                 for mname, qinfo in quotas.items():
-                    if not str(mname).startswith("gemini-4-") or not isinstance(qinfo, dict):
+                    if not str(mname).startswith(QUOTA_POOL_PREFIX) or not isinstance(qinfo, dict):
                         continue
                     raw_pct = str(qinfo.get("quota_remaining") or "").strip()
                     resets = str(qinfo.get("quota_resets") or "").strip()
@@ -586,21 +588,17 @@ def inspect_once(
     for name, info in sorted(live_members.items()):
         model = str(info.get("applied_model") or info.get("model") or "")
         wake_mode = str(info.get("wake_mode") or "")
-        if name not in ("coordinator", "chief-scientist", "monitor"):
-            if model and not model.startswith("gemini-4-hydrogen-"):
+        if model:
+            model_ok, model_detail = agent_roles.check_model(name, model, harness="antigravity", strict=False)
+            if not model_ok:
+                role_name = agent_roles.role_for_member(name)
                 key = f"w1_model:{name}:{model}"
                 if not state["alerted_keys"].get(key):
                     state["alerted_keys"][key] = True
                     res.alerts.append(
-                        f"[W1_MODEL] Worker {name} runs on {model} instead of gemini-4-hydrogen-*. Kill and respawn without fork."
-                    )
-        elif name == "chief-scientist":
-            if model and not model.startswith("gemini-4-carbon-"):
-                key = f"w1_cs_model:{name}:{model}"
-                if not state["alerted_keys"].get(key):
-                    state["alerted_keys"][key] = True
-                    res.alerts.append(
-                        f"[W1_MODEL] chief-scientist runs on {model}; must use gemini-4-carbon-high."
+                        f"[W1_MODEL] {role_name} {name} runs on {model}; {model_detail} "
+                        f"(registry default {agent_roles.resolve_model(role_name, 'antigravity')}). "
+                        "Kill and respawn without fork."
                     )
         if name == "chief-scientist" or name.startswith("verifier"):
             if wake_mode == "all":
@@ -703,7 +701,7 @@ def inspect_once(
                             latest_quota = cand
 
             # W8 passive zero-token harvest: parse swarm{action:"models"} JSON results from ANY member
-            if rtype == "GENERIC" and ("\"models\"" in content or "quota_remaining" in content) and "gemini-4-" in content:
+            if rtype == "GENERIC" and ("\"models\"" in content or "quota_remaining" in content) and QUOTA_POOL_PREFIX in content:
                 models_scan = content
                 if "quota_remaining" not in models_scan or "content" in (obj.get("truncated_fields") or []):
                     full_m = load_full_row_content(tpath, step_idx)

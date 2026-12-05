@@ -2,7 +2,7 @@
 
 **Date:** YYYY-MM-DD  
 **Milestone / Stage:** `<e.g., Pre-M2 Readiness / M2a Phase 2>`  
-**Triggering Rule:** `<Cite .github/copilot-instructions.md Rule 5 / 7 / 11>`
+**Triggering Rule:** `<Cite docs/instructions/repo-common.md Rule 5 / 7 / 11>`
 
 ## 1. What was attempted
 

@@ -28,7 +28,8 @@ Read `.shared/ai/core/common-instructions.md`.
 - Integration tests belong in `tests/` and should import the package as `arkhe`.
 - Put one-off developer utilities or scripts in `scripts/`.
 - Keep build artifacts such as `target/` out of commits unless the repository explicitly tracks them.
-- `GEMINI.md` and `.github/copilot-instructions.md` are separate agent entry files that point here; keep their shared text in sync.
+- `GEMINI.md` and `.github/copilot-instructions.md` are vendor entry files that point here; keep their shared text in sync.
+- Agent roles, harness mappings, and the model registry live under `docs/instructions/` (see [Roles & Harnesses](#roles--harnesses)); vendor skill/agent shims in `.agents/skills/` and `.github/agents/` are **generated** by `python3 scripts/sync_agent_shims.py`—edit the sources, never the shims.
 
 ## Rust Development
 
@@ -58,11 +59,37 @@ Read `.shared/ai/core/common-instructions.md`.
 
 ## Agent Execution & Token Hygiene
 
-These rules apply to **all** agent sessions (solo main agents, subagents, and swarm members):
+These rules apply to **all** agent sessions on every harness (solo agents, subagents, and multi-agent
+runs). Harness-specific mechanics live in the [harness documents](harness/).
 
-- **Let the harness wake the agent on finite jobs (no `schedule` polling):** Never use `schedule` timers, `nohup ... &`, or `IsDaemon: true` to run or monitor finite scripts, builds, tests, or experiment sweeps—especially when runtime is unknown. Prompt caches expire after ~5 minutes, so periodic wakeups re-ingest full history uncached, and trailing `&` backgrounding can be killed when the command shell exits. Run finite commands directly in the foreground via `run_command` (`IsDaemon: false`) so the harness wakes the agent **once** upon exit, setting a generous hang-guard `NotificationTimeoutSeconds` (e.g., `2×` expected runtime or `3600` when uncertain); if a still-running reminder fires while logs show healthy progress, end the turn and wait for exit instead of arming a poll loop. Chain deterministic post-processing (e.g., `batch.sh && python3 analyze.py`) into the same command so the completion wake delivers a compact summary. Reserve `schedule` strictly for wall-clock/external waits with **no** blocking local child process (such as Rule 7 quota cooldown auto-resume timers), and `IsDaemon: true` strictly for indefinite services.
-- **Keep active turns and context lean:** Prompt-cache reads count toward quota, and context size compounds quadratically across multi-step tool loops. Never dump full files, massive `git diff`s, or raw JSON/log streams into context: navigate with CodeGraph (`codegraph_explore` with `maxFiles: 3–4` / `codegraph explore -p /workspaces/arkhe --max-files 3`, passing `-p /workspaces/arkhe` whenever running inside a `workspace: "share"` git worktree), locate targets with `rg -n`, read bounded line slices, and inspect reports through deterministic summarizers (`scripts/inspect_verify_json.py`, bounded pipes) rather than raw `cat`s. Batch independent read-only probes into a single turn/command instead of serial one-probe-per-turn round-trips.
-- **Mechanical workflow safeguards:** Never bypass `.githooks` with `--no-verify`; on any `*_FAIL` line from repository tooling, post it verbatim to the coordinator and stop rather than working around the check.
+- **Let the harness wake you on finite jobs:** run finite builds, tests, and sweeps as a single
+  foreground/blocking command with a generous hang guard (`2×` expected runtime, or 1 hour when
+  uncertain), chaining deterministic post-processing (`batch.sh && python3 analyze.py`) so completion
+  delivers a compact summary. Never poll a finite job with timers or detached background processes;
+  reserve timers for wall-clock/external waits with no local child process and detached processes for
+  indefinite services.
+- **Keep turns and context lean:** cached context still costs, and it compounds across tool loops. Never
+  dump whole files, large `git diff`s, or raw JSON/log streams: navigate with CodeGraph
+  (`codegraph_explore` with 3–4 files, or `codegraph explore -p /workspaces/arkhe --max-files 3` from any
+  worktree), locate targets with `rg -n`, read bounded slices (`<= 40` lines in wide docs such as the
+  Charter, `research_record.md`, and `parameter_inventory.md`), and inspect reports with
+  `python3 scripts/inspect_verify_json.py <path.json> [--tails]`. Batch independent read-only probes.
+- **Mechanical workflow safeguards:** never bypass `.githooks` with `--no-verify`; on any `*_FAIL` line
+  from repository tooling, report it verbatim to your coordinator (or the User) and stop rather than
+  working around the check.
+
+## Roles & Harnesses
+
+Multi-agent work uses vendor-neutral **roles** — [coordinator](roles/coordinator.md),
+[chief-scientist](roles/chief-scientist.md), [implementation-worker](roles/implementation-worker.md),
+[verifier](roles/verifier.md), and the Antigravity-only [watchdog](roles/watchdog.md) and
+[swarm-audit](roles/swarm-audit.md) — described in [roles/README.md](roles/README.md). Each role names a
+model **tier** and default effort in [`agent_roles.json`](agent_roles.json), which maps tiers to concrete
+models per harness (`python3 scripts/agent_roles.py model <role> --harness <h>`). Role documents use
+abstract primitives (`spawn-fresh`, `post`, `sleep-until-addressed`, `scratch-dir`, …) that each
+[harness document](harness/) maps to concrete tools: [Antigravity CLI](harness/antigravity.md) and
+[VS Code GitHub Copilot](harness/copilot.md). A solo agent working directly with the User follows this
+file and, when it takes on a role, that role's document.
 
 ## Architectural Integrity & Parameter Discipline
 
@@ -95,7 +122,7 @@ These rules apply to **all** agent sessions (solo main agents, subagents, and sw
    that reduce identically to the earlier milestone's value at that milestone's scale
    ($K=1, \tau \le 3$), which keeps golden traces bit-identical automatically. When a more
    fundamental derivation legitimately changes earlier-milestone trajectories while passing the
-   retained scientific regression suites (`verify-m2a`, `verify-m2b`), re-blessing
+   retained scientific regression suites (`docs/retained_baselines.json`), re-blessing
    `tests/golden_traces.rs` with the written mathematical derivation is the expected scientific path.
 5. **Escalate limit bindings for strategic triage; stop and escalate for everything else** (DR #58).
    - **Bindings are discoveries, not blockers.** Most limits were guessed in advance only to
@@ -123,142 +150,30 @@ These rules apply to **all** agent sessions (solo main agents, subagents, and sw
    - `Clean` ($\varepsilon = 0.0$) and `Noisy` ($\varepsilon > 0.0$) tasks are stratified separately (`StratifiedGateAudit`);
    - Each stratum enforces pooled 99% Clopper–Pearson + 1% homogeneity, per-task FWER binomial lower-tail & homogeneity at $\alpha = 0.01 / M_{\text{stratum}}$, per-seed `Clean` task conjunction, and finite per-task Option D `tail_metrics`;
    - **Prose-only or pooled-only sign-off claims are forbidden:** before any `S3` holdout authorization or `S4` closeout request, workers/coordinators must run `python3 scripts/check_retained_baselines.py --require-clean` (which forbids `--fast`, `--skip-golden`, and `git_dirty: true`), inspect verification/baseline JSON provenance and `StratifiedGateAudit` / `tail_metrics` deterministically via `python3 scripts/inspect_verify_json.py <path.json> [--tails]` (never bespoke ad-hoc inline Python heredocs), and attach its verified JSON evidence alongside regime-stratified per-task FWER and `tail_metrics` outputs. Archived `S3` holdout JSON digests (`git_commit_sha` + `source_tree_fnv1a128` in `docs/evidence/m*/verify_*_holdout_*.json`) are immutable historical receipts for their commit SHA—**never** a freeze on refactoring `src/`; behavior-preserving structural refactorings, dead-code deletions, and harness unifications re-certify via `golden_traces` + `check_retained_baselines.py --require-clean --rebuild` on non-holdout retained suites without ever re-running consumed holdouts;
-   - **Single canonical holdout registry & permanent unconditional closure:** `src/stats.rs` (`HOLDOUT_BANKS` / `HoldoutRangeSpec`) is the single canonical holdout registry (do not duplicate per-milestone holdout-guard wrappers). In every milestone closeout commit, consumed holdout ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `60200..=60299`, consumed confirmation banks `20300..=20699`, and future consumed holdouts) must be set to `allow_with_flag: false` so they are rejected even when `--holdout` is passed.
-7. **Decision rights, Charter-Core Invariants & two-level escalation hierarchy (see Charter §7.1).**
-   - **Charter-Core Invariants (Immutable without User / Principal Investigator Sign-Off):**
-     1. **Overarching Charter purpose & epistemological premise ([Charter §§0–1](../foundational_research_charter_v3.md#0-purpose-in-one-paragraph)):**
-        Starting from minimal exact arithmetic primitives with no gradients, no pre-trained
-        representations, and no outside grader beyond environment facts; fallibilist truth
-        (disagreement conclusive, agreement provisional and null-surprisal-weighted); wake empirical
-        prediction + redundant derivations/comparators; sleep isolated deduction + formal theorem
-        compilation into higher-order axioms so the learner's vocabulary grows open-endedly and
-        every level of the hierarchy is auditable.
-     2. **Holdout Seed Bank Isolation:** Pre-registered single-shot holdout banks (`10000..=10019`,
-        `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`,
-        `60100..=60199`, `60200..=60299`, and future 100-seed milestone holdouts) are never inspected during development
-        or used to tune thresholds. Consumed ranges (`10000..=10019`, `30000..=30019`, `40000..=40019`,
-        `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `60200..=60299`, and consumed
-        confirmation banks `20300..=20699`) remain permanently and unconditionally closed (`allow_with_flag: false`)
-        in CLI code (`HoldoutRangeSpec`).
-   - **Implementation Workers (`gemini-4-hydrogen-high` default; `gemini-4-hydrogen-xhigh` reserved for mathematically complex core-engine phases; phase authors & per-phase `@verifier`):**
-     Always spawned fresh (**never** `fork: "coordinator"`). Strictly bound to the parameters,
-     formulas, file scope, and test specifications in their brief (and the canonical **Worker
-     Contract** below):
-     1. **2-Strike & Binding Escalation:** Maximum **2 fix attempts** on any failing test. Stop
-        immediately when a compute guardrail binds (`SproutBlockedMaxNodes`). Report every other
-        limit binding (budget split counters, search bounds, `juvenile_ticks`, `W_diag`) to the
-        coordinator for Rule 5 triage with per-task/port attribution. **Never** weaken test
-        assertions, alter generator parameters (`add_b`, `lag`, `Width`), mask or suppress **any**
-        binding counter, or edit out-of-scope files to make a test pass.
-     2. **Worktree-Safe Non-Truncating CodeGraph & `<= 120K` Pre-Code Exploration Cap:** Use **CodeGraph-first**
-        navigation via Lazy MCP (`call_mcp_tool{ServerName: "codegraph", ToolName: "codegraph_explore", Arguments: {"query": "<1-3 symbols>", "maxFiles": 4}}`, when available) or CLI **`codegraph explore -p /workspaces/arkhe --max-files 3 "<1-3 symbols>"`** before reading large Rust modules (`src/structural/{learner,growth,egraph,surgery}/` and `src/harness/`). **CRITICAL for `workspace: "share"` workers:** `.codegraph/` is gitignored and absent in isolated git worktree CWDs—always pass **`-p /workspaces/arkhe`** (and `--max-files 3`, never default 12-file shell dumps that `run_command` middle-truncates). Keep pre-implementation exploration **`<= 120K` context tokens** (never full-scan multi-thousand-line `.rs` files from line 1), and for wide-line Markdown docs (`docs/research_record.md`, `docs/foundational_research_charter_v3.md`, `docs/parameter_inventory.md`), locate target headings/rows with `rg -n` first and read `<= 40`-line slices to avoid `46,080`-byte truncation loops.
-     3. **Deduplicated Pre-Commit & Verifier Testing:** Before committing `src/` changes, workers
-        must run fast `cargo test --locked --lib`, targeted `--test <phase_target>`, `cargo fmt --check`, and `cargo clippy --all-targets --all-features -- -D warnings` once—leaving the single authoritative full `cargo test --locked && cargo test --locked --test golden_traces` pass to the independent diff-first verifier (`<= 120K` target, `150K` ceiling via `git show --stat` / `git diff` + touched-symbol CodeGraph checks), and never running standalone `golden_traces` in worker loops or right after `check_retained_baselines.py --require-clean`. Use `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]` (supports `verify-*`, `retained_baselines_*`, and M4c transfer/census JSONs) instead of inline Python JSON scripts.
-     4. **Addressing, Board Size (`<= 3 KB`), Quota Self-Pause & Structured Escalation:** Obey
-        **line-1-only `@mention` hygiene** (never write `@<member>` in message prose or backticks
-        unless intentionally waking that agent now) and keep board posts **`<= 3 KB`** (offloading
-        long specs/tables to `<artifact-dir>/scratch/` or `docs/` files). Before any sweep with
-        `seeds > 20`, extrapolate wall-clock from `t_20` and stop if `> 30 min`. On `[quota]`
-        **`<= 18%`** or `[quota-pause]`, finish the current atomic call, post `@coordinator [quota-checkpoint]`, and sleep (`swarm_wait{mentions_only: true}`). On `@coordinator [escalation]` (`<= 3 KB` + `swarm_wait{mentions_only: true}`), state: (i) exact file, line, and failing metric, (ii) **2–3 concrete options with trade-offs** toward an optimal/near-optimal solution, and (iii) whether a tripped bound stems from substantively suboptimal behavior vs. genuine problem-class scale expansion.
-   - **Operational Watchdog (`@monitor`, `gemini-4-hydrogen-high` with
-     [`.agents/skills/arkhe-watchdog/SKILL.md`](../../.agents/skills/arkhe-watchdog/SKILL.md)):**
-     Parallel operational sidecar (not an escalation decision level). Delegates all polling to the
-     zero-token 90-second background watcher [`scripts/swarm_watchdog.py`](../../scripts/swarm_watchdog.py)
-     (`--watch`, which sleeps `> 10s` via `--min-watch-secs 11` before its initial pass so parallel
-     `swarm_wait` calls never swallow synchronous alerts, tightens to `30s` when any worker hits
-     strike #1, and passively harvests `swarm{action: "models"}` quota JSONs from any member's
-     transcript at **0 LLM tokens**), never calling `read_board{since}` into its context or running
-     a 10-minute LLM cron. Because `@monitor` is 100% stateless (state persists in
-     `/tmp/arkhe_watchdog_state_<id>.json`), it requests a fresh respawn via **`[W9_MONITOR_RESET]`
-     at `>= 40K` context** and is killed/respawned fresh across every 5h quota pause to prevent
-     cold-cache quadratic blowup. Enforces **`W1`–`W9`**: catches non-Hydrogen worker model leaks,
-     mid-body `@mention` wakes, and `> 4 KB` inline board posts (`W1`), halts workers hitting 2
-     edit+test failures on a test (`W2`), catches unauthorized test/golden/holdout edits (`W3`) and
-     guardrail masking (`W4`), detects deadlocks (`W5`), flags runaway sweeps (`W6`), enforces
-     machine-checked retained-baseline evidence on `@chief-scientist` `S3`/`S4` requests (`W7`),
-     triggers **pre-emptive quota pause (`W8`) at `<= 18%` remaining** with adaptive heartbeat
-     (`30m` `> 40%`, `10m` `25–40%`, `5m` `<= 25%`) + weighted-token burst detection, and flags
-     worker/verifier/monitor context bloat (`W9`: compaction `#1` or worker `>= 300K` / verifier
-     `>= 150K` / monitor `>= 40K`).
-   - **Level 1 Escalation — Senior Scientist Orchestrator (`Carbon` / `Neon` session orchestrator `@coordinator` — `high` default, `xhigh` opt-in if user-selected — with
-     [`.agents/skills/arkhe-orchestrator/SKILL.md`](../../.agents/skills/arkhe-orchestrator/SKILL.md)):**
-     The Orchestrator is the **Senior Scientist** for **intra-phase and intra-milestone execution**.
-     It resolves **~80% of worker escalations directly in 1 turn** without waking the Chief
-     Scientist:
-     - **Scope of authority:** Tweaking mechanistic and architectural implementation details
-       *within* the active phase or milestone to make the problem tractable and achieve an optimal
-       or near-optimal implementation, resolving implementation/harness bugs, granting cross-file
-       edit permissions, and resetting the 2-strike counter.
-     - **Quota pause, cold-cache lifecycle & merge governance:** Freezes new worker spawns and
-       Chief Scientist wakes at **`<= 22%` quota**, coordinates pre-emptive pause at **`<= 18%`
-       quota** by arming `schedule{DurationSeconds: reset - now + 180, TimerCondition: "never"}`
-       for unattended auto-resume, **kills any worker whose commit is already on `main` (or
-       `>= 200K` context), kills `@monitor` on every 5h pause (and on `[W9_MONITOR_RESET]` at
-       `>= 40K` ctx) to respawn it fresh at `~12K`, and respawns `@chief-scientist` across a
-       5-hour quota pause once its context reaches `>= 180K` tokens** (avoiding `100K–514K`
-       cold-cache reloads/compactions), enforces clean-tree pre-flight before Phase 1, offloads
-       worker briefs `> 3 KB` to `<artifact-dir>/scratch/brief_<phase>.md` referencing the Worker
-       Contract above, updates `plan.json` only at phase milestones (not every sub-checkpoint),
-       merges clean `workspace: "share"` branches via `python3 scripts/swarm_merge.py <branch>` *before* spawning `verifier-p*`, runs `scripts/phase_hygiene.py` at phase boundaries, uses fresh diff-first per-phase verifiers (`<= 150K` ceiling), lands sub-phase checkpoints + fresh worker respawns on `W9` context bloat, uses `scripts/inspect_verify_json.py` instead of inline JSON scripts, enforces line-1-only `@mention` hygiene, and kills all agents (`@monitor`, `@chief-scientist`, active worker) immediately upon `[done]`.
-     - **Anti-duplication rule:** When a worker has already identified the root cause and presented
-       valid options within the active milestone's gates and parameters, `@coordinator` inspects at
-       most the 1–2 cited code ranges, **makes the decision directly**, and sends the worker back.
-       Never re-run the worker's analysis or outsource phase-level decisions to Chief Scientist.
-     - **Limit & guardrail triage:** Bounds like `max_nodes` exist to flag pathology, not to be
-       ground against or silenced. When a limit binds due to **substantively suboptimal worker or
-       learner behavior** (e.g., sprouting on unpredictable exogenous driver channels, or running
-       deep candidate searches on an already-locked port), `@coordinator` directs a correction to
-       eliminate the suboptimal behavior while **maintaining the limit**.
-     - **When to escalate to Level 2 (`@chief-scientist`):** Escalate to Chief Scientist **only**
-       when: (a) every option has material disadvantages or cross-milestone fallout (`M3`–`M6`),
-       (b) a limit/scaffolding constant is binding because the **class of problem genuinely expands
-       the scale boundary**, (c) achieving Charter §§0–1 goals requires amending Charter §§2–3,
-       recalibrating a pre-registered gate threshold, or splitting/re-ordering a milestone, or (d)
-       dev and confirmation sweeps are complete and ready for single-shot holdout authorization
-       (`S3`) or milestone closeout (`S4`).
-   - **Level 2 Escalation — Chief Scientist (`gemini-4-carbon-high` with
-     [`.agents/skills/arkhe-chief-scientist/SKILL.md`](../../.agents/skills/arkhe-chief-scientist/SKILL.md)):**
-     Always spawned fresh (**never** `fork: "coordinator"`), and **always** sleeps with
-     `swarm_wait{mentions_only: true}`. Uses CodeGraph-first lookups, line-1-only `@mention` hygiene,
-     and `<= 3 KB` board summaries (offloading full Decision Record specs to files). Acts as the
-     **Foundational Stand-In for the User** across the milestone roadmap (`M3`–`M6`):
-     - **Full authority over Charter §§2–3 amendments, parameters, derived laws, gates, holdouts,
-       and milestone structure:** So long as the **Charter-Core Invariants (Charter §§0–1 & holdout
-       isolation)** are preserved and no arbitrary magic-number tuning occurs, the Chief Scientist
-       has full authority to:
-       1. **Amend Charter §2 (Substrate) or Charter §3 (Two-Layer Architecture)** if required to
-          meet the foundational goals in Charter §§0–1 (recording the amendment and rationale as a
-          `DR #` in [`docs/decision_records.md`](../decision_records.md));
-       2. Alter or re-derive any parameter in [`docs/parameter_inventory.md`](../parameter_inventory.md)
-          (evolving Milestone-Scoped Scaffolding constants, search bounds, or compute guardrails
-          into **reasoned Derived Scaling Laws** where every number or relationship has a
-          documented, non-arbitrary basis) and authorize **Rule-4 golden trace re-blessing**;
-       3. Recalibrate **pre-registered gate thresholds, $P_{\text{target}}$, margins, or yardsticks**
-          that prove scientifically or practically mis-calibrated during execution (provided the
-          revised gate cites a theoretical bound or measured baseline per Rule 9 and still tests
-          the Charter hypothesis);
-       4. **Split a milestone into sub-milestones (`Ma / Mb / Mc`)**, re-order phases, or
-          **re-order/re-prioritize milestones** in Charter §7 to take a more effective, tractable
-          route to the Charter §§0–1 goal (ratifying updates in `docs/milestone_*_plan.md`,
-          `docs/parameter_inventory.md`, and recording the `DR #` in
-          [`docs/decision_records.md`](../decision_records.md));
-       5. **Approve and authorize single-shot holdout runs (`S3`)** once 100-seed confirmation
-          (`5 × 20`) and dev banks pass cleanly under `StratifiedGateAudit` (`excluded_cases == 0`)
-          AND `python3 scripts/check_retained_baselines.py --require-clean` passes on a clean
-          commit (never `--fast`, `--skip-golden`, `git_dirty: true`, or prose-only/pooled-only
-          claims); **approve milestone completion and progression (`S4`)** when the 100-seed
-          holdout passes `StratifiedGateAudit` + Option D `tail_metrics` inspection and the
-          closeout commit permanently closes the consumed holdout range (`allow_with_flag: false`);
-          and **adjudicate holdout failures** as a Level-2 escalation (e.g., restructuring the
-          milestone and allocating a fresh disjoint 100-seed holdout bank without tuning to the
-          consumed holdout seeds).
-     - **When to escalate to the User (Principal Investigator):** The User is needed **only** when
-       the overarching goal of the Charter (Charter §§0–1) is genuinely at risk—i.e., a core
-       Charter hypothesis is falsified or blocked and **the Chief Scientist cannot identify a
-       scientifically sound path forward with a realistic chance of success**.
-     - **Hard execution boundary:** The Chief Scientist **never** performs interactive binary
-       debugging (`lldb`, `gdb`, `objdump`), never masks a guardrail counter, and never writes
-       copy-paste implementation patches for workers.
+   - **Single canonical holdout registry & permanent unconditional closure:** `src/stats.rs` (`HOLDOUT_BANKS` / `HoldoutRangeSpec`) is the single canonical holdout registry (do not duplicate per-milestone holdout-guard wrappers). In every milestone closeout commit, every consumed holdout or confirmation range must be set to `allow_with_flag: false` so they are rejected even when `--holdout` is passed.
+7. **Decision rights, Charter-Core Invariants & two-level escalation hierarchy (Charter §7.1).**
+   - **Charter-Core Invariants** (immutable without User / Principal Investigator sign-off):
+     1. **Charter purpose & epistemological premise ([Charter §§0–1](../foundational_research_charter_v3.md#0-purpose-in-one-paragraph)):**
+        minimal exact arithmetic primitives with no gradients, no pre-trained representations, and no
+        outside grader beyond environment facts; fallibilist truth (disagreement conclusive, agreement
+        provisional and null-surprisal-weighted); wake empirical prediction + redundant
+        derivations/comparators; sleep isolated deduction + formal theorem compilation into
+        higher-order axioms so the vocabulary grows open-endedly and every level stays auditable.
+     2. **Holdout seed-bank isolation:** pre-registered single-shot holdout banks (canonical registry
+        `src/stats.rs` `HOLDOUT_BANKS`) are never inspected during development or used to tune
+        thresholds; consumed holdout and confirmation ranges stay permanently closed
+        (`allow_with_flag: false`).
+   - **Decision rights:**
+
+     | Level | Role | Decides |
+     | :--- | :--- | :--- |
+     | Execution | [Implementation Worker](roles/implementation-worker.md) / [Verifier](roles/verifier.md) | Nothing outside the brief: bound by the [Worker Contract](roles/implementation-worker.md#worker-contract) (2 fix attempts, stop on compute guardrail, never weaken assertions or mask counters, structured escalation). |
+     | Level 1 | [Coordinator](roles/coordinator.md) | Intra-phase/intra-milestone execution, localized bugs, file scope, harness alignment, correcting suboptimal behavior while keeping limits (~80% of escalations). |
+     | Level 2 | [Chief Scientist](roles/chief-scientist.md) | Charter §§2–3 amendments, parameter/Derived Scaling Law changes, Rule-4 re-blessing, gate recalibration, milestone split/re-order, `S3` holdout authorization, `S4` closeout, holdout-failure adjudication. |
+     | User | Principal Investigator | Charter-Core Invariants; unresolvable risk to the Charter §§0–1 goal. |
+
+     Without a coordinator (a solo session), the agent applies the Worker Contract and escalates
+     Level-1 and Level-2 decisions to the User.
 8. **Exploratory vs. confirmatory.** Before a threshold is pre-registered, runs are exploratory:
    they measure and report and never gate. Confirmatory runs use thresholds signed off in the
    milestone plan (or recalibrated by the Chief Scientist with a documented Rule-9 feasibility bound
@@ -272,4 +187,4 @@ These rules apply to **all** agent sessions (solo main agents, subagents, and sw
 11. **Kill criteria are results.** Reaching a charter kill or revisit criterion is a finding to report,
     not an obstacle to engineer around. One phase per commit; golden traces verified at each
     behavior-preserving commit, or accompanied by the written Derived Scaling Law rationale and
-    `verify-m2a` / `verify-m2b` invariance proof.
+    retained-suite invariance proof (`docs/retained_baselines.json`).

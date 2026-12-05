@@ -1,3 +1,5 @@
 #!/bin/sh
 set -eu
-exec python3 "$(git rev-parse --show-toplevel)/scripts/check_size_budgets.py" --staged
+ROOT="$(git rev-parse --show-toplevel)"
+python3 "$ROOT/scripts/check_size_budgets.py" --staged
+python3 "$ROOT/scripts/sync_agent_shims.py" --check --staged

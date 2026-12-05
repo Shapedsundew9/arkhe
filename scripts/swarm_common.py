@@ -11,8 +11,6 @@ from typing import Any
 
 DEFAULT_BRAIN_DIR = Path("/home/vscode/.gemini/antigravity-cli/brain")
 DEFAULT_REPO_DIR = Path("/workspaces/arkhe")
-WORKER_MODEL_PREFIX = "gemini-4-hydrogen-"
-CHIEF_MODEL = "gemini-4-carbon-high"
 
 
 def discover_latest_swarm_id(brain_dir: Path) -> str | None:

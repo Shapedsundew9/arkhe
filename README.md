@@ -20,9 +20,9 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 
 ```text
 .
-├── .agents/
+├── .agents/              # generated skill shims (see docs/instructions/)
 ├── .devcontainer/
-├── .github/
+├── .github/              # Copilot entry file + generated agent shims
 ├── docs/
 │   ├── archive/
 │   │   ├── decision_records_m4c.md
@@ -34,16 +34,21 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   ├── m4a/
 │   │   └── m4b/
 │   ├── instructions/
+│   │   ├── harness/          # per-harness primitive mappings
+│   │   ├── roles/            # vendor-neutral agent role contracts
+│   │   ├── agent_roles.json  # role → tier → per-harness model registry
 │   │   └── repo-common.md
 │   ├── templates/
 │   │   ├── blocker_report.md
 │   │   └── milestone_plan_template.md
 │   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
+│   ├── milestone_invariants.md
 │   ├── parameter_inventory.md
 │   ├── research_record.md
 │   └── retained_baselines.json
 ├── scripts/
+│   ├── agent_roles.py
 │   ├── binding_attribution.py
 │   ├── binding_compare.py
 │   ├── build.rs
@@ -51,6 +56,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   ├── check_retained_baselines.py
 │   ├── inspect_verify_json.py
 │   ├── swarm_watchdog.py
+│   ├── sync_agent_shims.py
 │   ├── test_check_retained_baselines.py
 │   ├── test_inspect_verify_json.py
 │   └── test_swarm_watchdog.py

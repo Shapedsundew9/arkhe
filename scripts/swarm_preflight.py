@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+import agent_roles
 from swarm_common import (
     DEFAULT_BRAIN_DIR,
     DEFAULT_REPO_DIR,
@@ -76,15 +77,7 @@ def _probe_codegraph(runner: Runner, cwd: Path, repo_path: Path) -> tuple[bool, 
 
 
 def _spawn_model_check(name: str, model: str) -> tuple[bool, str]:
-    normalized_name = name.lower()
-    if normalized_name in {"chief-scientist", "chief_scientist"}:
-        expected = "gemini-4-carbon-high"
-        return model == expected, f"expected {expected}, got {model}"
-    if normalized_name in {"coordinator", "monitor"}:
-        return True, "role is exempt from worker model rule"
-    if not model.startswith("gemini-4-hydrogen-"):
-        return False, f"worker model must start with gemini-4-hydrogen-, got {model}"
-    return True, "ok"
+    return agent_roles.check_model(name, model, harness="antigravity", strict=True)
 
 
 def spawn_preflight(
