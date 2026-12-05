@@ -1095,7 +1095,7 @@ pub fn select_unrelated_library(
         T4Family::RhythmRecombination => &["spatial_ca_kernel", "modular_eqz_delay"],
         T4Family::SharedTapLfsr => &["spatial_ca_kernel", "modular_eqz_delay", "rhythm_kernel"],
         T4Family::SpatialCa => &["rhythm_kernel", "shared_tap_lfsr"],
-        T4Family::Level2Composite => &["rhythm_kernel", "shared_tap_lfsr"],
+        T4Family::Level2Composite => &["rhythm_kernel", "spatial_ca_kernel"],
         T4Family::UnrelatedControl => &["modular_eqz_delay", "spatial_ca_kernel"],
     };
 
