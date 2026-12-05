@@ -834,13 +834,17 @@ impl ArkheLearner {
                 );
                 let w_obs_u64 =
                     observation_horizon(&self.economy_config, &self.growth_config) as u64;
+                let screen_interval = if obs_full {
+                    w_obs_u64
+                } else {
+                    self.growth_config.diagnostic_window as u64
+                };
                 let allow_stage2_macro_screen = palette_active
-                    && (!obs_full
-                        || self.port_states[p].last_stage2_macro_screen != Some(cur_screen_sig)
+                    && (self.port_states[p].last_stage2_macro_screen != Some(cur_screen_sig)
                         || self
                             .tick
                             .saturating_sub(self.port_states[p].last_stage2_macro_screen_tick)
-                            >= w_obs_u64);
+                            >= screen_interval);
                 let mut stage2_macro_cache = MacroScreenCache::default();
                 let mut growth_audit = GrowthEvalAudit {
                     max_additional_node_evals: stage2_eval_cap,

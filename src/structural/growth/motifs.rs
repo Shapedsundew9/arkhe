@@ -1555,7 +1555,6 @@ pub(super) fn screen_macro_candidates_cached(
                     }
                     _ => None,
                 };
-                push_ranked(sf);
                 if let Some(root) = lag_root
                     && feature_is_safe_for_macro_binding(
                         &root,
@@ -1567,16 +1566,17 @@ pub(super) fn screen_macro_candidates_cached(
                 {
                     push_ranked(root);
                 }
+                push_ranked(sf);
             }
         }
     }
     for (sf, _, _) in &feature_lookup {
-        if matches!(sf, SourceFeature::NodeOut { .. }) {
+        if matches!(sf, SourceFeature::BoundaryIn(c) if *c != req.out_port) {
             push_ranked(sf.clone());
         }
     }
     for (sf, _, _) in &feature_lookup {
-        if matches!(sf, SourceFeature::BoundaryIn(c) if *c != req.out_port) {
+        if matches!(sf, SourceFeature::NodeOut { .. }) {
             push_ranked(sf.clone());
         }
     }
@@ -1634,6 +1634,29 @@ pub(super) fn screen_macro_candidates_cached(
             }
         } else if arity == 2 {
             let max_pair_bindings = 12usize;
+            let body_has_delay = entry
+                .def
+                .body
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Primitive::Delay { .. }));
+            if body_has_delay {
+                let boundary_ins: Vec<&SourceFeature> = binding_features
+                    .iter()
+                    .filter(|sf| matches!(sf, SourceFeature::BoundaryIn(_)))
+                    .collect();
+                for (i, &bi) in boundary_ins.iter().enumerate() {
+                    for (j, &bj) in boundary_ins.iter().enumerate() {
+                        if i != j {
+                            push_unique_binding(
+                                &mut bindings_list,
+                                vec![bi.clone(), bj.clone()],
+                                max_pair_bindings,
+                            );
+                        }
+                    }
+                }
+            }
             for fs in &req.diagnostics.candidate_features {
                 if fs.feature_indices.len() >= 2
                     && let (Some(f0), Some(f1)) = (
@@ -1777,6 +1800,46 @@ pub(super) fn screen_macro_candidates_cached(
         req.min_tau <= 1
             || motif_has_band_cross_feature(motif, req.out_port, req.min_tau, req.max_tau)
     };
+    let port_is_driven = circuit
+        .edges()
+        .iter()
+        .any(|e| e.dst == SignalSink::BoundaryOut(req.out_port));
+    let multi_node_e_upper = |added_nodes: usize, added_edges: usize| -> isize {
+        if port_is_driven || req.e_cand_upper <= 0 {
+            return req.e_cand_upper;
+        }
+        let e_ref = if req.baseline.e_curr > 0 {
+            req.baseline.e_curr as u64
+        } else {
+            (req.e_cand_upper as u64).saturating_add(req.growth_config.min_match_gain as u64)
+        };
+        let facts_ref = crate::metrics::facts_code_bits(width, w_diag as u64, e_ref);
+        let juv_ticks = req.obs_window.capacity().saturating_sub(2 * w_diag);
+        let amort_scale = (juv_ticks as f64 / w_diag as f64).max(1.0);
+        let node_bits = ((Primitive::PALETTE_SIZE + library.len()) as f64).log2();
+        let edge_bits = ((usize::from(num_channels) + circuit.node_count()).max(2) as f64).log2();
+        let min_delta_l = (added_nodes as f64) * node_bits + (added_edges as f64) * edge_bits;
+        let max_facts_cand = facts_ref - (min_delta_l / amort_scale);
+        if max_facts_cand < 0.0 {
+            return -1;
+        }
+        let mut lo = 0u64;
+        let mut hi = (req.e_cand_upper as u64).min(w_diag as u64);
+        if crate::metrics::facts_code_bits(width, w_diag as u64, hi) < max_facts_cand {
+            return hi as isize;
+        }
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            if crate::metrics::facts_code_bits(width, w_diag as u64, mid) < max_facts_cand {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        lo as isize
+    };
+    let e_upper_binop_feat = multi_node_e_upper(2, 1);
+    let e_upper_two_macro = multi_node_e_upper(3, 2);
 
     // (a) Direct MacroCall
     let mut passing_direct: Vec<(usize, CandidateMotif)> = Vec::new();
@@ -1903,7 +1966,7 @@ pub(super) fn screen_macro_candidates_cached(
                                 };
                                 if out != tv {
                                     err += 1;
-                                    if (err as isize) > req.e_cand_upper {
+                                    if (err as isize) > e_upper_binop_feat {
                                         exceeded = true;
                                         break;
                                     }
@@ -1969,7 +2032,8 @@ pub(super) fn screen_macro_candidates_cached(
 
     // (d) Two-macro composition: MacroBinOpPair & MacroComposeSequential
     let mut passing_two_macro: Vec<(usize, usize, CandidateMotif)> = Vec::new();
-    if !has_exact_simple && !has_exact_binop_feat {
+    let mut has_exact_binop_pair = false;
+    if !has_exact_simple && !has_exact_binop_feat && e_upper_two_macro >= 0 {
         let ops: &[MacroCombineOp] = if width.bits() > 1 {
             &[
                 MacroCombineOp::Add,
@@ -2029,13 +2093,16 @@ pub(super) fn screen_macro_candidates_cached(
                             };
                             if out != tv {
                                 err += 1;
-                                if (err as isize) > req.e_cand_upper {
+                                if (err as isize) > e_upper_two_macro {
                                     exceeded = true;
                                     break;
                                 }
                             }
                         }
                         if !exceeded {
+                            if err == 0 {
+                                has_exact_binop_pair = true;
+                            }
                             passing_two_macro.push((err, distinct_penalty, motif));
                         }
                     }
@@ -2044,155 +2111,161 @@ pub(super) fn screen_macro_candidates_cached(
         }
 
         // Sequential two-macro composition: `outer(inner(...), other_bindings...)`
-        for (outer_macro_id, outer_entry) in library.entries.iter().enumerate() {
-            if budget.remaining() == 0 || audit.budget_cap_hit {
-                break;
-            }
-            if outer_entry.def.body.width() != width
-                || outer_entry.def.wire_delay != circuit.wire_delay()
-            {
-                continue;
-            }
-            let outer_arity = usize::from(outer_entry.def.input_arity);
-            if outer_arity == 0 {
-                continue;
-            }
-            let mut inner_indices: Vec<usize> = (0..cached_traces.len()).collect();
-            inner_indices.sort_by_key(|&idx| {
-                let ct = &cached_traces[idx];
-                (
-                    usize::from(ct.macro_id == outer_macro_id),
-                    ct.input_bindings.iter().map(source_feature_lag).sum::<u8>(),
-                )
-            });
-            let inner_limit = if outer_arity == 1 { cap } else { cap.min(3) };
-            inner_indices.truncate(inner_limit);
-
-            let mut seq_budget_per_outer = cap;
-            'outer_seq: for inner_idx in inner_indices {
-                let inner_ct = &cached_traces[inner_idx];
-                let inner_spec = MacroCallSpec {
-                    macro_id: inner_ct.macro_id,
-                    output_idx: inner_ct.output_idx,
-                    input_bindings: inner_ct.input_bindings.clone(),
-                };
-                let distinct_penalty = usize::from(outer_macro_id == inner_ct.macro_id);
-                let other_arity = outer_arity - 1;
-                let mut other_lists: Vec<Vec<SourceFeature>> = Vec::new();
-                if other_arity == 0 {
-                    other_lists.push(Vec::new());
-                } else if binding_features.is_empty() {
+        if !has_exact_binop_pair {
+            for (outer_macro_id, outer_entry) in library.entries.iter().enumerate() {
+                if budget.remaining() == 0 || audit.budget_cap_hit {
+                    break;
+                }
+                if outer_entry.def.body.width() != width
+                    || outer_entry.def.wire_delay != circuit.wire_delay()
+                {
                     continue;
-                } else {
-                    for shift in 0..cap.min(3) {
-                        let mut ob = Vec::with_capacity(other_arity);
-                        for k in 0..other_arity {
-                            ob.push(binding_features[(shift + k) % binding_features.len()].clone());
-                        }
-                        if !other_lists.contains(&ob) {
-                            other_lists.push(ob);
+                }
+                let outer_arity = usize::from(outer_entry.def.input_arity);
+                if outer_arity == 0 {
+                    continue;
+                }
+                let mut inner_indices: Vec<usize> = (0..cached_traces.len()).collect();
+                inner_indices.sort_by_key(|&idx| {
+                    let ct = &cached_traces[idx];
+                    (
+                        usize::from(ct.macro_id == outer_macro_id),
+                        ct.input_bindings.iter().map(source_feature_lag).sum::<u8>(),
+                    )
+                });
+                let inner_limit = if outer_arity == 1 { cap } else { cap.min(3) };
+                inner_indices.truncate(inner_limit);
+
+                let mut seq_budget_per_outer = cap;
+                'outer_seq: for inner_idx in inner_indices {
+                    let inner_ct = &cached_traces[inner_idx];
+                    let inner_spec = MacroCallSpec {
+                        macro_id: inner_ct.macro_id,
+                        output_idx: inner_ct.output_idx,
+                        input_bindings: inner_ct.input_bindings.clone(),
+                    };
+                    let distinct_penalty = usize::from(outer_macro_id == inner_ct.macro_id);
+                    let other_arity = outer_arity - 1;
+                    let mut other_lists: Vec<Vec<SourceFeature>> = Vec::new();
+                    if other_arity == 0 {
+                        other_lists.push(Vec::new());
+                    } else if binding_features.is_empty() {
+                        continue;
+                    } else {
+                        for shift in 0..cap.min(3) {
+                            let mut ob = Vec::with_capacity(other_arity);
+                            for k in 0..other_arity {
+                                ob.push(
+                                    binding_features[(shift + k) % binding_features.len()].clone(),
+                                );
+                            }
+                            if !other_lists.contains(&ob) {
+                                other_lists.push(ob);
+                            }
                         }
                     }
-                }
 
-                for inner_target_input in 0..outer_arity {
-                    for other_bindings in &other_lists {
-                        if seq_budget_per_outer == 0
-                            || budget.remaining() == 0
-                            || audit.budget_cap_hit
-                        {
-                            break 'outer_seq;
-                        }
-                        let mut input_traces = Vec::with_capacity(outer_arity);
-                        let mut other_iter = other_bindings.iter();
-                        let mut ok_in = true;
-                        for port_idx in 0..outer_arity {
-                            if port_idx == inner_target_input {
-                                input_traces.push(inner_ct.full_trace.clone());
-                            } else if let Some(sf) = other_iter.next()
-                                && let Some((_, full_tr, _)) = find_feat_traces(sf)
+                    for inner_target_input in 0..outer_arity {
+                        for other_bindings in &other_lists {
+                            if seq_budget_per_outer == 0
+                                || budget.remaining() == 0
+                                || audit.budget_cap_hit
                             {
-                                input_traces.push(full_tr.clone());
-                            } else {
-                                ok_in = false;
-                                break;
+                                break 'outer_seq;
                             }
-                        }
-                        if !ok_in {
-                            continue;
-                        }
-                        seq_budget_per_outer -= 1;
-                        let seq_key = (
-                            outer_macro_id,
-                            inner_spec.macro_id,
-                            inner_spec.output_idx,
-                            inner_spec.input_bindings.clone(),
-                            inner_target_input,
-                            other_bindings.clone(),
-                        );
-                        let eval_outs: Vec<Vec<u64>> = if let Some(cached) =
-                            cache.as_deref().and_then(|c| c.seq_traces.get(&seq_key))
-                        {
-                            cached.clone()
-                        } else {
-                            let macro_nodes = outer_entry
-                                .expanded_node_count
-                                .max(outer_entry.def.body.node_count())
-                                .max(1) as u64;
-                            let needed_evals =
-                                macro_nodes.saturating_mul(req.baseline.w_replay as u64);
-                            if let Some(cap) = audit.max_additional_node_evals {
-                                let rem = cap.saturating_sub(audit.total_evals());
-                                if rem < needed_evals.saturating_add(host_reserve) {
-                                    audit.budget_cap_hit = true;
-                                    telemetry
-                                        .record_budget_exhausted(BudgetExhaustionSource::EvalCap);
-                                    break 'outer_seq;
+                            let mut input_traces = Vec::with_capacity(outer_arity);
+                            let mut other_iter = other_bindings.iter();
+                            let mut ok_in = true;
+                            for port_idx in 0..outer_arity {
+                                if port_idx == inner_target_input {
+                                    input_traces.push(inner_ct.full_trace.clone());
+                                } else if let Some(sf) = other_iter.next()
+                                    && let Some((_, full_tr, _)) = find_feat_traces(sf)
+                                {
+                                    input_traces.push(full_tr.clone());
+                                } else {
+                                    ok_in = false;
+                                    break;
                                 }
                             }
-                            let Some(outs) = step_macro_def_metered(
-                                &outer_entry.def,
-                                outer_entry.expanded_node_count as u64,
-                                req.obs_window,
-                                req.baseline,
-                                width,
-                                w_diag,
-                                &input_traces,
-                                budget,
-                                telemetry,
-                                audit,
-                            ) else {
-                                break 'outer_seq;
-                            };
-                            let collected: Vec<Vec<u64>> =
-                                outs.into_iter().map(|(_, eval_tr)| eval_tr).collect();
-                            if let Some(c) = cache.as_deref_mut() {
-                                c.seq_traces.insert(seq_key, collected.clone());
-                            }
-                            collected
-                        };
-                        for (out_idx, eval_tr) in eval_outs.into_iter().enumerate() {
-                            if eval_tr.len() != w_diag {
+                            if !ok_in {
                                 continue;
                             }
-                            let motif = CandidateMotif::MacroComposeSequential {
+                            seq_budget_per_outer -= 1;
+                            let seq_key = (
                                 outer_macro_id,
-                                outer_output_idx: u16::try_from(out_idx)
-                                    .expect("output arity fits in u16"),
-                                inner: inner_spec.clone(),
-                                inner_target_input: u16::try_from(inner_target_input)
-                                    .expect("input arity fits in u16"),
-                                other_bindings: other_bindings.clone(),
+                                inner_spec.macro_id,
+                                inner_spec.output_idx,
+                                inner_spec.input_bindings.clone(),
+                                inner_target_input,
+                                other_bindings.clone(),
+                            );
+                            let eval_outs: Vec<Vec<u64>> = if let Some(cached) =
+                                cache.as_deref().and_then(|c| c.seq_traces.get(&seq_key))
+                            {
+                                cached.clone()
+                            } else {
+                                let macro_nodes = outer_entry
+                                    .expanded_node_count
+                                    .max(outer_entry.def.body.node_count())
+                                    .max(1)
+                                    as u64;
+                                let needed_evals =
+                                    macro_nodes.saturating_mul(req.baseline.w_replay as u64);
+                                if let Some(cap) = audit.max_additional_node_evals {
+                                    let rem = cap.saturating_sub(audit.total_evals());
+                                    if rem < needed_evals.saturating_add(host_reserve) {
+                                        audit.budget_cap_hit = true;
+                                        telemetry.record_budget_exhausted(
+                                            BudgetExhaustionSource::EvalCap,
+                                        );
+                                        break 'outer_seq;
+                                    }
+                                }
+                                let Some(outs) = step_macro_def_metered(
+                                    &outer_entry.def,
+                                    outer_entry.expanded_node_count as u64,
+                                    req.obs_window,
+                                    req.baseline,
+                                    width,
+                                    w_diag,
+                                    &input_traces,
+                                    budget,
+                                    telemetry,
+                                    audit,
+                                ) else {
+                                    break 'outer_seq;
+                                };
+                                let collected: Vec<Vec<u64>> =
+                                    outs.into_iter().map(|(_, eval_tr)| eval_tr).collect();
+                                if let Some(c) = cache.as_deref_mut() {
+                                    c.seq_traces.insert(seq_key, collected.clone());
+                                }
+                                collected
                             };
-                            if !band_ok(&motif) {
-                                continue;
-                            }
-                            if let Some(err) = count_trace_mismatches_bounded(
-                                &eval_tr,
-                                req.target_eval,
-                                req.e_cand_upper,
-                            ) {
-                                passing_two_macro.push((err, distinct_penalty, motif));
+                            for (out_idx, eval_tr) in eval_outs.into_iter().enumerate() {
+                                if eval_tr.len() != w_diag {
+                                    continue;
+                                }
+                                let motif = CandidateMotif::MacroComposeSequential {
+                                    outer_macro_id,
+                                    outer_output_idx: u16::try_from(out_idx)
+                                        .expect("output arity fits in u16"),
+                                    inner: inner_spec.clone(),
+                                    inner_target_input: u16::try_from(inner_target_input)
+                                        .expect("input arity fits in u16"),
+                                    other_bindings: other_bindings.clone(),
+                                };
+                                if !band_ok(&motif) {
+                                    continue;
+                                }
+                                if let Some(err) = count_trace_mismatches_bounded(
+                                    &eval_tr,
+                                    req.target_eval,
+                                    e_upper_two_macro,
+                                ) {
+                                    passing_two_macro.push((err, distinct_penalty, motif));
+                                }
                             }
                         }
                     }
@@ -2217,11 +2290,17 @@ pub(super) fn screen_macro_candidates_cached(
         combined.push((err, 4 + distinct_pen, m));
     }
     combined.sort_by_key(|(err, tier_rank, _)| (*err, *tier_rank));
+    if combined.first().is_some_and(|(err, _, _)| *err == 0) {
+        combined.retain(|(err, _, _)| *err == 0);
+    }
 
-    let mut out = Vec::with_capacity(combined.len());
+    let mut out = Vec::with_capacity(combined.len().min(cap));
     for (_, _, motif) in combined {
         if !out.contains(&motif) {
             out.push(motif);
+            if out.len() >= cap {
+                break;
+            }
         }
     }
     out
