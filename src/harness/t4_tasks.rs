@@ -1308,6 +1308,13 @@ fn make_subtask(
     }
 }
 
+fn lfsr_deg5_4tap() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 1, 1, 1, 1],
+        init: vec![1, 0, 1, 1, 0],
+    }
+}
+
 fn lfsr_deg5_other() -> LfsrStage {
     LfsrStage {
         taps: vec![0, 0, 1, 0, 1],
@@ -1332,14 +1339,35 @@ fn lfsr_deg7_b() -> LfsrStage {
 fn lfsr_deg7_c() -> LfsrStage {
     LfsrStage {
         taps: vec![0, 1, 1, 1, 0, 0, 1],
-        init: vec![1, 0, 0, 1, 1, 0, 1],
+        init: vec![1, 2, 0, 3, 1, 0, 3],
     }
 }
 
 fn lfsr_deg7_d() -> LfsrStage {
     LfsrStage {
         taps: vec![0, 0, 1, 1, 1, 0, 1],
-        init: vec![1, 1, 1, 0, 0, 1, 0],
+        init: vec![3, 1, 2, 0, 2, 1, 3],
+    }
+}
+
+fn lfsr_deg7_e() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 0, 0, 1, 0, 0, 1],
+        init: vec![1, 2, 1, 0, 3, 1, 2],
+    }
+}
+
+fn lfsr_deg7_f() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 0, 0, 0, 0, 1, 1],
+        init: vec![2, 1, 3, 1, 2, 0, 1],
+    }
+}
+
+fn lfsr_deg7_h() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 1, 0, 0, 1, 1, 1],
+        init: vec![1, 3, 2, 0, 1, 2, 3],
     }
 }
 
@@ -1360,8 +1388,8 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
     for width in widths {
         let k = width.bits();
 
-        // RhythmRecombination: 2 disjoint deg-7 LFSR-driven instances exposing d(t-1) + d(t-tap_b)
-        // (`tap_b=3` at k=1 for multi-epoch Arm A headroom; `tap_b=2` at k=2)
+        // RhythmRecombination: 2 disjoint LFSR-driven instances exposing d(t-1) + d(t-tap_b)
+        // (`tap_b=3` at k=1 with no-t1 deg7 drivers; `tap_b=2` with deg5_4tap at k=2)
         // -> 2-stage delayed rhythm target reusing Eqz(M_rhythm(Delay(d0))) + Delay^5(d1).
         let rhythm_tap_b = if k == 1 { 3 } else { 2 };
         let rhythm_src_gen = T4GeneratorSpec::MultiComposedTarget {
@@ -1375,7 +1403,11 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
                     },
                 },
                 ComposedInstanceSpec {
-                    driver_0: lfsr_cfg(lfsr_deg7_c()),
+                    driver_0: lfsr_cfg(if k == 1 {
+                        lfsr_deg7_c()
+                    } else {
+                        lfsr_deg5_4tap()
+                    }),
                     driver_1: None,
                     combiner: T4TargetCombiner::TapSum {
                         tap_a: 1,
@@ -1385,58 +1417,53 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
             ],
         };
 
-        // SharedTapLfsr: 2 grounded channels computing x(t-2) + x(t-4) (deg-7 LFSR-driven at k=1,
-        // Z_4 direct 2-tap LFSR at k=2) -> 3-tap cross-channel target with deg-7 + deg-5 drivers.
-        let lfsr_src_gen = if k == 1 {
-            T4GeneratorSpec::MultiComposedTarget {
-                instances: vec![
-                    ComposedInstanceSpec {
-                        driver_0: lfsr_cfg(lfsr_deg7()),
-                        driver_1: None,
-                        combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
-                    },
-                    ComposedInstanceSpec {
-                        driver_0: lfsr_cfg(lfsr_deg7_c()),
-                        driver_1: None,
-                        combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
-                    },
-                ],
-            }
-        } else {
-            T4GeneratorSpec::Product(vec![
-                GeneratorConfig::T3c_Lfsr {
-                    taps: vec![0, 1, 0, 1],
-                    init: vec![1, 2, 0, 3],
+        // SharedTapLfsr: 2 grounded channels computing x(t-2) + x(t-4) via disjoint
+        // LFSR drivers -> 3-tap cross-channel target with deg-7 + deg-5 drivers.
+        let lfsr_src_gen = T4GeneratorSpec::MultiComposedTarget {
+            instances: vec![
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(if k == 1 { lfsr_deg7() } else { lfsr_deg7_c() }),
+                    driver_1: None,
+                    combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
                 },
-                GeneratorConfig::T3c_Lfsr {
-                    taps: vec![0, 1, 0, 1],
-                    init: vec![2, 1, 3, 0],
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(if k == 1 { lfsr_deg7_c() } else { lfsr_deg7_d() }),
+                    driver_1: None,
+                    combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
                 },
-            ])
+            ],
         };
-        let lfsr_src_ports = if k == 1 { vec![2, 3] } else { vec![0, 1] };
+        let lfsr_src_ports = vec![2, 3];
 
-        // SpatialCA: 4-channel symmetric deg-7 LFSR boundary kernel computing nonlinear
-        // `d0(t-2) * Eqz(d1(t-3))` (`7` nodes > `m+p=3`, zero driver shortcuts)
+        // SpatialCA: 6-channel disjoint-driver deg-7 LFSR boundary kernel (ch0,ch1->ch4; ch2,ch3->ch5)
+        // computing nonlinear `d0(t-2) * Eqz(d1(t-3))` with zero shared Split between instances
         // -> shifted outer-neighbour target adding `d0(t-5)`.
-        let ca_src_gen = T4GeneratorSpec::SpatialCaLfsr {
-            driver_0: lfsr_cfg(lfsr_deg7()),
-            driver_1: lfsr_cfg(lfsr_deg7_b()),
-            lag_a: 2,
-            lag_b: 3,
+        let ca_src_gen = T4GeneratorSpec::MultiComposedTarget {
+            instances: vec![
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(lfsr_deg7_e()),
+                    driver_1: Some(lfsr_cfg(lfsr_deg7_f())),
+                    combiner: T4TargetCombiner::CaMulEqz { lag_a: 2, lag_b: 3 },
+                },
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(lfsr_deg7_b()),
+                    driver_1: Some(lfsr_cfg(lfsr_deg7_d())),
+                    combiner: T4TargetCombiner::CaMulEqz { lag_a: 2, lag_b: 3 },
+                },
+            ],
         };
-        let ca_src_ports = vec![2, 3];
+        let ca_src_ports = vec![4, 5];
 
-        // Disjoint Source B for Level2Composite: 2 grounded AddEqz(1, 4) deg-7 LFSR-driven channels.
+        // Disjoint Source B for Level2Composite: 2 grounded AddEqz(1, 4) no-t1/t4 deg-7 LFSR-driven channels.
         let mod_eqz_delay_src_gen = T4GeneratorSpec::MultiComposedTarget {
             instances: vec![
                 ComposedInstanceSpec {
-                    driver_0: lfsr_cfg(lfsr_deg7()),
+                    driver_0: lfsr_cfg(lfsr_deg7_h()),
                     driver_1: None,
                     combiner: T4TargetCombiner::AddEqz { lag_a: 1, lag_b: 4 },
                 },
                 ComposedInstanceSpec {
-                    driver_0: lfsr_cfg(lfsr_deg7_c()),
+                    driver_0: lfsr_cfg(lfsr_deg7_f()),
                     driver_1: None,
                     combiner: T4TargetCombiner::AddEqz { lag_a: 1, lag_b: 4 },
                 },
