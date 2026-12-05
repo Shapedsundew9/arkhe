@@ -941,10 +941,20 @@ pub fn run_arm_a_target(
     }
 }
 
-/// Runs a transferred-palette arm (`Arm B` or `Arm C`) under strict `Option 1` equal-compute envelope.
+/// Detailed outcome of a transferred-palette arm, including the final [`AxiomLibrary`] and
+/// recorded [`crate::structural::PromotionArchive`]s for witness extraction.
+#[derive(Clone, Debug)]
+pub struct TransferredArmDetailed {
+    pub outcome: TransferArmOutcome,
+    pub final_library: AxiomLibrary,
+    pub promotion_archives: Vec<crate::structural::PromotionArchive>,
+}
+
+/// Runs a transferred-palette arm (`Arm B` or `Arm C`) under strict `Option 1` equal-compute envelope,
+/// returning both the [`TransferArmOutcome`] and final library/archives.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn run_transferred_target_arm(
+pub fn run_transferred_target_arm_detailed(
     sub: &T4SubTaskSpec,
     spec: &FiniteStateSpec,
     oracle: &PortLanguageOracle,
@@ -952,7 +962,7 @@ pub fn run_transferred_target_arm(
     seed: u64,
     library: AxiomLibrary,
     eval_envelope_cap: u64,
-) -> TransferArmOutcome {
+) -> TransferredArmDetailed {
     let econ_cfg = EconomyConfig::default();
     let growth_cfg = GrowthConfig {
         sleep_schedule: SleepSchedule::ConsistencyOnly,
@@ -1046,7 +1056,10 @@ pub fn run_transferred_target_arm(
         .max(m4c.max_reuse_depth);
     let conservation_err = check_conservation_err(&mut learner, ticks_total);
 
-    TransferArmOutcome {
+    let final_library = learner.editable().axiom_library().clone();
+    let promotion_archives = learner.promotion_archives().to_vec();
+
+    let outcome = TransferArmOutcome {
         ticks_total,
         raw_total_node_evals,
         consolidation_node_evals: consol.consolidation_node_evals,
@@ -1072,7 +1085,37 @@ pub fn run_transferred_target_arm(
         common_digest,
         common_horizons,
         common_stream_nonneg_mdl,
+    };
+
+    TransferredArmDetailed {
+        outcome,
+        final_library,
+        promotion_archives,
     }
+}
+
+/// Runs a transferred-palette arm (`Arm B` or `Arm C`) under strict `Option 1` equal-compute envelope.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn run_transferred_target_arm(
+    sub: &T4SubTaskSpec,
+    spec: &FiniteStateSpec,
+    oracle: &PortLanguageOracle,
+    common_stream: &CommonEvalStream,
+    seed: u64,
+    library: AxiomLibrary,
+    eval_envelope_cap: u64,
+) -> TransferArmOutcome {
+    run_transferred_target_arm_detailed(
+        sub,
+        spec,
+        oracle,
+        common_stream,
+        seed,
+        library,
+        eval_envelope_cap,
+    )
+    .outcome
 }
 
 /// Selects a structurally disjoint verified [`AxiomLibrary`] for `Arm B` matching source cardinality
@@ -1300,6 +1343,28 @@ pub fn run_t4_seed_batch(
     BTreeMap<SourceCacheKey, HoistedSourceEntry>,
     Vec<PairedTransferCaseOutcome>,
 ) {
+    let threads = if parallel { None } else { Some(1) };
+    let (source_cache, outcomes, _, _) =
+        run_t4_seed_batch_with_threads(tasks, seed_offset, seeds, threads);
+    (source_cache, outcomes)
+}
+
+/// Runs all unique hoisted sources once and executes all paired `(task, seed)` episodes across
+/// `[seed_offset..seed_offset + seeds]` with explicit worker thread count, returning
+/// `(source_cache, ordered_outcomes, threads_used, wall_clock_seconds)`.
+#[must_use]
+pub fn run_t4_seed_batch_with_threads(
+    tasks: &[T4TaskPairSpec],
+    seed_offset: u64,
+    seeds: usize,
+    threads: Option<usize>,
+) -> (
+    BTreeMap<SourceCacheKey, HoistedSourceEntry>,
+    Vec<PairedTransferCaseOutcome>,
+    usize,
+    f64,
+) {
+    let start = std::time::Instant::now();
     let mut unique_sources: BTreeMap<(String, u8, T4Regime), T4SubTaskSpec> = BTreeMap::new();
     for task in tasks {
         unique_sources
@@ -1336,14 +1401,13 @@ pub fn run_t4_seed_batch(
         }
     }
 
-    let workers = if parallel {
-        std::thread::available_parallelism()
-            .map(std::num::NonZeroUsize::get)
-            .unwrap_or(1)
-            .max(1)
-    } else {
-        1
-    };
+    let workers = threads
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(std::num::NonZeroUsize::get)
+                .unwrap_or(1)
+        })
+        .max(1);
 
     let source_cache: BTreeMap<SourceCacheKey, HoistedSourceEntry> = if workers <= 1 {
         source_jobs
@@ -1442,7 +1506,8 @@ pub fn run_t4_seed_batch(
 
     outcomes.sort_by_key(|(k, _)| *k);
     let ordered = outcomes.into_iter().map(|(_, v)| v).collect();
-    (source_cache, ordered)
+    let wall_clock_seconds = start.elapsed().as_secs_f64();
+    (source_cache, ordered, workers, wall_clock_seconds)
 }
 
 /// Finite per-(task, k, regime) summary covering all Plan §4.1–§4.2 metrics and Option D tails.

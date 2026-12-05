@@ -30,6 +30,7 @@ pub mod verify_m2b;
 pub mod verify_m3;
 pub mod verify_m4a;
 pub mod verify_m4b;
+pub mod verify_m4c;
 
 use std::fs;
 use std::path::PathBuf;
@@ -164,6 +165,33 @@ pub enum Commands {
         #[arg(long)]
         threads: Option<usize>,
         /// Optional path to write the JSON `M4bVerificationReport` (prints to stdout when omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Run Milestone 4c Phase 4 confirmatory transfer verification gates (`G4C.1`–`G4C.5`, `DR #62`).
+    VerifyM4c {
+        /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
+        #[arg(long, default_value_t = 0)]
+        seed_offset: u64,
+        /// Number of master seeds evaluated per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of consecutive seed banks to score.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Pre-registered M4c single-shot holdout bank (`60200..=60299` via exact `--banks 5 --seed-offset 60200 --seeds 20 --holdout`; prior M1–M4b banks are permanently closed).
+        #[arg(long, alias = "allow-holdout", default_value_t = false)]
+        holdout: bool,
+        /// Opt-in `R-G4` study flags and `--binding-trace <PATH>`.
+        #[command(flatten)]
+        study: harness::study::StudyArgs,
+        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Optional path to export a self-contained replayable verified Level-2 witness JSON.
+        #[arg(long)]
+        witness_out: Option<PathBuf>,
+        /// Optional path to write the JSON `M4cVerificationReport` (prints to stdout when omitted).
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -415,6 +443,48 @@ where
                     Ok(())
                 } else {
                     Err("Milestone 4b verification failed one or more gates".into())
+                }
+            },
+        ),
+        Some(Commands::VerifyM4c {
+            seed_offset,
+            seeds,
+            banks,
+            holdout,
+            study,
+            threads,
+            witness_out,
+            output,
+        }) => with_study(
+            &study,
+            "verify-m4c",
+            seed_offset,
+            (seeds as u64) * (banks as u64),
+            holdout,
+            || {
+                let report = verify_m4c::run_verify_m4c_with_witness(
+                    seed_offset,
+                    seeds,
+                    banks,
+                    holdout,
+                    threads,
+                    witness_out.as_deref(),
+                )?;
+                let json = serde_json::to_string_pretty(&report)?;
+                if let Some(out_path) = output {
+                    if let Some(parent) = out_path.parent()
+                        && !parent.as_os_str().is_empty()
+                    {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(out_path, json)?;
+                } else {
+                    println!("{json}");
+                }
+                if report.overall_passed {
+                    Ok(())
+                } else {
+                    Err("Milestone 4c verification failed one or more gates".into())
                 }
             },
         ),

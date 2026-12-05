@@ -57,6 +57,7 @@ fn legacy_seed_guard_apis_preserve_reserved_ranges() {
         arkhe::verify_m4b::verify::VERIFY_M4B_HOLDOUT_BANKS,
         HOLDOUT_BANKS
     );
+    assert_eq!(arkhe::verify_m4c::VERIFY_M4C_HOLDOUT_BANKS, HOLDOUT_BANKS);
 
     for (legacy_label, canonical_label) in [
         ("M4b_Confirmation_v1", "M4b_Conf_v1"),
@@ -194,6 +195,17 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_200, 20, 1, false).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_200, 20, 5, true).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_300, 20, 1, false).is_ok());
+
+    let m4c_spec = arkhe::stats::HOLDOUT_BANKS
+        .iter()
+        .find(|b| b.label == "M4c")
+        .expect("M4c holdout bank registered under DR #62");
+    assert_eq!((m4c_spec.start, m4c_spec.end_inclusive), (60_200, 60_299));
+    assert!(m4c_spec.allow_with_flag);
+    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 5, false).is_err());
+    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 5, true).is_ok());
+    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_200, 20, 1, true).is_err());
+    assert!(arkhe::verify_m4c::check_verify_m4c_seed_range(60_100, 20, 5, true).is_err());
 }
 
 #[test]
@@ -828,6 +840,168 @@ fn cli_verify_m4b_refuses_holdout_and_partial_ranges() {
     }
 }
 
+#[test]
+fn cli_verify_m4c_refuses_holdout_and_partial_ranges() {
+    // 1. Without --holdout: refuse all closed M1-M4b ranges + M4c 60_200..=60_299.
+    for seed_offset in [
+        "10000", "20300", "20400", "20500", "30000", "40000", "50000", "50100", "60000", "60100",
+        "60200", "60250", "60299",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+            .args(["verify-m4c", "--seed-offset", seed_offset, "--seeds", "20"])
+            .output()
+            .expect("spawn arkhe verify-m4c on guarded range without --holdout");
+        assert!(
+            !output.status.success(),
+            "verify-m4c must refuse seed_offset={seed_offset} without --holdout"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("overlaps pre-registered holdout range"),
+            "stderr for verify-m4c seed_offset={seed_offset} must explain holdout overlap, got: {stderr}"
+        );
+    }
+
+    // 2. With --holdout / --allow-holdout: unconditionally refuse all closed M1-M4b ranges.
+    for seed_offset in [
+        "10000", "20300", "20400", "20500", "30000", "40000", "50000", "50100", "60000", "60100",
+    ] {
+        for flag in ["--holdout", "--allow-holdout"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+                .args([
+                    "verify-m4c",
+                    "--seed-offset",
+                    seed_offset,
+                    "--seeds",
+                    "20",
+                    flag,
+                ])
+                .output()
+                .expect("spawn arkhe verify-m4c --holdout on closed holdout");
+            assert!(
+                !output.status.success(),
+                "verify-m4c {flag} must unconditionally refuse closed holdout {seed_offset}"
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("unconditionally forbidden under verify-m4c"),
+                "stderr for verify-m4c {seed_offset} {flag} must cite unconditional refusal, got: {stderr}"
+            );
+        }
+    }
+
+    // 3. With --holdout: reject any partial slice, shifted overlap, or non-60200 range.
+    for args in [
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "5",
+            "--banks",
+            "1",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "20",
+            "--banks",
+            "1",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "100",
+            "--banks",
+            "1",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "25",
+            "--banks",
+            "4",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "20",
+            "--banks",
+            "6",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "0",
+            "--banks",
+            "5",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60190",
+            "--seeds",
+            "20",
+            "--banks",
+            "5",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60201",
+            "--seeds",
+            "20",
+            "--banks",
+            "5",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "0",
+            "--seeds",
+            "20",
+            "--banks",
+            "5",
+            "--holdout",
+        ],
+        vec![
+            "verify-m4c",
+            "--seed-offset",
+            "60200",
+            "--seeds",
+            "5",
+            "--allow-holdout",
+        ],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+            .args(&args)
+            .output()
+            .expect("spawn arkhe verify-m4c --holdout with non-exact or partial range");
+        assert!(
+            !output.status.success(),
+            "verify-m4c --holdout must refuse partial/non-exact args {args:?}"
+        );
+    }
+}
+
 /// `R-G4` / DR #58: limit-relaxation study flags are refused on holdout banks for every suite.
 #[test]
 fn cli_study_overrides_refuse_holdout_on_all_suites() {
@@ -837,6 +1011,7 @@ fn cli_study_overrides_refuse_holdout_on_all_suites() {
         "verify-m3",
         "verify-m4a",
         "verify-m4b",
+        "verify-m4c",
     ] {
         for (flag, value) in [
             ("--study-candidate-feature-cap", "12"),
