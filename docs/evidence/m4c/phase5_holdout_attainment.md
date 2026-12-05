@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-05  
 **Pre-Holdout Clean Commit (`S3`, User/PI):** `eefae81` (`eefae8167bd2aa3f77b76882275149807ceb0047`, `git_dirty: false`, `source_tree_fnv1a128 = 40c99f36a3db41fe1f02013337190b31`, `cargo_lock_fnv1a128 = 138801ed17cbf6507ec55bf9b2030e7d`)  
-**Policy & Decision Lineage:** [Charter §2.8 & §7](../../foundational_research_charter_v3.md#7-milestones), [M4c Pre-Registration Plan](../../milestone_4c_plan.md), [`DR #60`–`#63`](../../decision_records.md)  
+**Policy & Decision Lineage:** [Charter §2.8 & §7](../../foundational_research_charter_v3.md#7-milestones), [M4c Pre-Registration Plan](../../archive/milestone_4c_plan.md), [`DR #60`–`#63`](../../decision_records.md)
 **Holdout Closure Status:** Single-shot `60200..=60299` (`5 × 20`) executed once on clean `eefae81` and **permanently closed** (`allow_with_flag: false` in [`HOLDOUT_BANKS`](../../../src/stats.rs), alongside consumed confirmation `20600..=20699` and all prior `M1`–`M4b` banks).
 
 ## 0. Governance Note
@@ -10,7 +10,7 @@
 The Antigravity swarm ran out of quota after Phase 4 with the Level-2 Chief Scientist parked. The User,
 acting as Principal Investigator and Level-2 authority (Rule 7), authorized `S3` on 2026-12-05 for
 `eefae81` after `verifier-p4` passed, accepted the §6.1 binding dispositions in
-[milestone_4c_plan.md §6.1](../../milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4),
+[milestone_4c_plan.md §6.1](../../archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4),
 and approved `S4` (`DR #63`) contingent on the clean post-seal retained-baseline closeout, which passed on `59b85e3`.
 
 ## 1. Evidence & Digest Ledger
@@ -77,7 +77,7 @@ Holdout also records `candidate_undecidable = 544596` and `reserve_clipped_count
 all passing rows. Within the k=2 Noisy related `G4C.3` cells it binds on `98.3%` of failing and `99.7%` of
 passing cases, so the counter cannot discriminate outcome there; because no paired budget-relaxation rerun
 has ruled the cap out as the limiter, these cells take disposition **(b)** (see
-[plan §6.1](../../milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
+[plan §6.1](../../archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
 
 ## 4. Verdict
 

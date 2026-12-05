@@ -48,6 +48,7 @@ RG_GREP_PREFIX_RE = re.compile(r'^\s*"?(?:rg|grep)\b')
 WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
 SCRATCH_PREFIX_RE = re.compile(r"^.*?/brain/[^/]+/scratch/")
 ISO_UTC_RE = re.compile(r"(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)")
+WATCHDOG_ALERT_RE = re.compile(r"\[(W(?:10|11|12)_[A-Z0-9_]+)\]")
 
 
 def normalize_read_path(raw: str, repo_dir: Path | None = None) -> str:
@@ -235,6 +236,18 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     members: dict[str, dict[str, Any]] = members_doc.get("members") or {}
     board_rows = load_jsonl(swarm_dir / "board.jsonl")
     msg_dir = brain_dir / swarm_id / ".system_generated" / "messages"
+    watchdog_alert_counts: Counter[str] = Counter()
+    seen_watchdog_alerts: set[tuple[str, str]] = set()
+
+    def record_watchdog_alerts(text: str, agent: str) -> None:
+        for line in text.splitlines():
+            match = WATCHDOG_ALERT_RE.search(line)
+            if not match:
+                continue
+            key = (agent, line.strip())
+            if key not in seen_watchdog_alerts:
+                seen_watchdog_alerts.add(key)
+                watchdog_alert_counts[match.group(1)] += 1
 
     all_member_names = set(members.keys())
 
@@ -252,6 +265,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         author = str(row.get("agent") or "?")
         text = str(row.get("text") or "")
         seq = int(row.get("seq") or 0)
+        record_watchdog_alerts(text, author)
         blen = len(text.encode("utf-8"))
         board_total_bytes += blen
         board_by_author[author]["posts"] += 1
@@ -375,6 +389,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         for r in rows:
             rtype = str(r.get("type") or "")
             content = str(r.get("content") or "")
+            record_watchdog_alerts(content, name)
             ts_str = r.get("created_at")
             ts_dt = parse_iso(ts_str)
             step_idx = r.get("step_index")
@@ -577,6 +592,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 "cp_out": cp_out,
                 "peak_ctx": peak_ctx,
                 "pre_code_ctx": pre_code_ctx if saw_any_edit else 0,
+                "pre_first_edit_ctx": pre_code_ctx if saw_any_edit else peak_ctx,
                 "cold_calls": cold_calls,
                 "cold_unc_in": cold_unc_in,
                 "unc_in": unc_in,
@@ -779,6 +795,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             "grind_events": grind_events,
             "top_read_files": top_read_files,
             "still_running_after_done": still_running_after_done,
+            "watchdog_alert_counts": dict(sorted(watchdog_alert_counts.items())),
+            "watchdog_alert_total": sum(watchdog_alert_counts.values()),
         },
         "repo_structure": scan_repo_structure(repo_dir),
     }
@@ -1036,12 +1054,20 @@ def render_markdown(rep: dict[str, Any]) -> str:
         a for a in rep["agents"]
         if a["name"] not in ("coordinator", "monitor", "chief-scientist")
         and not a["name"].startswith("verifier")
-        and a.get("pre_code_ctx", 0) > 120_000
+        and a.get("pre_first_edit_ctx", a.get("pre_code_ctx", 0)) > 120_000
     ]
     if pre_over:
-        pre_over.sort(key=lambda a: -a["pre_code_ctx"])
-        top_pre = ", ".join(f"`{a['name']}` ({a['pre_code_ctx']:,})" for a in pre_over[:6])
-        lines.append(f"- **Pre-Code Exploration >120K Cap (`{len(pre_over)}` worker(s)):** {top_pre}")
+        pre_over.sort(key=lambda a: -a.get("pre_first_edit_ctx", a.get("pre_code_ctx", 0)))
+        top_pre = ", ".join(
+            f"`{a['name']}` ({a.get('pre_first_edit_ctx', a.get('pre_code_ctx', 0)):,})"
+            for a in pre_over[:6]
+        )
+        lines.append(f"- **Pre-First-Edit Context >120K Cap (`{len(pre_over)}` worker(s)):** {top_pre}")
+
+    watchdog_counts = rep["friction"].get("watchdog_alert_counts", {})
+    if watchdog_counts:
+        alert_summary = ", ".join(f"`{tag}`: {count}" for tag, count in watchdog_counts.items())
+        lines.append(f"- **Watchdog W10-W12 alerts:** `{rep['friction'].get('watchdog_alert_total', 0)}` total ({alert_summary})")
 
     cold_heavy = [a for a in rep["agents"] if a.get("cold_calls", 0) >= 3 and a.get("cold_unc_in", 0) >= 100_000]
     if cold_heavy:

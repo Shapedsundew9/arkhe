@@ -67,7 +67,7 @@ Inspect **only** the top anomalies surfaced by Stage 1, cross-referencing [`docs
 Always check these **eight universal audit dimensions**:
 
 1. **Wall-Clock & Quota Continuity:** Active % vs mandatory cooldown % vs avoidable post-reset dead wait %; final-20% burn rate (`%/min`); `W8` pre-emptive pause + `TimerCondition: "never"` auto-resume; zero spawns `<= 18%`.
-2. **Watchdog Overhead & Recall:** `@monitor` calls, uncached tokens, peak context (`< 25K`), alert-delivery liveness (zero swallowed exits or false `[SWARM_DONE]` shutdowns), and recall on `W1`–`W9`.
+2. **Watchdog Overhead & Recall:** `@monitor` calls, uncached tokens, peak context (`< 25K`), alert-delivery liveness (zero swallowed exits or false `[SWARM_DONE]` shutdowns), `W1`–`W12` alert counts, and per-worker context before the first edit.
 3. **Wakeup & Addressing Hygiene:** Pure no-op wakeups on sleeping roles (`chief-scientist`, `verifier*`, `monitor`); casual mid-body `@mentions`; board volume and oversized (`> 3 KB`) inline briefs.
 4. **Context Lifecycle & Cold-Cache / Compaction Drag:** `CHECKPOINT` compactions (especially post-cooldown cold-cache compactions!), workers `>= 300K` (`>= 200K` across cooldown), `chief-scientist` `>= 180K` across cooldown, and verifiers `>= 150K`.
 5. **Code Navigation & Truncation Friction:** Lazy MCP `codegraph_explore` + `--max-files 3` CLI usage vs raw `read_file` / `rg`; middle-truncated `run_command` outputs; `46,080`-byte Markdown truncation loops; `edit_file` error rates.

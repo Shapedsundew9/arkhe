@@ -1,0 +1,111 @@
+{
+  "rules": [
+    {
+      "pattern": "src/**/*.rs",
+      "max_lines": 1400,
+      "hint": "split into 500-1,400L submodules or move inline #[cfg(test)] to sibling tests.rs (pre_m5 section 1.2)"
+    },
+    {
+      "pattern": "tests/**/*.rs",
+      "max_lines": 1400,
+      "hint": "split into cohesive test modules"
+    },
+    {
+      "pattern": "scripts/**/*.py",
+      "max_lines": 1400,
+      "hint": "split into cohesive modules"
+    },
+    {
+      "pattern": ".agents/**/*.py",
+      "max_lines": 1400,
+      "hint": "split into cohesive modules"
+    },
+    {
+      "pattern": "docs/foundational_research_charter_v3.md",
+      "max_bytes": 61440,
+      "hint": "approved exception for immutable Charter text; use bounded line slices"
+    },
+    {
+      "pattern": "docs/**/*.md",
+      "max_bytes": 40960,
+      "hint": "move cold history to docs/archive/ and link"
+    },
+    {
+      "pattern": ".agents/skills/**/SKILL.md",
+      "max_bytes": 24576,
+      "hint": "trim or move cold operational detail to linked documentation"
+    }
+  ],
+  "exempt": [
+    "docs/archive/**"
+  ],
+  "slack_pct": 2,
+  "evidence_json_allow": [
+    "(?:^|/)verify_[^/]*_holdout[^/]*\\.json$",
+    "(?:^|/)retained_baselines_closeout[^/]*\\.json$",
+    "(?:^|/)retained_baselines_pre_m[^/]*_refactor\\.json$",
+    "(?:^|/)reusable_axiom_[^/]*_witness\\.json$"
+  ],
+  "grandfathered": {
+    "scripts/test_check_retained_baselines.py": {
+      "lines": 2222
+    },
+    "src/harness/sleep_runner.rs": {
+      "lines": 2237
+    },
+    "src/structural/egraph/cones.rs": {
+      "lines": 1415
+    },
+    "src/structural/egraph/explorer.rs": {
+      "lines": 1855
+    },
+    "src/structural/egraph/extraction.rs": {
+      "lines": 1505
+    },
+    "src/structural/egraph/tests.rs": {
+      "lines": 1446
+    },
+    "src/structural/graph_edit.rs": {
+      "lines": 1953
+    },
+    "src/structural/learner/growth_bridge.rs": {
+      "lines": 1598
+    },
+    "src/structural/learner/mod.rs": {
+      "lines": 1575
+    },
+    "src/structural/learner/sleep_ops.rs": {
+      "lines": 1483
+    },
+    "src/structural/sensitivity.rs": {
+      "lines": 1739
+    },
+    "src/verify_m2a/mod.rs": {
+      "lines": 3122
+    },
+    "src/verify_m2b/mod.rs": {
+      "lines": 3271
+    },
+    "src/verify_m3/mod.rs": {
+      "lines": 4469
+    },
+    "src/verify_m4a/verify.rs": {
+      "lines": 1852
+    },
+    "src/verify_m4b/explore.rs": {
+      "lines": 1462
+    },
+    "src/verify_m4b/verify.rs": {
+      "lines": 1736
+    },
+    "src/verify_m4c/controls.rs": {
+      "lines": 1958
+    },
+    "src/verify_m4c/verify.rs": {
+      "lines": 2102
+    },
+    "tests/m4a_sleep.rs": {
+      "lines": 2928
+    }
+  }
+}

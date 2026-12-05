@@ -6,7 +6,7 @@ description: >-
   Runs zero-token 90s event-driven polling via `scripts/swarm_watchdog.py --watch`
   (tightening to 30s on strike #1 and passively harvesting `swarm{models}` quota
   at 0 tokens), triggers W8 pre-emptive quota pause at <=18% remaining for
-  unattended auto-resume, enforces W1-W9 checks, and self-resets via
+  unattended auto-resume, enforces W1-W12 checks, and self-resets via
   `[W9_MONITOR_RESET]` at >=40K tokens so cold wakes stay lean.
 disable-slash-command: true
 ---
@@ -59,49 +59,21 @@ You catch **all five** at near-zero token cost by delegating all mechanical poll
 
 ---
 
-## When Woken by `swarm_watchdog.py` Exit (Reactive Alert Handling)
+## When Woken by `swarm_watchdog.py` Exit
 
-Inspect the compact `<= 15`-line output from `swarm_watchdog.py` (which includes `STATUS head=#<BOARD_HEAD>`) and act strictly on the emitted tag(s):
+Use only the emitted alert lines and the action table below. Do not inspect transcripts or repository files; `swarm_watchdog.py` owns diagnosis and emits `ACTION=`. Copy the alert text verbatim, adding only the required recipient mention(s) on line 1.
 
-### Priority 1: `W8` — Pre-Emptive Quota Pause (`[W8_PAUSE]`, `[W8_429]`, `[W8_HEARTBEAT]`)
+| Alert tags | `ACTION` | Response |
+| :--- | :--- | :--- |
+| `[W10_PROGRESS]`, `[W2_*]` | `HALT_WORKER` | Address the named worker and coordinator on line 1. Worker stops editing and waits for coordinator triage. |
+| `[W11_PREFLIGHT]`, `[W1_MODEL]` | `KILL_WORKER` | Notify coordinator to kill the named worker and restart only after preflight/model correction. |
+| `[W8_PAUSE]`, `[W8_429]` | `PAUSE_SWARM` | Confirm quota with `swarm{action: "models"}`, notify coordinator and active workers, arm the one-shot resume timer, and sleep without restarting `--watch`. |
+| `[W12_BUDGET]`, `[W9_*]`, `[W1_WAKE]`, `[W3_*]`, `[W4_*]`, `[W5_*]`, `[W6_*]`, `[W7_*]` | `NOTIFY_COORDINATOR` | Forward the line verbatim to coordinator. For `[W9_MONITOR_RESET]`, stop the watcher and wait for a fresh monitor. |
+| `[W10_REREAD]`, `[W1_SIZE]`, `[W1_MENTION]` | `WARN_ONLY` | Forward the warning to coordinator; no worker halt or kill. |
+| `[W8_HEARTBEAT]` | `NOTIFY_COORDINATOR` | Refresh quota using `swarm{action: "models"}`. Above 18%, record quota and restart `--watch`; at or below 18%, follow `PAUSE_SWARM`. |
+| `[SWARM_DONE]` | `WARN_ONLY` | Stop the watcher and wait for coordinator shutdown. |
 
-- **`[W8_HEARTBEAT]`:** *(Adaptive: `30m` when `> 40%`, `10m` when `25–40%`, `5m` when `<= 25%`, or weighted-token burst.)*
-  1. Call `swarm{action: "models"}` to check authoritative Gemini `quota_remaining` and `quota_resets`.
-  2. If `quota_remaining > 18%`: run `--record-quota <pct> --record-reset <iso>` chained with `--watch --interval 90 --quota-pause-pct 18 --heartbeat-active-mins 30 --monitor-ctx-warn 40000` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`) and call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` with zero prose.
-  3. If `quota_remaining <= 18%`: escalate into **`[W8_PAUSE]`** below!
-- **`[W8_PAUSE]` (or `[W8_429]`):**
-  1. Call `swarm{action: "models"}` to confirm authoritative `quota_remaining` and `quota_resets` (skip if `429` already gives exact `Resets in ...`).
-  2. Post a single concise pause alert with **line-1-only `@mentions`** addressing `@coordinator` and every currently `working` implementation worker:
-     `@coordinator @<active-worker> [quota-pause] Gemini quota at <X>% (resets <UTC>, wait=<secs>s). Active worker: finish current atomic call, save WIP without committing broken code, post [quota-checkpoint] to coordinator, and sleep (mentions_only: true). Coordinator: arm schedule{DurationSeconds: <secs>, TimerCondition: "never"} resume timer.`
-  3. **DO NOT restart `swarm_watchdog.py --watch`!** Go straight to `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` so zero tokens and zero ticks accumulate during the 5-hour cooldown.
-
-### Priority 2: `W1`–`W7`, `W9` Operational Checks
-
-1. **`[W1_MODEL]` / `[W1_WAKE]` / `[W1_MENTION]` / `[W1_SIZE]` — Model Leak, Wake-Mode, Mention & Board-Size Hygiene:**
-   - Worker running any non-Hydrogen model (`carbon`, `neon`, `argon`, `orchestrator`) $\to$ post `@coordinator [watchdog-escalation] W1 model leak: <worker> is on <model> instead of gemini-4-hydrogen-*. Kill and respawn without fork.`
-   - `chief-scientist` running a non-Carbon model $\to$ post `@coordinator [watchdog-escalation] W1: chief-scientist is on <model>; switch to gemini-4-carbon-high.`
-   - `chief-scientist` or `verifier*` with `wake_mode: "all"` $\to$ alert `@coordinator` to enforce `mentions_only: true`.
-   - `[W1_MENTION]` casual mid-body `@` wakeup or `[W1_SIZE]` oversized `> 4 KB` board post $\to$ post a 1-line hygiene reminder to `@coordinator`.
-2. **`[W2_GRIND]` / `[W2_COMPILE]` — 2-Strike Failure Grind Audit:**
-   - Post `@<worker> @coordinator [watchdog-halt] W2 2-strike limit reached on <test/compile> (step <N>). STOP editing immediately, post root cause + 2-3 options to coordinator, and call swarm_wait{mentions_only: true}.`
-3. **`[W3_GOLDEN]` / `[W3_HOLDOUT]` — Test-Weakening, Golden-Trace, or Holdout-Guard Bypass:**
-   - Post `@<worker> @coordinator [watchdog-halt] W3 unauthorized edit to golden_traces.rs or holdout guard (allow_with_flag/HOLDOUT_BANKS). STOP and await coordinator ruling.`
-4. **`[W4_GUARDRAIL]` — Guardrail Masking Audit:**
-   - Post `@<worker> @coordinator [watchdog-halt] W4 guardrail counter removal/masking detected in diff. STOP and await coordinator ruling.`
-5. **`[W5_STALL]` / `[W5_IDLE]` — Deadlock / Dormancy:**
-   - `[W5_STALL]`: ping `@coordinator [stall] All agents waiting with unread board #<seq>.`
-   - `[W5_IDLE]`: **go dormant** — do NOT restart `--watch`; simply call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}`.
-6. **`[W6_RUNAWAY]` — Benchmark Extrapolation & Runaway Process:**
-   - Post `@coordinator [watchdog-escalation] W6 runaway process: PID <pid> running <etimes>s. Recommend killing PID and hoisting/sharing trajectories.`
-7. **`[W7_BASELINE]` / `[W7_PROSE]` / `[W7_EXCLUDED]` — Retained-Baseline & Stratified Audit Gate:**
-   - Post `@coordinator [watchdog-escalation] W7 verification audit: #<seq> requires machine-checked check_retained_baselines.py --require-clean and StratifiedGateAudit evidence with excluded_cases == 0 before S3/S4.`
-8. **`[W9_COMPACT]` / `[W9_CTX]` / `[W9_MONITOR_RESET]` — Context-Ceiling / Compaction Bloat:**
-   - Worker/verifier (`[W9_COMPACT]`/`[W9_CTX]`): post `@coordinator [watchdog-escalation] W9 context ceiling: <worker> hit <compaction/tokens>. Recommend landing a clean sub-phase checkpoint commit and respawning a fresh worker.`
-   - Stateless monitor self-reset (`[W9_MONITOR_RESET]` at `>= 40K`): post `@coordinator [monitor-reset] monitor reached <tokens> (>=40K); kill and respawn fresh monitor (watchdog state persists in /tmp/arkhe_watchdog_state_<id>.json).` and immediately call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` **without restarting `--watch`** so coordinator can cleanly kill and respawn you.
-9. **`[SWARM_DONE]` — Clean Shutdown:**
-   - Do **not** restart `--watch`. Call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` until killed by coordinator.
-
-After handling any non-pause / non-reset / non-dormant alert, immediately re-launch `python3 scripts/swarm_watchdog.py --swarm-id <swarm_id> --watch --interval 90 --quota-pause-pct 18 --heartbeat-active-mins 30 --monitor-ctx-warn 40000` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`) and call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` in the same turn.
+For alerts that continue monitoring, relaunch `python3 scripts/swarm_watchdog.py --swarm-id <swarm_id> --watch --interval 90 --quota-pause-pct 18 --heartbeat-active-mins 30 --monitor-ctx-warn 40000 --phase-id <phase>` and call `swarm_wait{since: <BOARD_HEAD>, mentions_only: true}` in the same turn. Preserve the existing quota-pause, monitor-reset, and clean-shutdown behavior above.
 
 ---
 

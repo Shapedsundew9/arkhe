@@ -18,12 +18,12 @@ behavior-preserving refactoring.
 - Treat every limit as observable. Compute guardrails (`max_nodes`) must not bind in an accepted
   run: a binding excludes the case. Every other binding (derived compute allocations, search
   bounds, scaffolding constants) is a discovery that needs a recorded Chief Scientist disposition
-  before `S4` ([DR #58](decision_records.md)).
+  before `S4` ([DR #58](archive/decision_records_m4c.md#dr-58)).
 - **Guardrail-telemetry drift (found 2026-11-29; resolved by `DR #59`):** Rule 5 has required escalation of search-bound
   and guardrail bindings since `5a7c27d` (2026-11-13), but `M2a`–`M4b` published their binding
   totals and closed without triage. Gate attainment stands, because these bindings only turn cases
-  into failures. `R-G4` attribution and paired relaxation studies completed under [DR #58](decision_records.md),
-  and [DR #59](decision_records.md) recorded disposition **(a)** for all bound counters (`R-G5` not triggered).
+  into failures. `R-G4` attribution and paired relaxation studies completed under [DR #58](archive/decision_records_m4c.md#dr-58),
+  and [DR #59](archive/decision_records_m4c.md#dr-59) recorded disposition **(a)** for all bound counters (`R-G5` not triggered).
 - Clean post-refactor + `DR #59` 5-suite baseline receipt (`13620dc`, `27/27` gates passed, `excluded_cases = 0`): [`retained_baselines_pre_m4c_refactor.json`](evidence/m4b/retained_baselines_pre_m4c_refactor.json).
 - Keep clean and noisy strata separate, preserve per-task FWER and finite tail metrics,
   and never reopen consumed single-shot holdouts.
@@ -107,7 +107,7 @@ The [completed M4b plan](archive/milestone_4b_plan.md) retains pre-registration 
 ## 6. M4c Cross-Task Transfer & Level-2 Composition (`H8`) Attainment
 
 On clean `eefae81`, the single-shot holdout `60_200..=60_299` passed all five pre-registered
-gates (`G4C.1`–`G4C.5`, [`DR #62`](decision_records.md)) with `excluded_cases = 0`,
+gates (`G4C.1`–`G4C.5`, [`DR #62`](archive/decision_records_m4c.md#dr-62)) with `excluded_cases = 0`,
 `sprout_blocked_max_nodes = 0`, and finite Option D tails, reproducing the locked dev
 (`3_200..=3_399`) and untouched confirmation (`20_600..=20_699`) runs. The User, as Principal
 Investigator, authorized `S3` while the Chief Scientist was out of quota. The digest ledger,
@@ -120,7 +120,7 @@ gate tables, and binding attribution are in
   related cells (`RhythmRecombination`, `SpatialCA`, `Level2Composite`) remain the frontier.
 - **Binding dispositions:** the eval/episode caps on those k=2 Noisy cells take disposition **(b)**.
   A Derived Scaling Law for Noisy-regime eval/envelope allocation is owed in M5. All other bound
-  counters take **(a)** ([plan §6.1](milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
+  counters take **(a)** ([plan §6.1](archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
 - **Handoff witness:** [`reusable_axiom_m4c_level2_witness.json`](evidence/m4c/reusable_axiom_m4c_level2_witness.json)
   (`T4:Level2Composite:k2:clean`, seed `60200`, `reuse_depth = 3`, two source families) is
   re-verified by `archived_m4c_level2_witness_replays_and_verifies_independently` in

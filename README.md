@@ -25,6 +25,10 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 ├── .github/
 ├── docs/
 │   ├── archive/
+│   │   ├── decision_records_m4c.md
+│   │   ├── milestone_4b_plan.md
+│   │   ├── milestone_4c_plan.md
+│   │   └── parameter_changelog_m2_m4c.md
 │   ├── evidence/
 │   │   ├── m3_v2/
 │   │   ├── m4a/
@@ -36,7 +40,6 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   └── milestone_plan_template.md
 │   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
-│   ├── milestone_4c_plan.md
 │   ├── parameter_inventory.md
 │   ├── research_record.md
 │   └── retained_baselines.json

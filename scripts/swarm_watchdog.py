@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Zero-token event-driven operational watchdog for Arkhe swarm runs (W1-W9).
+"""Zero-token event-driven operational watchdog for Arkhe swarm runs (W1-W12).
 
 Designed to run as a background `run_command` task owned by `@monitor`. While
 the swarm is healthy, it polls local disk state (`members.json`, `board.jsonl`,
 member `transcript.jsonl`, coordinator `messages/*.json`, `ps`, `git diff`)
 every `--interval` seconds consuming ZERO LLM tokens and ZERO context.
 
-The instant any W1-W9 trigger fires (most critically W8 pre-emptive quota pause
-at <=15% remaining, W2 per-test 2-strike grind, or W9 context bloat), it prints
+The instant any watchdog trigger fires (most critically W8 pre-emptive quota pause
+at <=18% remaining, W2 per-test 2-strike grind, or W9 context bloat), it prints
 a compact <=15-line alert and exits with code 0 so Antigravity reactively wakes
 `@monitor`.
 """
@@ -15,10 +15,8 @@ a compact <=15-line alert and exits with code 0 so Antigravity reactively wakes
 from __future__ import annotations
 
 import argparse
-import glob
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -28,8 +26,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_BRAIN_DIR = "/home/vscode/.gemini/antigravity-cli/brain"
-DEFAULT_REPO_DIR = "/workspaces/arkhe"
+from swarm_common import (
+    DEFAULT_BRAIN_DIR as DEFAULT_BRAIN_DIR_PATH,
+    DEFAULT_REPO_DIR as DEFAULT_REPO_DIR_PATH,
+    discover_latest_swarm_id,
+    load_json_file,
+    save_json_atomic,
+    swarm_state_dir,
+    watchdog_state_path,
+)
+
+DEFAULT_BRAIN_DIR = str(DEFAULT_BRAIN_DIR_PATH)
+DEFAULT_REPO_DIR = str(DEFAULT_REPO_DIR_PATH)
 
 QUOTA_RE = re.compile(
     r"\[quota\]\s+model\s+(?P<model>\S+)\s+is low on quota\s+"
@@ -77,6 +85,28 @@ GUARDRAIL_MASK_PATTERNS = (
     "ring_period_bound",
     "CaseOutcome::Excluded",
 )
+ACTION_BY_PREFIX = {
+    "W10_PROGRESS": "HALT_WORKER",
+    "W2_": "HALT_WORKER",
+    "W11_PREFLIGHT": "KILL_WORKER",
+    "W1_MODEL": "KILL_WORKER",
+    "W8_PAUSE": "PAUSE_SWARM",
+    "W8_429": "PAUSE_SWARM",
+    "W12_BUDGET": "NOTIFY_COORDINATOR",
+    "W9_": "NOTIFY_COORDINATOR",
+    "W10_REREAD": "WARN_ONLY",
+    "W1_SIZE": "WARN_ONLY",
+    "W1_MENTION": "WARN_ONLY",
+    "W1_WAKE": "NOTIFY_COORDINATOR",
+    "W3_": "NOTIFY_COORDINATOR",
+    "W4_": "NOTIFY_COORDINATOR",
+    "W5_": "NOTIFY_COORDINATOR",
+    "W6_": "NOTIFY_COORDINATOR",
+    "W7_": "NOTIFY_COORDINATOR",
+    "W8_HEARTBEAT": "NOTIFY_COORDINATOR",
+    "SWARM_DONE": "WARN_ONLY",
+}
+WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
 
 
 def parse_iso_utc(raw: str | None) -> datetime | None:
@@ -103,32 +133,8 @@ def parse_duration_hms(raw: str) -> int:
     return total
 
 
-def discover_latest_swarm_id(brain_dir: Path) -> str | None:
-    """Find the most recently modified swarm coordinator conversation ID."""
-    candidates = glob.glob(str(brain_dir / "*" / ".system_generated" / "swarm" / "members.json"))
-    if not candidates:
-        return None
-    latest = max(candidates, key=os.path.getmtime)
-    return Path(latest).parents[2].name
-
-
 def default_state_path(swarm_id: str) -> Path:
-    return Path(f"/tmp/arkhe_watchdog_state_{swarm_id[:8]}.json")
-
-
-def load_json_file(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return default
-
-
-def save_json_atomic(path: Path, data: Any) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    return watchdog_state_path(swarm_id)
 
 
 @dataclass
@@ -148,6 +154,14 @@ class WatchdogConfig:
     worker_ctx_warn: int = 300_000
     verifier_ctx_warn: int = 150_000
     monitor_ctx_warn: int = 40_000
+    coordinator_ctx_warn: int = 250_000
+    worker_pre_edit_ctx_warn: int = 120_000
+    worker_progress_ctx_warn: int = 100_000
+    verifier_progress_ctx_warn: int = 120_000
+    chief_progress_ctx_warn: int = 120_000
+    coordinator_progress_ctx_warn: int = 150_000
+    reread_warn_count: int = 5
+    phase_id: str = "current"
     max_compactions: int = 1
     w6_short_secs: int = 900
     w6_long_secs: int = 1800
@@ -188,7 +202,118 @@ def init_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("authorized_tokens", [])
     state.setdefault("hygiene_last_seq", 0)
     state.setdefault("size_last_seq", 0)
+    state.setdefault("ctx_at_progress", {})
+    state.setdefault("progress_seen", {})
+    state.setdefault("last_progress_event", {})
+    state.setdefault("agent_peak_ctx", {})
+    state.setdefault("read_counts_by_phase", {})
+    state.setdefault("worker_io_seen", {})
+    state.setdefault("last_budget_head", None)
     return state
+
+
+def _tool_arguments(tool_call: dict[str, Any]) -> dict[str, Any]:
+    arguments = tool_call.get("arguments") or tool_call.get("args") or {}
+    if isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+        except json.JSONDecodeError:
+            return {"raw": arguments}
+        return parsed if isinstance(parsed, dict) else {"raw": arguments}
+    return arguments if isinstance(arguments, dict) else {"raw": str(arguments)}
+
+
+def _normalize_read_path(raw: str, repo_dir: Path) -> str:
+    path = raw.strip().strip('"').strip("'")
+    if not path:
+        return "<unknown>"
+    repo_prefix = str(repo_dir).rstrip("/") + "/"
+    if path.startswith(repo_prefix):
+        path = path[len(repo_prefix) :]
+    path = WORKTREE_PREFIX_RE.sub("", path)
+    return path
+
+
+def _progress_limit(name: str, state: dict[str, Any], cfg: WatchdogConfig) -> tuple[int, str]:
+    if name == "coordinator":
+        return cfg.coordinator_progress_ctx_warn, str(state["last_progress_event"].get(name, "spawn/kill/merge"))
+    if name == "chief-scientist":
+        return cfg.chief_progress_ctx_warn, str(state["last_progress_event"].get(name, "DR post"))
+    if name.startswith("verifier"):
+        return cfg.verifier_progress_ctx_warn, str(state["last_progress_event"].get(name, "post"))
+    if not state["progress_seen"].get(name, False):
+        return cfg.worker_pre_edit_ctx_warn, "first edit"
+    return cfg.worker_progress_ctx_warn, str(state["last_progress_event"].get(name, "progress"))
+
+
+def _action_suffix(alert: str) -> str:
+    match = re.match(r"\[([A-Z0-9_]+)\]", alert)
+    tag = match.group(1) if match else ""
+    action = next(
+        (value for prefix, value in ACTION_BY_PREFIX.items() if tag == prefix or tag.startswith(prefix)),
+        "NOTIFY_COORDINATOR",
+    )
+    if " ACTION=" in alert:
+        return alert
+    return f"{alert} ACTION={action}"
+
+
+def _git_process(repo_dir: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo_dir), *args],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(["git", *args], 127, "", str(exc))
+
+
+def _raised_json_values(old: Any, new: Any, prefix: str = "") -> list[str]:
+    raised: list[str] = []
+    if isinstance(new, dict):
+        old_dict = old if isinstance(old, dict) else {}
+        for key, value in new.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            raised.extend(_raised_json_values(old_dict.get(key), value, path))
+    elif isinstance(new, list):
+        old_list = old if isinstance(old, list) else []
+        for index, value in enumerate(new):
+            path = f"{prefix}.{index}" if prefix else str(index)
+            old_value = old_list[index] if index < len(old_list) else None
+            raised.extend(_raised_json_values(old_value, value, path))
+    elif isinstance(new, (int, float)) and not isinstance(new, bool):
+        if not isinstance(old, (int, float)) or isinstance(old, bool) or new > old:
+            raised.append(prefix)
+    return raised
+
+
+def _git_json(repo_dir: Path, revision: str, path: str) -> Any:
+    result = _git_process(repo_dir, "show", f"{revision}:{path}")
+    if result.returncode:
+        return None
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def _run_budget_check(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            command,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return subprocess.CompletedProcess(command, 124, str(exc.stdout or ""), "size-budget check timed out")
+    except OSError as exc:
+        return subprocess.CompletedProcess(command, 127, "", str(exc))
 
 
 def parse_models_quota(content: str) -> tuple[int, str, str] | None:
@@ -377,7 +502,15 @@ def inspect_once(
         if author == "coordinator" and SWARM_DONE_LINE1_RE.search(line1):
             res.swarm_done = True
         if author in ("coordinator", "chief-scientist"):
-            for kw in ("golden_traces", "allow_with_flag", "holdout_banks", "seal ", "closeout", "tests/m4a"):
+            for kw in (
+                "golden_traces",
+                "allow_with_flag",
+                "holdout_banks",
+                "seal ",
+                "closeout",
+                "tests/m4a",
+                "size-budget",
+            ):
                 if kw in low:
                     auth_tokens.add(kw.strip())
             if "[quota-pause]" in low:
@@ -532,7 +665,7 @@ def inspect_once(
         )
         ws.setdefault("compactions", 0)
         last_cmd_str = ""
-        peak_ctx = 0
+        peak_ctx = int(state["agent_peak_ctx"].get(name, 0))
 
         for idx_offset, raw_row in enumerate(slice_rows):
             try:
@@ -617,6 +750,18 @@ def inspect_once(
                 out = int(obj.get("output_tokens") or 0)
                 tot_ctx = unc + cr
                 peak_ctx = max(peak_ctx, tot_ctx)
+                state["agent_peak_ctx"][name] = peak_ctx
+                if name != "monitor":
+                    ctx_at_progress = int(state["ctx_at_progress"].get(name, 0))
+                    progress_limit, progress_label = _progress_limit(name, state, cfg)
+                    progress_delta = max(0, peak_ctx - ctx_at_progress)
+                    if progress_delta >= progress_limit:
+                        pkey = f"w10_progress:{name}:{ctx_at_progress}:{progress_limit}"
+                        if not state["alerted_keys"].get(pkey):
+                            state["alerted_keys"][pkey] = True
+                            res.alerts.append(
+                                f"[W10_PROGRESS] {name} +{progress_delta:,} tok since last {progress_label} (limit {progress_limit:,})."
+                            )
                 if name != "monitor":
                     p_dt = parse_iso_utc(created_at)
                     if p_dt is None or p_dt.timestamp() >= float(state.get("last_heartbeat_ts", 0.0)):
@@ -626,22 +771,57 @@ def inspect_once(
 
                 for tc in obj.get("tool_calls") or []:
                     tname = str(tc.get("name") or "")
+                    args = _tool_arguments(tc)
+                    if tname in ("read_file", "edit_file", "write_file") and name not in (
+                        "coordinator",
+                        "monitor",
+                        "chief-scientist",
+                    ):
+                        state["worker_io_seen"][name] = True
+                    if tname == "read_file":
+                        raw_path = str(args.get("Path") or args.get("path") or args.get("file_path") or "")
+                        normalized_path = _normalize_read_path(raw_path, cfg.repo_dir)
+                        phase_counts = state["read_counts_by_phase"].setdefault(cfg.phase_id, {})
+                        read_count = int(phase_counts.get(normalized_path, 0)) + 1
+                        phase_counts[normalized_path] = read_count
+                        if read_count == cfg.reread_warn_count:
+                            rkey = f"w10_reread:{cfg.phase_id}:{normalized_path}"
+                            if not state["alerted_keys"].get(rkey):
+                                state["alerted_keys"][rkey] = True
+                                res.alerts.append(
+                                    f"[W10_REREAD] {name} read {normalized_path} {read_count} times this phase."
+                                )
+
+                    progress_event: str | None = None
                     if tname in ("edit_file", "write_file"):
                         ws["saw_edit"] = True
+                        if name not in ("coordinator", "monitor", "chief-scientist") and not name.startswith("verifier"):
+                            progress_event = tname.removesuffix("_file")
                     elif tname == "run_command":
-                        args = tc.get("arguments") or tc.get("args") or {}
-                        if isinstance(args, str):
-                            try:
-                                args = json.loads(args)
-                            except json.JSONDecodeError:
-                                args = {"raw": args}
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
+                        command_lower = last_cmd_str.lower()
+                        if name == "coordinator" and "swarm_merge.py" in command_lower:
+                            progress_event = "swarm merge"
+                        elif name not in ("coordinator", "monitor", "chief-scientist") and "git commit" in command_lower:
+                            progress_event = "commit"
+                    elif tname == "swarm" and name == "coordinator":
+                        action = str(args.get("action") or "").lower()
+                        if action in ("spawn", "kill"):
+                            progress_event = f"swarm {action}"
                     elif tname == "post_message":
-                        args = str(tc.get("arguments") or tc.get("args") or "").lower()
-                        if "[escalation]" in args or "[done]" in args:
+                        message_text = json.dumps(args, sort_keys=True).lower()
+                        if "[escalation]" in message_text or "[done]" in message_text:
                             ws["saw_edit"] = False
                             ws["test_streaks"] = {}
                             ws["compile_streak"] = 0
+                        if name.startswith("verifier"):
+                            progress_event = "post"
+                        elif name == "chief-scientist" and re.search(r"\bdr\s*#\s*\d+", message_text):
+                            progress_event = "DR post"
+                    if progress_event:
+                        state["ctx_at_progress"][name] = peak_ctx
+                        state["progress_seen"][name] = True
+                        state["last_progress_event"][name] = progress_event
 
             elif rtype == "CHECKPOINT":
                 ws["compactions"] = int(ws.get("compactions", 0)) + 1
@@ -721,6 +901,14 @@ def inspect_once(
                         res.alerts.append(
                             f"[W9_MONITOR_RESET] monitor reached {peak_ctx:,} tokens (limit {cfg.monitor_ctx_warn:,}); post to coordinator for fresh monitor respawn (state persists on disk)."
                         )
+            elif name == "coordinator":
+                if peak_ctx >= cfg.coordinator_ctx_warn:
+                    ckey = f"w9_coordinator_ctx:{cid}:{cfg.coordinator_ctx_warn}"
+                    if not state["alerted_keys"].get(ckey):
+                        state["alerted_keys"][ckey] = True
+                        res.alerts.append(
+                            f"[W9_CTX] coordinator reached {peak_ctx:,} tokens (limit {cfg.coordinator_ctx_warn:,}); write the phase ledger and request a reset."
+                        )
             elif name not in ("coordinator", "chief-scientist"):
                 threshold = cfg.verifier_ctx_warn if name.startswith("verifier") else cfg.worker_ctx_warn
                 if peak_ctx >= threshold:
@@ -735,7 +923,66 @@ def inspect_once(
             if any(v >= 1 for v in (ws.get("test_streaks") or {}).values()) or int(ws.get("compile_streak", 0)) >= 2:
                 res.has_near_strike = True
 
+    if not init_only:
+        preflight_dir = swarm_state_dir(cfg.swarm_id) / "preflight"
+        for name in sorted(live_members):
+            if name in ("coordinator", "monitor", "chief-scientist"):
+                continue
+            record = load_json_file(preflight_dir / f"worker_{name}.json", None)
+            has_activity = bool(state["worker_io_seen"].get(name))
+            failed_record = isinstance(record, dict) and record.get("result") == "FAIL"
+            missing_record = has_activity and (
+                not isinstance(record, dict) or record.get("result") != "OK"
+            )
+            if failed_record or missing_record:
+                status = str(record.get("result")) if isinstance(record, dict) else "MISSING"
+                akey = f"w11_preflight:{name}:{status}"
+                if not state["alerted_keys"].get(akey):
+                    state["alerted_keys"][akey] = True
+                    res.alerts.append(
+                        f"[W11_PREFLIGHT] {name} has worker preflight status {status} after workspace I/O; stop the worker."
+                    )
+
     state["last_quota"] = latest_quota
+
+    main_head = _git_process(cfg.repo_dir, "rev-parse", "main")
+    current_budget_head = main_head.stdout.strip() if main_head.returncode == 0 else ""
+    previous_budget_head = state.get("last_budget_head")
+    if current_budget_head and (init_only or not previous_budget_head):
+        state["last_budget_head"] = current_budget_head
+    elif current_budget_head and current_budget_head != previous_budget_head:
+        if not init_only:
+            budget_result = _run_budget_check(
+                [
+                    sys.executable,
+                    str(cfg.repo_dir / "scripts" / "check_size_budgets.py"),
+                    "--range",
+                    f"{previous_budget_head}..main",
+                ],
+                cfg.repo_dir,
+            )
+            if budget_result.returncode:
+                key = f"w12_budget_range:{previous_budget_head}:{current_budget_head}"
+                if not state["alerted_keys"].get(key):
+                    state["alerted_keys"][key] = True
+                    detail = (budget_result.stdout + "\n" + budget_result.stderr).strip().splitlines()
+                    summary = detail[-1] if detail else f"checker exit={budget_result.returncode}"
+                    res.alerts.append(
+                        f"[W12_BUDGET] main size-budget range {previous_budget_head}..{current_budget_head} failed: {summary}."
+                    )
+
+            if "size-budget" not in set(state.get("authorized_tokens") or []):
+                old_config = _git_json(cfg.repo_dir, previous_budget_head, "docs/size_budgets.json")
+                new_config = _git_json(cfg.repo_dir, "main", "docs/size_budgets.json")
+                raised = _raised_json_values(old_config, new_config)
+                if raised:
+                    key = f"w12_budget_raise:{previous_budget_head}:{current_budget_head}"
+                    if not state["alerted_keys"].get(key):
+                        state["alerted_keys"][key] = True
+                        res.alerts.append(
+                            f"[W12_BUDGET] docs/size_budgets.json raises {', '.join(raised[:8])} without size-budget authorization."
+                        )
+        state["last_budget_head"] = current_budget_head
 
     # ------------------------------------------------------------------
     # 5. Evaluate W8 Pre-Emptive Quota Pause & Adaptive Active-Work Heartbeat
@@ -881,6 +1128,7 @@ def inspect_once(
         else:
             state["idle_ticks"] = 0
 
+    res.alerts = [_action_suffix(alert) for alert in res.alerts]
     return res
 
 
@@ -899,7 +1147,7 @@ def format_output(res: CheckResult, max_lines: int = 15) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Zero-token Arkhe swarm watchdog (W1-W9).")
+    parser = argparse.ArgumentParser(description="Zero-token Arkhe swarm watchdog (W1-W12).")
     parser.add_argument("--swarm-id", help="Coordinator conversation ID (auto-detected if omitted).")
     parser.add_argument("--brain-dir", default=DEFAULT_BRAIN_DIR, help="Antigravity brain root directory.")
     parser.add_argument("--repo", default=DEFAULT_REPO_DIR, help="Repository root path.")
@@ -918,6 +1166,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quota-pause-pct", type=int, default=18, help="W8 pre-emptive pause percentage (default 18).")
     parser.add_argument("--heartbeat-active-mins", type=int, default=30, help="Base active minutes between quota heartbeats (tightens automatically <=40%% / <=25%%).")
     parser.add_argument("--monitor-ctx-warn", type=int, default=40000, help="W9_MONITOR_RESET context token ceiling for stateless monitor respawn.")
+    parser.add_argument("--coordinator-ctx-warn", type=int, default=250000, help="W9 coordinator context ceiling.")
+    parser.add_argument("--worker-pre-edit-ctx-warn", type=int, default=120000, help="W10 pre-first-edit context ceiling.")
+    parser.add_argument("--worker-progress-ctx-warn", type=int, default=100000, help="W10 worker context between progress events.")
+    parser.add_argument("--verifier-progress-ctx-warn", type=int, default=120000, help="W10 verifier context between posts.")
+    parser.add_argument("--chief-progress-ctx-warn", type=int, default=120000, help="W10 Chief Scientist context between DR posts.")
+    parser.add_argument("--coordinator-progress-ctx-warn", type=int, default=150000, help="W10 coordinator context between orchestration events.")
+    parser.add_argument("--reread-warn-count", type=int, default=5, help="W10_REREAD threshold per file and phase.")
+    parser.add_argument("--phase-id", default="current", help="Phase key for W10_REREAD read counts.")
     parser.add_argument("--record-quota", type=int, help="Persist authoritative quota %% from swarm{action:'models'}.")
     parser.add_argument("--record-reset", help="Persist authoritative ISO-8601 reset timestamp with --record-quota.")
     parser.add_argument("--clear-pause", action="store_true", help="Clear quota-pause marker after resume.")
@@ -941,6 +1197,14 @@ def main(argv: list[str] | None = None) -> int:
         quota_pause_pct=args.quota_pause_pct,
         heartbeat_active_mins=args.heartbeat_active_mins,
         monitor_ctx_warn=max(15000, int(args.monitor_ctx_warn)),
+        coordinator_ctx_warn=max(1, int(args.coordinator_ctx_warn)),
+        worker_pre_edit_ctx_warn=max(1, int(args.worker_pre_edit_ctx_warn)),
+        worker_progress_ctx_warn=max(1, int(args.worker_progress_ctx_warn)),
+        verifier_progress_ctx_warn=max(1, int(args.verifier_progress_ctx_warn)),
+        chief_progress_ctx_warn=max(1, int(args.chief_progress_ctx_warn)),
+        coordinator_progress_ctx_warn=max(1, int(args.coordinator_progress_ctx_warn)),
+        reread_warn_count=max(1, int(args.reread_warn_count)),
+        phase_id=str(args.phase_id),
     )
     state = init_state_dict(load_json_file(state_file, {}))
 

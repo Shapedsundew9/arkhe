@@ -17,6 +17,10 @@ if command -v git >/dev/null 2>&1; then
     configure_git_identity user.email "${GIT_USER_EMAIL:-}"
 fi
 
+if [[ -d .githooks ]]; then
+    git config core.hooksPath .githooks
+fi
+
 if [[ -f Cargo.toml ]]; then
     cargo check
 fi

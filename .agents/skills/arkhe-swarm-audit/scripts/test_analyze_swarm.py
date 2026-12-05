@@ -193,6 +193,7 @@ class AnalyzeSwarmTests(unittest.TestCase):
         w1 = next(a for a in rep["agents"] if a["name"] == "worker1")
         self.assertEqual(w1["cp_unc_in"], 1000)
         self.assertEqual(w1["peak_ctx"], 26000)
+        self.assertEqual(w1["pre_first_edit_ctx"], 20000)
 
         # Grind + compaction + unkilled monitor + file size
         self.assertEqual(len(rep["friction"]["grind_events"]), 1)
@@ -209,6 +210,51 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertIn("(+1,000 CP)", md)
         self.assertIn("[CHECKPOINT compactions]", md)
         self.assertIn("## 5. Repo Structural, Duplication & Doc Token-Drag Scan", md)
+
+    def test_watchdog_alerts_are_counted_and_pre_edit_context_is_reported(self) -> None:
+        swarm_dir = self.brain / self.swarm_id / ".system_generated" / "swarm"
+        board_path = swarm_dir / "board.jsonl"
+        rows = [json.loads(line) for line in board_path.read_text(encoding="utf-8").splitlines()]
+        rows.append(
+            {
+                "seq": 3,
+                "agent": "monitor",
+                "text": "[W10_PROGRESS] worker1 +130,000 tok since last first edit (limit 120,000). ACTION=HALT_WORKER",
+            }
+        )
+        board_path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        transcript = self.brain / "w-1" / ".system_generated" / "logs" / "transcript.jsonl"
+        worker_rows = [json.loads(line) for line in transcript.read_text(encoding="utf-8").splitlines()]
+        worker_rows[0]["input_tokens"] = 130_000
+        transcript.write_text("\n".join(json.dumps(row) for row in worker_rows) + "\n", encoding="utf-8")
+        with transcript.open("a", encoding="utf-8") as handle:
+            handle.write(
+                json.dumps(
+                    {
+                        "step_index": 6,
+                        "type": "SYSTEM_MESSAGE",
+                        "content": "[W11_PREFLIGHT] worker1 has worker preflight status MISSING. ACTION=KILL_WORKER",
+                    }
+                )
+                + "\n"
+            )
+            handle.write(
+                json.dumps(
+                    {
+                        "step_index": 7,
+                        "type": "SYSTEM_MESSAGE",
+                        "content": "[W12_BUDGET] main size-budget range failed. ACTION=NOTIFY_COORDINATOR",
+                    }
+                )
+                + "\n"
+            )
+        rep = az.analyze_swarm(self.brain, self.swarm_id, repo_dir=self.repo)
+        counts = rep["friction"]["watchdog_alert_counts"]
+        self.assertEqual(counts, {"W10_PROGRESS": 1, "W11_PREFLIGHT": 1, "W12_BUDGET": 1})
+        self.assertEqual(rep["friction"]["watchdog_alert_total"], 3)
+        md = az.render_markdown(rep)
+        self.assertIn("Watchdog W10-W12 alerts", md)
+        self.assertIn("Pre-First-Edit Context >120K Cap", md)
 
     def test_worktree_normalization_named_cfg_test_manual_pause_and_pre_refactor_receipt(self) -> None:
         # Add Rust file with named #[cfg(test)] mod phase2a_tests + canonical pre_m4c refactor receipt

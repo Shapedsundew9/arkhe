@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import sys
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -532,6 +533,126 @@ class SwarmWatchdogTests(unittest.TestCase):
         # Second pass does not re-emit W9_MONITOR_RESET for same monitor cid
         res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertFalse(any("[W9_MONITOR_RESET]" in a for a in res2.alerts))
+
+    def test_w10_audit_replay_flags_context_and_persists_read_heat(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        calls = [
+            {
+                "name": "read_file",
+                "arguments": {"Path": str(self.repo / "src/harness/t4_tasks.rs")},
+            }
+            for _ in range(78)
+        ]
+        calls.append({"name": "edit_file", "arguments": {"Path": "src/harness/t4_tasks.rs"}})
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 308_000,
+                    "cache_read_tokens": 0,
+                    "tool_calls": calls,
+                }
+            ],
+        )
+        state_dir = Path(self.tmp.name) / "arkhe_swarm"
+        with mock.patch.object(sw, "swarm_state_dir", return_value=state_dir):
+            res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        progress = next(alert for alert in res.alerts if "[W10_PROGRESS]" in alert)
+        self.assertIn("+308,000 tok", progress)
+        self.assertTrue(progress.endswith("ACTION=HALT_WORKER"))
+        reread = next(alert for alert in res.alerts if "[W10_REREAD]" in alert)
+        self.assertTrue(reread.endswith("ACTION=WARN_ONLY"))
+        self.assertTrue(any("[W11_PREFLIGHT]" in alert for alert in res.alerts))
+        self.assertEqual(state["read_counts_by_phase"]["current"]["src/harness/t4_tasks.rs"], 78)
+
+    def test_w10_uses_100k_limit_between_worker_progress_events(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 119_000,
+                    "tool_calls": [{"name": "edit_file", "arguments": {}}],
+                },
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 219_000,
+                    "tool_calls": [],
+                },
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        progress = next(alert for alert in res.alerts if "[W10_PROGRESS]" in alert)
+        self.assertIn("+100,000 tok", progress)
+        self.assertIn("limit 100,000", progress)
+
+    def test_w12_checks_each_new_main_commit(self) -> None:
+        scripts = self.repo / "scripts"
+        scripts.mkdir()
+        checker = scripts / "check_size_budgets.py"
+        checker.write_text("#!/usr/bin/env python3\nraise SystemExit(1)\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "init", "-q", "-b", "main"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.email", "test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "base"], check=True)
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        (self.repo / "too-large.rs").write_text("new\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "bypass hook"], check=True)
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        alert = next(alert for alert in res.alerts if "[W12_BUDGET]" in alert)
+        self.assertTrue(alert.endswith("ACTION=NOTIFY_COORDINATOR"))
+
+    def test_w12_requires_size_budget_authorization_for_raises(self) -> None:
+        scripts = self.repo / "scripts"
+        docs = self.repo / "docs"
+        scripts.mkdir()
+        docs.mkdir()
+        (scripts / "check_size_budgets.py").write_text(
+            "#!/usr/bin/env python3\nprint('SIZE_BUDGET_OK')\n", encoding="utf-8"
+        )
+        budget_file = docs / "size_budgets.json"
+        budget_file.write_text(
+            json.dumps({"rules": [{"pattern": "src/**/*.rs", "max_lines": 10}]}),
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "-C", str(self.repo), "init", "-q", "-b", "main"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.email", "test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "base"], check=True)
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        old_head = state["last_budget_head"]
+        budget_file.write_text(
+            json.dumps({"rules": [{"pattern": "src/**/*.rs", "max_lines": 11}]}),
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "raise size budget"], check=True)
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        alert = next(alert for alert in res.alerts if "[W12_BUDGET]" in alert)
+        self.assertIn("rules.0.max_lines", alert)
+
+        authorized_state = sw.init_state_dict(
+            {"last_budget_head": old_head, "authorized_tokens": ["size-budget"]}
+        )
+        authorized = sw.inspect_once(
+            self._cfg(),
+            authorized_state,
+            procs_override=[],
+            diff_files_override=[],
+        )
+        self.assertFalse(any("[W12_BUDGET]" in alert for alert in authorized.alerts))
 
 
 if __name__ == "__main__":

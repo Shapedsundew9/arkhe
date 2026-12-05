@@ -397,15 +397,15 @@ From M1a on, every milestone runs at **$k = 1$ and $k = 2$ at least**, so the ec
 
 | Stage | Goal | Success criterion | Kill / revisit criterion |
 | :--- | :--- | :--- | :--- |
-| **M0 — Simulator and yardstick** | Tick semantics and invariants (§2.5); variable-width values; seeded determinism; generator library with ε-machine and Berlekamp–Massey ground truth; baseline harness | **Completed & verified.** Baselines reach known optima on T1; every run reproducible from seed and configuration | — (infrastructure) |
-| **M1a — Economy on fixed structure** | Validate credit and reward (H1) on **hand-built** correct, incorrect, and bloated circuits, before any growth | **Completed & verified.** Correct circuits gain energy; incorrect ones and detours lose it; exact identity $\Delta E(T) \equiv -\Delta L_{\text{null}}(T)$ holds on all runs; 100/100 banks passed | Energy does not separate correct from incorrect circuits: redesign credit before attempting growth |
-| **M1b — First to second neuron** | Error-driven corrector sprouting (H2) | **Completed & verified.** Combined error falls as the residual's entropy predicts; no backpropagation ([research_record.md](archive/research_record_m0_m4b.md#25-redesigned-m1a--milestone-1-attainment-sign-offs-2026-11-072026-11-08)) | No consistent error reduction on T1 across seeds: revisit the sprouting criterion |
-| **M2a — Cross-channel predictive coupling** | Error-driven coupling across channels using boundary and interior signals over existing corrector sprouting (H2 cross-channel extension; DR #35–#37) | **Completed & verified.** `G2A.1`–`G2A.5` passed across `50/50` dev banks (`20..1020`), confirmation (`20020..=20039`), and single-shot holdout (`30000..=30019`, `20/20` all gates; [research_record.md §9](archive/research_record_m0_m4b.md#9-milestone-2a-implementation-cochran-fallback--verification-record-2026-11-14)) | Cross-channel coupling consistently stalls on declared T2 tasks across dev banks: revisit residual diagnosis / signal pool |
-| **M2b — Redundancy and comparators** | Redundancy sprouting; independent pathways meet at `EQZ(SUB(a, b))` comparators under calibrated epistemic corroboration (H3; DR #35–#37, #40–#43) | Pre-registered & verified ([research_record.md §§10–11](archive/research_record_m0_m4b.md#10-stage-m2b-comparator-economics-theoretical-analysis-2026-11-14-charter-dr-4043)): exact $\Delta E = -\Delta L_{\text{null}}^{\text{epistemic}}$ conservation & T2 invariance (`G2B.1`), spontaneous causal-disjoint comparator formation (`G2B.2`), offline loopback error detection (`G2B.3`), stationary noise solvency (`G2B.4`), and wake channel-fault recovery vs. `redundancy_sprouting = false` (`G2B.5`) | Comparators never form spontaneously under calibrated redundancy reward: revisit redundancy sprouting |
-| **M3 — Free-rider resistance** | Inject no-op detours and redundant branches into working circuits (H4) | **Completed & verified (`M3 v2`; `S3` `#32` / `S4` `#36`).** Bloat is pruned; primary-cone size remains bounded without post-lock drift. Retained baselines, dev, 100-seed confirmation, and single-shot 100-seed holdout (`50100..=50199`, permanently closed) passed under §2.8 ([research_record.md §12.5](archive/research_record_m0_m4b.md#125-milestone-3-v2-remediation--statistical-policy-upgrade-pre-s3-evidence-packet); full ledger cell archived in [§14.2](archive/research_record_m0_m4b.md#142-charter-7-m3--m4a-success-criterion-cells)) | Circuit size grows without bound under stable error: revisit credit and the `SPLIT` tax |
-| **M4a — Sleep as internal falsification (split into `M4a-0` characterisation and `M4a` confirmatory, DR #49–#50, #52)** | Arms S-A and S-B against compute-matched wake-only (H5, H6); consolidated in [research_record.md §13](archive/research_record_m0_m4b.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25) | **Completed & verified (`S3` `#65` / `#67`; `S4` approved under DR #52).** `G4A.1`–`G4A.6` passed on dev, confirmation, and single-shot holdout (`60000..=60099`, permanently closed) with `excluded_cases = 0`, clean closeout baselines (`retained_baselines_closeout_3582242.json`), and `0/7,200` dev raw node-work overruns (`r2_dev_ledger_comparison.json`; `H5` replicated on the 3 pre-selected noisy periodic SP tasks while Clean SP compression moves to `M4b` `G4B.4`); `G4A.7` (`H6`) selected `S-A` and dropped `S-B` replay for `M4b` ([research_record.md §13](archive/research_record_m0_m4b.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25); full ledger cell archived in [§14.2](archive/research_record_m0_m4b.md#142-charter-7-m3--m4a-success-criterion-cells)) | Neither arm beats compute-matched wake-only on `G4A.3`: revisit sleep before attempting consolidation |
-| **M4b — Theorem discovery and consolidation** | Equality saturation; promotion test (§4.3) (H7; plus general `Clean` / already-correct spontaneous `H5` compression superiority per `DR #50` `K2` scoping) | **Completed & verified (`S3` `#53`; `S4` APPROVED under `DR #57`, `2026-11-28`).** Single-shot `60100..=60199` (`5 × 20`) passed `G4B.1`–`G4B.4b` on clean `65a6a2b` (`source_tree_fnv1a128 = e8350a02dae8714d79bf89646ec3bcc8`, `overall_passed = true`, `excluded_cases = 0`, `G4B.3` Clean `100/100` `+38.14b` / Noisy `24/200 = 12.00%`, `G4B.4a` `1198/1200`, `G4B.4b` `100/100`); `60100..=60199` and `20500..=20599` permanently closed (`allow_with_flag: false`), `"m4b"` registered in [`retained_baselines.json`](retained_baselines.json), and clean closeout baselines ([`retained_baselines_closeout.json`](evidence/m4b/retained_baselines_closeout.json), `verify_m3_closeout.json` [retired in R5 once `m3` was covered by `retained_baselines_pre_m4c_refactor.json`]) passed on `8cd3f05` (`source_tree_fnv1a128 = 504b7e13cd52b3be52b826b181b59cd4`): **H7 attained** and **Clean H5 scoped** (`Period6_LagRedundancy:k1:clean` strict `+38.14b`, `6/6` `clean_sp` zero-inferiority, `5/6` `0.00b` Option 1 ties; [research_record.md §16](archive/research_record_m0_m4b.md#16-milestone-4b-h7--scoped-clean-h5-holdout-attainment--closeout-record-2026-11-28), [phase5_holdout_attainment.md](evidence/m4b/phase5_holdout_attainment.md)); replayable axiom witness `m4b_f0f7c250777c612d` (`reusable_axiom_m4b_witness.json`) handed to `M4c`. | Only trivial identities found: revisit e-graph exploration or the informativeness weighting |
-| **M4c — Transfer** | Task families (T4) (H8) | **Completed & verified (User/PI `S3`; `S4` APPROVED under `DR #63`, `2026-12-05`).** Single-shot `60200..=60299` (`5 × 20`) passed `G4C.1`–`G4C.5` on clean `eefae81` (`excluded_cases = 0`; Clean `100%` on every gate; Noisy `G4C.3` `160/400`, `G4C.4` `32/100`, `G4C.5` `992/1000`); verified Level-2 witness `reuse_depth = 3` ([phase5_holdout_attainment.md](evidence/m4c/phase5_holdout_attainment.md)). Noisy k=2 eval-cap binding carried to M5 under disposition (b). | No transfer beyond chance: revisit interface identification (§4.4) |
+| **M0 — Simulator and yardstick** | Tick semantics and invariants (§2.5); variable-width values; seeded determinism; generator library with ε-machine and Berlekamp–Massey ground truth; baseline harness | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | — (infrastructure) |
+| **M1a — Economy on fixed structure** | Validate credit and reward (H1) on **hand-built** correct, incorrect, and bloated circuits, before any growth | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | Energy does not separate correct from incorrect circuits: redesign credit before attempting growth |
+| **M1b — First to second neuron** | Error-driven corrector sprouting (H2) | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | No consistent error reduction on T1 across seeds: revisit the sprouting criterion |
+| **M2a — Cross-channel predictive coupling** | Error-driven coupling across channels using boundary and interior signals over existing corrector sprouting (H2 cross-channel extension; DR #35–#37) | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | Cross-channel coupling consistently stalls on declared T2 tasks across dev banks: revisit residual diagnosis / signal pool |
+| **M2b — Redundancy and comparators** | Redundancy sprouting; independent pathways meet at `EQZ(SUB(a, b))` comparators under calibrated epistemic corroboration (H3; DR #35–#37, #40–#43) | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | Comparators never form spontaneously under calibrated redundancy reward: revisit redundancy sprouting |
+| **M3 — Free-rider resistance** | Inject no-op detours and redundant branches into working circuits (H4) | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | Circuit size grows without bound under stable error: revisit credit and the `SPLIT` tax |
+| **M4a — Sleep as internal falsification (split into `M4a-0` characterisation and `M4a` confirmatory, DR #49–#50, #52)** | Arms S-A and S-B against compute-matched wake-only (H5, H6); consolidated in [research_record.md §13](archive/research_record_m0_m4b.md#13-milestone-4a-h5--h6-implementation--verification-record-2026-11-25) | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | Neither arm beats compute-matched wake-only on `G4A.3`: revisit sleep before attempting consolidation |
+| **M4b — Theorem discovery and consolidation** | Equality saturation; promotion test (§4.3) (H7; plus general `Clean` / already-correct spontaneous `H5` compression superiority per `DR #50` `K2` scoping) | **Completed & verified.** Full attainment evidence is in the [M0–M4b archived research record](archive/research_record_m0_m4b.md) | Only trivial identities found: revisit e-graph exploration or the informativeness weighting |
+| **M4c — Transfer** | Task families (T4) (H8) | **Completed & verified.** Attainment, binding dispositions, and the [M4c closeout record](research_record.md#6-m4c-cross-task-transfer--level-2-composition-h8-attainment) | No transfer beyond chance: revisit interface identification (§4.4) |
 | **M5 — Width scaling** | Phase W1 for $k \in \{1, 2, 4, 8\}$, then Phase W2 with heterogeneous widths (H9) | The H9 effects are confirmed; `TRUNC` lifting is verified | — (characterisation study) |
 | **M6 — Action** | Boundary ports perturb or query the generator (H10) | Planted spurious correlations are refuted by intervention | — (opens the next charter) |
 
@@ -469,62 +469,8 @@ Every milestone follows the fixed experimental sequence:
 
 ## 11. Foundational Reading and Intellectual Lineage
 
-### 11.1 Epistemology and deduction from facts
-
-- **Popper, K. (1959).** *The Logic of Scientific Discovery.* Fallibilism; empirical content as what a statement rules out.
-- **Bar-Hillel, Y., & Carnap, R. (1953).** Semantic information. *British Journal for the Philosophy of Science*, 4(14), 147–157. Informativeness as exclusion of possibilities.
-- **Massey, J. L. (1969).** Shift-register synthesis and BCH decoding. *IEEE Transactions on Information Theory*, 15(1), 122–127. Exact deduction of the minimal LFSR from $2n$ symbols.
-- **Gold, E. M. (1967).** Language identification in the limit. *Information and Control*, 10(5), 447–474.
-- **Angluin, D. (1987).** Learning regular sets from queries and counterexamples. *Information and Computation*, 75(2), 87–106.
-- **Pearl, J. (2009).** *Causality* (2nd ed.). Cambridge University Press. Why intervention is needed to separate invariance from coincidence.
-
-### 11.2 Evolutionary neurobiology and first principles
-
-- **Bennett, M. (2023).** *A Brief History of Intelligence.* Mariner Books. How nervous systems evolved from homeostatic steering to internal simulation.
-- **Braitenberg, V. (1984).** *Vehicles: Experiments in Synthetic Psychology.* MIT Press. Complex behaviour from minimal cross-wired loops.
-- **Levi-Montalcini, R. (1987).** The nerve growth factor 35 years later. *Science*, 237(4819), 1154–1162. Retrograde trophic support as the model for credit flow.
-
-### 11.3 Algorithmic chemistry and organisation
-
-- **Fontana, W., & Buss, L. W. (1994).** "The arrival of the fittest": Toward a theory of biological organization. *Bulletin of Mathematical Biology*, 56(1), 1–64.
-- **Mathis, C., Patel, D., Weimer, W., & Forrest, S. (2024).** Self-organization in computation & chemistry: Return to AlChemy. *Chaos* / arXiv:2408.12137. The current status of the combination barrier.
-- **Dittrich, P., Ziegler, J., & Banzhaf, W. (2001).** Artificial chemistries — a review. *Artificial Life*, 7(3), 225–275.
-- **Agüera y Arcas, B., et al. (2024).** Computational life: How well-formed, self-replicating programs emerge from simple interaction. arXiv:2406.19108.
-
-### 11.4 Growth, economies, and circuits
-
-- **Fahlman, S. E., & Lebiere, C. (1990).** The cascade-correlation learning architecture. *NIPS 2*. Adding units to fit the residual.
-- **Holland, J. H. (1986).** Escaping brittleness: The possibilities of general-purpose learning algorithms applied to parallel rule-based systems. *Machine Learning II*. Classifier systems and the bucket brigade.
-- **Baum, E. B. (1999).** Toward a model of intelligence as an economy of agents. *Machine Learning*, 35(2), 155–185. The Hayek machine and property rights in credit.
-- **Miller, J. F. (Ed.) (2011).** *Cartesian Genetic Programming.* Springer. Gate-level evolved circuits; module acquisition.
-- **Kauffman, S. A. (1969).** Metabolic stability and epigenesis in randomly constructed genetic nets. *Journal of Theoretical Biology*, 22(3), 437–467. Attractors in Boolean networks.
-
-### 11.5 Sleep, consolidation, and library learning
-
-- **Crick, F., & Mitchison, G. (1983).** The function of dream sleep. *Nature*, 304, 111–114. Dreaming as removal of spurious modes.
-- **Hinton, G. E., Dayan, P., Frey, B. J., & Neal, R. M. (1995).** The "wake-sleep" algorithm for unsupervised neural networks. *Science*, 268(5214), 1158–1161.
-- **McClelland, J. L., McNaughton, B. L., & O'Reilly, R. C. (1995).** Why there are complementary learning systems in the hippocampus and neocortex. *Psychological Review*, 102(3), 419–457. Replay of real experience.
-- **Tononi, G., & Cirelli, C. (2014).** Sleep and the price of plasticity. *Neuron*, 81(1), 12–34. Sleep as synaptic downscaling.
-- **Ellis, K., et al. (2021).** DreamCoder: Bootstrapping inductive program synthesis with wake-sleep library learning. *PLDI 2021*, 835–850.
-
-### 11.6 Logic, rewriting, and verification
-
-- **Girard, J.-Y. (1987).** Linear logic. *Theoretical Computer Science*, 50(1), 1–101. Resource-conscious duplication, the basis for the `SPLIT` tax.
-- **Lafont, Y. (1990).** Interaction nets. *POPL 1990*, 95–108. Local, port-based graph rewriting, a candidate formalism for sleep rewriting.
-- **Willsey, M., et al. (2021).** egg: Fast and extensible equality saturation. *POPL 2021*. E-graphs as the engine of the logical layer.
-- **Blum, A., & Mitchell, T. (1998).** Combining labeled and unlabeled data with co-training. *COLT 1998*. Conditions under which agreement between views implies correctness.
-
-### 11.7 Prediction, complexity, and dynamics
-
-- **Crutchfield, J. P., & Young, K. (1989).** Inferring statistical complexity. *Physical Review Letters*, 63(2), 105–108.
-- **Shalizi, C. R., & Crutchfield, J. P. (2001).** Computational mechanics: Pattern and prediction, structure and simplicity. *Journal of Statistical Physics*, 104, 817–879.
-- **Rissanen, J. (1978).** Modeling by shortest data description. *Automatica*, 14(5), 465–471. The MDL principle behind §3.4.
-- **Willems, F. M. J., Shtarkov, Y. M., & Tjalkens, T. J. (1995).** The context-tree weighting method. *IEEE Transactions on Information Theory*, 41(3), 653–664.
-- **Kearns, M. (1998).** Efficient noise-tolerant learning from statistical queries. *Journal of the ACM*, 45(6), 983–1006. Why parity-like targets resist incremental search.
-- **Tucker, W. (2002).** A rigorous ODE solver and Smale's 14th problem. *Foundations of Computational Mathematics*, 2(1), 53–117. Strange attractors require proof beyond finite-precision simulation.
-
----
+The reading list and intellectual lineage are preserved in [the Charter §11 archive](archive/charter_intellectual_lineage.md).
 
 ## Appendix A: Decision Record
 
-New decision records must be added to [`docs/decision_records.md`](decision_records.md). Historical rows #1–#50 are preserved in [`docs/archive/decision_records_m0_m4a.md`](archive/decision_records_m0_m4a.md); the current record begins at row #51.
+New decision records must be added to [`docs/decision_records.md`](decision_records.md). Historical rows #1–#50 are in [`docs/archive/decision_records_m0_m4a.md`](archive/decision_records_m0_m4a.md), #51–#56 in [`docs/archive/decision_records_m4b.md`](archive/decision_records_m4b.md), and #57–#62 in [`docs/archive/decision_records_m4c.md`](archive/decision_records_m4c.md); active records begin at #63.
