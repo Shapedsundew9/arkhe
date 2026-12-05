@@ -1881,12 +1881,42 @@ impl AxiomLibrary {
 
     /// Number of distinct `source_family` tags among currently active entries (`active_call_count > 0`).
     #[must_use]
+    /// Returns a per-entry boolean mask marking entries used directly (`active_call_count > 0`)
+    /// or transitively via active hierarchical callers.
+    fn transitively_used_mask(&self) -> Vec<bool> {
+        let n = self.entries.len();
+        let mut transitively_used: Vec<bool> = self
+            .entries
+            .iter()
+            .map(|e| e.active_call_count > 0)
+            .collect();
+        for caller_id in (0..n).rev() {
+            if transitively_used[caller_id]
+                && let Some(ref hb) = self.entries[caller_id].hierarchical_body
+            {
+                for &mn in &hb.nodes {
+                    if let MacroNode::Call { macro_id: callee } = mn
+                        && callee < caller_id
+                    {
+                        transitively_used[callee] = true;
+                    }
+                }
+            }
+        }
+        transitively_used
+    }
+
+    /// Returns the count of distinct `source_family` tags across entries with active direct
+    /// calls or active hierarchical callers.
+    #[must_use]
     pub fn active_distinct_source_families(&self) -> usize {
+        let used = self.transitively_used_mask();
         let families: BTreeSet<&str> = self
             .entries
             .iter()
-            .filter(|e| e.active_call_count > 0)
-            .filter_map(|e| e.source_family.as_deref())
+            .zip(used)
+            .filter(|(_, is_used)| *is_used)
+            .filter_map(|(e, _)| e.source_family.as_deref())
             .collect();
         families.len()
     }
@@ -1995,26 +2025,10 @@ impl AxiomLibrary {
     /// Updates `active_call_count`, `last_active_tick`, and `idle_since_tick` across all entries.
     pub fn record_call_usage(&mut self, active_call_counts: &[usize], current_tick: u64) {
         let n = self.entries.len();
-        let mut transitively_used = vec![false; n];
         for (idx, count) in active_call_counts.iter().copied().enumerate().take(n) {
             self.entries[idx].active_call_count = count;
-            if count > 0 {
-                transitively_used[idx] = true;
-            }
         }
-        for caller_id in (0..n).rev() {
-            if transitively_used[caller_id]
-                && let Some(ref hb) = self.entries[caller_id].hierarchical_body
-            {
-                for &mn in &hb.nodes {
-                    if let MacroNode::Call { macro_id: callee } = mn
-                        && callee < caller_id
-                    {
-                        transitively_used[callee] = true;
-                    }
-                }
-            }
-        }
+        let transitively_used = self.transitively_used_mask();
         for (idx, entry) in self.entries.iter_mut().enumerate() {
             if transitively_used[idx] {
                 entry.last_active_tick = current_tick;
@@ -3131,5 +3145,117 @@ mod phase2a_tests {
         assert!((bits_266 - l_before_all).abs() <= 1e-12);
         assert!(lib.is_empty());
         assert_eq!(lib.description_bits().unwrap(), 0.0);
+    }
+
+    #[test]
+    fn active_distinct_source_families_counts_transitive_hierarchical_callees() {
+        let width = Width::BITS_2;
+        let mut lib = AxiomLibrary::new(true);
+        let mut unary = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+        let d = unary.add_node(Primitive::delay_zero());
+        unary.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: d, port: 0 },
+        );
+        unary.connect(
+            SignalSource::NodeOut { node: d, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        let id_a = lib
+            .push_verified_level1(
+                MacroDef {
+                    name: "src_a_fn".to_owned(),
+                    input_arity: 1,
+                    output_arity: 1,
+                    wire_delay: WireDelayMode::Combinational,
+                    body: unary.clone(),
+                },
+                Some("family_a".to_owned()),
+                0,
+            )
+            .unwrap();
+        let id_b = lib
+            .push_verified_level1(
+                MacroDef {
+                    name: "src_b_fn".to_owned(),
+                    input_arity: 1,
+                    output_arity: 1,
+                    wire_delay: WireDelayMode::Combinational,
+                    body: unary,
+                },
+                Some("family_b".to_owned()),
+                0,
+            )
+            .unwrap();
+        let id_l2 = lib
+            .push_verified_hierarchical(
+                "l2_composed",
+                width,
+                2,
+                1,
+                WireDelayMode::Combinational,
+                vec![
+                    MacroNode::Call { macro_id: id_a },
+                    MacroNode::Call { macro_id: id_b },
+                    MacroNode::Primitive(Primitive::Add),
+                ],
+                vec![
+                    Edge {
+                        src: SignalSource::BoundaryIn(0),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::BoundaryIn(1),
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(1),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(0),
+                            port: 0,
+                        },
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(2),
+                            port: 0,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(1),
+                            port: 0,
+                        },
+                        dst: SignalSink::NodeIn {
+                            node: NodeId(2),
+                            port: 1,
+                        },
+                        hops: 0,
+                    },
+                    Edge {
+                        src: SignalSource::NodeOut {
+                            node: NodeId(2),
+                            port: 0,
+                        },
+                        dst: SignalSink::BoundaryOut(0),
+                        hops: 0,
+                    },
+                ],
+                None,
+                0,
+            )
+            .unwrap();
+        assert_eq!(id_l2, 2);
+        assert_eq!(lib.active_distinct_source_families(), 0);
+        lib.record_call_usage(&[0, 0, 2], 10);
+        assert_eq!(lib.active_distinct_source_families(), 2);
+        lib.record_call_usage(&[0, 0, 0], 20);
+        assert_eq!(lib.active_distinct_source_families(), 0);
     }
 }

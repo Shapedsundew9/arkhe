@@ -1516,7 +1516,24 @@ pub(super) fn screen_macro_candidates(
                 && let Some(sf) = SourceFeature::parse(&feat.name)
                 && feature_is_safe_for_macro_binding(&sf, num_channels, &exp_to_pal, req.is_epoch_1)
             {
+                let lag_root = match sf {
+                    SourceFeature::LagIn { channel, .. } => {
+                        Some(SourceFeature::BoundaryIn(channel))
+                    }
+                    _ => None,
+                };
                 push_ranked(sf);
+                if let Some(root) = lag_root
+                    && feature_is_safe_for_macro_binding(
+                        &root,
+                        num_channels,
+                        &exp_to_pal,
+                        req.is_epoch_1,
+                    )
+                    && find_feat_traces(&root).is_some()
+                {
+                    push_ranked(root);
+                }
             }
         }
     }
