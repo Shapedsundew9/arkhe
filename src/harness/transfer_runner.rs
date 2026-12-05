@@ -788,7 +788,75 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
     HoistedSourceEntry { outcome, library }
 }
 
-/// Runs `Arm A` (scratch Level-0, empty palette, `SleepSchedule::None`) on a `T4` target sub-task.
+/// Shared `(w_wake, w_sleep)` `ConsistencyOnly` wake/sleep loop for `Arm A`, `Arm B`, and `Arm C`.
+fn run_consistency_wake_sleep_loop(
+    learner: &mut ArkheLearner,
+    env: &mut NoisyEnvironment<T4EnvGenerator>,
+    sub: &T4SubTaskSpec,
+    spec: &FiniteStateSpec,
+    oracle: &PortLanguageOracle,
+    w_wake: u64,
+    w_sleep: u64,
+) -> (Option<u64>, bool, Option<u64>) {
+    let channels = env.generator().channels();
+    let mut budget = TickBudget::new(u64::MAX);
+    let mut clean = vec![0u64; usize::from(channels)];
+    let mut obs = vec![0u64; usize::from(channels)];
+    let mut last_epoch = learner.editable().structure_epoch();
+    let mut t_lock: Option<u64> = None;
+    let mut wake_in_seg = 0u64;
+    let mut last_sleep_segment_tick: Option<u64> = None;
+
+    let update_lock = |learner: &ArkheLearner, last_epoch: &mut u64, t_lock: &mut Option<u64>| {
+        let cur_epoch = learner.editable().structure_epoch();
+        if cur_epoch != *last_epoch {
+            *last_epoch = cur_epoch;
+            if check_ports_locked(learner, spec, oracle, &sub.target_ports) {
+                if t_lock.is_none() {
+                    *t_lock = Some(learner.compute_ledger().total_substrate_ticks());
+                }
+            } else {
+                *t_lock = None;
+            }
+        }
+    };
+
+    while learner.compute_ledger().total_substrate_ticks() < sub.horizon {
+        let _ = learner.predict(&mut budget);
+        env.step_frame(&mut clean, &mut obs);
+        let _ = learner.observe(&obs, &mut budget);
+        wake_in_seg += 1;
+
+        update_lock(learner, &mut last_epoch, &mut t_lock);
+
+        let elapsed = learner.compute_ledger().total_substrate_ticks();
+        let remaining = sub.horizon.saturating_sub(elapsed);
+        if remaining == 0 {
+            break;
+        }
+        if wake_in_seg >= w_wake {
+            wake_in_seg = 0;
+            if learner.has_eligible_consolidation_trigger_for_sleep() {
+                let _ = learner.run_sleep_segment(w_sleep.min(remaining));
+                last_sleep_segment_tick = Some(learner.compute_ledger().total_substrate_ticks());
+                update_lock(learner, &mut last_epoch, &mut t_lock);
+            } else {
+                learner.record_skipped_sleep_segment();
+            }
+        }
+    }
+
+    let locked_at_end = check_ports_locked(learner, spec, oracle, &sub.target_ports);
+    if !locked_at_end {
+        t_lock = None;
+    } else if t_lock.is_none() {
+        t_lock = Some(learner.compute_ledger().total_substrate_ticks());
+    }
+
+    (t_lock, locked_at_end, last_sleep_segment_tick)
+}
+
+/// Runs `Arm A` (scratch Level-0, empty palette, `SleepSchedule::ConsistencyOnly`) on a `T4` target sub-task.
 #[must_use]
 pub fn run_arm_a_target(
     sub: &T4SubTaskSpec,
@@ -799,10 +867,12 @@ pub fn run_arm_a_target(
 ) -> TransferArmOutcome {
     let econ_cfg = EconomyConfig::default();
     let growth_cfg = GrowthConfig {
-        sleep_schedule: SleepSchedule::None,
+        sleep_schedule: SleepSchedule::ConsistencyOnly,
         palette_transfer_enabled: false,
+        consolidation_enabled: false,
         ..GrowthConfig::default()
     };
+    let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ_cfg, &growth_cfg);
     let mut env = sub
         .build_environment(SeedBank::new(seed))
         .expect("valid T4 target env");
@@ -818,36 +888,8 @@ pub fn run_arm_a_target(
     .expect("valid Arm A learner init");
     learner.enable_epistemic_audit();
 
-    let mut budget = TickBudget::new(u64::MAX);
-    let mut clean = vec![0u64; usize::from(channels)];
-    let mut obs = vec![0u64; usize::from(channels)];
-    let mut last_epoch = learner.editable().structure_epoch();
-    let mut t_lock: Option<u64> = None;
-
-    while learner.compute_ledger().total_substrate_ticks() < sub.horizon {
-        let _ = learner.predict(&mut budget);
-        env.step_frame(&mut clean, &mut obs);
-        let _ = learner.observe(&obs, &mut budget);
-
-        let cur_epoch = learner.editable().structure_epoch();
-        if cur_epoch != last_epoch {
-            last_epoch = cur_epoch;
-            if check_ports_locked(&learner, spec, oracle, &sub.target_ports) {
-                if t_lock.is_none() {
-                    t_lock = Some(learner.compute_ledger().total_substrate_ticks());
-                }
-            } else {
-                t_lock = None;
-            }
-        }
-    }
-
-    let locked_at_end = check_ports_locked(&learner, spec, oracle, &sub.target_ports);
-    if !locked_at_end {
-        t_lock = None;
-    } else if t_lock.is_none() {
-        t_lock = Some(learner.compute_ledger().total_substrate_ticks());
-    }
+    let (t_lock, locked_at_end, _) =
+        run_consistency_wake_sleep_loop(&mut learner, &mut env, sub, spec, oracle, w_wake, w_sleep);
 
     let (common_digest, common_horizons) = evaluate_common_stream_all_horizons(
         &learner,
@@ -955,59 +997,8 @@ pub fn run_transferred_target_arm(
     learner.enable_epistemic_audit();
     learner.set_episode_node_eval_envelope(Some(eval_envelope_cap), Some(sub.horizon));
 
-    let mut budget = TickBudget::new(u64::MAX);
-    let mut clean = vec![0u64; usize::from(channels)];
-    let mut obs = vec![0u64; usize::from(channels)];
-    let mut last_epoch = learner.editable().structure_epoch();
-    let mut t_lock: Option<u64> = None;
-    let mut wake_in_seg = 0u64;
-    let mut last_sleep_segment_tick: Option<u64> = None;
-
-    let update_lock = |learner: &ArkheLearner, last_epoch: &mut u64, t_lock: &mut Option<u64>| {
-        let cur_epoch = learner.editable().structure_epoch();
-        if cur_epoch != *last_epoch {
-            *last_epoch = cur_epoch;
-            if check_ports_locked(learner, spec, oracle, &sub.target_ports) {
-                if t_lock.is_none() {
-                    *t_lock = Some(learner.compute_ledger().total_substrate_ticks());
-                }
-            } else {
-                *t_lock = None;
-            }
-        }
-    };
-
-    while learner.compute_ledger().total_substrate_ticks() < sub.horizon {
-        let _ = learner.predict(&mut budget);
-        env.step_frame(&mut clean, &mut obs);
-        let _ = learner.observe(&obs, &mut budget);
-        wake_in_seg += 1;
-
-        update_lock(&learner, &mut last_epoch, &mut t_lock);
-
-        let elapsed = learner.compute_ledger().total_substrate_ticks();
-        let remaining = sub.horizon.saturating_sub(elapsed);
-        if remaining == 0 {
-            break;
-        }
-        if wake_in_seg >= w_wake {
-            wake_in_seg = 0;
-            if learner.has_eligible_consolidation_trigger_for_sleep() {
-                let _ = learner.run_sleep_segment(w_sleep.min(remaining));
-                last_sleep_segment_tick = Some(learner.compute_ledger().total_substrate_ticks());
-                update_lock(&learner, &mut last_epoch, &mut t_lock);
-            } else {
-                learner.record_skipped_sleep_segment();
-            }
-        }
-    }
-
-    let locked_at_end = check_ports_locked(&learner, spec, oracle, &sub.target_ports);
-    if !locked_at_end {
-        t_lock = None;
-    } else if t_lock.is_none() {
-        t_lock = Some(learner.compute_ledger().total_substrate_ticks());
-    }
+    let (t_lock, locked_at_end, last_sleep_segment_tick) =
+        run_consistency_wake_sleep_loop(&mut learner, &mut env, sub, spec, oracle, w_wake, w_sleep);
 
     let (
         cert_failures,
@@ -1101,13 +1092,11 @@ pub fn select_unrelated_library(
     let w = task.width.bits();
     let r = task.regime;
     let candidates: &[&str] = match task.family {
-        T4Family::RhythmRecombination => {
-            &["spatial_ca_kernel", "modular_eqz_delay", "shared_tap_lfsr"]
-        }
+        T4Family::RhythmRecombination => &["spatial_ca_kernel", "modular_eqz_delay"],
         T4Family::SharedTapLfsr => &["spatial_ca_kernel", "modular_eqz_delay", "rhythm_kernel"],
-        T4Family::SpatialCa => &["rhythm_kernel", "modular_eqz_delay", "shared_tap_lfsr"],
+        T4Family::SpatialCa => &["rhythm_kernel", "shared_tap_lfsr"],
         T4Family::Level2Composite => &["rhythm_kernel", "shared_tap_lfsr"],
-        T4Family::UnrelatedControl => &["modular_eqz_delay", "rhythm_kernel", "shared_tap_lfsr"],
+        T4Family::UnrelatedControl => &["modular_eqz_delay", "spatial_ca_kernel"],
     };
 
     if task.family == T4Family::Level2Composite {

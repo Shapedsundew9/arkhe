@@ -924,3 +924,44 @@ fn m4c_comparator_free_grounded_sleep_and_w_obs_retirement() {
     assert!((target.m4c_telemetry().palette_bits_reclaimed - expected_bits).abs() < 1e-11);
     assert!(target.editable().axiom_library().is_empty());
 }
+
+#[test]
+fn t4_source_macro_exports_clean_arities() {
+    use arkhe::harness::transfer_runner::run_hoisted_source;
+    let tasks = t4_task_registry();
+    let mut checked = BTreeSet::new();
+    for task in &tasks {
+        if task.regime != T4Regime::Clean {
+            continue;
+        }
+        for sub in std::iter::once(&task.source_a).chain(task.source_b.iter()) {
+            let key = (sub.source_id.clone(), sub.width.bits());
+            if !checked.insert(key.clone()) {
+                continue;
+            }
+            let hoisted = run_hoisted_source(sub, 0);
+            println!(
+                "SRC {} k={}: promos={}, entries={}",
+                sub.source_id,
+                sub.width.bits(),
+                hoisted.outcome.promotions_committed,
+                hoisted.library.entries.len()
+            );
+            for e in &hoisted.library.entries {
+                println!(
+                    "  entry {} in={} out={} nodes={:?}",
+                    e.def.name,
+                    e.def.input_arity,
+                    e.def.output_arity,
+                    e.def.body.nodes()
+                );
+            }
+            assert!(
+                !hoisted.library.is_empty(),
+                "source {} k={} exported empty library",
+                sub.source_id,
+                sub.width.bits()
+            );
+        }
+    }
+}

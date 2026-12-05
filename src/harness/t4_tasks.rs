@@ -134,6 +134,13 @@ pub enum T4TargetCombiner {
         tap_b: usize,
         ch1_lag: usize,
     },
+    /// Single-driver two-tap linear sum: `out(t) = d0(t - tap_a) + d0(t - tap_b) mod 2^k`.
+    TapSum { tap_a: usize, tap_b: usize },
+    /// Single-driver `AddEqz` kernel: `out(t) = d0(t - lag_a) + Eqz(d0(t - lag_b)) mod 2^k`.
+    AddEqz { lag_a: usize, lag_b: usize },
+    /// Level-2 composition of `spatial_ca_kernel` (`M1(u, v) = u(t) + Eqz(v(t - 2))`)
+    /// and `modular_eqz_delay` (`M2(v) = v(t - 1) + Eqz(v(t - 4))`).
+    Level2CaPlusAddEqz,
 }
 
 impl T4TargetCombiner {
@@ -175,6 +182,18 @@ impl T4TargetCombiner {
                 let m = m.saturating_add(1);
                 if m > ch1_lag { m } else { ch1_lag }
             }
+            Self::TapSum { tap_a, tap_b }
+            | Self::AddEqz {
+                lag_a: tap_a,
+                lag_b: tap_b,
+            } => {
+                if tap_a > tap_b {
+                    tap_a
+                } else {
+                    tap_b
+                }
+            }
+            Self::Level2CaPlusAddEqz => 4,
         }
     }
 
@@ -236,8 +255,32 @@ impl T4TargetCombiner {
                 let ch2 = width.add(at(hist_w, w_now, 1), at(hist_1, d1, ch1_lag));
                 (w_now, ch2)
             }
+            Self::TapSum { tap_a, tap_b } => {
+                let ch_out = width.add(at(hist_0, d0, tap_a), at(hist_0, d0, tap_b));
+                (0, ch_out)
+            }
+            Self::AddEqz { lag_a, lag_b } => {
+                let ch_out = width.add(at(hist_0, d0, lag_a), width.eqz(at(hist_0, d0, lag_b)));
+                (0, ch_out)
+            }
+            Self::Level2CaPlusAddEqz => {
+                let d1_lag1 = at(hist_1, d1, 1);
+                let d1_lag2 = at(hist_1, d1, 2);
+                let d1_lag4 = at(hist_1, d1, 4);
+                let m1 = width.add(d0, width.eqz(d1_lag2));
+                let m2 = width.add(d1_lag1, width.eqz(d1_lag4));
+                (0, width.add(m1, m2))
+            }
         }
     }
+}
+
+/// One independent driver+combiner instance inside [`T4GeneratorSpec::MultiComposedTarget`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComposedInstanceSpec {
+    pub driver_0: GeneratorConfig,
+    pub driver_1: Option<GeneratorConfig>,
+    pub combiner: T4TargetCombiner,
 }
 
 /// Generator specification supporting single-tier, multi-channel product, and composed `T4` targets.
@@ -253,6 +296,11 @@ pub enum T4GeneratorSpec {
         driver_1: GeneratorConfig,
         combiner: T4TargetCombiner,
     },
+    /// Multi-instance composed target emitting all instance drivers first (`0..num_drivers`)
+    /// followed by one deterministic causal combiner output per instance.
+    MultiComposedTarget {
+        instances: Vec<ComposedInstanceSpec>,
+    },
     /// Two-stage `T3a_SpatialCA` composition applying `stage1_rule` (shifted by `output_shift`)
     /// then `stage2_rule` combining `stage1` output with `row(t - 1 - delay_lag)` (if `delay_lag > 0`)
     /// or `stage1` neighbourhood (if `delay_lag == 0`).
@@ -262,6 +310,8 @@ pub enum T4GeneratorSpec {
         stage2_rule: SpatialCaRule,
         output_shift: usize,
         delay_lag: usize,
+        #[serde(default)]
+        outer_right_delay: Option<usize>,
     },
 }
 
@@ -277,6 +327,28 @@ pub struct TwoStageSpatialCaState {
     stage2_rule: SpatialCaRule,
     output_shift: usize,
     delay_lag: usize,
+    outer_right_delay: Option<usize>,
+}
+
+/// Runtime state for one instance inside [`MultiComposedTargetState`].
+#[derive(Clone, Debug)]
+struct ComposedInstanceRuntime {
+    driver_0: TierGenerator,
+    driver_1: Option<TierGenerator>,
+    combiner: T4TargetCombiner,
+    max_delay: usize,
+    hist_0: VecDeque<u64>,
+    hist_1: VecDeque<u64>,
+    hist_w: VecDeque<u64>,
+}
+
+/// State for a multi-instance causal combiner generator.
+#[derive(Clone, Debug)]
+pub struct MultiComposedTargetState {
+    label: String,
+    width: Width,
+    channels: u16,
+    instances: Vec<ComposedInstanceRuntime>,
 }
 
 /// State for a two-driver causal combiner generator.
@@ -302,6 +374,8 @@ pub enum T4EnvGenerator {
     Product(MultiChannelProductGenerator<TierGenerator>),
     /// Two single-channel [`TierGenerator`] drivers feeding a causal combiner output channel.
     ComposedTarget(Box<ComposedTargetState>),
+    /// Multi-instance causal combiner generator.
+    MultiComposedTarget(Box<MultiComposedTargetState>),
     /// Two-stage 1D spatial CA target.
     TwoStageSpatialCa(Box<TwoStageSpatialCaState>),
 }
@@ -324,6 +398,7 @@ fn step_spatial_ca_row(
     next_row
 }
 
+#[allow(clippy::too_many_arguments)]
 fn step_two_stage_ca(
     width: Width,
     row: &[u64],
@@ -332,6 +407,7 @@ fn step_two_stage_ca(
     stage2_rule: SpatialCaRule,
     output_shift: usize,
     delay_lag: usize,
+    outer_right_delay: Option<usize>,
 ) -> Vec<u64> {
     if delay_lag == 0 {
         let mid = step_spatial_ca_row(width, row, stage1_rule, 0);
@@ -342,7 +418,17 @@ fn step_two_stage_ca(
     let k_len = row.len();
     let mut next_row = vec![0u64; k_len];
     for (i, slot) in next_row.iter_mut().enumerate() {
-        *slot = stage2_rule.eval(width, mid[i], del[i], del[(i + 1) % k_len]);
+        let c_idx = if outer_right_delay.is_some() {
+            (i + output_shift) % k_len
+        } else {
+            i
+        };
+        let base = stage2_rule.eval(width, mid[i], del[c_idx], del[(c_idx + 1) % k_len]);
+        *slot = match outer_right_delay {
+            Some(0) => width.add(base, row[(c_idx + 1) % k_len]),
+            Some(_) => width.add(base, del[(c_idx + 1) % k_len]),
+            None => base,
+        };
     }
     next_row
 }
@@ -354,6 +440,7 @@ fn export_two_stage_ca_spec(
     stage2_rule: SpatialCaRule,
     output_shift: usize,
     delay_lag: usize,
+    outer_right_delay: Option<usize>,
 ) -> Result<FiniteStateSpec, SpecExportError> {
     let mut row = init.to_vec();
     let mut row_hist: VecDeque<Vec<u64>> = VecDeque::from(vec![init.to_vec(); delay_lag]);
@@ -371,6 +458,7 @@ fn export_two_stage_ca_spec(
             stage2_rule,
             output_shift,
             delay_lag,
+            outer_right_delay,
         );
         if delay_lag > 0 {
             row_hist.pop_front();
@@ -494,12 +582,143 @@ fn export_composed_spec(
     })
 }
 
+fn export_multi_composed_spec(
+    width: Width,
+    channels: u16,
+    instances: &[ComposedInstanceRuntime],
+) -> Result<FiniteStateSpec, SpecExportError> {
+    struct ExportInst {
+        spec_0: FiniteStateSpec,
+        spec_1: Option<FiniteStateSpec>,
+        s0: usize,
+        s1: usize,
+        combiner: T4TargetCombiner,
+        max_delay: usize,
+        h0: VecDeque<u64>,
+        h1: VecDeque<u64>,
+        hw: VecDeque<u64>,
+    }
+
+    let mut exps = Vec::with_capacity(instances.len());
+    for inst in instances {
+        let spec_0 = inst.driver_0.to_finite_state_spec()?;
+        let spec_1 = match &inst.driver_1 {
+            Some(d1) => Some(d1.to_finite_state_spec()?),
+            None => None,
+        };
+        if spec_0.channels != 1 || spec_1.as_ref().is_some_and(|s| s.channels != 1) {
+            panic!("MultiComposedTarget drivers must be single-channel");
+        }
+        let s0 = spec_0.initial_state;
+        let s1 = spec_1.as_ref().map_or(0, |s| s.initial_state);
+        exps.push(ExportInst {
+            spec_0,
+            spec_1,
+            s0,
+            s1,
+            combiner: inst.combiner,
+            max_delay: inst.max_delay,
+            h0: VecDeque::from(vec![0u64; inst.max_delay]),
+            h1: VecDeque::from(vec![0u64; inst.max_delay]),
+            hw: VecDeque::from(vec![0u64; inst.max_delay]),
+        });
+    }
+
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    struct InstKey {
+        s0: usize,
+        s1: usize,
+        h0: VecDeque<u64>,
+        h1: VecDeque<u64>,
+        hw: VecDeque<u64>,
+    }
+
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    struct MultiKey(Vec<InstKey>);
+
+    let snapshot = |exps: &[ExportInst]| -> MultiKey {
+        MultiKey(
+            exps.iter()
+                .map(|e| InstKey {
+                    s0: e.s0,
+                    s1: e.s1,
+                    h0: e.h0.clone(),
+                    h1: e.h1.clone(),
+                    hw: e.hw.clone(),
+                })
+                .collect(),
+        )
+    };
+
+    let mut state_to_idx: BTreeMap<MultiKey, usize> = BTreeMap::new();
+    state_to_idx.insert(snapshot(&exps), 0);
+    let mut transitions: Vec<(usize, Vec<u64>)> = Vec::new();
+
+    loop {
+        let mut drv_vals = Vec::with_capacity(usize::from(channels));
+        let mut out_vals = Vec::with_capacity(exps.len());
+        for e in &mut exps {
+            let (ns0, ref em0) = e.spec_0.transitions[e.s0];
+            let d0 = width.normalize(em0[0]);
+            drv_vals.push(d0);
+            let d1 = if let Some(ref sp1) = e.spec_1 {
+                let (ns1, ref em1) = sp1.transitions[e.s1];
+                e.s1 = ns1;
+                let v1 = width.normalize(em1[0]);
+                drv_vals.push(v1);
+                v1
+            } else {
+                0
+            };
+            let (w_now, ch_out) = e
+                .combiner
+                .eval(width, &e.h0, &e.h1, &e.hw, e.max_delay, d0, d1);
+            if e.max_delay > 0 {
+                e.h0.pop_front();
+                e.h0.push_back(d0);
+                e.h1.pop_front();
+                e.h1.push_back(d1);
+                e.hw.pop_front();
+                e.hw.push_back(w_now);
+            }
+            e.s0 = ns0;
+            out_vals.push(ch_out);
+        }
+        drv_vals.extend(out_vals);
+
+        let next_key = snapshot(&exps);
+        if let Some(&existing) = state_to_idx.get(&next_key) {
+            transitions.push((existing, drv_vals));
+            break;
+        }
+        if state_to_idx.len() >= DEFAULT_MAX_EXPORT_STATES {
+            return Err(SpecExportError::StateSpaceTooLarge {
+                estimated_states: (DEFAULT_MAX_EXPORT_STATES + 1) as u128,
+                limit: DEFAULT_MAX_EXPORT_STATES,
+            });
+        }
+        let idx = state_to_idx.len();
+        state_to_idx.insert(next_key, idx);
+        transitions.push((idx, drv_vals));
+    }
+
+    Ok(FiniteStateSpec {
+        width,
+        channels,
+        num_states: transitions.len(),
+        initial_state: 0,
+        transitions,
+        scope: EpsilonMachineScope::StationaryProcess,
+    })
+}
+
 impl FiniteStateGenerator for T4EnvGenerator {
     fn name(&self) -> &str {
         match self {
             Self::Single(g) => g.name(),
             Self::Product(g) => g.name(),
             Self::ComposedTarget(st) => &st.label,
+            Self::MultiComposedTarget(st) => &st.label,
             Self::TwoStageSpatialCa(st) => &st.label,
         }
     }
@@ -509,6 +728,7 @@ impl FiniteStateGenerator for T4EnvGenerator {
             Self::Single(g) => g.width(),
             Self::Product(g) => g.width(),
             Self::ComposedTarget(st) => st.width,
+            Self::MultiComposedTarget(st) => st.width,
             Self::TwoStageSpatialCa(st) => st.width,
         }
     }
@@ -518,6 +738,7 @@ impl FiniteStateGenerator for T4EnvGenerator {
             Self::Single(g) => g.channels(),
             Self::Product(g) => g.channels(),
             Self::ComposedTarget(_) => 3,
+            Self::MultiComposedTarget(st) => st.channels,
             Self::TwoStageSpatialCa(st) => st.row.len() as u16,
         }
     }
@@ -535,6 +756,20 @@ impl FiniteStateGenerator for T4EnvGenerator {
                 st.hist_1.resize(st.max_delay, 0);
                 st.hist_w.clear();
                 st.hist_w.resize(st.max_delay, 0);
+            }
+            Self::MultiComposedTarget(st) => {
+                for inst in &mut st.instances {
+                    inst.driver_0.reset();
+                    if let Some(ref mut d1) = inst.driver_1 {
+                        d1.reset();
+                    }
+                    inst.hist_0.clear();
+                    inst.hist_0.resize(inst.max_delay, 0);
+                    inst.hist_1.clear();
+                    inst.hist_1.resize(inst.max_delay, 0);
+                    inst.hist_w.clear();
+                    inst.hist_w.resize(inst.max_delay, 0);
+                }
             }
             Self::TwoStageSpatialCa(st) => {
                 st.row = st.init.clone();
@@ -558,6 +793,7 @@ impl FiniteStateGenerator for T4EnvGenerator {
                     st.stage2_rule,
                     st.output_shift,
                     st.delay_lag,
+                    st.outer_right_delay,
                 );
                 if st.delay_lag > 0 {
                     st.row_hist.pop_front();
@@ -596,6 +832,46 @@ impl FiniteStateGenerator for T4EnvGenerator {
                 out[1] = d1;
                 out[2] = ch2;
             }
+            Self::MultiComposedTarget(st) => {
+                assert_eq!(out.len(), usize::from(st.channels));
+                let n_inst = st.instances.len();
+                let mut drv_pos = 0usize;
+                let out_base = usize::from(st.channels) - n_inst;
+                for (j, inst) in st.instances.iter_mut().enumerate() {
+                    let mut f0 = [0u64; 1];
+                    inst.driver_0.next_clean_frame(&mut f0);
+                    let d0 = f0[0];
+                    out[drv_pos] = d0;
+                    drv_pos += 1;
+                    let d1 = if let Some(ref mut drv1) = inst.driver_1 {
+                        let mut f1 = [0u64; 1];
+                        drv1.next_clean_frame(&mut f1);
+                        out[drv_pos] = f1[0];
+                        drv_pos += 1;
+                        f1[0]
+                    } else {
+                        0
+                    };
+                    let (w_now, ch_out) = inst.combiner.eval(
+                        st.width,
+                        &inst.hist_0,
+                        &inst.hist_1,
+                        &inst.hist_w,
+                        inst.max_delay,
+                        d0,
+                        d1,
+                    );
+                    if inst.max_delay > 0 {
+                        inst.hist_0.pop_front();
+                        inst.hist_0.push_back(d0);
+                        inst.hist_1.pop_front();
+                        inst.hist_1.push_back(d1);
+                        inst.hist_w.pop_front();
+                        inst.hist_w.push_back(w_now);
+                    }
+                    out[out_base + j] = ch_out;
+                }
+            }
         }
     }
 
@@ -610,6 +886,9 @@ impl FiniteStateGenerator for T4EnvGenerator {
                 st.combiner,
                 st.max_delay,
             ),
+            Self::MultiComposedTarget(st) => {
+                export_multi_composed_spec(st.width, st.channels, &st.instances)
+            }
             Self::TwoStageSpatialCa(st) => export_two_stage_ca_spec(
                 st.width,
                 &st.init,
@@ -617,6 +896,7 @@ impl FiniteStateGenerator for T4EnvGenerator {
                 st.stage2_rule,
                 st.output_shift,
                 st.delay_lag,
+                st.outer_right_delay,
             ),
         }
     }
@@ -666,12 +946,54 @@ impl T4GeneratorSpec {
                     },
                 )))
             }
+            Self::MultiComposedTarget { instances } => {
+                let mut runtimes = Vec::with_capacity(instances.len());
+                let mut total_channels: u16 = 0;
+                for spec in instances {
+                    let g0 = spec.driver_0.build(width)?;
+                    if g0.channels() != 1 {
+                        return Err(GeneratorError::InvalidChannelComposition);
+                    }
+                    total_channels = total_channels.saturating_add(1);
+                    let g1 = match &spec.driver_1 {
+                        Some(d1) => {
+                            let built = d1.build(width)?;
+                            if built.channels() != 1 {
+                                return Err(GeneratorError::InvalidChannelComposition);
+                            }
+                            total_channels = total_channels.saturating_add(1);
+                            Some(built)
+                        }
+                        None => None,
+                    };
+                    total_channels = total_channels.saturating_add(1);
+                    let max_delay = spec.combiner.max_delay();
+                    runtimes.push(ComposedInstanceRuntime {
+                        driver_0: g0,
+                        driver_1: g1,
+                        combiner: spec.combiner,
+                        max_delay,
+                        hist_0: VecDeque::from(vec![0u64; max_delay]),
+                        hist_1: VecDeque::from(vec![0u64; max_delay]),
+                        hist_w: VecDeque::from(vec![0u64; max_delay]),
+                    });
+                }
+                Ok(T4EnvGenerator::MultiComposedTarget(Box::new(
+                    MultiComposedTargetState {
+                        label: format!("T4MultiComposed(n={})", instances.len()),
+                        width,
+                        channels: total_channels,
+                        instances: runtimes,
+                    },
+                )))
+            }
             Self::TwoStageSpatialCa {
                 init,
                 stage1_rule,
                 stage2_rule,
                 output_shift,
                 delay_lag,
+                outer_right_delay,
             } => {
                 let channels = init.len();
                 if channels < 3 || channels > usize::from(u16::MAX) {
@@ -700,6 +1022,7 @@ impl T4GeneratorSpec {
                         stage2_rule: stage2_rule.normalized(width),
                         output_shift: *output_shift % channels,
                         delay_lag: *delay_lag,
+                        outer_right_delay: *outer_right_delay,
                     },
                 )))
             }
@@ -839,10 +1162,52 @@ fn make_subtask(
     }
 }
 
+fn lfsr_deg4_a() -> LfsrStage {
+    LfsrStage {
+        taps: vec![1, 0, 0, 1],
+        init: vec![1, 0, 1, 0],
+    }
+}
+
+fn lfsr_deg4_b() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 0, 1, 1],
+        init: vec![1, 1, 0, 1],
+    }
+}
+
+fn lfsr_deg5_a() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 1, 0, 0, 1],
+        init: vec![1, 0, 1, 1, 0],
+    }
+}
+
 fn lfsr_deg5_other() -> LfsrStage {
     LfsrStage {
         taps: vec![0, 0, 1, 0, 1],
         init: vec![1, 1, 0, 0, 1],
+    }
+}
+
+fn lfsr_deg5_4tap() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 1, 1, 1, 1],
+        init: vec![1, 0, 1, 1, 0],
+    }
+}
+
+fn lfsr_deg6_a() -> LfsrStage {
+    LfsrStage {
+        taps: vec![1, 0, 0, 0, 0, 1],
+        init: vec![1, 0, 1, 1, 0, 1],
+    }
+}
+
+fn lfsr_deg6_b() -> LfsrStage {
+    LfsrStage {
+        taps: vec![0, 0, 0, 0, 1, 1],
+        init: vec![1, 1, 0, 1, 0, 1],
     }
 }
 
@@ -853,32 +1218,10 @@ fn lfsr_deg7() -> LfsrStage {
     }
 }
 
-fn lfsr_period6_tap24(k: u8) -> (LfsrStage, LfsrStage) {
-    if k == 1 {
-        // Two incompatible-period GF(2) LFSRs sharing the x(t-2) + x(t-4) tap sub-block
-        // (`32 * 16 = 512 <= DEFAULT_MAX_EXPORT_STATES`), avoiding 2-node cross-channel collapse.
-        (
-            LfsrStage {
-                taps: vec![0, 1, 0, 1, 1],
-                init: vec![1, 0, 1, 1, 0],
-            },
-            LfsrStage {
-                taps: vec![0, 1, 0, 1],
-                init: vec![1, 1, 0, 0],
-            },
-        )
-    } else {
-        // x(t) = x(t-2) + x(t-4) over Z_4 exposes the exact 2-tap Add block across 2 channels.
-        (
-            LfsrStage {
-                taps: vec![0, 1, 0, 1],
-                init: vec![1, 2, 0, 3],
-            },
-            LfsrStage {
-                taps: vec![0, 1, 0, 1],
-                init: vec![2, 1, 3, 0],
-            },
-        )
+fn lfsr_cfg(stage: LfsrStage) -> GeneratorConfig {
+    GeneratorConfig::T3c_Lfsr {
+        taps: stage.taps,
+        init: stage.init,
     }
 }
 
@@ -892,134 +1235,101 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
     for width in widths {
         let k = width.bits();
 
-        // RhythmRecombination: >= 2 grounded period-6 lag-redundant motif channels
-        // -> 2-stage delayed rhythm recombination target using coprime period-5 + period-6 drivers.
-        let (rhythm_src_a, rhythm_src_b, rhythm_tgt_a, rhythm_tgt_b) = if k == 1 {
-            (
-                vec![0, 1, 0, 1, 0, 0],
-                vec![0, 1, 0, 1, 0, 0],
-                vec![1, 0, 0, 1, 0],
-                vec![0, 1, 0, 1, 0, 0],
-            )
-        } else {
-            (
-                vec![0, 1, 0, 1, 0, 0],
-                vec![0, 1, 0, 1, 0, 0],
-                vec![1, 0, 2, 0, 1],
-                vec![0, 1, 3, 0, 1, 2],
-            )
+        // RhythmRecombination: 2 disjoint LFSR-driven instances exposing d(t-1) + d(t-2)
+        // -> 2-stage delayed rhythm target reusing Eqz(M_rhythm(Delay(d0))) + Delay^5(d1).
+        let rhythm_src_gen = T4GeneratorSpec::MultiComposedTarget {
+            instances: vec![
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(lfsr_deg7()),
+                    driver_1: None,
+                    combiner: T4TargetCombiner::TapSum { tap_a: 1, tap_b: 2 },
+                },
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(lfsr_deg5_4tap()),
+                    driver_1: None,
+                    combiner: T4TargetCombiner::TapSum { tap_a: 1, tap_b: 2 },
+                },
+            ],
         };
-        let rhythm_src_gen = T4GeneratorSpec::Product(vec![
-            GeneratorConfig::T1_PeriodicMotif {
-                motif: rhythm_src_a,
-            },
-            GeneratorConfig::T1_PeriodicMotif {
-                motif: rhythm_src_b,
-            },
-        ]);
 
-        // SharedTapLfsr: 2 grounded channels computing x(t-2) + x(t-4) (k=1 GF(2), k=2 Z_4)
-        // -> 3-tap cross-channel target with deg-7 + deg-5 drivers (Charter §5.3 parity barrier).
-        let (tap24_a, tap24_b) = lfsr_period6_tap24(k);
-        let lfsr_src_gen = T4GeneratorSpec::Product(vec![
-            GeneratorConfig::T3c_Lfsr {
-                taps: tap24_a.taps,
-                init: tap24_a.init,
-            },
-            GeneratorConfig::T3c_Lfsr {
-                taps: tap24_b.taps,
-                init: tap24_b.init,
-            },
-        ]);
-
-        // SpatialCA: K=5 at k=1 (L + EQZ(C), period 15) and K=4 at k=2 (L + R + EQZ(C), period 3)
-        // -> 2-stage delayed shifted outer-totalistic gated target (stage1=ca_rule_src, stage2=ca_rule_tgt over delayed row, output_shift=1).
-        let (ca_init_src, ca_rule_src, ca_init_tgt, ca_rule_tgt, ca_delay_lag) = if k == 1 {
-            (
-                vec![1, 0, 1, 0, 0],
-                SpatialCaRule::OuterTotalisticGated {
-                    w_left: 1,
-                    w_right: 0,
-                    gate: CaGateOp::AddEqzCenter,
-                    add_const: 0,
-                },
-                vec![1, 0, 1, 1, 0, 0],
-                SpatialCaRule::OuterTotalisticGated {
-                    w_left: 1,
-                    w_right: 0,
-                    gate: CaGateOp::MulEqzCenter,
-                    add_const: 0,
-                },
-                4usize,
-            )
+        // SharedTapLfsr: 2 grounded channels computing x(t-2) + x(t-4) (k=1 LFSR-driven,
+        // k=2 Z_4 direct 2-tap LFSR) -> 3-tap cross-channel target with deg-7 + deg-5 drivers.
+        let lfsr_src_gen = if k == 1 {
+            T4GeneratorSpec::MultiComposedTarget {
+                instances: vec![
+                    ComposedInstanceSpec {
+                        driver_0: lfsr_cfg(lfsr_deg7()),
+                        driver_1: None,
+                        combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
+                    },
+                    ComposedInstanceSpec {
+                        driver_0: lfsr_cfg(lfsr_deg5_4tap()),
+                        driver_1: None,
+                        combiner: T4TargetCombiner::TapSum { tap_a: 2, tap_b: 4 },
+                    },
+                ],
+            }
         } else {
-            (
-                vec![1, 0, 2, 0],
-                SpatialCaRule::OuterTotalisticGated {
-                    w_left: 1,
-                    w_right: 1,
-                    gate: CaGateOp::AddEqzCenter,
-                    add_const: 0,
+            T4GeneratorSpec::Product(vec![
+                GeneratorConfig::T3c_Lfsr {
+                    taps: vec![0, 1, 0, 1],
+                    init: vec![1, 2, 0, 3],
                 },
-                vec![1, 2, 0, 3],
-                SpatialCaRule::OuterTotalisticGated {
-                    w_left: 1,
-                    w_right: 0,
-                    gate: CaGateOp::AddEqzCenter,
-                    add_const: 0,
+                GeneratorConfig::T3c_Lfsr {
+                    taps: vec![0, 1, 0, 1],
+                    init: vec![2, 1, 3, 0],
                 },
-                3usize,
-            )
+            ])
         };
-        let ca_src_gen = T4GeneratorSpec::Single(GeneratorConfig::T3a_SpatialCA {
+        let lfsr_src_ports = if k == 1 { vec![2, 3] } else { vec![0, 1] };
+
+        // SpatialCA: K=5 delayed AddEqz CA kernel: next[i] = row[i-1] + Eqz(row(t-2)[i])
+        // (`4` private nodes > `m + p = 3`, period >= 95 at k=1, 2, zero gliders)
+        // -> shifted kernel + outer right neighbour stage.
+        let (ca_init_src, ca_init_tgt) = if k == 1 {
+            (vec![1, 0, 1, 0, 0], vec![1, 0, 1, 0, 0])
+        } else {
+            (vec![1, 0, 2, 3, 1], vec![1, 0, 2, 3, 1])
+        };
+        let ca_stage1 = SpatialCaRule::NeighbourhoodAffine {
+            w_left: 1,
+            w_center: 0,
+            w_right: 0,
+            add_const: 0,
+        };
+        let ca_stage2 = SpatialCaRule::OuterTotalisticGated {
+            w_left: 1,
+            w_right: 0,
+            gate: CaGateOp::AddEqzCenter,
+            add_const: 0,
+        };
+        let ca_src_gen = T4GeneratorSpec::TwoStageSpatialCa {
             init: ca_init_src.clone(),
-            rule: ca_rule_src,
+            stage1_rule: ca_stage1,
+            stage2_rule: ca_stage2,
             output_shift: 0,
-        });
+            delay_lag: 2,
+            outer_right_delay: None,
+        };
         let ca_src_ports: Vec<u16> = (0..ca_init_src.len() as u16).collect();
         let ca_tgt_ports: Vec<u16> = (0..ca_init_tgt.len() as u16).collect();
 
-        // Disjoint Source B for Level2Composite: 2 grounded AddEqz(2, 4) motif channels across
-        // coupled multiview streams (ch2 & ch5) so ClassARepeat B > 0 pays L(palette).
-        let (src_b_driver_0, src_b_driver_1) = if k == 1 {
-            (vec![0, 1, 0, 1, 0, 0], vec![0, 0, 1, 0, 1, 0])
-        } else {
-            (vec![0, 1, 3, 0, 1, 2], vec![1, 3, 0, 1, 2, 0])
+        // Disjoint Source B for Level2Composite: 2 grounded AddEqz(1, 4) LFSR-driven channels
+        // (d_i(t-1) + Eqz(d_i(t-4)), lag_diff=3 != SpatialCA's lag_diff=2).
+        let mod_eqz_delay_src_gen = T4GeneratorSpec::MultiComposedTarget {
+            instances: vec![
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(lfsr_deg7()),
+                    driver_1: None,
+                    combiner: T4TargetCombiner::AddEqz { lag_a: 1, lag_b: 4 },
+                },
+                ComposedInstanceSpec {
+                    driver_0: lfsr_cfg(lfsr_deg5_4tap()),
+                    driver_1: None,
+                    combiner: T4TargetCombiner::AddEqz { lag_a: 1, lag_b: 4 },
+                },
+            ],
         };
-        let mod_eqz_delay_src_gen = T4GeneratorSpec::Product(vec![
-            GeneratorConfig::T2_MultiViewCoupled {
-                driver: crate::env::MultiViewDriver::PeriodicMotif {
-                    motif: src_b_driver_0,
-                },
-                view_0: crate::env::MultiViewTransform {
-                    delay: 0,
-                    mul_a: 1,
-                    add_b: 0,
-                },
-                view_1: crate::env::MultiViewTransform {
-                    delay: 1,
-                    mul_a: 1,
-                    add_b: 0,
-                },
-                target: crate::env::MultiViewTarget::AddEqz { lag_a: 2, lag_b: 4 },
-            },
-            GeneratorConfig::T2_MultiViewCoupled {
-                driver: crate::env::MultiViewDriver::PeriodicMotif {
-                    motif: src_b_driver_1,
-                },
-                view_0: crate::env::MultiViewTransform {
-                    delay: 0,
-                    mul_a: 1,
-                    add_b: 0,
-                },
-                view_1: crate::env::MultiViewTransform {
-                    delay: 1,
-                    mul_a: 1,
-                    add_b: 0,
-                },
-                target: crate::env::MultiViewTarget::AddEqz { lag_a: 2, lag_b: 4 },
-            },
-        ]);
 
         for regime in regimes {
             let r_tag = regime.as_str();
@@ -1031,7 +1341,7 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
                 width,
                 regime,
                 rhythm_src_gen.clone(),
-                vec![0, 1],
+                vec![2, 3],
                 DEFAULT_T4_HORIZON,
             );
             let tgt_rhythm = make_subtask(
@@ -1040,19 +1350,15 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
                 width,
                 regime,
                 T4GeneratorSpec::ComposedTarget {
-                    driver_0: GeneratorConfig::T1_PeriodicMotif {
-                        motif: rhythm_tgt_a.clone(),
-                    },
-                    driver_1: GeneratorConfig::T1_PeriodicMotif {
-                        motif: rhythm_tgt_b.clone(),
-                    },
+                    driver_0: lfsr_cfg(lfsr_deg7()),
+                    driver_1: lfsr_cfg(lfsr_deg5_other()),
                     combiner: T4TargetCombiner::TwoStageDelayedRhythm {
-                        tap_a: 2,
-                        tap_b: 4,
+                        tap_a: 1,
+                        tap_b: 2,
                         ch1_lag: 5,
                     },
                 },
-                vec![0, 1, 2],
+                vec![2],
                 DEFAULT_T4_HORIZON,
             );
             out.push(T4TaskPairSpec {
@@ -1072,7 +1378,7 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
                 width,
                 regime,
                 lfsr_src_gen.clone(),
-                vec![0, 1],
+                lfsr_src_ports.clone(),
                 DEFAULT_T4_HORIZON,
             );
             let tgt_lfsr = make_subtask(
@@ -1081,14 +1387,8 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
                 width,
                 regime,
                 T4GeneratorSpec::ComposedTarget {
-                    driver_0: GeneratorConfig::T3c_Lfsr {
-                        taps: lfsr_deg7().taps,
-                        init: lfsr_deg7().init,
-                    },
-                    driver_1: GeneratorConfig::T3c_Lfsr {
-                        taps: lfsr_deg5_other().taps,
-                        init: lfsr_deg5_other().init,
-                    },
+                    driver_0: lfsr_cfg(lfsr_deg7()),
+                    driver_1: lfsr_cfg(lfsr_deg5_other()),
                     combiner: T4TargetCombiner::SharedTapPlusChannel {
                         tap_a: 2,
                         tap_b: 4,
@@ -1125,10 +1425,11 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
                 regime,
                 T4GeneratorSpec::TwoStageSpatialCa {
                     init: ca_init_tgt.clone(),
-                    stage1_rule: ca_rule_src,
-                    stage2_rule: ca_rule_tgt,
+                    stage1_rule: ca_stage1,
+                    stage2_rule: ca_stage2,
                     output_shift: 1,
-                    delay_lag: ca_delay_lag,
+                    delay_lag: 2,
+                    outer_right_delay: Some(0),
                 },
                 ca_tgt_ports.clone(),
                 DEFAULT_T4_HORIZON,
@@ -1144,36 +1445,41 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
             });
 
             // 4. T4_Level2Composite (disjoint Source A = spatial_ca_kernel, Source B = modular_eqz_delay)
+            // 3 disjoint grounded ports (ch6, ch7, ch8) each composing M1 + M2 over LFSR drivers.
             let src_b_delay = make_subtask(
                 format!("T4:Level2Composite:source_b:k{k}:{r_tag}"),
                 "modular_eqz_delay",
                 width,
                 regime,
                 mod_eqz_delay_src_gen.clone(),
-                vec![2, 5],
+                vec![2, 3],
                 DEFAULT_T4_HORIZON,
             );
-            let tgt_l2_d0 = if k == 1 {
-                vec![1, 0, 1, 1, 0]
-            } else {
-                vec![1, 2, 0, 3, 1]
-            };
-            let tgt_l2_d1 = if k == 1 {
-                vec![0, 1, 0, 1, 0, 0]
-            } else {
-                vec![0, 1, 3, 0, 1, 2]
-            };
             let tgt_l2 = make_subtask(
                 format!("T4:Level2Composite:target:k{k}:{r_tag}"),
                 "level2_composite",
                 width,
                 regime,
-                T4GeneratorSpec::ComposedTarget {
-                    driver_0: GeneratorConfig::T1_PeriodicMotif { motif: tgt_l2_d0 },
-                    driver_1: GeneratorConfig::T1_PeriodicMotif { motif: tgt_l2_d1 },
-                    combiner: T4TargetCombiner::Level2AddEqzDelay { tap_a: 2, tap_b: 4 },
+                T4GeneratorSpec::MultiComposedTarget {
+                    instances: vec![
+                        ComposedInstanceSpec {
+                            driver_0: lfsr_cfg(lfsr_deg4_a()),
+                            driver_1: Some(lfsr_cfg(lfsr_deg5_a())),
+                            combiner: T4TargetCombiner::Level2CaPlusAddEqz,
+                        },
+                        ComposedInstanceSpec {
+                            driver_0: lfsr_cfg(lfsr_deg4_b()),
+                            driver_1: Some(lfsr_cfg(lfsr_deg5_other())),
+                            combiner: T4TargetCombiner::Level2CaPlusAddEqz,
+                        },
+                        ComposedInstanceSpec {
+                            driver_0: lfsr_cfg(lfsr_deg6_a()),
+                            driver_1: Some(lfsr_cfg(lfsr_deg6_b())),
+                            combiner: T4TargetCombiner::Level2CaPlusAddEqz,
+                        },
+                    ],
                 },
-                vec![0, 1, 2],
+                vec![6, 7, 8],
                 DEFAULT_T4_HORIZON,
             );
             out.push(T4TaskPairSpec {
@@ -1188,9 +1494,9 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
 
             // 5. T4_UnrelatedControl (disjoint spatial CA source -> 2-stage AddDelay target)
             let (unrel_d0, unrel_d1) = if k == 1 {
-                (vec![1, 0, 1, 0, 0, 1, 0], vec![0, 0, 1, 0, 0, 0])
+                (vec![1, 0, 1, 0, 0, 1, 0], vec![0, 1, 0, 0, 1, 0, 1, 0])
             } else {
-                (vec![1, 2, 0, 3, 1, 0, 2], vec![0, 0, 2, 0, 0, 0])
+                (vec![1, 2, 0, 3, 1, 0, 2], vec![0, 1, 0, 0, 2, 0, 3, 0])
             };
             let tgt_unrelated = make_subtask(
                 format!("T4:UnrelatedControl:target:k{k}:{r_tag}"),
