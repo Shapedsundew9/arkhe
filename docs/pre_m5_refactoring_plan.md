@@ -1,8 +1,8 @@
 # Pre-M5 Structural, Duplication & Total-Token Refactoring Plan
 
 > [!NOTE]
-> **Status:** `Proposed — Execute AFTER Milestone M4c S4 Closeout (Pre-M5 Gate)`  
-> **Timing Guardrail:** Do **NOT** execute `R0`–`R6` during M4c Phases 4–5 (`verify-m4c`, confirmation `20_600..=20_699`, or single-shot holdout `60_200..=60_299`). Execute this plan cleanly on `main` right after M4c `S4` closeout (`DR #63`) and before opening M5 Phase 1 (`k in {1, 2, 4, 8}`, `TRUNC`/`EXT`, `H9`), per [arkhe-orchestrator/SKILL.md](../.agents/skills/arkhe-orchestrator/SKILL.md) §1.1.
+> **Status:** `Ready — M4c S4 closed (9ec8ce3, DR #63). Execute Stage G (G0–G7, §5) first, then R0–R6 (§6), before M5 Phase 1.`  
+> **Ordering:** Stage G is `0` Rust edits (Python, shell hooks, skills, docs), so `source_tree_fnv1a128` is unchanged and no golden/retained-baseline rerun is needed for it. Land it first so the `R0`–`R6` swarm run itself is protected. Then execute `R0`–`R6` cleanly on `main` before opening M5 Phase 1 (`k in {1, 2, 4, 8}`, `TRUNC`/`EXT`, `H9`), per [arkhe-orchestrator/SKILL.md](../.agents/skills/arkhe-orchestrator/SKILL.md) §1.1.
 
 **Baseline Audit:** Milestone M4c Phases 0–3 forensic audit (`fdd64ebf`, `464.27M` total tokens across `2,260` calls; `src/` Rust footprint `3,896,921 B` across `src/verify_*` `856,881 B` = `22.0%` + `14` holdout guard definitions).  
 **Governing Rules:** [repo-common.md](instructions/repo-common.md) (§§Freedoms, Requirements, Rules 1–11), [foundational_research_charter_v3.md](foundational_research_charter_v3.md), [parameter_inventory.md](parameter_inventory.md), [retained_baselines.json](retained_baselines.json).
@@ -109,12 +109,227 @@ Every potential conflict between this refactoring plan and existing repository r
 | **`arkhe-orchestrator` §1.1 pre-flight timing** | [arkhe-orchestrator/SKILL.md](../.agents/skills/arkhe-orchestrator/SKILL.md) §1.1 checks for `docs/pre_m*_refactoring_plan.md` before Phase 1 of the *upcoming* milestone. | **Named `pre_m5_refactoring_plan.md` with explicit Timing Guardrail banner:** Does not block M4c Phases 4–5; automatically triggers at M5 startup pre-flight right after M4c `S4` closeout. |
 | **`analyze_swarm.py` prunable evidence heuristic** | `analyze_swarm.py` currently flags `retained_baselines_pre_m*_refactor.json` as prunable intermediate JSON, conflicting with `milestone_4c_plan.md` §2.1 (`DO NOT DELETE`). | **Update `analyze_swarm.py` in Stage A** to recognize `retained_baselines_pre_m*_refactor.json` as canonical handoff receipts alongside `retained_baselines_closeout*.json`. |
 | **`docs/foundational_research_charter_v3.md` Charter-Core Invariants** | Charter §§0–1 are immutable without Principal Investigator approval (`repo-common.md` Rule 7). | **Strictly untouched:** Phase `R0` touches *only* non-normative §11 (moving reading list to `docs/archive/` with a link) and completed `M0`–`M4c` status paragraphs in §7, leaving §§0–6 and §§8–10 byte-for-byte intact. |
+| **Parameter discipline ([repo-common.md](instructions/repo-common.md) §Architectural Integrity Rule 2)** | Stage G adds numeric thresholds (`120K`, `1,400L`, `40 KB`, respawn budget `3`). | Rule 2 covers constants in `src/structural/` and `src/verify_*/`. Stage G thresholds are **operational swarm limits**, not research parameters: they live in `WatchdogConfig`/CLI flags and `docs/size_budgets.json`, each with a one-line audit-derived rationale (§5.2). They are **not** added to `parameter_inventory.md`. |
+| **Size budgets vs. `R1`–`R5` splits** | `G0` blocks commits that grow over-budget files. | Splits only shrink grandfathered files, and new submodules/sibling `tests.rs` are designed `<= 1,400L`. Each `R*` worker runs `check_size_budgets.py --tighten` in its phase commit so the grandfathered list only shrinks. |
+| **`swarm_merge.py` vs. raw `git merge --ff-only && codegraph index`** | Orchestrator §4 and §6 below currently name the raw command. | `G7` replaces every occurrence with `python3 scripts/swarm_merge.py <branch>`. Shepherd-on-conflict behavior is unchanged (`MERGE_FAIL not_ff`). |
 
 ---
 
-## 5. Commit-Bounded Execution Phases (`R0`–`R6`, Post-M4c `S4` Closeout)
+## 5. Stage G — Mechanical Swarm Safeguards (`G0`–`G7`, Before `R0`)
 
-Every phase is sized for a single fresh **`gemini-4-hydrogen-high`** worker (`< 180K` context, `0` compactions, using `codegraph explore -p /workspaces/arkhe --max-files 3`) $\to$ direct `git merge --ff-only && codegraph index` $\to$ fresh diff-first verifier (`<= 120K` target, `150K` ceiling):
+### 5.1 Why and Design Rules
+
+Audit `fdd64ebf` showed that prompt-level rules do not stop a degraded agent. Workers without a working `codegraph` silently fell back to `50–78` `read_file` calls, reaching `260K–310K` tokens before their first edit despite the `<= 120K` pre-code rule. `17/23` then tripped `W9_CTX`, and the resulting churn (`23` implementation workers instead of `~14`) drove the coordinator to `69.1M` tokens. Stage G makes these limits **mechanical**:
+
+1. **Scripts decide, LLMs relay.** Every check prints greppable one-line results with a fixed prefix (`*_OK` / `*_FAIL <what> ... hint=<fix>`) and exits `0` (pass), `1` (fail), or `2` (usage/config error). Agent instructions say: on `*_FAIL`, post the line verbatim to `@coordinator` and stop. Never work around it.
+2. **Local only (user decision).** No GitHub branch protection, PRs, or Actions. Local hooks can be bypassed (`--no-verify`, raw `git merge`), so the backstop is the watchdog re-checking every new `main` commit at `0` tokens (`W12_BUDGET`).
+3. **Python stdlib only.** Tests go in `scripts/test_*.py` (`python3 -m unittest discover -s scripts -p "test_*.py"`). Factor `discover_latest_swarm_id`, `load_json_file`, and `save_json_atomic` from [`swarm_watchdog.py`](../scripts/swarm_watchdog.py) into `scripts/swarm_common.py` (the watchdog re-imports them so `test_swarm_watchdog.py` stays green). Put shared constants there (worker model prefix `gemini-4-hydrogen-`, chief `gemini-4-carbon-high`, state paths).
+4. **State:** `/tmp/arkhe_swarm_<swarm_id[:8]>/` (`preflight/*.json`, `indexed_head`) sits beside the existing `/tmp/arkhe_watchdog_state_<id8>.json`. The phase ledger (`G5`) goes in `<brain>/<swarm_id>/scratch/` so it survives container restarts.
+
+**Antigravity facts the implementer needs** (verified on the `fdd64ebf` run, brain root `/home/vscode/.gemini/antigravity-cli/brain`):
+
+- **Members:** `<brain>/<swarm_id>/.system_generated/swarm/members.json` → `members.<name>.{conversation_id, role, applied_model, workspace_mode, workspace, killed, phase}`. `workspace` is the worktree path for `workspace_mode: "share"` (`.../worktrees/<swarm_id>/swarm-<name>-<hash>`).
+- **Transcripts:** `<brain>/<cid>/.system_generated/logs/transcript.jsonl`. Row `type` is one of the following:
+  - `PLANNER_RESPONSE`: has `input_tokens`, `cache_read_tokens`, `output_tokens`, `tool_calls[{name, arguments}]`. Context = `input_tokens + cache_read_tokens` (the watchdog's `peak_ctx`).
+  - `GENERIC`: tool results.
+  - `SYSTEM_MESSAGE`.
+  - `CHECKPOINT`.
+- **Tool names:** `read_file` (`Path`, `StartLine`, `EndLine`; values are JSON-quoted strings, so strip the quotes), `edit_file`, `write_file`, `run_command` (`CommandLine`), `post_message`, `swarm`, `swarm_wait`, `read_board`.
+- **CodeGraph:**
+  - `codegraph explore -p /workspaces/arkhe --max-files N "<q>"` works from any CWD.
+  - `status`, `sync`, and `index` take a **positional** path (`codegraph status /workspaces/arkhe`); `-p` is rejected. `sync` is incremental.
+- **Spawning is an LLM tool call** (`swarm{action:"spawn"}`), so a script cannot wrap it, and the worktree only exists after spawn. Preflight is therefore two-stage (`G2`), and the watchdog enforces the second stage (`W11`).
+
+### 5.2 Phases
+
+Each phase is one commit. `G0`–`G5` and `G7` are single-agent jobs (a swarm is not needed). Thresholds are CLI flags with these defaults; the rationale is the audit evidence.
+
+**`G0` — Size budgets + local hooks** (prevents re-bloating after `R1`–`R5`)
+
+- **`docs/size_budgets.json`:**
+  - `rules`, matched in order:
+    - `src/**/*.rs`, `tests/**/*.rs`, `scripts/**/*.py`, `.agents/**/*.py`: `max_lines: 1400` (§1.2 cohesive-module ceiling).
+    - `docs/**/*.md`: `max_bytes: 40960` (headroom under the `46,080 B` `read_file` truncation cap).
+    - `.agents/skills/**/SKILL.md`: `max_bytes: 24576` (skills load into every agent; largest today is `22.1 KB`).
+  - `exempt: ["docs/archive/**"]`.
+  - `slack_pct: 2`.
+  - `evidence_json_allow`: regexes for `verdict.json`, `verify_*_holdout*.json`, `retained_baselines_closeout*.json`, `retained_baselines_pre_m*_refactor.json`, `reusable_axiom_*_witness.json`. All `11` tracked evidence JSONs match today.
+  - `grandfathered: {path: {lines|bytes: N}}`, generated by `--init-baseline`. Today that is `30` `.rs` files, `check_retained_baselines.py` and its test (`2,128L` / `2,222L`), and `3` docs (Charter `68.9 KB`, `milestone_4c_plan.md` `52.7 KB` until `R0` archives it, `parameter_inventory.md` `43.5 KB`).
+- **`scripts/check_size_budgets.py`** modes:
+  - `--staged`: measures **index** content via `git diff --cached --name-only --diff-filter=ACMR` and `git show :<path>`.
+  - `--range A..B`: files changed in the range, measured at `B`.
+  - `--all`.
+  - `--init-baseline`.
+  - `--tighten`: lowers recorded sizes to current and drops entries now under the limit. It **never raises**.
+  - `--json`.
+- **Fail rules:**
+  - A non-grandfathered file over its limit fails.
+  - A grandfathered file over `recorded × (1 + slack)` fails.
+  - Any file under `docs/evidence/**` that is neither `.md` nor allow-listed fails.
+- **Output contract:**
+  - Per file: `SIZE_BUDGET_FAIL src/x.rs lines=1520 limit=1400 (+120) hint=split into 500–1,400L submodules or move inline #[cfg(test)] to sibling tests.rs (pre_m5 §1.2)`.
+  - Per-kind hints:
+    - `.md`: `hint=move cold history to docs/archive/ and link`.
+    - Evidence: `hint=keep intermediate JSON in /tmp/ (pre_m5 §2.3)`.
+  - Final line: `SIZE_BUDGET_OK` or `SIZE_BUDGET_FAIL count=N`.
+- **Hooks:** add tracked executables (`git update-index --chmod=+x`):
+  - `.githooks/pre-commit` (**blocking**): `exec python3 "$(git rev-parse --show-toplevel)/scripts/check_size_budgets.py" --staged`.
+  - `.githooks/post-merge` (**warn-only**, always exit `0`): `--range ORIG_HEAD..HEAD`.
+- **Activation:**
+  - Add `[[ -d .githooks ]] && git config core.hooksPath .githooks` to [`post-create.sh`](../.devcontainer/post-create.sh).
+  - Run it once in the current container.
+  - `core.hooksPath` lives in the shared `.git/config`, so **every swarm worktree inherits it**.
+- **Tests (`scripts/test_check_size_budgets.py`, temp git repo):**
+  - A new oversized file fails.
+  - Grandfathered growth within slack passes; growth beyond slack fails.
+  - `--tighten` never raises.
+  - Archive files are exempt.
+  - The evidence allow-list works.
+  - `--staged` measures the index, not the worktree.
+
+**`G1` — `scripts/swarm_merge.py`** (the only sanctioned way to land a branch on `main`)
+
+- **`python3 scripts/swarm_merge.py <branch>`** (run in `/workspaces/arkhe`):
+  1. Refuse unless the repo is on `main` and the main worktree is clean.
+  2. Run `check_size_budgets.py --range main..<branch>`. On failure: `MERGE_FAIL size_budget`, with no merge.
+  3. Run `git merge --ff-only <branch>`. On failure: `MERGE_FAIL not_ff`, and the coordinator spawns a shepherd as today.
+  4. Run `codegraph sync /workspaces/arkhe`, falling back to `index` on error.
+  5. Write HEAD to `<state>/indexed_head`.
+  6. Print `MERGE_OK <old>..<new> files=N`.
+- **`--reindex-only`:** runs steps 4–5, after coordinator direct commits on `main`.
+
+**`G2` — `scripts/swarm_preflight.py`** (no `PREFLIGHT_OK`, no work; target `< 15 s`)
+
+- **`--stage spawn`:** the coordinator runs this in `/workspaces/arkhe` immediately before every `swarm{action:"spawn"}`. Arguments: `--name <n> --subphase <id> --model <m> --brief <path>`.
+  - **Checks:**
+    - (a) `codegraph explore -p /workspaces/arkhe --max-files 1 "Circuit"` exits `0`, and its output contains `src/substrate/circuit.rs`.
+    - (b) `indexed_head == git rev-parse main`.
+    - (c) The main worktree is clean.
+    - (d) `cargo --version` succeeds.
+    - (e) Watchdog state: `last_quota.pct > 22` and `quota_paused_reset` is null. This is the orchestrator's no-spawn threshold.
+    - (f) The model matches the role, using the same rule as `W1_MODEL`.
+    - (g) The brief exists and is `<= 16 KB`.
+    - (h) **Respawn budget:** fewer than `3` prior spawn records for `--subphase` (initial + `2` respawns; the audit's `core1→core2→core3` churn is exactly the case to stop). On a budget failure, the coordinator must escalate to `@chief-scientist` and park the sub-phase. The only override is `--budget-override "DR #<n>"`, which is recorded.
+  - **Record:** `<state>/preflight/spawn_<name>.json` with `{result, main_head, subphase, model, ts}`.
+- **`--stage worker --name <n>`:** the worker's **mandatory first command** (the brief template gives the literal line), run from its worktree CWD via `python3 /workspaces/arkhe/scripts/swarm_preflight.py`.
+  - **Checks:**
+    - (a) The CodeGraph probe from this CWD.
+    - (b) The CWD is a git worktree whose HEAD descends from the spawn record's `main_head` (`git merge-base --is-ancestor`).
+    - (c) The worktree is clean.
+    - (d) A spawn record exists for `<n>`.
+    - (e) `cargo metadata --no-deps --format-version 1 --offline` succeeds.
+  - **Record:** `<state>/preflight/worker_<name>.json`.
+- **Output:** `PREFLIGHT_OK <stage> <name>` or `PREFLIGHT_FAIL <stage> <name> <check>: <detail> hint=<fix>`.
+- **Failure rule:** a failed preflight stops that sub-phase. Never "spawn anyway" or respawn into the same failure.
+- **Tests:** each check, with stubbed commands (inject a runner function).
+
+**`G3` — Watchdog checks** (in [`swarm_watchdog.py`](../scripts/swarm_watchdog.py) `inspect_once`; new `WatchdogConfig` fields + CLI flags; `0` LLM tokens)
+
+- **`W10_PROGRESS`** (*tokens since last progress*).
+  - **Tracking:** per agent, store `ctx_at_progress`. It starts at `0` and is set to the current `peak_ctx` on each progress event.
+  - **Progress events by role** (role by name, as the existing code does):
+    - Worker: `edit_file`/`write_file`, or `run_command` containing `git commit`.
+    - `verifier*`: `post_message`.
+    - `chief-scientist`: `post_message` containing `DR #`.
+    - `coordinator`: `swarm` spawn/kill, or `run_command` containing `swarm_merge.py`.
+  - **Alert when `peak_ctx − ctx_at_progress` ≥ limit:**
+
+    | Role / situation | Default limit |
+    | :--- | ---: |
+    | Worker, before first edit | `120K` (the existing prose cap, now enforced) |
+    | Worker, between progress events | `100K` |
+    | Verifier | `120K` |
+    | Chief-scientist | `120K` |
+    | Coordinator | `150K` |
+
+  - **Message:** `[W10_PROGRESS] <name> +<n> tok since last <event> (limit <L>)`.
+- **`W10_REREAD`:** count `read_file` calls per repo-relative path, stripping the worktree or repo prefix. Warn on the 5th read of the same file (the audit saw `125` reads of `t4_tasks.rs`). Persist the per-phase counts in state for `G5`'s heat report.
+- **`W11_PREFLIGHT`:** applies to every live non-`coordinator`/`monitor`/`chief-scientist` member.
+  - Alert if it has made any `read_file`/`edit_file`/`write_file` call without an OK `worker_<name>.json`.
+  - Alert if its record is `FAIL`.
+- **`W12_BUDGET`:**
+  - **Range check:** when `git rev-parse main` ≠ `state.last_budget_head`, run `check_size_budgets.py --range <last>..main` as a subprocess. This catches `--no-verify` commits and raw merges.
+  - **Budget raises:** also alert on any raised value in `docs/size_budgets.json` unless a `size-budget` token is present in `auth_tokens`. Add it to the existing coordinator/chief-scientist keyword list.
+  - **Init:** `--init` sets `last_budget_head`.
+- **`W9` coordinator ceiling:** add a coordinator context limit (default `250K`). When it fires, the coordinator writes the ledger and requests a reset (`G6`).
+- **Tests:** extend `test_swarm_watchdog.py` with synthetic transcripts. Include an audit replay: `78` reads and `308K` context before the first edit must fire `W10_PROGRESS` at `<= 120K`.
+
+**`G4` — Thin, table-driven monitor**
+
+- **Action suffixes:** every alert line gets an `ACTION=<HALT_WORKER|KILL_WORKER|PAUSE_SWARM|NOTIFY_COORDINATOR|WARN_ONLY>` suffix from one dict in the watchdog:
+  - `W10_PROGRESS`, `W2_*`: `HALT_WORKER`.
+  - `W11_PREFLIGHT`, `W1_MODEL`: `KILL_WORKER`.
+  - `W8_PAUSE`, `W8_429`: `PAUSE_SWARM`.
+  - `W12_BUDGET`, `W9_*`: `NOTIFY_COORDINATOR`.
+  - `W10_REREAD`, `W1_SIZE`: `WARN_ONLY`.
+- **Skill rewrite:** rewrite the alert-handling sections of [arkhe-watchdog/SKILL.md](../.agents/skills/arkhe-watchdog/SKILL.md) as that lookup table. The monitor posts the alert line verbatim with the mapped `@mention`, and **never reads transcripts or repo files**.
+- **Diagnosis:** when an alert needs judgement (a second `HALT_WORKER` in the same sub-phase), the coordinator spawns a short-lived `investigator-<subphase>`:
+  - `hydrogen-high`, fresh.
+  - Brief: the alert lines plus transcript paths.
+  - Budget: `60K`.
+  - It posts one verdict, then is killed.
+- **Board writes:** scripts must **not** write `board.jsonl` (it is runtime-owned), so the thin LLM monitor remains the relay.
+
+**`G5` — Phase ledger + end-of-phase hygiene gate**
+
+- **`scripts/phase_ledger.py set|show`** maintains `<brain>/<swarm_id>/scratch/phase_ledger.json`:
+  - Fields: `{milestone, phase, subphase, phase_start_head, main_head, open_drs, parked_workers, spawn_counts, quota, next_action}`.
+  - The coordinator updates it at every phase transition and before every quota pause.
+  - `plan.json` is rewritten **only at phase boundaries** (the audit counted `32` rewrites).
+- **`scripts/phase_hygiene.py --phase <id>`:** the coordinator runs it after the phase verifier passes and **before** opening the next phase.
+  - **Checks:**
+    1. `check_size_budgets.py --range <phase_start_head>..main` plus `--all`.
+    2. The evidence allow-list.
+    3. Untracked/stray `*.json` under `docs/` or at the repo root.
+    4. **Heat report:** files with `>= 5` reads this phase (from `W10_REREAD` state) that are over `1,400L`.
+    5. `check_doc_links.py`.
+  - **Output:** `HYGIENE_OK`, or `HYGIENE_ACTION <item>` lines plus `scratch/hygiene_<phase>.md` (a ready-made brief).
+  - **Cost:** zero LLM tokens when clean.
+- **On `HYGIENE_ACTION`:** the coordinator spawns one preflighted `cleanup-<phase>` worker.
+  - Docs, evidence, and temporary data are always in scope.
+  - A Rust split is in scope **only** if the file is in the next phase's edit set and over `1,400L`. It requires a full `golden_traces` verifier.
+  - The cleanup worker commits `check_size_budgets.py --tighten`.
+
+**`G6` — Restartable coordinator + mechanical dispatcher**
+
+1. **Always:**
+   - **Triggers:** at each phase boundary, or on `W9` coordinator ceiling, the coordinator writes the ledger and posts `[coordinator-reset]`.
+   - **Session restart:** a fresh coordinator boots from `phase_ledger.py show` plus `board.jsonl` tail only.
+   - **Within a session:** without nested spawning, a fresh coordinator can only start in a new session. Steps 2–3 provide in-session respawn.
+2. **Capability probe (record the result in this plan and in the orchestrator skill):**
+   - Can a spawned agent spawn and kill its own workers?
+   - Does the board survive a coordinator kill and respawn?
+   - Can a non-root agent arm `schedule` timers?
+3. **If supported:** add a `dispatcher` root role (new `arkhe-dispatcher` skill, `<= 6 KB`, `hydrogen-high`, target `< 20K` context):
+   - **Startup:** spawns the coordinator from the ledger, plus `monitor` and on-demand `chief-scientist`, so they survive coordinator respawns.
+   - **Waiting:** waits `mentions_only` for `[phase-done]`, `[coordinator-reset]`, `[quota-pause]`.
+   - **On wake:** it kills and respawns the coordinator (arming the quota-resume `schedule` itself, fixing audit Finding 3).
+   - **Decisions:** it makes **no** decisions. Escalations go coordinator → chief-scientist directly.
+4. **If not supported:** stop at step 1 and document session restart from the ledger.
+
+**`G7` — Wiring, docs, acceptance**
+
+- **[arkhe-orchestrator/SKILL.md](../.agents/skills/arkhe-orchestrator/SKILL.md):**
+  - **Spawn protocol:** preflight spawn stage, the brief's mandatory first line, `*_FAIL` semantics, respawn budget.
+  - **Merges:** use `swarm_merge.py`.
+  - **Phase end:** `phase_hygiene.py` + ledger.
+  - **Prose cleanup:** replace prose rules that are now enforced (`120K` cap, raw merge command) with one-line pointers, keeping the skill `<= 24 KB`.
+- **[repo-common.md](instructions/repo-common.md) §Agent Execution:** add one bullet: "Never bypass `.githooks` (`--no-verify`); on `*_FAIL` lines, post verbatim and stop."
+- **Audit tooling:** teach `analyze_swarm.py` to count `W10`–`W12` alerts and per-worker pre-first-edit context.
+- **Acceptance (all mechanical):**
+  - The unittest suite is green.
+  - A commit of a new `1,500L` `.rs` file is rejected with `SIZE_BUDGET_FAIL`.
+  - A `--no-verify` version of that commit fast-forwarded onto `main` raises `W12_BUDGET` in one tick.
+  - Preflight against a path with no `.codegraph/` returns `PREFLIGHT_FAIL ... codegraph`.
+  - A third spawn for one sub-phase returns `PREFLIGHT_FAIL ... respawn_budget`.
+  - The audit replay fires `W10_PROGRESS`.
+  - `git diff --stat <pre-G0>..HEAD -- src tests` is empty.
+
+---
+
+## 6. Commit-Bounded Execution Phases (`R0`–`R6`, After Stage G)
+
+Every phase is sized for a single fresh, preflighted **`gemini-4-hydrogen-high`** worker (`< 180K` context, `0` compactions, using `codegraph explore -p /workspaces/arkhe --max-files 3`) $\to$ `python3 scripts/swarm_merge.py <branch>` $\to$ `phase_hygiene.py` $\to$ fresh diff-first verifier (`<= 120K` target, `150K` ceiling). Each `R1`–`R5` commit also runs `check_size_budgets.py --tighten`:
 
 | Phase | Scope & Deliverables | Pre-Commit Worker Gate | Verifier Gate |
 | :---: | :--- | :--- | :--- |
