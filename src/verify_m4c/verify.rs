@@ -25,9 +25,9 @@ use crate::stats::{
 };
 use crate::structural::proof_checker::{
     EquivalenceProofCertificate, ProofBudget, check_equivalence_certificate, verify_axiom_library,
+    verify_palette_circuit_disjoint_call_registers,
 };
 use crate::structural::{AXIOM_SET_VERSION, ConsolidationWorkRates, PromotionArchive};
-use crate::verify_m4b::proof::recheck_promotion_archive;
 use crate::verify_m4c::controls::{M4cControlsSummary, run_m4c_embedded_controls};
 
 /// Exact `Clean` target rate for `G4C.1` (`M_clean = 10`, `DR #62`).
@@ -1610,15 +1610,34 @@ fn export_first_level2_witness(
             ));
         }
     }
-    let recheck = recheck_promotion_archive(&arch, ProofBudget::default());
-    if !recheck.passed {
+    let expanded = crate::metrics::expand_macros_to_primitives(&arch.promoted_palette_circuit)
+        .map_err(|e| format!("witness promoted_palette_circuit expansion failed: {e}"))?;
+    if expanded != arch.expanded_after_circuit {
+        return Err("witness expanded_after_circuit disagrees with macro expansion".to_owned());
+    }
+    arch.expanded_after_circuit
+        .compile()
+        .map_err(|e| format!("witness expanded_after_circuit compile failed: {e}"))?;
+    verify_palette_circuit_disjoint_call_registers(&arch.promoted_palette_circuit)
+        .map_err(|e| format!("witness disjoint call register check failed: {e}"))?;
+    if !(arch.gate3_mdl_ledger.savings_b_bits > 0.0
+        && arch.gate3_mdl_ledger.savings_b_bits.is_finite()
+        && arch.gate3_mdl_ledger.data_terms_invariant)
+    {
         return Err(format!(
-            "witness promotion archive failed independent recheck: {:?}",
-            recheck.errors
+            "witness MDL ledger invalid: {:?}",
+            arch.gate3_mdl_ledger
         ));
     }
 
     let entry = &detailed.final_library.entries[arch.palette_macro_id];
+    let active_fams = detailed.final_library.active_distinct_source_families();
+    if entry.reuse_depth < 2 || active_fams < 2 {
+        return Err(format!(
+            "witness lacks Level-2 cross-family depth: reuse_depth={}, active_fams={active_fams}",
+            entry.reuse_depth
+        ));
+    }
     let witness = M4cLevel2WitnessExport {
         schema_version: 1,
         provenance: BuildProvenance::current(),
