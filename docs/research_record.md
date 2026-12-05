@@ -25,6 +25,7 @@ behavior-preserving refactoring.
   into failures. `R-G4` attribution and paired relaxation studies completed under [DR #58](archive/decision_records_m4c.md#dr-58),
   and [DR #59](archive/decision_records_m4c.md#dr-59) recorded disposition **(a)** for all bound counters (`R-G5` not triggered).
 - Clean post-refactor + `DR #59` 5-suite baseline receipt (`13620dc`, `27/27` gates passed, `excluded_cases = 0`): [`retained_baselines_pre_m4c_refactor.json`](evidence/m4b/retained_baselines_pre_m4c_refactor.json).
+- Pre-M5 refactor re-certification on `3d12b2f`: [`retained_baselines_pre_m5_refactor.json`](evidence/m4c/retained_baselines_pre_m5_refactor.json) confirms all six retained suites passed (`32/32` gates), `git_dirty = false`, `excluded_cases = 0`, and `sprout_blocked_max_nodes = 0`.
 - Keep clean and noisy strata separate, preserve per-task FWER and finite tail metrics,
   and never reopen consumed single-shot holdouts.
 - The [canonical holdout registry](../src/stats.rs) unconditionally closes all consumed
