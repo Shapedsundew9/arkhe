@@ -236,8 +236,7 @@ injects a max-node counter and checks the audit's stop flag: this is a
 synthetic guard test, not a scientific-run exclusion. No diagnostic seeds are
 authorized by these tests. The future diagnostic runner must call
 `require_complete_for_diagnostics` before analysis and satisfy the remaining
-protocol prerequisites; the CLI, manifest, and noise-point cache isolation
-remain pending.
+protocol prerequisites; the CLI and manifest remain pending.
 
 **WP0b-a paired-cap checkpoint:** `7fd9b63` implements the paired cap core;
 `b2e55b7` proves the M4c runner's unbounded `TickBudget` no-op without seed
@@ -256,6 +255,15 @@ Level-1 arm/port/stage/outcome attribution; C eval/envelope bindings are
 pending WP2 paired attribution and Chief Scientist disposition. Implementation
 may continue; the smoke still requires the manifest, isolation, and audit
 prerequisites. Non-guardrail bindings count as failures in scored cases.
+
+**WP0b-b source-cache isolation:** `8d7ddfa` keys source trajectories by the
+effective noise model as well as source, width, regime, and seed. The
+`source_accounting` integration test checks same-noise sharing and
+different-noise isolation in a real batch; historical missing noise identity
+remains unknown. A fresh verifier passed `cargo test --locked` (358 passed,
+2 ignored), `cargo test --locked --test golden_traces`, the source-accounting
+tests, factor-1 identity, and retained-gate invariance. Only ordinary seed 0
+was run; no diagnostic seeds were used.
 
 ### WP2 — Paired exploratory envelope perturbation
 
@@ -426,9 +434,9 @@ Committed: seed reservations/guards (`0196567`, `f988a34`), WP1a source
 telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`, verified
 PASS), Copilot model correction (`90764bd`), and WP1b target telemetry
 (`4b867ef`, `2d68199`, `b69d070`, verified PASS). WP0b-a paired caps and the
-unbounded-budget proof (`7fd9b63`, `b2e55b7`) are also verified PASS. No
-diagnostic, confirmation, or holdout seed has been run. Resume item 2 at the
-CLI and manifest.
+unbounded-budget proof (`7fd9b63`, `b2e55b7`), and WP0b-b noise-aware source
+cache (`8d7ddfa`), are also verified PASS. No diagnostic, confirmation, or
+holdout seed has been run. Resume item 2 at the CLI and manifest.
 
 **Resuming in a fresh context:** act as Level-1 coordinator; run each item as
 one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
@@ -443,12 +451,12 @@ in ordinary tests is invariant checking, not seed use.
    test/golden pass provide the evidence above. Verification corrections were
    landed as separate follow-up commits with hooks enabled.
 2. **WP0b diagnostic CLI + manifest:** the paired-cap core, factor-1 identity,
-   `TickBudget` no-op, and overflow/zero tests are verified above. Still restrict
-   execution to reserved banks `3_400..=3_499` (WP2) and `3_500..=3_519`
-   (WP3), call `require_complete_for_diagnostics` before any analysis, and
-   prove that source-cache identity cannot reuse a trajectory across noise
-   points. Freeze the manifest, then a ≤ 20-seed smoke; measure `t_20` and
-   apply the repository runtime gate before larger runs.
+   `TickBudget` no-op, overflow/zero tests, and noise-point source-cache
+   isolation are verified above. Still restrict execution to reserved banks
+   `3_400..=3_499` (WP2) and `3_500..=3_519` (WP3), call
+   `require_complete_for_diagnostics` before any analysis, and freeze the
+   manifest. Then run a ≤ 20-seed smoke; measure `t_20` and apply the
+   repository runtime gate before larger runs.
 3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
    exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
