@@ -526,6 +526,8 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         is_epoch_1: bool,
         motif: &CandidateMotif,
         outcome: SproutMotifOutcome,
+        telemetry: &mut SproutTelemetry,
+        observed_disagreement: bool,
     ) -> bool {
         match outcome {
             SproutMotifOutcome::Accepted {
@@ -607,7 +609,10 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 *blocked_by_max_nodes += 1;
                 false
             }
-            SproutMotifOutcome::Rejected => false,
+            SproutMotifOutcome::Rejected(reason) => {
+                telemetry.record_candidate_rejection(reason, observed_disagreement);
+                false
+            }
             SproutMotifOutcome::OutOfBudget => true,
         }
     }
@@ -643,6 +648,8 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                     is_epoch_1,
                     motif,
                     outcome,
+                    telemetry,
+                    residuals.iter().any(|&r| r != 0),
                 ) {
                     hit_out_of_budget = true;
                     break;
@@ -799,6 +806,8 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 is_epoch_1,
                 &motif,
                 outcome,
+                telemetry,
+                residuals.iter().any(|&r| r != 0),
             ) {
                 break;
             }

@@ -822,7 +822,10 @@ fn r1_residual_stage2_and_stage3_reject_cyclic_source_without_matching_snapshot(
             &mut GrowthEvalAudit::default(),
         );
         assert!(
-            matches!(s2_out, SproutMotifOutcome::Rejected),
+            matches!(
+                s2_out,
+                SproutMotifOutcome::Rejected(_)
+            ),
             "{label}: expected Stage 2 rejection"
         );
         assert_eq!(

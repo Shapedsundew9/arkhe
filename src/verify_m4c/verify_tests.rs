@@ -64,6 +64,7 @@ fn mock_arm(
         common_digest: "ok".to_owned(),
         common_horizons: [h_score; 3],
         common_stream_nonneg_mdl: true,
+        target: crate::harness::transfer_runner::TargetArmTelemetry::default(),
     }
 }
 

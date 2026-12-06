@@ -520,6 +520,91 @@ impl GrowthEvalAudit {
     }
 }
 
+/// Deterministic coarse reason recorded when a candidate motif is rejected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CandidateRejectionReason {
+    TransferUnavailable,
+    PredictionError,
+    MacroBindingUnavailable,
+    ConeInvariant,
+    PrimingUnavailable,
+    CandidateCompilation,
+    OtherPortRegression,
+    ComparatorRegression,
+    CandidateExecution,
+    DebtAmortization,
+    NonPositiveFlux,
+    MdlNotImproved,
+    Survival,
+}
+
+/// Per-port candidate-rejection and pruning attribution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CandidateRejectionTelemetry {
+    pub total: u64,
+    pub after_observed_disagreement: u64,
+    pub transfer_unavailable: u64,
+    pub prediction_error: u64,
+    pub macro_binding_unavailable: u64,
+    pub cone_invariant: u64,
+    pub priming_unavailable: u64,
+    pub candidate_compilation: u64,
+    pub other_port_regression: u64,
+    pub comparator_regression: u64,
+    pub candidate_execution: u64,
+    pub debt_amortization: u64,
+    pub non_positive_flux: u64,
+    pub mdl_not_improved: u64,
+    pub survival: u64,
+    /// Stage-3/pruning rejection where a more specific reason is unavailable.
+    pub no_admissible_candidate: u64,
+}
+
+impl CandidateRejectionTelemetry {
+    fn record(&mut self, reason: CandidateRejectionReason, observed_disagreement: bool) {
+        self.total += 1;
+        if observed_disagreement {
+            self.after_observed_disagreement += 1;
+        }
+        match reason {
+            CandidateRejectionReason::TransferUnavailable => self.transfer_unavailable += 1,
+            CandidateRejectionReason::PredictionError => self.prediction_error += 1,
+            CandidateRejectionReason::MacroBindingUnavailable => {
+                self.macro_binding_unavailable += 1;
+            }
+            CandidateRejectionReason::ConeInvariant => self.cone_invariant += 1,
+            CandidateRejectionReason::PrimingUnavailable => self.priming_unavailable += 1,
+            CandidateRejectionReason::CandidateCompilation => self.candidate_compilation += 1,
+            CandidateRejectionReason::OtherPortRegression => self.other_port_regression += 1,
+            CandidateRejectionReason::ComparatorRegression => self.comparator_regression += 1,
+            CandidateRejectionReason::CandidateExecution => self.candidate_execution += 1,
+            CandidateRejectionReason::DebtAmortization => self.debt_amortization += 1,
+            CandidateRejectionReason::NonPositiveFlux => self.non_positive_flux += 1,
+            CandidateRejectionReason::MdlNotImproved => self.mdl_not_improved += 1,
+            CandidateRejectionReason::Survival => self.survival += 1,
+        }
+    }
+
+    pub(crate) fn add(&mut self, other: &Self) {
+        self.total += other.total;
+        self.after_observed_disagreement += other.after_observed_disagreement;
+        self.transfer_unavailable += other.transfer_unavailable;
+        self.prediction_error += other.prediction_error;
+        self.macro_binding_unavailable += other.macro_binding_unavailable;
+        self.cone_invariant += other.cone_invariant;
+        self.priming_unavailable += other.priming_unavailable;
+        self.candidate_compilation += other.candidate_compilation;
+        self.other_port_regression += other.other_port_regression;
+        self.comparator_regression += other.comparator_regression;
+        self.candidate_execution += other.candidate_execution;
+        self.debt_amortization += other.debt_amortization;
+        self.non_positive_flux += other.non_positive_flux;
+        self.mdl_not_improved += other.mdl_not_improved;
+        self.survival += other.survival;
+        self.no_admissible_candidate += other.no_admissible_candidate;
+    }
+}
+
 /// Telemetry counters for structural growth guardrails and search horizons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SproutTelemetry {
@@ -557,6 +642,9 @@ pub struct SproutTelemetry {
     /// Total `1:1` expanded-primitive evaluations charged during macro candidate screening/replay.
     #[serde(default)]
     pub macro_candidate_evals: u64,
+    /// Candidate rejection/pruning reasons and observed-disagreement attribution.
+    #[serde(default)]
+    pub candidate_rejections: CandidateRejectionTelemetry,
 }
 
 /// Limit that refused a replay evaluation and incremented `sprout_budget_exhausted`.
@@ -574,6 +662,28 @@ pub enum BudgetExhaustionSource {
 }
 
 impl SproutTelemetry {
+    pub(crate) fn record_candidate_rejection(
+        &mut self,
+        reason: CandidateRejectionReason,
+        observed_disagreement: bool,
+    ) {
+        self.candidate_rejections
+            .record(reason, observed_disagreement);
+    }
+
+    pub fn add_observations(&mut self, other: &Self) {
+        self.sprout_blocked_max_nodes += other.sprout_blocked_max_nodes;
+        self.candidate_undecidable += other.candidate_undecidable;
+        self.candidate_list_truncated += other.candidate_list_truncated;
+        self.lag_horizon_bound += other.lag_horizon_bound;
+        self.ring_period_bound += other.ring_period_bound;
+        self.lag_deepening_steps += other.lag_deepening_steps;
+        self.add_budget_exhausted(other);
+        self.macro_sprout_attempts += other.macro_sprout_attempts;
+        self.macro_candidate_evals += other.macro_candidate_evals;
+        self.candidate_rejections.add(&other.candidate_rejections);
+    }
+
     /// Records one budget refusal, attributing it to `source`.
     pub fn record_budget_exhausted(&mut self, source: BudgetExhaustionSource) {
         self.sprout_budget_exhausted += 1;

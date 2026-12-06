@@ -109,6 +109,8 @@ pub struct TransferArmOutcome {
     pub common_digest: String,
     pub common_horizons: [CommonHorizonScore; 3],
     pub common_stream_nonneg_mdl: bool,
+    #[serde(default)]
+    pub target: TargetArmTelemetry,
 }
 
 /// Complete three-arm paired transfer case outcome for one `(T4TaskPairSpec, seed)`.
@@ -429,33 +431,6 @@ pub fn evaluate_common_stream_all_horizons(
     }
 
     (stream.stream_digest.clone(), out_results)
-}
-
-fn check_conservation_err(learner: &mut ArkheLearner, total_ticks: u64) -> f64 {
-    let Some(audit) = learner.take_epistemic_audit() else {
-        return 0.0;
-    };
-    let report: EpistemicConservationReport =
-        verify_epistemic_mdl_conservation(&audit, learner, total_ticks);
-    report
-        .flux_mdl_err_bits_per_symbol
-        .max(report.energy_flux_err_bits_per_symbol)
-}
-
-fn check_ports_locked(
-    learner: &ArkheLearner,
-    spec: &FiniteStateSpec,
-    oracle: &PortLanguageOracle,
-    target_ports: &[u16],
-) -> bool {
-    let labels = label_learner_oracle(learner, spec, oracle);
-    target_ports.iter().all(|&p| {
-        labels
-            .oracle_correct_ports
-            .get(usize::from(p))
-            .copied()
-            .unwrap_or(false)
-    })
 }
 
 fn verify_soundness_and_staleness(
@@ -934,6 +909,13 @@ pub fn run_arm_a_target(
     let guardrail_bound = cliff.guardrail_bound();
     let m4c = learner.m4c_telemetry();
     let conservation_err = check_conservation_err(&mut learner, ticks_total);
+    let target = TargetArmTelemetry::capture(
+        &learner,
+        spec,
+        oracle,
+        &sub.target_ports,
+        (locked_at_end, t_lock),
+    );
 
     TransferArmOutcome {
         ticks_total,
@@ -961,6 +943,7 @@ pub fn run_arm_a_target(
         common_digest,
         common_horizons,
         common_stream_nonneg_mdl,
+        target,
     }
 }
 
@@ -1081,6 +1064,13 @@ pub fn run_transferred_target_arm_detailed(
 
     let final_library = learner.editable().axiom_library().clone();
     let promotion_archives = learner.promotion_archives().to_vec();
+    let target = TargetArmTelemetry::capture(
+        &learner,
+        spec,
+        oracle,
+        &sub.target_ports,
+        (locked_at_end, t_lock),
+    );
 
     let outcome = TransferArmOutcome {
         ticks_total,
@@ -1108,6 +1098,7 @@ pub fn run_transferred_target_arm_detailed(
         common_digest,
         common_horizons,
         common_stream_nonneg_mdl,
+        target,
     };
 
     TransferredArmDetailed {
@@ -1395,3 +1386,10 @@ pub use audit::*;
 
 mod summary;
 pub use summary::*;
+
+mod telemetry;
+pub use telemetry::{TargetArmTelemetry, TargetPortTelemetry};
+use telemetry::{check_conservation_err, check_ports_locked};
+
+#[cfg(test)]
+mod telemetry_tests;

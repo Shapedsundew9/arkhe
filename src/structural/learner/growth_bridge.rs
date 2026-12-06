@@ -162,6 +162,12 @@ impl ArkheLearner {
             let targets = self.editable.comparator_targets();
             if !self.can_afford_circuit_edit(pending_evals, &swapped, &targets, 0) {
                 self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
+                let port_idx = usize::from(comp.target_port);
+                if let Some(state) = self.port_states.get_mut(port_idx) {
+                    state
+                        .growth_telemetry
+                        .record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
+                }
                 return false;
             }
         }
@@ -177,6 +183,9 @@ impl ArkheLearner {
         let targets = self.editable.comparator_targets();
         if !self.can_afford_circuit_edit(pending_evals, &prop.circuit, &targets, 0) {
             self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
+            self.port_states[port_idx]
+                .growth_telemetry
+                .record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
         self.commit_sprout(port_idx, prop)
@@ -184,6 +193,7 @@ impl ArkheLearner {
 
     pub(super) fn try_commit_ring_within_envelope(
         &mut self,
+        port_idx: usize,
         ring_prop: AutonomousRingProposal,
         pending_evals: u64,
     ) -> bool {
@@ -213,6 +223,9 @@ impl ArkheLearner {
             0,
         ) {
             self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
+            self.port_states[port_idx]
+                .growth_telemetry
+                .record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
         self.commit_ring_proposal(ring_prop)
@@ -259,6 +272,9 @@ impl ArkheLearner {
             est_priming_evals,
         ) {
             self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
+            self.port_states[port_idx]
+                .growth_telemetry
+                .record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
         self.commit_redundancy_sprout(port_idx, proposal)
@@ -655,6 +671,12 @@ impl ArkheLearner {
         };
         if edit_ok {
             if has_macro {
+                self.port_states[port_idx]
+                    .growth_telemetry
+                    .macro_sprout_accepted += 1;
+                self.port_states[port_idx]
+                    .growth_telemetry
+                    .target_wake_macro_calls += macro_calls_added;
                 self.m4c_telemetry.macro_sprout_accepted =
                     self.m4c_telemetry.macro_sprout_accepted.saturating_add(1);
                 self.m4c_telemetry.target_wake_macro_calls = self
@@ -985,6 +1007,12 @@ impl ArkheLearner {
             return false;
         }
         if has_macro {
+            self.port_states[port_idx]
+                .growth_telemetry
+                .macro_sprout_accepted += 1;
+            self.port_states[port_idx]
+                .growth_telemetry
+                .target_wake_macro_calls += macro_calls_added;
             self.m4c_telemetry.macro_sprout_accepted =
                 self.m4c_telemetry.macro_sprout_accepted.saturating_add(1);
             self.m4c_telemetry.target_wake_macro_calls = self

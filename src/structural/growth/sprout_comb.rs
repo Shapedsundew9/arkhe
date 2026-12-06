@@ -12,7 +12,7 @@ pub(super) enum SproutMotifOutcome {
         macro_calls_added: u64,
     },
     BlockedMaxNodes,
-    Rejected,
+    Rejected(CandidateRejectionReason),
     OutOfBudget,
 }
 
@@ -800,7 +800,7 @@ pub(super) fn evaluate_sprout_motif(
     let is_macro = motif.is_macro_motif();
     if is_macro && (!growth_config.palette_transfer_enabled || editable.axiom_library().is_empty())
     {
-        return SproutMotifOutcome::Rejected;
+        return SproutMotifOutcome::Rejected(CandidateRejectionReason::TransferUnavailable);
     }
     if is_macro && let Some(tel) = telemetry.as_deref_mut() {
         tel.macro_sprout_attempts = tel.macro_sprout_attempts.saturating_add(1);
@@ -887,7 +887,9 @@ fn evaluate_sprout_motif_inner(
             }
             budget_consumed = true;
             match plan.exceeds_error_upper_audited(baseline, width, e_cand_upper, audit) {
-                Ok(true) => return SproutMotifOutcome::Rejected,
+                Ok(true) => {
+                    return SproutMotifOutcome::Rejected(CandidateRejectionReason::PredictionError);
+                }
                 Ok(false) => {}
                 Err(()) => {
                     if let Some(tel) = telemetry {
@@ -904,7 +906,7 @@ fn evaluate_sprout_motif_inner(
         let Some((pc, expanded, _, calls_added)) =
             materialize_macro_candidate_palette(editable, motif, out_port)
         else {
-            return SproutMotifOutcome::Rejected;
+            return SproutMotifOutcome::Rejected(CandidateRejectionReason::MacroBindingUnavailable);
         };
         (Some(pc), expanded, calls_added)
     } else {
@@ -921,7 +923,7 @@ fn evaluate_sprout_motif_inner(
             .iter()
             .any(|edge| !staged.edges().contains(edge))
     {
-        return SproutMotifOutcome::Rejected;
+        return SproutMotifOutcome::Rejected(CandidateRejectionReason::ConeInvariant);
     }
     let start_snap = obs_window
         .state_snapshot_at(baseline.start_idx)
@@ -942,7 +944,7 @@ fn evaluate_sprout_motif_inner(
                 if let Some(tel) = telemetry {
                     tel.candidate_undecidable += 1;
                 }
-                return SproutMotifOutcome::Rejected;
+                return SproutMotifOutcome::Rejected(CandidateRejectionReason::PrimingUnavailable);
             }
         }
     } else {
@@ -973,7 +975,7 @@ fn evaluate_sprout_motif_inner(
         return SproutMotifOutcome::OutOfBudget;
     }
     let Ok(staged_compiled) = staged.compile() else {
-        return SproutMotifOutcome::Rejected;
+        return SproutMotifOutcome::Rejected(CandidateRejectionReason::CandidateCompilation);
     };
 
     let mut state = ScalarState::new(&staged_compiled);
@@ -1019,7 +1021,7 @@ fn evaluate_sprout_motif_inner(
                 return if audit.budget_cap_hit {
                     SproutMotifOutcome::OutOfBudget
                 } else {
-                    SproutMotifOutcome::Rejected
+                    SproutMotifOutcome::Rejected(CandidateRejectionReason::PrimingUnavailable)
                 };
             }
         }
@@ -1078,7 +1080,7 @@ fn evaluate_sprout_motif_inner(
             return SproutMotifOutcome::OutOfBudget;
         }
         if state.step(&staged_compiled, input, pred).is_err() {
-            return SproutMotifOutcome::Rejected;
+            return SproutMotifOutcome::Rejected(CandidateRejectionReason::CandidateExecution);
         }
         let p_cand = pred[out_idx];
         *trace_slot = p_cand;
@@ -1090,7 +1092,9 @@ fn evaluate_sprout_motif_inner(
                         && baseline.driven_ports.get(q).copied().unwrap_or(false)
                         && *e_port > baseline.e_curr_by_port[q]
                     {
-                        return SproutMotifOutcome::Rejected;
+                        return SproutMotifOutcome::Rejected(
+                            CandidateRejectionReason::OtherPortRegression,
+                        );
                     }
                 }
             }
@@ -1103,7 +1107,9 @@ fn evaluate_sprout_motif_inner(
                     {
                         e_comp_cand[m] += 1;
                         if e_comp_cand[m] > baseline.e_comp_curr[m] {
-                            return SproutMotifOutcome::Rejected;
+                            return SproutMotifOutcome::Rejected(
+                                CandidateRejectionReason::ComparatorRegression,
+                            );
                         }
                     }
                 }
@@ -1112,7 +1118,7 @@ fn evaluate_sprout_motif_inner(
                 e_cand += 1;
             }
             if (e_cand as isize) > e_cand_upper {
-                return SproutMotifOutcome::Rejected;
+                return SproutMotifOutcome::Rejected(CandidateRejectionReason::PredictionError);
             }
         }
     }
@@ -1187,7 +1193,7 @@ fn evaluate_sprout_motif_inner(
                     tel.candidate_undecidable += 1;
                 }
             }
-            return SproutMotifOutcome::Rejected;
+            return SproutMotifOutcome::Rejected(CandidateRejectionReason::DebtAmortization);
         }
     }
 
@@ -1196,7 +1202,7 @@ fn evaluate_sprout_motif_inner(
         && matches!(motif, CandidateMotif::Eqz(SourceFeature::BoundaryIn(c)) if *c == out_port)
         && pos_flux_cand > delta_l_sprout;
     if delta_flux <= 0.0 && !allow_eqz_scaffold_zero_flux {
-        return SproutMotifOutcome::Rejected;
+        return SproutMotifOutcome::Rejected(CandidateRejectionReason::NonPositiveFlux);
     }
 
     let num_channels = editable.circuit().num_inputs();
@@ -1218,7 +1224,7 @@ fn evaluate_sprout_motif_inner(
         let j_mat_cand = l_cand + amort_scale * facts_cand;
         let j_mat_curr = l_curr + amort_scale * baseline.facts_curr;
         if j_mat_cand >= j_mat_curr {
-            return SproutMotifOutcome::Rejected;
+            return SproutMotifOutcome::Rejected(CandidateRejectionReason::MdlNotImproved);
         }
     }
 
@@ -1264,7 +1270,7 @@ fn evaluate_sprout_motif_inner(
                 }
                 return SproutMotifOutcome::OutOfBudget;
             }
-            return SproutMotifOutcome::Rejected;
+            return SproutMotifOutcome::Rejected(CandidateRejectionReason::Survival);
         };
         t_juv
     } else {

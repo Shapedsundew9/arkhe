@@ -797,7 +797,10 @@ fn shared_wire_tph_sibling_regression_is_rejected() {
         None,
         &mut GrowthEvalAudit::default(),
     );
-    assert!(matches!(outcome, SproutMotifOutcome::Rejected));
+    assert!(matches!(
+        outcome,
+        SproutMotifOutcome::Rejected(_)
+    ));
 }
 
 #[test]

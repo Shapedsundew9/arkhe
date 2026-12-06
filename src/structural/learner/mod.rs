@@ -94,6 +94,7 @@ pub struct PortDevelopmentalState {
     pub scored_last_observe: bool,
     pub last_stage2_macro_screen: Option<(u64, usize, bool)>,
     pub last_stage2_macro_screen_tick: u64,
+    pub growth_telemetry: PortGrowthTelemetry,
 }
 
 impl PortDevelopmentalState {
@@ -112,6 +113,7 @@ impl PortDevelopmentalState {
             scored_last_observe: false,
             last_stage2_macro_screen: None,
             last_stage2_macro_screen_tick: 0,
+            growth_telemetry: PortGrowthTelemetry::default(),
         }
     }
 }
@@ -348,12 +350,15 @@ struct ExhaustedConsolidationBackoff {
 }
 
 mod baseline;
+mod telemetry;
+pub use telemetry::PortGrowthTelemetry;
 mod consolidation_ops;
 mod growth_bridge;
 mod sleep_actions;
 mod sleep_ops;
 mod sleep_support;
 mod wake;
+mod wake_telemetry;
 
 use self::sleep_support::*;
 
