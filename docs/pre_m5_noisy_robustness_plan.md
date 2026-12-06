@@ -1,9 +1,20 @@
 # Pre-M5 Noisy-Robustness Diagnostic Work Plan
 
-**Date:** 2026-12-05  
-**Status:** Proposed exploratory work; not an M5 pre-registration or gate change  
+**Date:** 2026-12-05
+
+**Status:** Exploratory work; not an M5 pre-registration or gate change
+
 **Purpose:** Resolve the M4c Noisy k=2 binding question and characterize the noisy
 transfer failure modes before M5/H9 is pre-registered.
+
+**Protocol amendment, 2026-12-06 (Chief Scientist):** M4c's source and target
+loops use unbounded `TickBudget` (`src/harness/transfer_runner/mod.rs`); the
+study scale leaves unbounded budgets unchanged and does not directly multiply
+equal-compute node-eval caps (`src/harness/study.rs`). Thus the literal DR #58
+tick-budget intervention is a no-op, not a relaxed-limit test. Verify it by
+deterministic tests, not seed runs. WP2 instead uses the explicitly defined
+exploratory target-envelope intervention below; it is not literal R-G4
+compliance. DR #63 and its M5 scaling-law obligation remain unchanged.
 
 ## 1. Decision Context and Scope
 
@@ -28,9 +39,9 @@ k=2 Noisy disposition.
 
 ### Questions to answer
 
-1. Does doubling the tick budget change the paired outcomes or the G4C.3/G4C.4
-   diagnostic verdict for the affected Noisy cells? Which arm and pipeline stage
-   changes?
+1. Does doubling the frozen target eval envelopes change paired outcomes or the
+   G4C.3/G4C.4 diagnostic verdict for the affected Noisy cells? Which arm and
+   pipeline stage changes, and how much extra work is used?
 2. Are failures concentrated in source promotion, target macro binding,
    post-binding lock, or noise-sensitive acceptance/refutation?
 3. Does transfer decline sharply with noise, or degrade gradually, when noise
@@ -62,7 +73,7 @@ collision check and central guard registration before any run:
 
 | Purpose | Proposed seeds | Design |
 | :--- | :--- | :--- |
-| Paired R-G4 budget diagnostic | `3_400..=3_499` | 100 identical seeds at each budget factor |
+| Paired exploratory envelope diagnostic | `3_400..=3_499` | 100 identical seeds at each envelope factor |
 | Noise characterization sweep | `3_500..=3_519` | 20 identical seeds across all sweep points |
 
 These are fresh non-holdout allocations, not confirmation or holdout banks. The
@@ -92,10 +103,10 @@ registry.
 2. Confirm the two proposed seed allocations are unused, add the appropriate
    central run guards, and record the reservation in the run ledger. Do not
    change `allow_with_flag` for any consumed bank.
-3. Resolve the exact CLI/configuration path for changing only the tick budget.
-   Reuse the canonical paired transfer runner and task registry; do not clone
-   the M4c verifier or weaken its scoring predicates.
-4. Freeze a run manifest containing task IDs, seed IDs, arm IDs, budget factors,
+3. Resolve the exact CLI/configuration path for the explicit envelope
+   intervention. Reuse the canonical paired transfer runner and task registry;
+   do not clone the M4c verifier or weaken its scoring predicates.
+4. Freeze a run manifest containing task IDs, seed IDs, arm IDs, envelope factors,
    noise settings, source-cache identity, expected output fields, and commands.
 
 **Exit evidence:** committed manifest/guard change and a smoke run on no more
@@ -128,15 +139,26 @@ telemetry finite and deterministic; do not silently substitute missing values.
 rejection, no macro attempt, accepted macro with failed lock, and a successful
 lock; existing behavior and gate calculations remain unchanged.
 
-### WP2 — Paired R-G4 tick-budget rerun
+### WP2 — Paired exploratory envelope perturbation
 
 **Owner:** verification worker under Level 1; Chief Scientist reviews the
 scientific disposition  
 **Runs:** all eight cells from WP0, with Arms A/B/C, on the same 100 seeds at
-`TickBudget × {1, 2}`. Preserve paired arm execution, common-stream identity,
-and all other configuration. Report each arm separately. Arm A is the baseline;
-do not assume relaxing the cap can only benefit Arm C, since Arm B's allowance
-is also tied to realized baseline compute.
+target-envelope factors `{1, 2}`. For each task and seed, first execute the
+canonical baseline and freeze `a = raw_A₁`, `b = raw_B₁`. Baseline caps are
+`B₁ = a`, `C₁ = max(a, b)`; perturbed caps are `B₂ = 2a`,
+`C₂ = 2max(a, b)`. Do not derive `C₂` from relaxed B, which would compound the
+intervention. Preserve A, source libraries, common stream, horizon, learner
+rules, and all other configuration. Derived stage caps follow the ordinary
+envelope machinery; log actual values rather than assuming they doubled. Stop
+on overflow or unusable zero references, and report any actual-cap overrun.
+
+Factor 2 breaks equal-compute and may break causal containment. Report A/B/C
+separately, with raw work, nominal caps, B/A and C/A ratios, and excess over
+`max(A, B)`. Results estimate only this specified cap intervention; they do not
+demonstrate an equal-compute transfer advantage or establish a scaling law.
+Do not substitute a finite `TickBudget` baseline: its derivation and use
+require a separate Level-2 protocol.
 
 For every pair, publish pass-to-fail and fail-to-pass discordance counts,
 exact two-sided McNemar p-values, paired outcome rates, effect-size estimates
@@ -144,7 +166,8 @@ with intervals, `G4C.3`/`G4C.4` diagnostic predicates, and per-arm/per-port
 binding attribution. Report the `k=1` cells as characterization only; they are
 not part of the locked Noisy G4C.3 gate.
 
-Apply the existing DR #58 R-G4 criteria to the relevant registered cells:
+Use the existing DR #58 R-G4 criteria to inform review of the relevant
+registered cells, not as a claim of literal R-G4 compliance:
 
 1. Did any diagnostic gate verdict flip?
 2. Did any task's paired pass count change significantly by exact two-sided
@@ -152,14 +175,21 @@ Apply the existing DR #58 R-G4 criteria to the relevant registered cells:
 3. Did any metric with an existing pre-registered margin move beyond that
    margin?
 4. Do bindings attribute to unsolvable/control cases or cases that pass at both
-   budget factors, or to the failures whose outcomes change?
+   envelope factors, or to the failures whose outcomes change?
 
-Do not invent a new margin or pool tasks to create a pass. The R-G4 result is
-evidence for the Chief Scientist; it does not automatically amend DR #63. If
-the evidence supports disposition (a), request a separate ruling before
-changing the recorded (b) disposition. If relaxation changes outcomes, retain
-the binding attribution and use the observed relationship as input to the
-M5 Derived Scaling Law—do not set a scalar multiplier from this run.
+Use `α = 0.01 / 4` for G4C.3 and `α = 0.01 / 1` for G4C.4; k=1 is
+characterization only. Do not invent a new margin or pool tasks to create a
+pass. No change does not establish equivalence or justify disposition (a).
+This exploratory result does not automatically amend DR #63. If the evidence
+supports a different disposition, request a separate ruling before changing
+the recorded (b). If relaxation changes outcomes, retain the binding
+attribution and use the observed relationship as input to the M5 Derived
+Scaling Law—do not set a scalar multiplier from this run.
+
+Before running seeds, test factor-1 identity with the canonical runner,
+effective factor-2 caps and derived-cap telemetry, tick-scale no-op,
+overflow/zero handling, deterministic pairing, and unchanged predicates and
+binding counters.
 
 **Exit evidence:** paired machine-readable output in `/tmp/`, deterministic
 analysis command, and a concise report with per-task/arm results and all
@@ -206,11 +236,11 @@ per-bit to symbol-level noise, checked against
 Deliver a short decision memo answering the four questions in §1. The memo must
 separate measured facts from hypotheses:
 
-- If doubled budget removes the binding-associated failures under DR #58's
-  criteria, specify the mathematical quantity the M5 allocation law must scale
+- If doubled envelopes remove binding-associated failures, specify the
+  mathematical quantity the M5 allocation law must scale
   with (including width, reactive entropy, and observed work); derive it before
   proposing constants.
-- If budget relaxation does not account for failures, identify which measured
+- If envelope relaxation does not account for failures, identify which measured
   funnel stage dominates and propose a separately scoped mechanism investigation.
   Any noise-aware decision rule must preserve Charter §§0–1's fallibilist
   asymmetry; it may model declared channel noise but must not make disagreement
@@ -251,8 +281,9 @@ preconditions.
 - [ ] M4c consumed ranges remain closed and were not accessed.
 - [ ] Diagnostic seed ranges passed collision checks and were centrally guarded
       before execution.
-- [ ] Paired budget runs preserve identical seeds and arm pairing; A/B/C results
-      and exact McNemar outputs are published per cell.
+- [ ] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
+      results, equal-compute deviations, and exact McNemar outputs are published
+      per cell, without claiming literal R-G4 compliance.
 - [ ] Bindings and outcomes are attributed by task, arm, port, and pipeline
       stage; shared-source dependence is reported.
 - [ ] The noise sweep uses a verified per-bit-to-symbol mapping and reports
