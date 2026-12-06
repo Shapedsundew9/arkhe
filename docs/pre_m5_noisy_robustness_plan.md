@@ -172,6 +172,24 @@ The library test suite intentionally exercises a max-node refusal in
 `src/structural/growth/tests/core.rs`; this is a synthetic guard test, not a
 diagnostic case or a scientific exclusion.
 
+**Source accounting ruling, 2026-12-06 (Chief Scientist):** the retained M4c
+summary omits Arm B's selected source counters. Do not infer a historical
+binding or revise DR #63. Add a separate forward-only verifier audit, preserving
+the retained gate predicates and results, and enforce it before diagnostics.
+Audit every generated source-cache entry once by source ID, width, regime, and
+seed; attribute each case to related sources, selected Arm B sources, and
+consulted candidates including empty candidates skipped before selection.
+Unconsulted sources are run-level observations only. Missing telemetry is
+unknown, not zero. Deduplicate run totals and keep case references separate.
+Stop and report a max-node binding anywhere in the cache; a dependent case is
+excluded. Other dependent bindings count as failures and require triage. Keep
+the four-component `sprout_budget_exhausted` identity without double-counting
+its aggregate, and do not claim Rule-5 cleanliness when this audit disagrees
+with the retained gates. Synthetic tests must cover selected, skipped-empty,
+unconsulted, shared, missing, and multi-source entries, both binding classes
+and precedence; verify unchanged predicates, factor-1 identity, deterministic
+attribution, and golden traces before seeds.
+
 ### WP2 — Paired exploratory envelope perturbation
 
 **Owner:** verification worker under Level 1; Chief Scientist reviews the
