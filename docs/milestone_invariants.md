@@ -8,6 +8,10 @@ closeout the Chief Scientist moves the closed milestone from the horizon to the 
 
 ## Retained invariants (closed milestones)
 
+Retained suites preserve capabilities: their gates must pass on the current integrated learner, not
+reproduce historical trajectories. Bit-identical golden traces apply only to changes intended to
+preserve behaviour; intentional design changes may update them with a written derivation.
+
 - **M3 — Free-rider resistance & compression (`H4`):** guard the boundary between parasitic no-op detours
   and shared multi-output `Split` subgraphs; preserve `TicksPerHop` phase parity, active comparator cones,
   and exact state-register mapping.
