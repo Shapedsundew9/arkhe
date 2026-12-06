@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::baselines::{PredictorBaseline, TickBudget};
+use crate::baselines::PredictorBaseline;
 use crate::config::CliffCountersSummary;
 use crate::env::tiers::SpatialCaRule;
 use crate::env::{

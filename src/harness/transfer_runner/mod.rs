@@ -7,14 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::baselines::{PredictorBaseline, TickBudget};
+use crate::baselines::PredictorBaseline;
 use crate::config::CliffCountersSummary;
 use crate::env::{FiniteStateGenerator, FiniteStateSpec, NoisyEnvironment};
 use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::harness::paired_runner::{
     COMMON_EVAL_HORIZONS, COMMON_EVAL_WARMUP_TICKS, COMMON_EVAL_WINDOW_TICKS,
 };
-use crate::harness::study::{BindingCounters, BindingTraceRecord};
+use crate::harness::study::{BindingCounters, BindingTraceRecord, m4c_unbounded_tick_budget};
 use crate::harness::t4_tasks::{
     T4EnvGenerator, T4Family, T4Regime, T4SourceCensusOutcome, T4SubTaskSpec, T4TaskPairSpec,
     modular_eqz_delay_source_subtask, rhythm_kernel_source_subtask, t4_task_registry,
@@ -592,7 +592,7 @@ fn run_wake_baseline_for_source(
     )
     .expect("valid learner init");
 
-    let mut budget = TickBudget::new(u64::MAX);
+    let mut budget = m4c_unbounded_tick_budget();
     let mut clean = vec![0u64; usize::from(channels)];
     let mut obs = vec![0u64; usize::from(channels)];
     let mut wake_in_seg = 0u64;
@@ -665,7 +665,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
             l.record_skipped_sleep_segment();
         }
 
-        let mut budget = TickBudget::new(u64::MAX);
+        let mut budget = m4c_unbounded_tick_budget();
         let mut clean = vec![0u64; usize::from(channels)];
         let mut obs = vec![0u64; usize::from(channels)];
 
@@ -709,7 +709,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
             SeedBank::new(seed),
         )
         .expect("valid learner init");
-        let mut budget = TickBudget::new(u64::MAX);
+        let mut budget = m4c_unbounded_tick_budget();
         let mut clean = vec![0u64; usize::from(channels)];
         let mut obs = vec![0u64; usize::from(channels)];
         while l.compute_ledger().total_substrate_ticks() < sub.horizon {
@@ -792,7 +792,7 @@ fn run_consistency_wake_sleep_loop(
     w_sleep: u64,
 ) -> ConsistencyLockOutcome {
     let channels = env.generator().channels();
-    let mut budget = TickBudget::new(u64::MAX);
+    let mut budget = m4c_unbounded_tick_budget();
     let mut clean = vec![0u64; usize::from(channels)];
     let mut obs = vec![0u64; usize::from(channels)];
     let mut last_epoch = learner.editable().structure_epoch();

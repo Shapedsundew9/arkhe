@@ -8,10 +8,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::baselines::{PredictorBaseline, TickBudget};
+use crate::baselines::PredictorBaseline;
 use crate::env::{
     FiniteStateGenerator, FiniteStateSpec, NoiseModel, NoisyEnvironment, SpecExportError,
 };
+use crate::harness::study::m4c_unbounded_tick_budget;
 use crate::metrics::mdl::{AxiomLibrary, HierarchicalMacroBody};
 use crate::metrics::{MacroDef, MacroNode, PaletteCircuit, expand_macros_to_primitives};
 use crate::rng::SeedBank;
@@ -282,7 +283,7 @@ fn run_wake_until_lock(
     horizon: u64,
     w_diag: usize,
 ) -> Option<u64> {
-    let mut budget = TickBudget::new(u64::MAX);
+    let mut budget = m4c_unbounded_tick_budget();
     let mut frame = vec![0u64; 3];
     let mut clean_streak = 0usize;
     let mut t_lock = None;

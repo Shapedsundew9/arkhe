@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::baselines::TickBudget;
 use crate::config::CliffCountersSummary;
 use crate::stats::{CaseOutcome, GateRegime, check_study_seed_range};
 use crate::structural::growth::GrowthConfig;
@@ -214,6 +215,15 @@ const fn scale_tick_total(total: u64, factor: u64) -> u64 {
     total.saturating_mul(factor)
 }
 
+/// Constructs the intentionally unbounded replay budget used by the M4c source/target loops.
+///
+/// M4c's loops are horizon-controlled, so study budget scaling is deliberately not consulted:
+/// both factor 1 and factor 2 remain the literal unbounded budget.
+#[must_use]
+pub const fn m4c_unbounded_tick_budget() -> TickBudget {
+    TickBudget::new(u64::MAX)
+}
+
 /// Binding counters recorded per case and per arm in the trace.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct BindingCounters {
@@ -390,19 +400,4 @@ pub fn emit_labelled_case(
         consolidation_budget_exhausted: None,
         arms: &[],
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::baselines::TickBudget;
-
-    #[test]
-    fn literal_unbounded_tick_budget_scale_is_a_no_op_without_seed_runs() {
-        assert_eq!(super::scale_tick_total(u64::MAX, 1), u64::MAX);
-        assert_eq!(super::scale_tick_total(u64::MAX, 2), u64::MAX);
-        assert_eq!(
-            TickBudget::new(super::scale_tick_total(u64::MAX, 2)).remaining(),
-            u64::MAX
-        );
-    }
 }

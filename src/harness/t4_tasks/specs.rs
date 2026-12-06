@@ -611,7 +611,7 @@ fn run_wake_baseline_for_source(
     )
     .expect("valid learner init");
 
-    let mut budget = TickBudget::new(u64::MAX);
+    let mut budget = crate::harness::study::m4c_unbounded_tick_budget();
     let mut clean = vec![0u64; usize::from(channels)];
     let mut obs = vec![0u64; usize::from(channels)];
     let mut wake_in_seg = 0u64;
@@ -679,7 +679,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
             l.record_skipped_sleep_segment();
         }
 
-        let mut budget = TickBudget::new(u64::MAX);
+        let mut budget = crate::harness::study::m4c_unbounded_tick_budget();
         let mut clean = vec![0u64; usize::from(channels)];
         let mut obs = vec![0u64; usize::from(channels)];
 
@@ -724,7 +724,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
             SeedBank::new(seed),
         )
         .expect("valid learner init");
-        let mut budget = TickBudget::new(u64::MAX);
+        let mut budget = crate::harness::study::m4c_unbounded_tick_budget();
         let mut clean = vec![0u64; usize::from(channels)];
         let mut obs = vec![0u64; usize::from(channels)];
         while l.compute_ledger().total_substrate_ticks() < sub.horizon {
@@ -810,7 +810,7 @@ pub fn run_t4_target_arm_a(
     )
     .expect("valid learner init");
 
-    let mut budget = TickBudget::new(u64::MAX);
+    let mut budget = crate::harness::study::m4c_unbounded_tick_budget();
     let mut clean = vec![0u64; usize::from(channels)];
     let mut obs = vec![0u64; usize::from(channels)];
     let mut last_epoch = learner.editable().structure_epoch();
