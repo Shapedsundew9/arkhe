@@ -414,6 +414,7 @@ impl ArkheLearner {
                 .compute_ledger
                 .sensitivity_node_evals
                 .saturating_add(surgery_audit.sensitivity_node_evals);
+            self.record_surgery_eval_consumption(&surgery_audit);
             if surgery_audit.budget_cap_hit {
                 self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
             }
@@ -763,6 +764,7 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(surgery_audit.sensitivity_node_evals);
+                self.record_port_surgery_eval_consumption(p, &surgery_audit);
                 if surgery_audit.budget_cap_hit {
                     self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
                 }
@@ -1166,7 +1168,7 @@ impl ArkheLearner {
                 self.port_states[p]
                     .growth_telemetry
                     .absorb_sprout(&stage2_observations);
-                self.record_port_growth_eval_consumption(p, &growth_audit);
+                self.record_port_stage2_eval_consumption(p, &growth_audit);
             }
             self.port_states[p].stage2_checks_completed += 1;
 
@@ -1335,7 +1337,7 @@ impl ArkheLearner {
                         .compute_ledger
                         .sensitivity_node_evals
                         .saturating_add(growth_audit.sensitivity_node_evals);
-                    self.record_port_growth_eval_consumption(p, &growth_audit);
+                    self.record_port_stage3_eval_consumption(p, &growth_audit);
                     if !sprouted {
                         if growth_audit.budget_cap_hit {
                             stage3_tel.record_budget_exhausted(BudgetExhaustionSource::EvalCap);

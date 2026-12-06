@@ -207,7 +207,11 @@ pub fn scaled_tick_total(total: u64) -> u64 {
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
         .and_then(|o| o.budget_scale)
-        .map_or(total, |k| total.saturating_mul(k))
+        .map_or(total, |k| scale_tick_total(total, k))
+}
+
+const fn scale_tick_total(total: u64, factor: u64) -> u64 {
+    total.saturating_mul(factor)
 }
 
 /// Binding counters recorded per case and per arm in the trace.
@@ -386,4 +390,19 @@ pub fn emit_labelled_case(
         consolidation_budget_exhausted: None,
         arms: &[],
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::baselines::TickBudget;
+
+    #[test]
+    fn literal_unbounded_tick_budget_scale_is_a_no_op_without_seed_runs() {
+        assert_eq!(super::scale_tick_total(u64::MAX, 1), u64::MAX);
+        assert_eq!(super::scale_tick_total(u64::MAX, 2), u64::MAX);
+        assert_eq!(
+            TickBudget::new(super::scale_tick_total(u64::MAX, 2)).remaining(),
+            u64::MAX
+        );
+    }
 }

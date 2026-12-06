@@ -271,6 +271,12 @@ pub struct M4cTelemetry {
     pub level2_promotions_committed: u64,
     pub palette_entries_retired: u64,
     pub palette_bits_reclaimed: f64,
+    #[serde(default)]
+    pub stage2_eval_caps: telemetry::DerivedEvalCapTelemetry,
+    #[serde(default)]
+    pub stage3_eval_caps: telemetry::DerivedEvalCapTelemetry,
+    #[serde(default)]
+    pub surgery_eval_caps: telemetry::DerivedEvalCapTelemetry,
 }
 
 type PendingPrediction = (Vec<u64>, PendingSnapshot, u64, Vec<u64>, Vec<u64>);
@@ -352,7 +358,7 @@ struct ExhaustedConsolidationBackoff {
 
 mod baseline;
 mod telemetry;
-pub use telemetry::PortGrowthTelemetry;
+pub use telemetry::{DerivedEvalCapTelemetry, PortGrowthTelemetry};
 mod consolidation_ops;
 mod growth_bridge;
 mod sleep_actions;

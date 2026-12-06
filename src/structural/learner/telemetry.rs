@@ -4,6 +4,39 @@ use crate::structural::growth::{
     BudgetExhaustionSource, CandidateRejectionTelemetry, SproutTelemetry,
 };
 
+/// Observed remaining candidate/surgery eval caps and work at their actual call sites.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedEvalCapTelemetry {
+    pub observations: u64,
+    pub bounded_observations: u64,
+    pub unbounded_observations: u64,
+    pub min_cap: Option<u64>,
+    pub max_cap: Option<u64>,
+    pub last_cap: Option<u64>,
+    pub last_node_evals_consumed: u64,
+    pub max_node_evals_consumed: u64,
+}
+
+impl DerivedEvalCapTelemetry {
+    pub(super) fn observe(&mut self, cap: Option<u64>, node_evals_consumed: u64) {
+        self.observations = self.observations.saturating_add(1);
+        match cap {
+            Some(cap) => {
+                self.bounded_observations = self.bounded_observations.saturating_add(1);
+                self.min_cap = Some(self.min_cap.map_or(cap, |old| old.min(cap)));
+                self.max_cap = Some(self.max_cap.map_or(cap, |old| old.max(cap)));
+                self.last_cap = Some(cap);
+            }
+            None => {
+                self.unbounded_observations = self.unbounded_observations.saturating_add(1);
+                self.last_cap = None;
+            }
+        }
+        self.last_node_evals_consumed = node_evals_consumed;
+        self.max_node_evals_consumed = self.max_node_evals_consumed.max(node_evals_consumed);
+    }
+}
+
 /// Cumulative target-growth observations attributable to one output port.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PortGrowthTelemetry {
@@ -27,6 +60,12 @@ pub struct PortGrowthTelemetry {
     pub episode_envelope_exhausted: u64,
     pub surgery_cap_exhausted: u64,
     pub candidate_rejections: CandidateRejectionTelemetry,
+    #[serde(default)]
+    pub stage2_eval_caps: DerivedEvalCapTelemetry,
+    #[serde(default)]
+    pub stage3_eval_caps: DerivedEvalCapTelemetry,
+    #[serde(default)]
+    pub surgery_eval_caps: DerivedEvalCapTelemetry,
 }
 
 impl PortGrowthTelemetry {

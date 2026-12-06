@@ -1219,168 +1219,15 @@ pub fn run_paired_transfer_case(
     source_cache: &BTreeMap<SourceCacheKey, HoistedSourceEntry>,
     arm_a_override: Option<&TransferArmOutcome>,
 ) -> PairedTransferCaseOutcome {
-    let max_common_horizon = *COMMON_EVAL_HORIZONS
-        .last()
-        .unwrap_or(&COMMON_EVAL_WINDOW_TICKS);
-    let common_stream = build_common_eval_stream(&task.target, seed, max_common_horizon);
-    assert_ne!(common_stream.common_eval_seed, seed);
-
-    let arm_a = match arm_a_override {
-        Some(cached) => cached.clone(),
-        None => run_arm_a_target(&task.target, spec, oracle, &common_stream, seed),
-    };
-
-    let src_a_entry = &source_cache[&(
-        task.source_a.source_id.clone(),
-        task.width.bits(),
-        task.regime,
-        seed,
-    )];
-    let src_b_entry = task
-        .source_b
-        .as_ref()
-        .map(|sb| &source_cache[&(sb.source_id.clone(), task.width.bits(), task.regime, seed)]);
-
-    // Arm B: unrelated / shuffled-palette control bounded by Arm A eval envelope.
-    let (lib_b, arm_b_sources, arm_b_consulted) =
-        select_unrelated_library_with_sources(task, source_cache, seed);
-    let arm_b = run_transferred_target_arm(
-        &task.target,
+    envelope::run_paired_transfer_case_with_caps(
+        task,
         spec,
         oracle,
-        &common_stream,
         seed,
-        lib_b,
-        arm_a.raw_total_node_evals,
-    );
-
-    // Arm C: spontaneous self-learned transfer (merged for Level2Composite) bounded by max(A, B).
-    let lib_c = if let Some(sb) = src_b_entry {
-        let mut merged = src_a_entry.library.clone();
-        merged
-            .merge_from(&sb.library)
-            .expect("merging Source A + Source B verified AxiomLibraries must preserve DAG");
-        merged
-    } else {
-        src_a_entry.library.clone()
-    };
-    let cap_c = arm_a.raw_total_node_evals.max(arm_b.raw_total_node_evals);
-    let arm_c = run_transferred_target_arm(
-        &task.target,
-        spec,
-        oracle,
-        &common_stream,
-        seed,
-        lib_c,
-        cap_c,
-    );
-
-    let max_tick_diff = arm_a
-        .ticks_total
-        .abs_diff(arm_b.ticks_total)
-        .max(arm_a.ticks_total.abs_diff(arm_c.ticks_total))
-        .max(arm_a.ticks_total.abs_diff(task.target.horizon));
-
-    let denom_a = arm_a.raw_total_node_evals.max(1) as f64;
-    let raw_ratio_b = arm_b.raw_total_node_evals as f64 / denom_a;
-    let raw_ratio_c = arm_c.raw_total_node_evals as f64 / denom_a;
-    let max_ab_raw = arm_a.raw_total_node_evals.max(arm_b.raw_total_node_evals);
-    let transfer_excess_over_max_ab = arm_c.raw_total_node_evals.saturating_sub(max_ab_raw);
-    let zero_subsidy_contained = arm_c.raw_total_node_evals <= max_ab_raw;
-    let hindsight_wake_parity_ok = arm_b.raw_total_node_evals <= arm_a.raw_total_node_evals
-        && arm_c.raw_total_node_evals <= arm_a.raw_total_node_evals;
-
-    let source_raw_sum = src_a_entry
-        .outcome
-        .raw_total_node_evals
-        .saturating_add(src_b_entry.map_or(0, |b| b.outcome.raw_total_node_evals));
-    let cumulative_source_plus_target_evals =
-        source_raw_sum.saturating_add(arm_c.raw_total_node_evals);
-    let breakeven_family_size = if arm_a.raw_total_node_evals > arm_c.raw_total_node_evals {
-        let saved = (arm_a.raw_total_node_evals - arm_c.raw_total_node_evals) as f64;
-        Some(source_raw_sum as f64 / saved)
-    } else {
-        None
-    };
-
-    let common_stream_digest_identical = arm_a.common_digest == common_stream.stream_digest
-        && arm_b.common_digest == common_stream.stream_digest
-        && arm_c.common_digest == common_stream.stream_digest;
-
-    let beats = |tc_opt: Option<u64>, other_opt: Option<u64>| -> bool {
-        match (tc_opt, other_opt) {
-            (Some(tc), Some(to)) => tc < to,
-            (Some(_), None) => true,
-            _ => false,
-        }
-    };
-    let strict_beat_ab = beats(arm_c.t_lock, arm_a.t_lock) && beats(arm_c.t_lock, arm_b.t_lock);
-
-    let horizon = task.target.horizon;
-    let speedup_ac_ticks = arm_c.t_lock.map(|tc| {
-        let ta = arm_a.t_lock.unwrap_or(horizon);
-        ta as i64 - tc as i64
-    });
-    let speedup_bc_ticks = arm_c.t_lock.map(|tc| {
-        let tb = arm_b.t_lock.unwrap_or(horizon);
-        tb as i64 - tc as i64
-    });
-
-    // Primary window W_eval = 256 (index 1 in COMMON_EVAL_HORIZONS = [128, 256, 512]).
-    let target_kt_regret_ca =
-        arm_c.common_horizons[1].target_kt_bits - arm_a.common_horizons[1].target_kt_bits;
-    let delta_l_ac = arm_a.common_horizons[1].l_total_bits - arm_c.common_horizons[1].l_total_bits;
-
-    let two_family_composed = arm_c.active_distinct_source_families >= 2;
-    let level2_promoted = arm_c.m4c.level2_promotions_committed >= 1
-        && arm_c.active_max_reuse_depth >= 2
-        && arm_c.level2_min_net_savings_bits.is_some_and(|b| b > 0.0);
-
-    let regression = |ta_opt: Option<u64>, t_arm_opt: Option<u64>| -> u64 {
-        match (ta_opt, t_arm_opt) {
-            (Some(ta), Some(tb)) => tb.saturating_sub(ta),
-            (Some(ta), None) => horizon.saturating_sub(ta),
-            _ => 0,
-        }
-    };
-    let arm_b_t_lock_regression = regression(arm_a.t_lock, arm_b.t_lock);
-    let arm_c_t_lock_regression = regression(arm_a.t_lock, arm_c.t_lock);
-
-    PairedTransferCaseOutcome {
-        task_id: task.id.clone(),
-        family: task.family,
-        width_bits: task.width.bits(),
-        regime: task.regime,
-        seed,
-        horizon,
-        source_a: src_a_entry.outcome.clone(),
-        source_b: src_b_entry.map(|b| b.outcome.clone()),
-        arm_b_sources: Some(arm_b_sources),
-        arm_b_consulted: Some(arm_b_consulted),
-        arm_b_unrelated_retired: arm_b.unrelated_entries_retired,
-        arm_c_unrelated_retired: arm_c.unrelated_entries_retired,
-        arm_a,
-        arm_b,
-        arm_c,
-        max_tick_diff,
-        raw_ratio_b,
-        raw_ratio_c,
-        transfer_excess_over_max_ab,
-        zero_subsidy_contained,
-        hindsight_wake_parity_ok,
-        cumulative_source_plus_target_evals,
-        breakeven_family_size,
-        common_stream_digest_identical,
-        speedup_ac_ticks,
-        speedup_bc_ticks,
-        strict_beat_ab,
-        target_kt_regret_ca,
-        delta_l_ac,
-        two_family_composed,
-        level2_promoted,
-        arm_b_t_lock_regression,
-        arm_c_t_lock_regression,
-    }
+        source_cache,
+        arm_a_override,
+        None,
+    )
 }
 
 mod batch;
@@ -1388,6 +1235,9 @@ pub use batch::*;
 
 mod audit;
 pub use audit::*;
+
+mod envelope;
+pub use envelope::*;
 
 mod summary;
 pub use summary::*;

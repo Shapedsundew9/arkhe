@@ -613,6 +613,7 @@ impl ArkheLearner {
                 .compute_ledger
                 .sensitivity_node_evals
                 .saturating_add(surgery_audit.sensitivity_node_evals);
+            self.record_surgery_eval_consumption(&surgery_audit);
             if surgery_audit.budget_cap_hit {
                 self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
             }
