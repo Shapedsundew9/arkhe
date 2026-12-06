@@ -109,8 +109,9 @@ pub struct TransferArmOutcome {
     pub common_digest: String,
     pub common_horizons: [CommonHorizonScore; 3],
     pub common_stream_nonneg_mdl: bool,
+    /// `None` identifies historical records that did not emit WP1 target telemetry.
     #[serde(default)]
-    pub target: TargetArmTelemetry,
+    pub target: Option<TargetArmTelemetry>,
 }
 
 /// Complete three-arm paired transfer case outcome for one `(T4TaskPairSpec, seed)`.
@@ -789,7 +790,7 @@ fn run_consistency_wake_sleep_loop(
     oracle: &PortLanguageOracle,
     w_wake: u64,
     w_sleep: u64,
-) -> (Option<u64>, bool, Option<u64>) {
+) -> ConsistencyLockOutcome {
     let channels = env.generator().channels();
     let mut budget = TickBudget::new(u64::MAX);
     let mut clean = vec![0u64; usize::from(channels)];
@@ -798,7 +799,7 @@ fn run_consistency_wake_sleep_loop(
     let mut t_lock: Option<u64> = None;
     let mut wake_in_seg = 0u64;
     let mut last_sleep_segment_tick: Option<u64> = None;
-
+    let mut post_binding_lock = PostBindingLockTrace::new(&sub.target_ports);
     let update_lock = |learner: &ArkheLearner, last_epoch: &mut u64, t_lock: &mut Option<u64>| {
         let cur_epoch = learner.editable().structure_epoch();
         if cur_epoch != *last_epoch {
@@ -812,15 +813,13 @@ fn run_consistency_wake_sleep_loop(
             }
         }
     };
-
     while learner.compute_ledger().total_substrate_ticks() < sub.horizon {
         let _ = learner.predict(&mut budget);
         env.step_frame(&mut clean, &mut obs);
         let _ = learner.observe(&obs, &mut budget);
         wake_in_seg += 1;
-
         update_lock(learner, &mut last_epoch, &mut t_lock);
-
+        post_binding_lock.observe_if_structure_changed(learner, spec, oracle);
         let elapsed = learner.compute_ledger().total_substrate_ticks();
         let remaining = sub.horizon.saturating_sub(elapsed);
         if remaining == 0 {
@@ -832,20 +831,26 @@ fn run_consistency_wake_sleep_loop(
                 let _ = learner.run_sleep_segment(w_sleep.min(remaining));
                 last_sleep_segment_tick = Some(learner.compute_ledger().total_substrate_ticks());
                 update_lock(learner, &mut last_epoch, &mut t_lock);
+                post_binding_lock.observe_if_structure_changed(learner, spec, oracle);
             } else {
                 learner.record_skipped_sleep_segment();
             }
         }
     }
-
     let locked_at_end = check_ports_locked(learner, spec, oracle, &sub.target_ports);
     if !locked_at_end {
         t_lock = None;
     } else if t_lock.is_none() {
         t_lock = Some(learner.compute_ledger().total_substrate_ticks());
     }
+    post_binding_lock.observe(learner, spec, oracle);
 
-    (t_lock, locked_at_end, last_sleep_segment_tick)
+    (
+        t_lock,
+        locked_at_end,
+        last_sleep_segment_tick,
+        post_binding_lock,
+    )
 }
 
 /// Runs `Arm A` (scratch Level-0, empty palette, `SleepSchedule::ConsistencyOnly`) on a `T4` target sub-task.
@@ -880,7 +885,7 @@ pub fn run_arm_a_target(
     .expect("valid Arm A learner init");
     learner.enable_epistemic_audit();
 
-    let (t_lock, locked_at_end, _) =
+    let (t_lock, locked_at_end, _, post_binding_lock) =
         run_consistency_wake_sleep_loop(&mut learner, &mut env, sub, spec, oracle, w_wake, w_sleep);
 
     let (common_digest, common_horizons) = evaluate_common_stream_all_horizons(
@@ -914,7 +919,7 @@ pub fn run_arm_a_target(
         spec,
         oracle,
         &sub.target_ports,
-        (locked_at_end, t_lock),
+        &post_binding_lock,
     );
 
     TransferArmOutcome {
@@ -943,7 +948,7 @@ pub fn run_arm_a_target(
         common_digest,
         common_horizons,
         common_stream_nonneg_mdl,
-        target,
+        target: Some(target),
     }
 }
 
@@ -1007,7 +1012,7 @@ pub fn run_transferred_target_arm_detailed(
     learner.enable_epistemic_audit();
     learner.set_episode_node_eval_envelope(Some(eval_envelope_cap), Some(sub.horizon));
 
-    let (t_lock, locked_at_end, last_sleep_segment_tick) =
+    let (t_lock, locked_at_end, last_sleep_segment_tick, post_binding_lock) =
         run_consistency_wake_sleep_loop(&mut learner, &mut env, sub, spec, oracle, w_wake, w_sleep);
 
     let (
@@ -1069,7 +1074,7 @@ pub fn run_transferred_target_arm_detailed(
         spec,
         oracle,
         &sub.target_ports,
-        (locked_at_end, t_lock),
+        &post_binding_lock,
     );
 
     let outcome = TransferArmOutcome {
@@ -1098,7 +1103,7 @@ pub fn run_transferred_target_arm_detailed(
         common_digest,
         common_horizons,
         common_stream_nonneg_mdl,
-        target,
+        target: Some(target),
     };
 
     TransferredArmDetailed {
@@ -1388,8 +1393,8 @@ mod summary;
 pub use summary::*;
 
 mod telemetry;
+use telemetry::*;
 pub use telemetry::{TargetArmTelemetry, TargetPortTelemetry};
-use telemetry::{check_conservation_err, check_ports_locked};
 
 #[cfg(test)]
 mod telemetry_tests;

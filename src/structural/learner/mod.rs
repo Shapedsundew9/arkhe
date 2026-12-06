@@ -263,6 +263,7 @@ pub enum InjectionMode {
 pub struct M4cTelemetry {
     pub macro_sprout_attempts: u64,
     pub macro_sprout_accepted: u64,
+    /// Number of `MacroNode::Call` sites added by accepted target wake sprouts, not runtime calls.
     pub target_wake_macro_calls: u64,
     pub macro_candidate_evals: u64,
     pub cones_rejected_markov_blanket: u64,
@@ -359,6 +360,8 @@ mod sleep_ops;
 mod sleep_support;
 mod wake;
 mod wake_telemetry;
+#[cfg(test)]
+pub(crate) use wake::macro_wake_tests::{wp1_accepted_macro_fixture, wp1_no_macro_attempt_fixture};
 
 use self::sleep_support::*;
 
@@ -1579,4 +1582,4 @@ struct EscrowedSleepAgreement {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_promotion_telemetry;
+pub(crate) mod tests_promotion_telemetry;

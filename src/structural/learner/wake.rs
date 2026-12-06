@@ -1389,4 +1389,4 @@ impl ArkheLearner {
 
 #[cfg(test)]
 #[path = "wake_tests.rs"]
-mod macro_wake_tests;
+pub(crate) mod macro_wake_tests;

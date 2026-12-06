@@ -606,7 +606,7 @@ impl CandidateRejectionTelemetry {
 }
 
 /// Telemetry counters for structural growth guardrails and search horizons.
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SproutTelemetry {
     /// Count of sprout or ring proposals blocked by `max_nodes`.
     pub sprout_blocked_max_nodes: u64,
@@ -644,7 +644,28 @@ pub struct SproutTelemetry {
     pub macro_candidate_evals: u64,
     /// Candidate rejection/pruning reasons and observed-disagreement attribution.
     #[serde(default)]
-    pub candidate_rejections: CandidateRejectionTelemetry,
+    pub candidate_rejections: Option<CandidateRejectionTelemetry>,
+}
+
+impl Default for SproutTelemetry {
+    fn default() -> Self {
+        Self {
+            sprout_blocked_max_nodes: 0,
+            candidate_undecidable: 0,
+            candidate_list_truncated: 0,
+            lag_horizon_bound: 0,
+            ring_period_bound: 0,
+            lag_deepening_steps: 0,
+            sprout_budget_exhausted: 0,
+            replay_budget_exhausted: 0,
+            eval_cap_exhausted: 0,
+            episode_envelope_exhausted: 0,
+            surgery_cap_exhausted: 0,
+            macro_sprout_attempts: 0,
+            macro_candidate_evals: 0,
+            candidate_rejections: Some(CandidateRejectionTelemetry::default()),
+        }
+    }
 }
 
 /// Limit that refused a replay evaluation and incremented `sprout_budget_exhausted`.
@@ -668,6 +689,7 @@ impl SproutTelemetry {
         observed_disagreement: bool,
     ) {
         self.candidate_rejections
+            .get_or_insert_with(CandidateRejectionTelemetry::default)
             .record(reason, observed_disagreement);
     }
 
@@ -681,7 +703,11 @@ impl SproutTelemetry {
         self.add_budget_exhausted(other);
         self.macro_sprout_attempts += other.macro_sprout_attempts;
         self.macro_candidate_evals += other.macro_candidate_evals;
-        self.candidate_rejections.add(&other.candidate_rejections);
+        if let Some(other_rejections) = other.candidate_rejections {
+            self.candidate_rejections
+                .get_or_insert_with(CandidateRejectionTelemetry::default)
+                .add(&other_rejections);
+        }
     }
 
     /// Records one budget refusal, attributing it to `source`.

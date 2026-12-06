@@ -1148,14 +1148,17 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
     }
 
     if candidates.is_empty() {
-        telemetry.candidate_rejections.total += 1;
-        telemetry.candidate_rejections.no_admissible_candidate += 1;
+        let rejections = telemetry
+            .candidate_rejections
+            .get_or_insert_with(CandidateRejectionTelemetry::default);
+        rejections.total += 1;
+        rejections.no_admissible_candidate += 1;
         if diag
             .residuals
             .iter()
             .any(|frame| frame[usize::from(out_port)] != 0)
         {
-            telemetry.candidate_rejections.after_observed_disagreement += 1;
+            rejections.after_observed_disagreement += 1;
         }
         if blocked_by_max_nodes > 0 {
             telemetry.sprout_blocked_max_nodes += 1;

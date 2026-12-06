@@ -171,50 +171,10 @@ fn macro_two_tap_eqz_delay_sum(width: Width) -> MacroDef {
 #[test]
 fn phase2b_direct_atomic_macro_sprout_and_conservation() {
     let width = Width::new(4).unwrap();
-    let econ = EconomyConfig {
-        juvenile_ticks: 32,
-        ..EconomyConfig::default()
-    };
-    let growth = GrowthConfig {
-        diagnostic_window: 32,
-        sprout_interval: 8,
-        palette_transfer_enabled: true,
-        ..GrowthConfig::default()
-    };
     let m1 = macro_three_tap_sum(width);
     let expanded_node_count = m1.body.node_count() as u64;
-    let mut lib = AxiomLibrary::new(econ.split_code_tax);
-    lib.push_verified_level1(m1, Some("source_direct".to_owned()), 0)
-        .unwrap();
-
-    let mut target = ArkheLearner::new_with_transferred_palette(
-        width,
-        2,
-        WireDelayMode::Combinational,
-        econ,
-        growth,
-        SeedBank::new(42),
-        lib,
-    )
-    .unwrap();
-    target.enable_epistemic_audit();
-
-    let mut budget = TickBudget::new(u64::MAX);
-    let mut rng = 0x9E37_79B9_7F4A_7C15u64;
-    let mut d0_m1 = 0u64;
-    let mut d0_m2 = 0u64;
-    let mut d0_m3 = 0u64;
+    let mut target = wp1_accepted_macro_fixture();
     let ticks = 160u64;
-    for _ in 0..ticks {
-        let _ = target.predict(&mut budget);
-        let y = width.normalize(d0_m1 + d0_m2 + d0_m3);
-        let d0 = width.normalize(next_prng(&mut rng));
-        let _ = target.observe(&[d0, y], &mut budget);
-        d0_m3 = d0_m2;
-        d0_m2 = d0_m1;
-        d0_m1 = d0;
-    }
-
     let audit = target.take_epistemic_audit().unwrap();
     let report = verify_epistemic_mdl_conservation(&audit, &target, ticks);
     let tel = target.m4c_telemetry();
@@ -371,6 +331,64 @@ fn phase2b_two_macro_wake_composition_and_disjoint_registers() {
 
 #[test]
 fn phase2b_disabled_palette_transfer_never_attempts_macro_sprouts() {
+    let learner = wp1_no_macro_attempt_fixture();
+
+    let tel = learner.m4c_telemetry();
+    assert_eq!(tel.macro_sprout_attempts, 0);
+    assert_eq!(tel.macro_sprout_accepted, 0);
+    assert_eq!(tel.target_wake_macro_calls, 0);
+    assert_eq!(tel.macro_candidate_evals, 0);
+    assert!(learner.editable().active_palette().is_none());
+}
+pub(crate) fn wp1_accepted_macro_fixture() -> ArkheLearner {
+    let width = Width::new(4).unwrap();
+    let econ = EconomyConfig {
+        juvenile_ticks: 32,
+        ..EconomyConfig::default()
+    };
+    let growth = GrowthConfig {
+        diagnostic_window: 32,
+        sprout_interval: 8,
+        palette_transfer_enabled: true,
+        ..GrowthConfig::default()
+    };
+    let mut lib = AxiomLibrary::new(econ.split_code_tax);
+    lib.push_verified_level1(
+        macro_three_tap_sum(width),
+        Some("source_direct".to_owned()),
+        0,
+    )
+    .unwrap();
+    let mut target = ArkheLearner::new_with_transferred_palette(
+        width,
+        2,
+        WireDelayMode::Combinational,
+        econ,
+        growth,
+        SeedBank::new(42),
+        lib,
+    )
+    .unwrap();
+    target.enable_epistemic_audit();
+
+    let mut budget = TickBudget::new(u64::MAX);
+    let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+    let mut d0_m1 = 0u64;
+    let mut d0_m2 = 0u64;
+    let mut d0_m3 = 0u64;
+    for _ in 0..160u64 {
+        let _ = target.predict(&mut budget);
+        let y = width.normalize(d0_m1 + d0_m2 + d0_m3);
+        let d0 = width.normalize(next_prng(&mut rng));
+        let _ = target.observe(&[d0, y], &mut budget);
+        d0_m3 = d0_m2;
+        d0_m2 = d0_m1;
+        d0_m1 = d0;
+    }
+    target
+}
+
+pub(crate) fn wp1_no_macro_attempt_fixture() -> ArkheLearner {
     let width = Width::new(4).unwrap();
     let econ = EconomyConfig::default();
     let growth_disabled = GrowthConfig {
@@ -379,11 +397,13 @@ fn phase2b_disabled_palette_transfer_never_attempts_macro_sprouts() {
         palette_transfer_enabled: false,
         ..GrowthConfig::default()
     };
-    let m1 = macro_three_tap_sum(width);
     let mut lib = AxiomLibrary::new(econ.split_code_tax);
-    lib.push_verified_level1(m1, Some("source_disabled".to_owned()), 0)
-        .unwrap();
-
+    lib.push_verified_level1(
+        macro_three_tap_sum(width),
+        Some("source_disabled".to_owned()),
+        0,
+    )
+    .unwrap();
     let mut editable = EditableCircuit::new(
         Circuit::new(width, 2, 2, WireDelayMode::Combinational),
         econ,
@@ -408,11 +428,5 @@ fn phase2b_disabled_palette_transfer_never_attempts_macro_sprouts() {
         d0_m2 = d0_m1;
         d0_m1 = d0;
     }
-
-    let tel = learner.m4c_telemetry();
-    assert_eq!(tel.macro_sprout_attempts, 0);
-    assert_eq!(tel.macro_sprout_accepted, 0);
-    assert_eq!(tel.target_wake_macro_calls, 0);
-    assert_eq!(tel.macro_candidate_evals, 0);
-    assert!(learner.editable().active_palette().is_none());
+    learner
 }

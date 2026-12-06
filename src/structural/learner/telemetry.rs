@@ -43,7 +43,9 @@ impl PortGrowthTelemetry {
         self.eval_cap_exhausted += other.eval_cap_exhausted;
         self.episode_envelope_exhausted += other.episode_envelope_exhausted;
         self.surgery_cap_exhausted += other.surgery_cap_exhausted;
-        self.candidate_rejections.add(&other.candidate_rejections);
+        if let Some(rejections) = other.candidate_rejections {
+            self.candidate_rejections.add(&rejections);
+        }
     }
 
     pub(super) fn record_budget_exhausted(&mut self, source: BudgetExhaustionSource) {
