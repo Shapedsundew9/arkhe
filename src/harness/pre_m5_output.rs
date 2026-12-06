@@ -1,4 +1,10 @@
 //! Race-resistant output publication for the frozen pre-M5 diagnostic.
+//!
+//! The containment guarantee assumes there is no malicious same-UID or privileged peer.
+//! Same-UID processes are one security principal; an unprotected Linux `O_TMPFILE` can be
+//! reached through `/proc/<pid>/fd` when the writer is dumpable, and privileged peers can cross
+//! the filesystem protections entirely. A colliding output *name* is still always refused
+//! atomically. Runs in an unresolved untrusted same-UID environment must not be released.
 
 use std::path::{Component, Path};
 
@@ -34,7 +40,8 @@ mod linux {
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Component, Path, PathBuf};
 
-    const TMP_PATH: &CStr = c"/tmp";
+    const ROOT_PATH: &CStr = c"/";
+    const TMP_NAME: &CStr = c"tmp";
     const EMPTY_PATH: &CStr = c"";
     const O_TMPFILE_FLAGS: i32 = libc::O_RDWR | libc::O_TMPFILE | libc::O_CLOEXEC;
 
@@ -42,6 +49,7 @@ mod linux {
     ///
     /// No named write target exists until `publish` links the completed inode into `/tmp`.
     pub(crate) struct SecurePreM5Output {
+        _root: File,
         directory: File,
         anonymous: File,
         path: PathBuf,
@@ -67,10 +75,11 @@ mod linux {
             let file_name = CString::new(file_name.as_bytes()).map_err(|_| {
                 "pre-M5 diagnostic output path contains an interior NUL byte".to_owned()
             })?;
-            let directory = open_trusted_tmp()?;
+            let (root, directory) = open_trusted_tmp()?;
             preflight_absent(directory.as_raw_fd(), &file_name, path)?;
             let anonymous = open_anonymous_inode(directory.as_raw_fd(), path)?;
             Ok(Self {
+                _root: root,
                 directory,
                 anonymous,
                 path: path.to_owned(),
@@ -80,10 +89,12 @@ mod linux {
 
         /// Durably completes the anonymous inode and atomically publishes it without replacement.
         ///
-        /// A same-UID process can still create a colliding pathname after preflight (which is
-        /// refused) and can unlink or rename our pathname after publication. It cannot move or
-        /// access the anonymous inode before publication through the output pathname, and the
-        /// inode itself is never written through a movable named file.
+        /// This does not isolate the anonymous inode from a malicious same-UID or privileged peer.
+        /// In particular, without `O_EXCL`, a dumpable process's `/proc/<pid>/fd` entry can expose
+        /// an `O_TMPFILE` to another process in the same security principal. `O_EXCL` cannot be
+        /// used because it would prevent this capability's `AT_EMPTY_PATH` publication method.
+        /// Such peers can also create colliding names, but a collision after preflight is refused.
+        /// The anonymous inode is never written through a movable named file.
         pub(crate) fn publish(mut self, bytes: &[u8]) -> Result<(), String> {
             self.anonymous
                 .write_all(bytes)
@@ -128,30 +139,119 @@ mod linux {
         }
     }
 
-    fn open_trusted_tmp() -> Result<File, String> {
-        // SAFETY: the literal path is NUL-terminated and the returned descriptor is owned here.
+    fn open_trusted_tmp() -> Result<(File, File), String> {
+        let root = open_trusted_root()?;
+        // SAFETY: the trusted root descriptor and NUL-terminated name are live for the call.
         let fd = unsafe {
-            libc::open(
-                TMP_PATH.as_ptr(),
+            libc::openat(
+                root.as_raw_fd(),
+                TMP_NAME.as_ptr(),
                 libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
             )
         };
         if fd < 0 {
             return Err(format!(
-                "refusing unavailable or symlinked /tmp trust boundary: {}",
+                "refusing unavailable or symlinked /tmp beneath the trusted root: {}",
                 std::io::Error::last_os_error()
             ));
         }
         // SAFETY: open returned a unique owned descriptor.
         let directory = unsafe { File::from_raw_fd(fd) };
-        let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: the descriptor and writable stat pointer are valid for this call.
-        if unsafe { libc::fstat(directory.as_raw_fd(), &mut metadata) } != 0 {
+        let opened = stat_file(&directory, "/tmp opened descriptor")?;
+        let named = stat_at_nofollow(root.as_raw_fd(), TMP_NAME, "root-relative /tmp")?;
+        if !same_inode(&opened, &named) {
+            return Err(
+                "refusing /tmp trust boundary because its opened and root-relative identities differ"
+                    .to_owned(),
+            );
+        }
+        validate_tmp_metadata(&opened)?;
+        Ok((root, directory))
+    }
+
+    fn open_trusted_root() -> Result<File, String> {
+        // SAFETY: the literal path is NUL-terminated and the returned descriptor is owned here.
+        let fd = unsafe {
+            libc::open(
+                ROOT_PATH.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+            )
+        };
+        if fd < 0 {
             return Err(format!(
-                "failed to verify /tmp trust boundary: {}",
+                "refusing unavailable or symlinked / trust boundary: {}",
                 std::io::Error::last_os_error()
             ));
         }
+        // SAFETY: open returned a unique owned descriptor.
+        let root = unsafe { File::from_raw_fd(fd) };
+        validate_root_metadata(&stat_file(&root, "/ opened descriptor")?)?;
+        Ok(root)
+    }
+
+    pub(super) fn stat_file(file: &File, label: &str) -> Result<libc::stat, String> {
+        let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: the descriptor and writable stat pointer are valid for this call.
+        if unsafe { libc::fstat(file.as_raw_fd(), &mut metadata) } != 0 {
+            return Err(format!(
+                "failed to verify {label}: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(metadata)
+    }
+
+    pub(super) fn stat_at_nofollow(
+        directory_fd: i32,
+        name: &CStr,
+        label: &str,
+    ) -> Result<libc::stat, String> {
+        let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: the descriptor, name, and writable stat pointer are live for this call.
+        if unsafe {
+            libc::fstatat(
+                directory_fd,
+                name.as_ptr(),
+                &mut metadata,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } != 0
+        {
+            return Err(format!(
+                "failed to verify {label}: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(metadata)
+    }
+
+    pub(super) fn same_inode(left: &libc::stat, right: &libc::stat) -> bool {
+        left.st_dev == right.st_dev && left.st_ino == right.st_ino
+    }
+
+    pub(super) fn validate_root_metadata(metadata: &libc::stat) -> Result<(), String> {
+        if metadata.st_uid != 0 {
+            return Err(format!(
+                "refusing / trust boundary not owned by root (uid {}): unsupported trust boundary",
+                metadata.st_uid
+            ));
+        }
+        if metadata.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            return Err("refusing / trust boundary that is not a physical directory".to_owned());
+        }
+        // For POSIX ACLs, stat's group permission bits are the effective ACL mask. Therefore
+        // rejecting group write also rejects every named-user/group ACL write grant, while the
+        // other-write bit rejects the effective ACL_OTHER permissions.
+        if metadata.st_mode & (libc::S_IWGRP | libc::S_IWOTH) != 0 {
+            return Err(
+                "refusing / trust boundary writable by an effective group/other POSIX ACL class"
+                    .to_owned(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_tmp_metadata(metadata: &libc::stat) -> Result<(), String> {
         if metadata.st_uid != 0 {
             return Err(format!(
                 "refusing /tmp trust boundary not owned by root (uid {}): unsupported trust boundary",
@@ -167,7 +267,7 @@ mod linux {
                     .to_owned(),
             );
         }
-        Ok(directory)
+        Ok(())
     }
 
     fn preflight_absent(directory_fd: i32, file_name: &CStr, path: &Path) -> Result<(), String> {
@@ -259,7 +359,10 @@ pub fn secure_write_pre_m5_output(path: &Path, bytes: &[u8]) -> Result<(), Strin
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    use super::linux::{same_inode, stat_at_nofollow, stat_file};
+    use super::linux::{validate_root_metadata, validate_tmp_metadata};
     use super::{SecurePreM5Output, secure_write_pre_m5_output};
+    use std::os::fd::AsRawFd;
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -306,5 +409,76 @@ mod tests {
         let nested = root.join("report.json");
         assert!(secure_write_pre_m5_output(&nested, b"report").is_err());
         assert!(!root.exists());
+    }
+
+    fn directory_metadata(uid: libc::uid_t, mode: libc::mode_t) -> libc::stat {
+        let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
+        metadata.st_uid = uid;
+        metadata.st_mode = libc::S_IFDIR | mode;
+        metadata.st_dev = 7;
+        metadata.st_ino = 11;
+        metadata
+    }
+
+    #[test]
+    fn root_parent_metadata_requires_non_writable_effective_group_and_other_acl_classes() {
+        let safe = directory_metadata(0, 0o755);
+        validate_root_metadata(&safe).unwrap();
+
+        let group_writable = directory_metadata(0, 0o775);
+        let group_error = validate_root_metadata(&group_writable).unwrap_err();
+        assert!(group_error.contains("POSIX ACL"), "{group_error}");
+
+        let other_writable = directory_metadata(0, 0o757);
+        let other_error = validate_root_metadata(&other_writable).unwrap_err();
+        assert!(other_error.contains("POSIX ACL"), "{other_error}");
+
+        let non_root = directory_metadata(1000, 0o755);
+        assert!(
+            validate_root_metadata(&non_root)
+                .unwrap_err()
+                .contains("root")
+        );
+    }
+
+    #[test]
+    fn tmp_metadata_requires_a_root_owned_sticky_physical_directory() {
+        validate_tmp_metadata(&directory_metadata(0, 0o1777)).unwrap();
+        assert!(
+            validate_tmp_metadata(&directory_metadata(0, 0o777))
+                .unwrap_err()
+                .contains("sticky")
+        );
+        assert!(
+            validate_tmp_metadata(&directory_metadata(1000, 0o1777))
+                .unwrap_err()
+                .contains("root")
+        );
+    }
+
+    #[test]
+    fn root_relative_identity_check_detects_a_renamed_replaced_tmp_assumption() {
+        let root = unique("identity_parent", "/tmp");
+        let opened_path = root.join("tmp");
+        let moved_path = root.join("tmp_moved");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&opened_path).unwrap();
+        let parent = std::fs::File::open(&root).unwrap();
+        let pinned = std::fs::File::open(&opened_path).unwrap();
+        let pinned_stat = stat_file(&pinned, "pinned test tmp").unwrap();
+        let before = stat_at_nofollow(parent.as_raw_fd(), c"tmp", "test tmp").unwrap();
+        assert!(same_inode(&pinned_stat, &before));
+
+        std::fs::rename(&opened_path, &moved_path).unwrap();
+        std::fs::create_dir(&opened_path).unwrap();
+        let after = stat_at_nofollow(parent.as_raw_fd(), c"tmp", "replacement test tmp").unwrap();
+        assert!(
+            !same_inode(&pinned_stat, &after),
+            "replacement must not share identity with the pinned directory"
+        );
+
+        std::fs::remove_dir(opened_path).unwrap();
+        std::fs::remove_dir(moved_path).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 }
