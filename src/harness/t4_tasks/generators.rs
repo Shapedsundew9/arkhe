@@ -7,6 +7,13 @@ pub struct ComposedInstanceSpec {
     pub combiner: T4TargetCombiner,
 }
 
+/// Primitive driver channels feeding one registered target output port.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct T4PortDriverDependency {
+    pub target_port: u16,
+    pub driver_channels: Vec<u16>,
+}
+
 /// Generator specification supporting single-tier, multi-channel product, and composed `T4` targets.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum T4GeneratorSpec {
@@ -863,6 +870,119 @@ impl FiniteStateGenerator for T4EnvGenerator {
 }
 
 impl T4GeneratorSpec {
+    /// Derives primitive driver dependencies for the declared target output ports.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unsupported generator topology, undeclared combiner
+    /// input, invalid channel index, or undeclared target port.
+    pub fn target_port_driver_dependencies(
+        &self,
+        target_ports: &[u16],
+    ) -> Result<Vec<T4PortDriverDependency>, String> {
+        fn combiner_channels(
+            combiner: T4TargetCombiner,
+            candidates: [Option<u16>; 2],
+        ) -> Result<Vec<u16>, String> {
+            let flags = combiner.driver_dependency_flags();
+            let mut channels = Vec::with_capacity(2);
+            for (uses_driver, candidate) in flags.into_iter().zip(candidates) {
+                if uses_driver {
+                    channels.push(candidate.ok_or_else(|| {
+                        "combiner declares a driver dependency with no registered driver channel"
+                            .to_owned()
+                    })?);
+                }
+            }
+            Ok(channels)
+        }
+
+        let mut registered = Vec::new();
+        match self {
+            Self::ComposedTarget { combiner, .. } => registered.push(T4PortDriverDependency {
+                target_port: 2,
+                driver_channels: combiner_channels(*combiner, [Some(0), Some(1)])?,
+            }),
+            Self::MultiComposedTarget { instances } => {
+                let driver_count = instances.iter().try_fold(0_u16, |count, instance| {
+                    count
+                        .checked_add(1)
+                        .and_then(|next| next.checked_add(u16::from(instance.driver_1.is_some())))
+                        .ok_or_else(|| {
+                            "multi-composed driver channel count overflows u16".to_owned()
+                        })
+                })?;
+                let mut driver_channel = 0_u16;
+                for (instance_index, instance) in instances.iter().enumerate() {
+                    let driver_0 = driver_channel;
+                    driver_channel = driver_channel
+                        .checked_add(1)
+                        .ok_or_else(|| "multi-composed driver channel overflow".to_owned())?;
+                    let driver_1 = if instance.driver_1.is_some() {
+                        let channel = driver_channel;
+                        driver_channel = driver_channel
+                            .checked_add(1)
+                            .ok_or_else(|| "multi-composed driver channel overflow".to_owned())?;
+                        Some(channel)
+                    } else {
+                        None
+                    };
+                    let target_port = driver_count
+                        .checked_add(
+                            u16::try_from(instance_index)
+                                .map_err(|_| "multi-composed instance count overflows u16")?,
+                        )
+                        .ok_or_else(|| {
+                            "multi-composed target port count overflows u16".to_owned()
+                        })?;
+                    registered.push(T4PortDriverDependency {
+                        target_port,
+                        driver_channels: combiner_channels(
+                            instance.combiner,
+                            [Some(driver_0), driver_1],
+                        )?,
+                    });
+                }
+            }
+            Self::SharedRingComposedTarget { drivers, combiner } => {
+                let driver_count =
+                    u16::try_from(drivers.len()).map_err(|_| "shared-ring count overflows u16")?;
+                if driver_count < 2 {
+                    return Err("shared-ring target requires at least two drivers".to_owned());
+                }
+                for target_index in 0..driver_count {
+                    let next = (target_index + 1) % driver_count;
+                    registered.push(T4PortDriverDependency {
+                        target_port: driver_count + target_index,
+                        driver_channels: combiner_channels(
+                            *combiner,
+                            [Some(target_index), Some(next)],
+                        )?,
+                    });
+                }
+            }
+            _ => {
+                return Err(
+                    "generator topology lacks registered target driver dependency metadata"
+                        .to_owned(),
+                );
+            }
+        }
+
+        target_ports
+            .iter()
+            .map(|&target_port| {
+                registered
+                    .iter()
+                    .find(|dependency| dependency.target_port == target_port)
+                    .cloned()
+                    .ok_or_else(|| {
+                        format!("target port {target_port} has no registered driver dependency")
+                    })
+            })
+            .collect()
+    }
+
     /// Builds a validated [`T4EnvGenerator`] at symbol bit-width `width`.
     ///
     /// # Errors

@@ -54,7 +54,7 @@
       "zero_q_noise_model": "None",
       "entropy_fields": [
         "channel_substitution_entropy_bits",
-        "compound_reactive_entropy_bits"
+        "compound_reactive_entropy_bits_per_port_proxy"
       ]
     }
   },
@@ -82,6 +82,13 @@
     "arms",
     "source_cache_identity_fields",
     "points.configuration",
+    "points.configuration.tasks[*].target_port_dependencies",
+    "points.configuration.tasks[*].target_port_dependencies[*].target_port",
+    "points.configuration.tasks[*].target_port_dependencies[*].noisy_driver_channels",
+    "points.configuration.tasks[*].target_port_dependencies[*].num_noisy_inputs",
+    "points.configuration.tasks[*].target_port_dependencies[*].compound_reactive_entropy_bits_per_port_proxy",
+    "points.configuration.tasks[*].target_noisy_driver_channels_union",
+    "points.configuration.tasks[*].target_num_noisy_inputs_union",
     "points.source_cache_keys",
     "points.cases",
     "points.cases[*].baseline.source_a/source_b/arm_b_sources/arm_b_consulted",

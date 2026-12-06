@@ -508,21 +508,32 @@ in ordinary tests is invariant checking, not seed use.
      (`1 passed`) and
      `cargo test --locked --test pre_m5_diagnostics validation_only_cli_accepts_a_twenty_seed_in_allocation_subspan -- --exact`
      (`1 passed`). No reserved trajectory executed.
-   - **(b) Manifest enforcement — worker implementation evidence (fresh
-     verifier pending):** validation now exact-compares
-     `source_cache_identity.noise_identity`, `deduplication`,
-     `expected_output_fields`, and every `audit_policy` value against frozen
-     values. Focused rejection evidence:
+   - **(b) Manifest enforcement — verifier PASS:** the fresh verifier confirmed
+     all frozen enforcement, the full suite (`378 passed`, `2 ignored`), and
+     golden (`1 passed`). The four-field mutation coverage is accepted under
+     the User ruling: **“Accept the four-field mutation coverage; proceed to
+     (c).”** This records no verified PASS for the disputed demand for
+     individual nested `audit_policy` mutation tests; no (b) repair was
+     authorized or made. Focused rejection evidence:
      `cargo test --locked --test pre_m5_diagnostics mutated_ -- --nocapture`
-     (`5 passed`, including one dedicated mutation test for each requested
-     field). No reserved trajectory executed.
-   - **(c) Per-port entropy dependencies:** `target_num_noisy_inputs` returns 2
-     for both composed and shared-ring targets rather than deriving it.
-     Derive per-port driver dependencies from the registered target specs
-     (`t4_tasks/specs.rs`, `generators.rs`). For example, Level2Composite
-     ports 3/4/5 depend on driver pairs (0,1)/(1,2)/(2,0), so `m = 2` per
-     port while the task-wide union has 3 drivers. Report the union
-     separately and label compound reactive entropy as a per-port proxy.
+     (`5 passed`). No reserved trajectory executed.
+   - **(c) Per-port entropy dependencies — worker implementation evidence
+     (fresh verifier pending):** target dependency metadata now derives from
+     the registered `T4GeneratorSpec` combiner topology and
+     `T4SubTaskSpec.target_ports`. Every composed diagnostic target reports
+     port 2 with drivers `(0,1)`. Level2Composite reports ports 3/4/5 with
+     pairs `(0,1)/(1,2)/(2,0)`, so `m = 2` per port and the separately
+     reported driver union has 3 members. Compound reactive entropy is labeled
+     `compound_reactive_entropy_bits_per_port_proxy`; it is not a joint-task
+     entropy. The focused registry test
+     `cargo test --locked --test pre_m5_diagnostics
+     registered_diagnostic_targets_derive_exact_per_port_driver_dependencies
+     -- --exact` passed (`1 passed`). Worker pre-commit evidence:
+     `cargo test --locked --lib` (`260 passed`),
+     `cargo test --locked --test pre_m5_diagnostics` (`18 passed`),
+     `cargo fmt --check`, and
+     `cargo clippy --all-targets --all-features -- -D warnings` all passed.
+     No reserved trajectory executed.
 
    After (a)–(c) pass verification, the coordinator records the Budget-bank
    release here. Then run the ≤ 20-seed smoke, measure `t_20`, and apply the

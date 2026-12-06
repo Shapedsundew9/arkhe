@@ -12,6 +12,7 @@ use arkhe::harness::pre_m5_diagnostics::{
     symbol_epsilon_for_per_bit_q, validate_pre_m5_diagnostic_seed_range, validate_pre_m5_manifest,
     validate_pre_m5_output_path, write_pre_m5_output,
 };
+use arkhe::harness::t4_tasks::T4Family;
 use arkhe::harness::transfer_runner::{
     AuditStatus, SourceAccountingAudit, SourceCacheKey, TargetEnvelopeFactor,
     audit_source_accounting, derive_frozen_target_envelope_caps, run_t4_seed_batch,
@@ -142,6 +143,32 @@ fn frozen_manifest_lists_exact_related_tasks_allocations_and_output_contract() {
             .unwrap()
             .contains("--output /tmp/")
     );
+}
+
+#[test]
+fn registered_diagnostic_targets_derive_exact_per_port_driver_dependencies() {
+    for task in pre_m5_related_noisy_tasks() {
+        let dependencies = task.target.target_port_driver_dependencies().unwrap();
+        let union = task.target.target_driver_dependency_union().unwrap();
+        let expected = if task.family == T4Family::Level2Composite {
+            (
+                vec![(3, vec![0, 1]), (4, vec![1, 2]), (5, vec![2, 0])],
+                vec![0, 1, 2],
+            )
+        } else {
+            (vec![(2, vec![0, 1])], vec![0, 1])
+        };
+        assert_eq!(
+            dependencies
+                .into_iter()
+                .map(|dependency| (dependency.target_port, dependency.driver_channels))
+                .collect::<Vec<_>>(),
+            expected.0,
+            "{}",
+            task.id
+        );
+        assert_eq!(union, expected.1, "{}", task.id);
+    }
 }
 
 fn mutate_manifest(path: &str, replacement: serde_json::Value) -> String {

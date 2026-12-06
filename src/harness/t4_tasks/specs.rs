@@ -26,6 +26,32 @@ pub struct T4SubTaskSpec {
 }
 
 impl T4SubTaskSpec {
+    /// Derives primitive driver channels for each declared target output port.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the registered generator topology does not declare
+    /// the requested target ports.
+    pub fn target_port_driver_dependencies(&self) -> Result<Vec<T4PortDriverDependency>, String> {
+        self.generator
+            .target_port_driver_dependencies(&self.target_ports)
+    }
+
+    /// Returns the sorted union of primitive drivers feeding any declared target port.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when target-port dependency derivation is invalid.
+    pub fn target_driver_dependency_union(&self) -> Result<Vec<u16>, String> {
+        Ok(self
+            .target_port_driver_dependencies()?
+            .into_iter()
+            .flat_map(|dependency| dependency.driver_channels)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect())
+    }
+
     /// Canonical identity of the effective observation-noise configuration.
     #[must_use]
     pub fn noise_identity(&self) -> NoiseModelIdentity {

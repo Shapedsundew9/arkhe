@@ -158,6 +158,15 @@ pub enum T4TargetCombiner {
 }
 
 impl T4TargetCombiner {
+    /// Declares which primitive driver inputs feed the combiner output.
+    #[must_use]
+    pub const fn driver_dependency_flags(self) -> [bool; 2] {
+        match self {
+            Self::TapSum { .. } | Self::AddEqz { .. } => [true, false],
+            _ => [true, true],
+        }
+    }
+
     const fn max_delay(self) -> usize {
         match self {
             Self::DelayedSumPair { lag_0, lag_1 } => {

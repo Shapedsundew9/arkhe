@@ -17,7 +17,7 @@ use crate::harness::oracle::PortLanguageOracle;
 use crate::harness::pre_m5_output::PreM5Output;
 pub use crate::harness::pre_m5_output::{validate_pre_m5_output_path, write_pre_m5_output};
 use crate::harness::t4_tasks::{
-    T4Family, T4GeneratorSpec, T4Regime, T4SubTaskSpec, T4TaskPairSpec, t4_task_registry,
+    T4Family, T4Regime, T4SubTaskSpec, T4TaskPairSpec, t4_task_registry,
 };
 use crate::harness::transfer_runner::{
     HoistedSourceEntry, PairedTargetEnvelopeIntervention, PairedTransferCaseOutcome,
@@ -222,9 +222,19 @@ pub struct DiagnosticTaskConfiguration {
     pub source_a: DiagnosticSubtaskConfiguration,
     pub source_b: Option<DiagnosticSubtaskConfiguration>,
     pub target: DiagnosticSubtaskConfiguration,
-    pub num_noisy_inputs: usize,
+    pub target_port_dependencies: Vec<DiagnosticTargetPortConfiguration>,
+    pub target_noisy_driver_channels_union: Vec<u16>,
+    pub target_num_noisy_inputs_union: usize,
     pub channel_substitution_entropy_bits: f64,
-    pub compound_reactive_entropy_bits: f64,
+}
+
+/// Derived noisy-driver cone and entropy proxy for one registered target port.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DiagnosticTargetPortConfiguration {
+    pub target_port: u16,
+    pub noisy_driver_channels: Vec<u16>,
+    pub num_noisy_inputs: usize,
+    pub compound_reactive_entropy_bits_per_port_proxy: f64,
 }
 
 /// Effective noise and stable identity for one T4 source or target sub-task.
@@ -486,7 +496,7 @@ pub fn validate_pre_m5_manifest(manifest_text: &str) -> Result<ValidatedPreM5Man
         noise.entropy_fields.clone(),
         vec![
             "channel_substitution_entropy_bits".to_owned(),
-            "compound_reactive_entropy_bits".to_owned(),
+            "compound_reactive_entropy_bits_per_port_proxy".to_owned(),
         ],
     )?;
     require_manifest_eq(
@@ -537,6 +547,15 @@ pub fn validate_pre_m5_manifest(manifest_text: &str) -> Result<ValidatedPreM5Man
             "arms".to_owned(),
             "source_cache_identity_fields".to_owned(),
             "points.configuration".to_owned(),
+            "points.configuration.tasks[*].target_port_dependencies".to_owned(),
+            "points.configuration.tasks[*].target_port_dependencies[*].target_port".to_owned(),
+            "points.configuration.tasks[*].target_port_dependencies[*].noisy_driver_channels"
+                .to_owned(),
+            "points.configuration.tasks[*].target_port_dependencies[*].num_noisy_inputs".to_owned(),
+            "points.configuration.tasks[*].target_port_dependencies[*].compound_reactive_entropy_bits_per_port_proxy"
+                .to_owned(),
+            "points.configuration.tasks[*].target_noisy_driver_channels_union".to_owned(),
+            "points.configuration.tasks[*].target_num_noisy_inputs_union".to_owned(),
             "points.source_cache_keys".to_owned(),
             "points.cases".to_owned(),
             "points.cases[*].baseline.source_a/source_b/arm_b_sources/arm_b_consulted".to_owned(),
@@ -750,14 +769,6 @@ fn set_stationary_noise(subtask: &mut T4SubTaskSpec, epsilon_symbol: f64) {
         .expect("matched-per-bit diagnostic noise must be valid");
 }
 
-fn target_num_noisy_inputs(task: &T4TaskPairSpec) -> usize {
-    match &task.target.generator {
-        T4GeneratorSpec::ComposedTarget { .. } => 2,
-        T4GeneratorSpec::SharedRingComposedTarget { drivers, .. } if drivers.len() >= 2 => 2,
-        _ => panic!("registered related T4 target lacks a declared two-driver output cone"),
-    }
-}
-
 /// Converts a per-bit flip probability to the existing symbol-substitution channel parameter.
 ///
 /// The implementation's declared symmetric substitution channel gives
@@ -823,7 +834,30 @@ fn point_tasks_configuration(
     tasks
         .iter()
         .map(|task| {
-            let num_noisy_inputs = target_num_noisy_inputs(task);
+            let target_port_dependencies = task
+                .target
+                .target_port_driver_dependencies()
+                .expect("registered diagnostic target ports must have driver dependencies")
+                .into_iter()
+                .map(|dependency| {
+                    let num_noisy_inputs = dependency.driver_channels.len();
+                    DiagnosticTargetPortConfiguration {
+                        target_port: dependency.target_port,
+                        noisy_driver_channels: dependency.driver_channels,
+                        num_noisy_inputs,
+                        compound_reactive_entropy_bits_per_port_proxy:
+                            compound_reactive_entropy_bits(
+                                task.target.epsilon,
+                                num_noisy_inputs,
+                                task.width.bits(),
+                            ),
+                    }
+                })
+                .collect::<Vec<_>>();
+            let target_noisy_driver_channels_union = task
+                .target
+                .target_driver_dependency_union()
+                .expect("registered diagnostic target union must be derivable");
             DiagnosticTaskConfiguration {
                 task_id: task.id.clone(),
                 family: task.family,
@@ -832,14 +866,11 @@ fn point_tasks_configuration(
                 source_a: subtask_configuration(&task.source_a),
                 source_b: task.source_b.as_ref().map(subtask_configuration),
                 target: subtask_configuration(&task.target),
-                num_noisy_inputs,
+                target_port_dependencies,
+                target_num_noisy_inputs_union: target_noisy_driver_channels_union.len(),
+                target_noisy_driver_channels_union,
                 channel_substitution_entropy_bits: channel_substitution_entropy_bits(
                     task.target.epsilon,
-                    task.width.bits(),
-                ),
-                compound_reactive_entropy_bits: compound_reactive_entropy_bits(
-                    task.target.epsilon,
-                    num_noisy_inputs,
                     task.width.bits(),
                 ),
             }
@@ -1185,12 +1216,37 @@ mod tests {
         assert_eq!(canonical, registry_noisy);
         let configs = point_tasks_configuration(&canonical, None);
         assert_eq!(configs.len(), 8);
-        assert!(
-            configs
-                .iter()
-                .all(|task| task.source_a.epsilon_symbol == 0.05
-                    && task.target.epsilon_symbol == 0.05
-                    && task.num_noisy_inputs == 2)
-        );
+        assert!(configs.iter().all(|task| {
+            task.source_a.epsilon_symbol == 0.05
+                && task.target.epsilon_symbol == 0.05
+                && task
+                    .target_port_dependencies
+                    .iter()
+                    .all(|port| port.num_noisy_inputs == 2)
+        }));
+        for task in &configs {
+            let expected_union = if task.family == T4Family::Level2Composite {
+                vec![0, 1, 2]
+            } else {
+                vec![0, 1]
+            };
+            assert_eq!(task.target_noisy_driver_channels_union, expected_union);
+            assert_eq!(
+                task.target_num_noisy_inputs_union,
+                task.target_noisy_driver_channels_union.len()
+            );
+            for port in &task.target_port_dependencies {
+                assert!(
+                    (port.compound_reactive_entropy_bits_per_port_proxy
+                        - compound_reactive_entropy_bits(
+                            task.target.epsilon_symbol,
+                            port.num_noisy_inputs,
+                            task.width_bits,
+                        ))
+                    .abs()
+                        < f64::EPSILON
+                );
+            }
+        }
     }
 }
