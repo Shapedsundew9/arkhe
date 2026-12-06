@@ -250,8 +250,12 @@ fixture, not a diagnostic run, had `candidate_list_truncated` A/B/C =
 `16/16/15` at baseline and
 `16/16/19` at factor 2. Baseline C had `eval_cap_exhausted = 34` and
 `episode_envelope_exhausted = 218` (aggregate `252`); these were zero at
-factor 2. No max-node guardrail bound. These fixture bindings are pending
-Chief Scientist triage and do not establish a general scaling law.
+factor 2. No max-node guardrail bound. The Chief Scientist confirmed these as
+Rule-5 bindings, not a general scaling law: candidate truncation is pending
+Level-1 arm/port/stage/outcome attribution; C eval/envelope bindings are
+pending WP2 paired attribution and Chief Scientist disposition. Implementation
+may continue; the smoke still requires the manifest, isolation, and audit
+prerequisites. Non-guardrail bindings count as failures in scored cases.
 
 ### WP2 — Paired exploratory envelope perturbation
 
