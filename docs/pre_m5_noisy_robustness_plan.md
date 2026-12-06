@@ -113,9 +113,22 @@ target/debug/arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --se
 The verifier reports stopping it after 120 seconds. The coordinator confirmed
 that no matching process remained and the requested output file was absent.
 The binary provenance and which seeds or trajectories actually executed are
-unknown; no diagnostic result was emitted or used for tuning. No confirmation
-or holdout range was requested. Chief Scientist adjudication is pending; do not
-run or analyze diagnostics until the ruling and remaining prerequisites.
+unknown. The verifier attests that no partial outcomes or counters appeared in
+its session or were used for decisions; it saw only the 120-second running
+status and stopped the process without reading further output. Unobserved
+internal computation or lost process output cannot be ruled out. No
+confirmation or holdout range was requested.
+
+**Chief Scientist ruling:** treat the Budget bank as possibly exercised, not
+unused. It may be reused for the unchanged exploratory design only if the
+verifier rules out exposure to or use of partial outcomes, the CLI, manifest,
+output-path and scientific-semantics prerequisites pass independent
+verification, and the coordinator records release. The Chief Scientist confirmed
+that the attestation satisfies the no-observed-or-used condition; unobserved
+computation does not itself establish exposure. If evidence of
+outcome exposure later emerges, stop for further adjudication. Keep all 100
+seeds, factors, and arms; do not select seeds or make confirmatory claims.
+Diagnostic runs and analysis remain frozen until release.
 
 Before each finite run, record the source commit, clean/dirty status, exact
 command, configuration, seed range, and output path. Raw JSON/JSONL and
@@ -354,9 +367,14 @@ each `k`, compute the symbol-substitution parameter needed to realize each
 `q = ε_symbol · 2^(k−1) / (2^k−1)`.
 
 Verify the mapping against the channel implementation before running. Log both
-`ε_symbol` and `q`, plus `channel_substitution_entropy_bits` and
-`compound_reactive_entropy_bits` using the actual number of noisy inputs. Do not
-compare widths using only a shared symbol-level epsilon. This sweep is
+`ε_symbol` and `q`, plus `channel_substitution_entropy_bits` and the
+per-target-port `compound_reactive_entropy_bits` model using each port's
+actual noisy-driver dependencies. For Level2Composite, ports 3, 4, and 5
+depend on drivers `(0,1)`, `(1,2)`, and `(2,0)`, respectively: `m = 2` per
+port, with a three-driver union reported separately. This `m + 1` channel
+composition is a per-port proxy, not the exact entropy of the nonlinear target
+or joint task. Derive and document dependencies for every registered target.
+Do not compare widths using only a shared symbol-level epsilon. This sweep is
 exploratory and small-sample: show per-seed outcomes and uncertainty, but do not
 apply acceptance thresholds or select a confirmatory point from the resulting
 curve.
