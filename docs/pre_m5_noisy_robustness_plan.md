@@ -1,0 +1,267 @@
+# Pre-M5 Noisy-Robustness Diagnostic Work Plan
+
+**Date:** 2026-12-05  
+**Status:** Proposed exploratory work; not an M5 pre-registration or gate change  
+**Purpose:** Resolve the M4c Noisy k=2 binding question and characterize the noisy
+transfer failure modes before M5/H9 is pre-registered.
+
+## 1. Decision Context and Scope
+
+M4c is closed under DR #63, recorded in the [decision-record index](./decision_records.md).
+Its confirmation range `20_600..=20_699` and single-shot holdout
+`60_200..=60_299` are permanently closed. Do not rerun, inspect for tuning, or use
+either range to choose a mechanism, threshold, or noise level.
+
+DR #63 assigned disposition (b) to `eval_cap_exhausted` /
+`episode_envelope_exhausted` on M4c's k=2 Noisy related cells, with a Noisy
+eval/envelope Derived Scaling Law owed in M5. This plan gathers non-gating
+diagnostic evidence for that obligation and for M5/H9's width comparison. It
+does not revoke that disposition: any change requires a separate Chief Scientist
+ruling and decision record.
+
+The evidence motivating this work is in [the archived M4c plan](./archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)
+and [M4c holdout attainment summary](./evidence/m4c/phase5_holdout_attainment.md).
+In brief, the Noisy k=2 family rates ranged from 5% to 99%; a pooled gate passed
+because of the SharedTapLfsr cell; the k=1 Noisy related cells had no transfer;
+and the DR #58 paired `TickBudget × {1, 2}` rerun was not performed before the
+k=2 Noisy disposition.
+
+### Questions to answer
+
+1. Does doubling the tick budget change the paired outcomes or the G4C.3/G4C.4
+   diagnostic verdict for the affected Noisy cells? Which arm and pipeline stage
+   changes?
+2. Are failures concentrated in source promotion, target macro binding,
+   post-binding lock, or noise-sensitive acceptance/refutation?
+3. Does transfer decline sharply with noise, or degrade gradually, when noise
+   is matched per bit across widths?
+4. What evidence and theoretical derivation are needed before M5 can lock a
+   Noisy allocation law and an H9 comparison that separates width from noise?
+
+### Non-goals
+
+- Do not reopen M4c, change its gates, reinterpret its consumed holdout, or
+  revise DR #63 by inference.
+- Do not treat exploratory rates, this plan's diagnostic runs, or an epsilon
+  sweep as confirmatory evidence or new gates.
+- Do not change learner acceptance/refutation rules or Charter §§2–3 in these
+  diagnostic phases. Any mechanism change requires a separate scoped decision.
+- Do not claim that matching symbol noise or per-bit noise makes all widths
+  equivalent; report the declared channel and derived noise quantities.
+
+## 2. Governance and Seed Isolation
+
+Follow Charter §2.8 and repository Rules 5–9. Keep `Clean` and `Noisy` strata
+separate; publish each family and width separately; report shared-source
+dependence rather than treating source-related cells as independent replicates.
+Only `SproutBlockedMaxNodes` excludes a case. All other bindings count as
+failures and must be attributed by task, arm, and pipeline stage.
+
+Use the following **proposed diagnostic allocations**, subject to a final
+collision check and central guard registration before any run:
+
+| Purpose | Proposed seeds | Design |
+| :--- | :--- | :--- |
+| Paired R-G4 budget diagnostic | `3_400..=3_499` | 100 identical seeds at each budget factor |
+| Noise characterization sweep | `3_500..=3_519` | 20 identical seeds across all sweep points |
+
+These are fresh non-holdout allocations, not confirmation or holdout banks. The
+implementing coordinator must confirm the ranges are unused in the live seed
+registry, test fixtures, and run ledger, then block/register them centrally
+before execution. If either range conflicts, stop before running and revise this
+plan with a new disjoint allocation. Do not silently substitute seeds after
+seeing results. Preserve the committed M4c holdout closures in
+[`src/stats.rs`](../src/stats.rs).
+
+Before each finite run, record the source commit, clean/dirty status, exact
+command, configuration, seed range, and output path. Raw JSON/JSONL and
+intermediate traces belong in `/tmp/`; commit only concise scientific summaries
+and canonical evidence required by repository policy.
+
+## 3. Work Packages
+
+### WP0 — Freeze the diagnostic protocol and seed map
+
+**Owner:** Level 1 coordinator  
+**Inputs:** This plan, DR #58, DR #63, the M4c task registry and closed-range
+registry.
+
+1. Confirm the eight Noisy related cells:
+   `RhythmRecombination`, `SharedTapLfsr`, `SpatialCA`, and `Level2Composite`,
+   each at `k = 1` and `k = 2`.
+2. Confirm the two proposed seed allocations are unused, add the appropriate
+   central run guards, and record the reservation in the run ledger. Do not
+   change `allow_with_flag` for any consumed bank.
+3. Resolve the exact CLI/configuration path for changing only the tick budget.
+   Reuse the canonical paired transfer runner and task registry; do not clone
+   the M4c verifier or weaken its scoring predicates.
+4. Freeze a run manifest containing task IDs, seed IDs, arm IDs, budget factors,
+   noise settings, source-cache identity, expected output fields, and commands.
+
+**Exit evidence:** committed manifest/guard change and a smoke run on no more
+than 20 seeds, with no holdout or confirmation access and no gate interpretation.
+
+### WP1 — Add stage-attributed diagnostic telemetry
+
+**Owner:** implementation worker, scoped by Level 1  
+**Goal:** make the existing Noisy funnel observable without changing learner
+decisions.
+
+For each task × seed × arm, report:
+
+- source promotion attempts, acceptances, rejections, promotion count, and net
+  MDL gain;
+- target macro-sprout attempts/acceptances and `target_wake_macro_calls`;
+- post-binding lock result and lock time;
+- per-port eval and episode-envelope consumption and every relevant binding
+  counter;
+- candidate rejection/pruning reason where available, including whether the
+  decision followed an observed disagreement;
+- source-cache key or equivalent source identity, so shared-source outcomes can
+  be clustered and attributed.
+
+Telemetry must distinguish “no candidate was attempted” from “candidate tried
+and rejected.” Do not infer a mechanism from an aggregate lock rate alone. Keep
+telemetry finite and deterministic; do not silently substitute missing values.
+
+**Exit evidence:** focused tests showing telemetry is emitted for source
+rejection, no macro attempt, accepted macro with failed lock, and a successful
+lock; existing behavior and gate calculations remain unchanged.
+
+### WP2 — Paired R-G4 tick-budget rerun
+
+**Owner:** verification worker under Level 1; Chief Scientist reviews the
+scientific disposition  
+**Runs:** all eight cells from WP0, with Arms A/B/C, on the same 100 seeds at
+`TickBudget × {1, 2}`. Preserve paired arm execution, common-stream identity,
+and all other configuration. Report each arm separately. Arm A is the baseline;
+do not assume relaxing the cap can only benefit Arm C, since Arm B's allowance
+is also tied to realized baseline compute.
+
+For every pair, publish pass-to-fail and fail-to-pass discordance counts,
+exact two-sided McNemar p-values, paired outcome rates, effect-size estimates
+with intervals, `G4C.3`/`G4C.4` diagnostic predicates, and per-arm/per-port
+binding attribution. Report the `k=1` cells as characterization only; they are
+not part of the locked Noisy G4C.3 gate.
+
+Apply the existing DR #58 R-G4 criteria to the relevant registered cells:
+
+1. Did any diagnostic gate verdict flip?
+2. Did any task's paired pass count change significantly by exact two-sided
+   McNemar at the already-established `α = 0.01 / M_stratum`?
+3. Did any metric with an existing pre-registered margin move beyond that
+   margin?
+4. Do bindings attribute to unsolvable/control cases or cases that pass at both
+   budget factors, or to the failures whose outcomes change?
+
+Do not invent a new margin or pool tasks to create a pass. The R-G4 result is
+evidence for the Chief Scientist; it does not automatically amend DR #63. If
+the evidence supports disposition (a), request a separate ruling before
+changing the recorded (b) disposition. If relaxation changes outcomes, retain
+the binding attribution and use the observed relationship as input to the
+M5 Derived Scaling Law—do not set a scalar multiplier from this run.
+
+**Exit evidence:** paired machine-readable output in `/tmp/`, deterministic
+analysis command, and a concise report with per-task/arm results and all
+discordant cases attributable to pipeline stage.
+
+### WP3 — Per-bit-matched exploratory noise characterization
+
+**Owner:** characterization worker under Level 1  
+**Runs:** the eight Noisy related cells from WP0, all three arms, on the same 20
+seeds across the following exploratory per-bit flip probabilities:
+
+`q ∈ {0, 0.0251, 0.0267, 0.0333, 0.05}`.
+
+The nonzero points are the per-bit flip rates induced at `ε_symbol = 0.05` for
+the existing `k ∈ {8, 4, 2, 1}` encodings, respectively; they are therefore
+derived from the existing width/noise setup, not selected from outcomes. For
+each `k`, compute the symbol-substitution parameter needed to realize each
+`q` under the implementation's declared channel:
+
+`q = ε_symbol · 2^(k−1) / (2^k−1)`.
+
+Verify the mapping against the channel implementation before running. Log both
+`ε_symbol` and `q`, plus `channel_substitution_entropy_bits` and
+`compound_reactive_entropy_bits` using the actual number of noisy inputs. Do not
+compare widths using only a shared symbol-level epsilon. This sweep is
+exploratory and small-sample: show per-seed outcomes and uncertainty, but do not
+apply acceptance thresholds or select a confirmatory point from the resulting
+curve.
+
+**Analysis:** plot or tabulate source promotion, macro binding, lock, and
+per-arm budget outcomes against both `q` and reactive entropy. Look for an
+abrupt transition versus gradual degradation, and report family-specific
+curves. Include the `q=0` control and do not pool across families or widths.
+
+**Exit evidence:** a reproducible table/plot and the exact transformation from
+per-bit to symbol-level noise, checked against
+[`epsilon_machine.rs`](../src/env/epsilon_machine.rs).
+
+### WP4 — Mechanism adjudication and M5 handoff
+
+**Owner:** Chief Scientist, with Level 1 evidence synthesis  
+**Inputs:** WP1–WP3 summaries and archived M4c evidence.
+
+Deliver a short decision memo answering the four questions in §1. The memo must
+separate measured facts from hypotheses:
+
+- If doubled budget removes the binding-associated failures under DR #58's
+  criteria, specify the mathematical quantity the M5 allocation law must scale
+  with (including width, reactive entropy, and observed work); derive it before
+  proposing constants.
+- If budget relaxation does not account for failures, identify which measured
+  funnel stage dominates and propose a separately scoped mechanism investigation.
+  Any noise-aware decision rule must preserve Charter §§0–1's fallibilist
+  asymmetry; it may model declared channel noise but must not make disagreement
+  inconclusive by fiat.
+- If the epsilon curve suggests a sharp boundary, state the mechanism that
+  could produce it and a falsifiable follow-up. If it is gradual, state which
+  budget/sample-complexity relationship remains to be derived.
+- Record the k=1 Noisy zero-transfer result as a revisit finding; do not repeat
+  DR #62's information-theoretic exclusion as a settled impossibility.
+
+The M5/H9 pre-registration must then specify matched-noise comparisons across
+`k ∈ {1, 2, 4, 8}`, per-family reporting, width-specific feasibility evidence,
+and a separate test of `TRUNC` lifting within the ring fragment. Gate thresholds,
+yardsticks, and any Derived Scaling Law require a reasoned Rule-9 basis and
+Chief Scientist sign-off before confirmation. This diagnostic plan does not
+authorize a new M5 holdout.
+
+**Exit evidence:** Chief Scientist decision record or explicit disposition memo,
+updates to `parameter_inventory.md` and the M5 plan only if a law or gate is
+approved, and an identified owner for each unresolved mechanism question.
+
+## 4. Phase and Validation Rules
+
+Keep each implementation phase to one commit. A telemetry-only change must
+leave behavior and existing gate results unchanged; run focused tests and
+`golden_traces` for behavior-preserving commits. If behavior, a parameter, or a
+pre-registered predicate changes, stop and obtain the required Level-2 decision
+before implementing it. Never weaken a test to fit these diagnostics.
+
+Before any later M5 `S3`/`S4` request, follow the full retained-baseline and
+statistical evidence requirements in [repository Rule 6](./instructions/repo-common.md#architectural-integrity--parameter-discipline)
+and the [milestone plan template](./templates/milestone_plan_template.md).
+These exploratory runs do not satisfy confirmation, holdout, or `S3`/`S4`
+preconditions.
+
+## 5. Completion Checklist
+
+- [ ] M4c consumed ranges remain closed and were not accessed.
+- [ ] Diagnostic seed ranges passed collision checks and were centrally guarded
+      before execution.
+- [ ] Paired budget runs preserve identical seeds and arm pairing; A/B/C results
+      and exact McNemar outputs are published per cell.
+- [ ] Bindings and outcomes are attributed by task, arm, port, and pipeline
+      stage; shared-source dependence is reported.
+- [ ] The noise sweep uses a verified per-bit-to-symbol mapping and reports
+      both channel and reactive entropy.
+- [ ] Exploratory findings are not presented as new gates or confirmatory
+      evidence.
+- [ ] Chief Scientist has separately adjudicated any change to DR #63,
+      parameter laws, Charter §§2–3, or M5 gates.
+- [ ] The M5 pre-registration explicitly controls the width/noise confound and
+      retains per-family results.
+- [ ] Every completion claim links to a command/output, test, commit, or
+      decision record.
