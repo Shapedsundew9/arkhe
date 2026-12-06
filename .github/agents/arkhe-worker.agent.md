@@ -6,7 +6,7 @@ description: >-
   binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning
   constants.
 model:
-  - copilot-fusion-high
+  - hydrafusion
 tools:
   - 'execute'
   - 'read'

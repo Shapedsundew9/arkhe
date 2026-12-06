@@ -10,7 +10,7 @@ import check_agent_instruction_architecture as architecture
 
 class AgentInstructionArchitectureTest(unittest.TestCase):
     def test_rejects_vendor_model_names_case_insensitively(self) -> None:
-        for text in ("Use gemini-4-carbon-high.", "copilot-fusion-max", "Hydrogen tier", "carbon model"):
+        for text in ("Use gemini-4-carbon-high.", "copilot-fusion-max", "hydrafusion-max", "Hydrogen tier", "carbon model"):
             with self.subTest(text=text):
                 self.assertEqual(len(architecture.violations(text)), 1)
 

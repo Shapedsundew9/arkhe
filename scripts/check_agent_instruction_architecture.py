@@ -19,6 +19,7 @@ COMMON_DOC = "docs/instructions/repo-common.md"
 MODEL_PATTERNS = (
     re.compile(r"\bgemini-", re.IGNORECASE),
     re.compile(r"\bcopilot-fusion-", re.IGNORECASE),
+    re.compile(r"\bhydrafusion", re.IGNORECASE),
     re.compile(r"\b(?:hydrogen|carbon|neon)\b", re.IGNORECASE),
 )
 

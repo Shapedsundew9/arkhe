@@ -5,7 +5,7 @@ description: >-
   the single authoritative full test + golden-trace pass, inspects verification JSON
   deterministically, and returns an evidence-linked verdict without editing code.
 model:
-  - copilot-fusion-high
+  - hydrafusion
 tools:
   - 'execute'
   - 'read'

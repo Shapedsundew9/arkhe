@@ -8,7 +8,7 @@ description: >-
   adjudicate holdout failures, and approve milestone progression (S4). Escalates to the User only
   when the Charter §§0–1 goal is at risk with no realistic path forward.
 model:
-  - copilot-fusion-max
+  - hydrafusion-max
 tools:
   - 'read'
   - 'edit'

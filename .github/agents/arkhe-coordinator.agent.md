@@ -7,7 +7,7 @@ description: >-
   Scaling Laws, milestone splitting/re-ordering, and holdout authorization (S3/S4) to the Chief
   Scientist.
 model:
-  - copilot-fusion-max
+  - hydrafusion-max
 tools:
   - 'agent'
   - 'execute'
