@@ -19,54 +19,28 @@ use arkhe::harness::transfer_runner::{
 
 #[test]
 fn cli_refuses_noncontained_and_wrong_owner_spans_before_any_run() {
-    for args in [
-        vec![
-            "pre-m5-diagnostic",
-            "--allocation",
-            "budget",
-            "--seed-offset",
-            "3399",
-            "--seeds",
-            "1",
-            "--output",
-            "/tmp/pre_m5_invalid_budget.json",
-        ],
-        vec![
-            "pre-m5-diagnostic",
-            "--allocation",
-            "budget",
-            "--seed-offset",
-            "3499",
-            "--seeds",
-            "2",
-            "--output",
-            "/tmp/pre_m5_invalid_budget.json",
-        ],
-        vec![
-            "pre-m5-diagnostic",
-            "--allocation",
-            "budget",
-            "--seed-offset",
-            "3500",
-            "--seeds",
-            "1",
-            "--output",
-            "/tmp/pre_m5_invalid_budget.json",
-        ],
-        vec![
-            "pre-m5-diagnostic",
-            "--allocation",
-            "noise",
-            "--seed-offset",
-            "3400",
-            "--seeds",
-            "1",
-            "--output",
-            "/tmp/pre_m5_invalid_noise.json",
-        ],
-    ] {
+    for (index, (allocation, seed_offset, seeds)) in [
+        ("budget", "3399", "1"),
+        ("budget", "3499", "2"),
+        ("budget", "3500", "1"),
+        ("noise", "3400", "1"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output_path = unique_path(&format!("invalid_span_{index}"), false);
         let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-            .args(args)
+            .args([
+                "pre-m5-diagnostic",
+                "--allocation",
+                allocation,
+                "--seed-offset",
+                seed_offset,
+                "--seeds",
+                seeds,
+                "--output",
+                output_path.to_str().unwrap(),
+            ])
             .output()
             .expect("spawn diagnostic refusal");
         assert!(
@@ -78,6 +52,7 @@ fn cli_refuses_noncontained_and_wrong_owner_spans_before_any_run() {
             stderr.contains("diagnostic") || stderr.contains("diagnostic reservation"),
             "refusal must name diagnostic ownership: {stderr}"
         );
+        assert!(!output_path.exists(), "rejected span left {output_path:?}");
     }
 }
 
@@ -315,10 +290,8 @@ fn unique_path(label: &str, outside_tmp: bool) -> PathBuf {
     Path::new(root).join(format!("arkhe_wp0b_{label}_{}_{}", std::process::id(), now))
 }
 
-#[test]
-fn validation_only_cli_emits_real_json_without_invoking_reserved_seeds() {
-    let output_path = unique_path("validation_only", false).with_extension("json");
-    let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+fn validation_only_cli(path: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_arkhe"))
         .args([
             "pre-m5-diagnostic",
             "--allocation",
@@ -329,10 +302,17 @@ fn validation_only_cli_emits_real_json_without_invoking_reserved_seeds() {
             "100",
             "--validation-only",
             "--output",
-            output_path.to_str().unwrap(),
+            path.to_str().unwrap(),
         ])
         .output()
-        .expect("run validation-only diagnostic CLI");
+        .expect("run validation-only diagnostic CLI")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn validation_only_cli_emits_real_json_without_invoking_reserved_seeds() {
+    let output_path = unique_path("validation_only", false).with_extension("json");
+    let output = validation_only_cli(&output_path);
     assert!(
         output.status.success(),
         "validation-only CLI failed: {}",
@@ -357,14 +337,109 @@ fn validation_only_cli_emits_real_json_without_invoking_reserved_seeds() {
     std::fs::remove_file(output_path).unwrap();
 }
 
-#[cfg(unix)]
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn validation_only_cli_reports_unsupported_secure_output_without_creating_a_file() {
+    let output_path = unique_path("validation_only_unsupported", false);
+    let output = validation_only_cli(&output_path);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unsupported outside Linux"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output_path.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn validation_only_cli_refuses_each_unsafe_output_shape_without_overwrite() {
+    use std::os::unix::fs::symlink;
+
+    let nested_root = unique_path("cli_nested", false);
+    let nested = nested_root.join("report.json");
+    let nested_refusal = validation_only_cli(&nested);
+    assert!(!nested_refusal.status.success());
+    assert!(
+        String::from_utf8_lossy(&nested_refusal.stderr).contains("one direct filename"),
+        "{}",
+        String::from_utf8_lossy(&nested_refusal.stderr)
+    );
+    assert!(!nested_root.exists());
+
+    let outside = unique_path("cli_path_refusal_outside", true);
+    std::fs::create_dir(&outside).unwrap();
+    let traversal_file = outside.join("traversal.json");
+    let traversal = Path::new("/tmp/../var/tmp")
+        .join(outside.file_name().unwrap())
+        .join("traversal.json");
+    let traversal_refusal = validation_only_cli(&traversal);
+    assert!(!traversal_refusal.status.success());
+    assert!(
+        String::from_utf8_lossy(&traversal_refusal.stderr).contains("without nesting or traversal"),
+        "{}",
+        String::from_utf8_lossy(&traversal_refusal.stderr)
+    );
+    assert!(!traversal_file.exists());
+
+    let ancestor_link = unique_path("cli_ancestor_link", false);
+    symlink(&outside, &ancestor_link).unwrap();
+    let through_ancestor = ancestor_link.join("escaped.json");
+    let ancestor_refusal = validation_only_cli(&through_ancestor);
+    assert!(!ancestor_refusal.status.success());
+    assert!(
+        String::from_utf8_lossy(&ancestor_refusal.stderr).contains("one direct filename"),
+        "{}",
+        String::from_utf8_lossy(&ancestor_refusal.stderr)
+    );
+    assert!(!outside.join("escaped.json").exists());
+
+    let outside_marker = outside.join("target.json");
+    std::fs::write(&outside_marker, b"outside-marker").unwrap();
+    let final_link = unique_path("cli_final_link", false);
+    symlink(&outside_marker, &final_link).unwrap();
+    let final_link_refusal = validation_only_cli(&final_link);
+    assert!(!final_link_refusal.status.success());
+    assert!(
+        String::from_utf8_lossy(&final_link_refusal.stderr).contains("regular file or symlink"),
+        "{}",
+        String::from_utf8_lossy(&final_link_refusal.stderr)
+    );
+    assert_eq!(std::fs::read(&outside_marker).unwrap(), b"outside-marker");
+
+    let existing = unique_path("cli_existing", false);
+    std::fs::write(&existing, b"existing-marker").unwrap();
+    let existing_refusal = validation_only_cli(&existing);
+    assert!(!existing_refusal.status.success());
+    assert!(
+        String::from_utf8_lossy(&existing_refusal.stderr).contains("without overwrite"),
+        "{}",
+        String::from_utf8_lossy(&existing_refusal.stderr)
+    );
+    assert_eq!(std::fs::read(&existing).unwrap(), b"existing-marker");
+
+    let non_tmp = outside.join("direct.json");
+    let non_tmp_refusal = validation_only_cli(&non_tmp);
+    assert!(!non_tmp_refusal.status.success());
+    assert!(
+        String::from_utf8_lossy(&non_tmp_refusal.stderr).contains("directly under /tmp"),
+        "{}",
+        String::from_utf8_lossy(&non_tmp_refusal.stderr)
+    );
+    assert!(!non_tmp.exists());
+
+    std::fs::remove_file(existing).unwrap();
+    std::fs::remove_file(final_link).unwrap();
+    std::fs::remove_file(ancestor_link).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn secure_writer_refuses_symlink_ancestors_finals_traversal_and_overwrite() {
     use std::os::unix::fs::symlink;
 
-    let root = unique_path("secure_writer", false);
-    std::fs::create_dir(&root).unwrap();
-    let normal = root.join("nested").join("report.json");
+    let normal = unique_path("secure_writer_normal", false);
     secure_write_pre_m5_output(&normal, br#"{"normal":true}"#).unwrap();
     assert_eq!(std::fs::read(&normal).unwrap(), br#"{"normal":true}"#);
     assert!(secure_write_pre_m5_output(&normal, b"overwrite").is_err());
@@ -372,7 +447,7 @@ fn secure_writer_refuses_symlink_ancestors_finals_traversal_and_overwrite() {
 
     let outside = unique_path("outside", true);
     std::fs::create_dir(&outside).unwrap();
-    let ancestor_link = root.join("ancestor_link");
+    let ancestor_link = unique_path("ancestor_link", false);
     symlink(&outside, &ancestor_link).unwrap();
     let escaped = ancestor_link.join("escaped.json");
     assert!(secure_write_pre_m5_output(&escaped, b"escape").is_err());
@@ -380,13 +455,18 @@ fn secure_writer_refuses_symlink_ancestors_finals_traversal_and_overwrite() {
 
     let outside_file = outside.join("target.json");
     std::fs::write(&outside_file, b"outside-marker").unwrap();
-    let final_link = root.join("final_link.json");
+    let final_link = unique_path("final_link", false);
     symlink(&outside_file, &final_link).unwrap();
     assert!(secure_write_pre_m5_output(&final_link, b"escape").is_err());
     assert_eq!(std::fs::read(&outside_file).unwrap(), b"outside-marker");
     assert!(secure_write_pre_m5_output(Path::new("/tmp/../var/tmp/escape.json"), b"x").is_err());
 
-    std::fs::remove_dir_all(root).unwrap();
+    let nested_root = unique_path("nested_root", false);
+    assert!(secure_write_pre_m5_output(&nested_root.join("report.json"), b"nested").is_err());
+    assert!(!nested_root.exists());
+    std::fs::remove_file(normal).unwrap();
+    std::fs::remove_file(ancestor_link).unwrap();
+    std::fs::remove_file(final_link).unwrap();
     std::fs::remove_dir_all(outside).unwrap();
 }
 
@@ -532,7 +612,7 @@ fn factor_one_defaults_preserve_frozen_references_and_output_stays_under_tmp() {
     let caps = derive_frozen_target_envelope_caps(7, 11, TargetEnvelopeFactor::Identity).unwrap();
     assert_eq!(caps.factor, 1);
     assert_eq!((caps.arm_b_cap, caps.arm_c_cap), (7, 11));
-    assert!(validate_pre_m5_output_path(std::path::Path::new("/tmp/raw/report.json")).is_ok());
+    assert!(validate_pre_m5_output_path(std::path::Path::new("/tmp/raw/report.json")).is_err());
     assert!(validate_pre_m5_output_path(std::path::Path::new("/tmp/report.json")).is_ok());
     assert!(validate_pre_m5_output_path(std::path::Path::new("report.json")).is_err());
     assert!(validate_pre_m5_output_path(std::path::Path::new("/tmp/../report.json")).is_err());

@@ -1,12 +1,8 @@
 //! Frozen pre-M5 diagnostic CLI protocol for the WP2 budget and WP3 noise allocations.
 
 use std::collections::BTreeMap;
-use std::ffi::{CString, OsString};
-use std::fs::File;
-use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::io::FromRawFd;
-use std::path::{Component, Path};
+use std::ffi::OsString;
+use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
@@ -18,6 +14,8 @@ use crate::env::{
     compound_reactive_entropy_bits,
 };
 use crate::harness::oracle::PortLanguageOracle;
+use crate::harness::pre_m5_output::SecurePreM5Output;
+pub use crate::harness::pre_m5_output::{secure_write_pre_m5_output, validate_pre_m5_output_path};
 use crate::harness::t4_tasks::{
     T4Family, T4GeneratorSpec, T4Regime, T4SubTaskSpec, T4TaskPairSpec, t4_task_registry,
 };
@@ -644,196 +642,6 @@ pub fn validate_pre_m5_diagnostic_seed_range(
     })
 }
 
-/// Validates that raw diagnostic JSON is written beneath `/tmp/`, never into the source tree.
-///
-/// # Errors
-///
-/// Returns an error for a relative path, parent traversal, or non-file path.
-pub fn validate_pre_m5_output_path(path: &Path) -> Result<(), String> {
-    let relative = path.strip_prefix("/tmp").map_err(|_| {
-        format!(
-            "pre-M5 diagnostic output must be under /tmp: {}",
-            path.display()
-        )
-    })?;
-    if relative.as_os_str().is_empty()
-        || relative
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
-    {
-        return Err(format!(
-            "pre-M5 diagnostic output must be a file path beneath /tmp without traversal: {}",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-fn path_beneath_tmp(path: &Path) -> Result<Vec<OsString>, String> {
-    validate_pre_m5_output_path(path)?;
-    let relative = path
-        .strip_prefix("/tmp")
-        .expect("lexically validated /tmp prefix");
-    let components = relative
-        .components()
-        .map(|component| match component {
-            Component::Normal(name) => Ok(name.to_owned()),
-            _ => Err(format!(
-                "pre-M5 diagnostic output path has a non-normal component: {}",
-                path.display()
-            )),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(components)
-}
-
-fn c_path_component(name: &std::ffi::OsStr) -> Result<CString, String> {
-    CString::new(name.as_bytes())
-        .map_err(|_| "pre-M5 diagnostic output path contains an interior NUL byte".to_owned())
-}
-
-fn open_dir_at(
-    parent_fd: i32,
-    name: &std::ffi::OsStr,
-    path: &Path,
-) -> Result<File, (std::io::ErrorKind, String)> {
-    let name = c_path_component(name).map_err(|error| (std::io::ErrorKind::InvalidInput, error))?;
-    // SAFETY: `name` is NUL-terminated, `parent_fd` is live for the call, and the returned fd is
-    // owned immediately by File. O_NOFOLLOW pins a physical directory and rejects symlink races.
-    let fd = unsafe {
-        libc::openat(
-            parent_fd,
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if fd < 0 {
-        let error = std::io::Error::last_os_error();
-        Err((
-            error.kind(),
-            format!(
-                "refusing non-directory or symlinked pre-M5 output ancestor {}: {error}",
-                path.display()
-            ),
-        ))
-    } else {
-        // SAFETY: `openat` returned a unique owned descriptor on success.
-        Ok(unsafe { File::from_raw_fd(fd) })
-    }
-}
-
-/// Securely opens a new diagnostic JSON file beneath the physical `/tmp` directory.
-///
-/// Every ancestor is opened relative to a pinned descriptor with `O_NOFOLLOW`, and the final
-/// component is created with `O_EXCL|O_NOFOLLOW`. Existing files are never overwritten. This
-/// makes containment independent of later symlink or directory renames.
-///
-/// # Errors
-///
-/// Returns an error for lexical traversal, symlinked ancestors/final entries, non-directories,
-/// existing files, or creation failures.
-pub fn secure_create_pre_m5_output(path: &Path) -> Result<File, String> {
-    let components = path_beneath_tmp(path)?;
-    let Some((file_name, ancestors)) = components.split_last() else {
-        return Err("pre-M5 diagnostic output must name a file beneath /tmp".to_owned());
-    };
-    let tmp = CString::new("/tmp").expect("literal /tmp has no NUL");
-    // SAFETY: `tmp` is a valid NUL-terminated literal and the returned fd is immediately owned.
-    let tmp_fd = unsafe {
-        libc::open(
-            tmp.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if tmp_fd < 0 {
-        return Err(format!(
-            "failed to pin physical /tmp directory: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    // SAFETY: a successful open returned a unique owned descriptor.
-    let mut directory = unsafe { File::from_raw_fd(tmp_fd) };
-    for ancestor in ancestors {
-        let c_ancestor = c_path_component(ancestor)?;
-        let opened = open_dir_at(std::os::fd::AsRawFd::as_raw_fd(&directory), ancestor, path);
-        directory = match opened {
-            Ok(opened) => opened,
-            Err((kind, error)) => {
-                if kind != std::io::ErrorKind::NotFound {
-                    return Err(error);
-                }
-                // SAFETY: both pointers and descriptors are live; mkdirat is descriptor-relative.
-                let created = unsafe {
-                    libc::mkdirat(
-                        std::os::fd::AsRawFd::as_raw_fd(&directory),
-                        c_ancestor.as_ptr(),
-                        0o700,
-                    )
-                };
-                if created != 0 {
-                    let create_error = std::io::Error::last_os_error();
-                    if create_error.kind() != std::io::ErrorKind::AlreadyExists {
-                        return Err(format!(
-                            "failed to create contained pre-M5 output ancestor {}: {create_error}",
-                            path.display()
-                        ));
-                    }
-                }
-                open_dir_at(std::os::fd::AsRawFd::as_raw_fd(&directory), ancestor, path)
-                    .map_err(|(_, error)| error)?
-            }
-        };
-    }
-    let file_name = c_path_component(file_name)?;
-    // SAFETY: the directory fd and NUL-terminated name are live; O_EXCL prevents replacement or
-    // overwrite, while O_NOFOLLOW rejects a symlink final entry atomically at open time.
-    let output_fd = unsafe {
-        libc::openat(
-            std::os::fd::AsRawFd::as_raw_fd(&directory),
-            file_name.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-            0o600,
-        )
-    };
-    if output_fd < 0 {
-        return Err(format!(
-            "refusing to create pre-M5 diagnostic output {} (existing or symlinked final entry): {}",
-            path.display(),
-            std::io::Error::last_os_error()
-        ));
-    }
-    // SAFETY: successful openat returned a unique owned descriptor.
-    Ok(unsafe { File::from_raw_fd(output_fd) })
-}
-
-/// Writes bytes to a securely created output and requires durable completion.
-///
-/// # Errors
-///
-/// Returns a write or sync error while preserving physical containment through the pinned file
-/// descriptor.
-pub fn finish_pre_m5_output(mut output: File, path: &Path, bytes: &[u8]) -> Result<(), String> {
-    output
-        .write_all(bytes)
-        .and_then(|_| output.sync_all())
-        .map_err(|error| {
-            format!(
-                "failed to write contained pre-M5 diagnostic output {}: {error}",
-                path.display()
-            )
-        })
-}
-
-/// Convenience wrapper that atomically creates a new contained file and writes it.
-///
-/// # Errors
-///
-/// Returns path containment, creation, write, or sync errors.
-pub fn secure_write_pre_m5_output(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let output = secure_create_pre_m5_output(path)?;
-    finish_pre_m5_output(output, path, bytes)
-}
-
 /// Returns the eight canonical Noisy related cells in registry order.
 #[must_use]
 pub fn pre_m5_related_noisy_tasks() -> Vec<T4TaskPairSpec> {
@@ -1158,7 +966,7 @@ fn run_noise(
 /// # Errors
 ///
 /// Returns an error for an invalid allocation, git provenance failure, or paired-run setup error.
-pub fn run_pre_m5_diagnostic(
+pub(crate) fn run_pre_m5_diagnostic(
     allocation: PreM5DiagnosticAllocation,
     seed_offset: u64,
     seeds: usize,
@@ -1185,8 +993,8 @@ pub fn run_pre_m5_diagnostic(
     }
     require_manifest_eq("runtime task_ids", expected_task_ids(), manifest.task_ids)?;
     let arms = manifest.arms.clone();
-    validate_pre_m5_output_path(output_path)?;
     let source_provenance = provenance(argv)?;
+    let output = SecurePreM5Output::prepare(output_path)?;
     let started = Instant::now();
     let points = if validation_only {
         Vec::new()
@@ -1203,7 +1011,7 @@ pub fn run_pre_m5_diagnostic(
             )?,
         }
     };
-    Ok(PreM5DiagnosticReport {
+    let report = PreM5DiagnosticReport {
         schema_version: 1,
         manifest_path: manifest.provenance.path.clone(),
         manifest: manifest.provenance,
@@ -1219,7 +1027,11 @@ pub fn run_pre_m5_diagnostic(
         points,
         elapsed_seconds: started.elapsed().as_secs_f64(),
         output_path: output_path.display().to_string(),
-    })
+    };
+    let json = serde_json::to_vec_pretty(&report)
+        .map_err(|error| format!("failed to serialize pre-M5 diagnostic report: {error}"))?;
+    output.publish(&json)?;
+    Ok(report)
 }
 
 #[cfg(test)]

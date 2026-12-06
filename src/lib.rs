@@ -522,8 +522,6 @@ where
             output,
             validation_only,
         }) => {
-            harness::pre_m5_diagnostics::validate_pre_m5_output_path(&output)?;
-            let output_file = harness::pre_m5_diagnostics::secure_create_pre_m5_output(&output)?;
             let report = harness::pre_m5_diagnostics::run_pre_m5_diagnostic(
                 allocation,
                 seed_offset,
@@ -533,8 +531,6 @@ where
                 &raw_args,
                 validation_only,
             )?;
-            let json = serde_json::to_vec_pretty(&report)?;
-            harness::pre_m5_diagnostics::finish_pre_m5_output(output_file, &output, &json)?;
             let refusals = report
                 .points
                 .iter()
