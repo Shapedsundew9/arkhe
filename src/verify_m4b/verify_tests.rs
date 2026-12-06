@@ -528,3 +528,87 @@ fn g4b1_accepts_noisy_hindsight_s_a_overrun_when_consolidation_contained() {
     );
     assert!(!rep_clean_fail.overall_passed);
 }
+
+#[test]
+fn g4b4b_dr65_allows_kt_corroboration_growth_and_rejects_non_corrob_drift_or_decrease() {
+    let tasks: Vec<M4aTaskSpec> = m4a0_task_registry()
+        .into_iter()
+        .filter(|t| t.family == crate::harness::tasks::M4aTaskFamily::Sp)
+        .collect();
+    let conf_meta = VerifyRunMeta {
+        seed_offset: 20_400,
+        seeds_per_bank: 20,
+        banks: 5,
+        threads_used: 1,
+        wall_clock_seconds: 0.1,
+    };
+    let lfsr_idx = tasks
+        .iter()
+        .position(|t| t.id == "SP:MV_Lfsr:k1:clean")
+        .unwrap();
+
+    // 1. Positive: non-gated SP:MV_Lfsr:k1:clean with constant structural+fact savings (+484.909b)
+    //    plus monotone KT corroboration savings (+4.327, +4.826, +5.326b) passes and classifies active.
+    let mut pos = mock_passing_outcomes(&tasks, 100);
+    let corrob = [4.327f64, 4.826f64, 5.326f64];
+    for ep in &mut pos[lfsr_idx] {
+        for (h_i, &c_sav) in corrob.iter().enumerate() {
+            ep.a.common_horizons[h_i].l_corroboration_given_circuit_bits = c_sav;
+            ep.a.common_horizons[h_i].l_total_bits = 720.0 + c_sav;
+            ep.c.common_horizons[h_i].l_corroboration_given_circuit_bits = 0.0;
+            ep.c.common_horizons[h_i].l_total_bits = 235.091;
+        }
+    }
+    let rep_pos = evaluate_all_gates_from_outcomes(&tasks, &pos, mock_controls_ok(), conf_meta);
+    assert!(rep_pos.gates[4].passed, "DR #65 positive G4B.4b must pass");
+    assert!(
+        rep_pos
+            .g4b4b_clean_h5_scope_boundary
+            .horizon_invariance_verified
+    );
+    assert_eq!(
+        rep_pos.g4b4b_clean_h5_scope_boundary.active_clean_h5_cells,
+        2
+    );
+    assert_eq!(
+        rep_pos.g4b4b_clean_h5_scope_boundary.zero_delta_tie_cells,
+        4
+    );
+    let lfsr_cell = rep_pos
+        .g4b4b_clean_h5_scope_boundary
+        .cells
+        .iter()
+        .find(|c| c.task_id == "SP:MV_Lfsr:k1:clean")
+        .unwrap();
+    assert_eq!(lfsr_cell.scope_classification, "active_clean_h5_superior");
+
+    // 2. Negative (h_nc_means drift): non-corroboration delta drifts across horizons -> fails.
+    let mut drift_nc = pos.clone();
+    for ep in &mut drift_nc[lfsr_idx] {
+        ep.c.common_horizons[2].l_total_bits -= 0.01;
+    }
+    let rep_drift =
+        evaluate_all_gates_from_outcomes(&tasks, &drift_nc, mock_controls_ok(), conf_meta);
+    assert!(!rep_drift.gates[4].passed);
+    assert!(
+        !rep_drift
+            .g4b4b_clean_h5_scope_boundary
+            .horizon_invariance_verified
+    );
+    assert!(!rep_drift.overall_passed);
+
+    // 3. Negative (h_means decrease): total delta decreases across horizons even with invariant h_nc -> fails.
+    let mut dec_tot = pos;
+    for ep in &mut dec_tot[lfsr_idx] {
+        ep.a.common_horizons[2].l_corroboration_given_circuit_bits = 1.0;
+        ep.a.common_horizons[2].l_total_bits = 721.0;
+    }
+    let rep_dec = evaluate_all_gates_from_outcomes(&tasks, &dec_tot, mock_controls_ok(), conf_meta);
+    assert!(!rep_dec.gates[4].passed);
+    assert!(
+        !rep_dec
+            .g4b4b_clean_h5_scope_boundary
+            .horizon_invariance_verified
+    );
+    assert!(!rep_dec.overall_passed);
+}

@@ -1454,6 +1454,7 @@ fn evaluate_g4b4b(ctx: EvalSlice<'_>) -> (M4bGateReport, CleanH5ScopeBoundary) {
         let mut already_ok_cnt = 0usize;
         let mut strict_pos_cnt = 0usize;
         let mut h_sums = [0.0f64; 3];
+        let mut h_nc_sums = [0.0f64; 3];
         for ep in eps {
             let ca = &ep.a.common_horizons[1];
             let cc = &ep.c.common_horizons[1];
@@ -1470,17 +1471,35 @@ fn evaluate_g4b4b(ctx: EvalSlice<'_>) -> (M4bGateReport, CleanH5ScopeBoundary) {
                 *s +=
                     ep.a.common_horizons[h_i].l_total_bits - ep.c.common_horizons[h_i].l_total_bits;
             }
+            for (h_i, s_nc) in h_nc_sums.iter_mut().enumerate() {
+                let (ha, hc) = (&ep.a.common_horizons[h_i], &ep.c.common_horizons[h_i]);
+                *s_nc += (ha.l_total_bits - ha.l_corroboration_given_circuit_bits)
+                    - (hc.l_total_bits - hc.l_corroboration_given_circuit_bits);
+            }
         }
         let denom = eps.len().max(1) as f64;
         let h_means = [h_sums[0] / denom, h_sums[1] / denom, h_sums[2] / denom];
-        if (h_means[0] - h_means[1]).abs() > G4B4_MDL_NUMERICAL_GUARD
-            || (h_means[1] - h_means[2]).abs() > G4B4_MDL_NUMERICAL_GUARD
-        {
+        let h_nc_means = [
+            h_nc_sums[0] / denom,
+            h_nc_sums[1] / denom,
+            h_nc_sums[2] / denom,
+        ];
+        // Non-corroboration structural+fact savings are horizon-invariant; retiring a
+        // zero-disagreement comparator adds non-decreasing L_KT(0; W) corroboration savings (DR #65).
+        let non_corrob_inv = (h_nc_means[0] - h_nc_means[1]).abs() <= G4B4_MDL_NUMERICAL_GUARD
+            && (h_nc_means[1] - h_nc_means[2]).abs() <= G4B4_MDL_NUMERICAL_GUARD;
+        let total_monotone = h_means[0] <= h_means[1] + G4B4_MDL_NUMERICAL_GUARD
+            && h_means[1] <= h_means[2] + G4B4_MDL_NUMERICAL_GUARD;
+        if !non_corrob_inv || !total_monotone {
             horizon_invariance_verified = false;
         }
 
         let is_active = G4B4B_GATED_TASKS.contains(&task.id.as_str());
-        let scope_classification = if is_active {
+        let is_active_superior = is_active
+            || (strict_pos_cnt == row.seeds_total
+                && h_means[1] > G4B4_MDL_NUMERICAL_GUARD
+                && g4.target_kt_regret_ca_bits.max <= G4B4_MDL_NUMERICAL_GUARD);
+        let scope_classification = if is_active_superior {
             active_clean_h5_cells += 1;
             "active_clean_h5_superior".to_owned()
         } else {
@@ -1575,7 +1594,9 @@ fn evaluate_g4b4b(ctx: EvalSlice<'_>) -> (M4bGateReport, CleanH5ScopeBoundary) {
         active_clean_h5_cells,
         zero_delta_tie_cells,
         horizon_invariance_verified,
-        summary_note: "Under Option 1 strict raw wake-envelope parity (DR #53), SP:Period6_LagRedundancy:k1:clean achieves active Clean H5 compression superiority (L_A - L_C > 0), while the remaining 5/6 clean_sp cells tie at L_A - L_C = 0.00b inside G4B.4a without dropping zero-delta cells (including wake-headroom-limited SP:MV_Lfsr:k1:clean).".to_owned(),
+        summary_note: format!(
+            "Under Option 1 strict raw wake-envelope parity (DR #53, DR #65), {active_clean_h5_cells}/6 clean_sp cells achieve active Clean H5 compression superiority (L_A - L_C > 0 with invariant non-corroboration savings and monotone non-decreasing total savings), while the remaining {zero_delta_tie_cells}/6 clean_sp cells tie at L_A - L_C = 0.00b inside G4B.4a without dropping zero-delta cells."
+        ),
         cells: scope_cells,
     };
 
