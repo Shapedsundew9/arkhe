@@ -233,12 +233,25 @@ The synthetic `source_accounting_synthetic_dependencies_totals_missing_and_prece
 `synthetic_selection_records_skipped_empty_and_stops_before_unconsulted`
 fixtures exercise the accounting and selection paths. The first deliberately
 injects a max-node counter and checks the audit's stop flag: this is a
-synthetic guard test, not a scientific-run exclusion. No diagnostic seeds are authorized
-by these tests. WP2 is not implemented: its future runner must call
-`require_complete_for_diagnostics` before diagnostics and satisfy the remaining
-protocol prerequisites. The independent golden trace passed at `b69d070`;
-factor-1 intervention identity remains pending. Do not run diagnostics until
-that identity and the remaining protocol prerequisites pass.
+synthetic guard test, not a scientific-run exclusion. No diagnostic seeds are
+authorized by these tests. The future diagnostic runner must call
+`require_complete_for_diagnostics` before analysis and satisfy the remaining
+protocol prerequisites; the CLI, manifest, and noise-point cache isolation
+remain pending.
+
+**WP0b-a paired-cap checkpoint:** `7fd9b63` implements the paired cap core;
+`b2e55b7` proves the M4c runner's unbounded `TickBudget` no-op without seed
+runs. A fresh verifier passed `cargo test --locked` (356 passed, 2 ignored),
+`cargo test --locked --test golden_traces`,
+`cargo test --locked --test paired_target_envelope`, and
+`cargo test --locked --test m4c_unbounded_tick_budget`; factor-1 identity and
+retained-gate invariance passed. The ordinary SpatialCA/k1/clean seed-0
+fixture, not a diagnostic run, had `candidate_list_truncated` A/B/C =
+`16/16/15` at baseline and
+`16/16/19` at factor 2. Baseline C had `eval_cap_exhausted = 34` and
+`episode_envelope_exhausted = 218` (aggregate `252`); these were zero at
+factor 2. No max-node guardrail bound. These fixture bindings are pending
+Chief Scientist triage and do not establish a general scaling law.
 
 ### WP2 — Paired exploratory envelope perturbation
 
@@ -408,29 +421,30 @@ preconditions.
 Committed: seed reservations/guards (`0196567`, `f988a34`), WP1a source
 telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`, verified
 PASS), Copilot model correction (`90764bd`), and WP1b target telemetry
-(`4b867ef`, `2d68199`, `b69d070`, verified PASS). No diagnostic, confirmation,
-or holdout seed has been run. Resume at item 2.
+(`4b867ef`, `2d68199`, `b69d070`, verified PASS). WP0b-a paired caps and the
+unbounded-budget proof (`7fd9b63`, `b2e55b7`) are also verified PASS. No
+diagnostic, confirmation, or holdout seed has been run. Resume item 2 at the
+CLI and manifest.
 
 **Resuming in a fresh context:** act as Level-1 coordinator; run each item as
 one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
 guards protect reserved/closed banks from each other but do not by themselves
-enforce a run manifest, so the WP0b CLI must check its own allocation. Literal
-`TickBudget × {1,2}` is a no-op in M4c (source/target loops use `u64::MAX`);
-prove this by deterministic test, not by seed runs. Archived witness
-re-verification in ordinary tests is invariant checking, not seed use.
+enforce a run manifest, so the WP0b CLI must check its own allocation. The
+deterministic `m4c_unbounded_tick_budget` test proves the M4c
+`TickBudget × {1,2}` no-op without seed runs. Archived witness re-verification
+in ordinary tests is invariant checking, not seed use.
 
 1. **WP1b target/per-port telemetry — verified PASS:** the four real-runner
    `wp1_exit_*` fixtures, retained-gate invariance test, and independent full
    test/golden pass provide the evidence above. Verification corrections were
    landed as separate follow-up commits with hooks enabled.
-2. **WP0b diagnostic CLI + manifest:** reuse the canonical paired runner; add
-   the explicit `{1, 2}` envelope-cap intervention (§WP2 cap formulas), restrict
-   execution to the reserved banks `3_400..=3_499` (WP2) and `3_500..=3_519`
+2. **WP0b diagnostic CLI + manifest:** the paired-cap core, factor-1 identity,
+   `TickBudget` no-op, and overflow/zero tests are verified above. Still restrict
+   execution to reserved banks `3_400..=3_499` (WP2) and `3_500..=3_519`
    (WP3), call `require_complete_for_diagnostics` before any analysis, and
-   prove factor-1 identity, the `TickBudget` no-op, overflow/zero rejection, and
-   that the source cache key cannot reuse a trajectory across noise points.
-   Freeze the manifest, then a ≤ 20-seed smoke; measure `t_20` and apply the
-   repository runtime gate before larger runs.
+   prove that source-cache identity cannot reuse a trajectory across noise
+   points. Freeze the manifest, then a ≤ 20-seed smoke; measure `t_20` and
+   apply the repository runtime gate before larger runs.
 3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
    exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
