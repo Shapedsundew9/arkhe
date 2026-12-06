@@ -34,39 +34,35 @@ pub fn run_t4_seed_batch_with_threads(
     f64,
 ) {
     let start = std::time::Instant::now();
-    let mut unique_sources: BTreeMap<(String, u8, T4Regime), T4SubTaskSpec> = BTreeMap::new();
+    let mut unique_sources: BTreeMap<SourceCacheKey, T4SubTaskSpec> = BTreeMap::new();
     for task in tasks {
         unique_sources
-            .entry((
-                task.source_a.source_id.clone(),
-                task.width.bits(),
-                task.regime,
-            ))
+            .entry(SourceCacheKey::from_subtask(&task.source_a, 0))
             .or_insert_with(|| task.source_a.clone());
         if let Some(ref sb) = task.source_b {
             unique_sources
-                .entry((sb.source_id.clone(), task.width.bits(), task.regime))
+                .entry(SourceCacheKey::from_subtask(sb, 0))
                 .or_insert_with(|| sb.clone());
         }
         if task.family == T4Family::Level2Composite {
+            let mut rhythm = rhythm_kernel_source_subtask(task.width, task.regime);
+            retarget_source_noise(task, &mut rhythm);
             unique_sources
-                .entry(("rhythm_kernel".to_owned(), task.width.bits(), task.regime))
-                .or_insert_with(|| rhythm_kernel_source_subtask(task.width, task.regime));
+                .entry(SourceCacheKey::from_subtask(&rhythm, 0))
+                .or_insert(rhythm);
+            let mut modular = modular_eqz_delay_source_subtask(task.width, task.regime);
+            retarget_source_noise(task, &mut modular);
             unique_sources
-                .entry((
-                    "modular_eqz_delay".to_owned(),
-                    task.width.bits(),
-                    task.regime,
-                ))
-                .or_insert_with(|| modular_eqz_delay_source_subtask(task.width, task.regime));
+                .entry(SourceCacheKey::from_subtask(&modular, 0))
+                .or_insert(modular);
         }
     }
 
     let mut source_jobs: Vec<(SourceCacheKey, T4SubTaskSpec)> = Vec::new();
-    for ((src_id, w, reg), sub) in &unique_sources {
+    for (identity, sub) in &unique_sources {
         for i in 0..seeds {
             let seed = seed_offset + (i as u64);
-            source_jobs.push(((src_id.clone(), *w, *reg, seed), sub.clone()));
+            source_jobs.push((identity.at_seed(seed), sub.clone()));
         }
     }
 
@@ -82,7 +78,7 @@ pub fn run_t4_seed_batch_with_threads(
         source_jobs
             .into_iter()
             .map(|(k, sub)| {
-                let seed = k.3;
+                let seed = k.seed;
                 (k, run_hoisted_source(&sub, seed))
             })
             .collect()
@@ -98,7 +94,7 @@ pub fn run_t4_seed_batch_with_threads(
                             break;
                         }
                         let (ref k, ref sub) = source_jobs[idx];
-                        let res = run_hoisted_source(sub, k.3);
+                        let res = run_hoisted_source(sub, k.seed);
                         results.lock().expect("source mutex").push((k.clone(), res));
                     }
                 });

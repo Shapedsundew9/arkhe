@@ -18,7 +18,7 @@ use crate::env::tiers::SpatialCaRule;
 use crate::env::{
     DEFAULT_MAX_EXPORT_STATES, EpsilonMachineScope, FiniteStateGenerator, FiniteStateSpec,
     GeneratorConfig, GeneratorError, LfsrStage, MultiChannelProductGenerator, NoiseError,
-    NoiseModel, NoisyEnvironment, SpecExportError, TierGenerator,
+    NoiseModel, NoiseModelIdentity, NoisyEnvironment, SpecExportError, TierGenerator,
 };
 use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::rng::SeedBank;

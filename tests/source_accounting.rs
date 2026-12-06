@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 
 use arkhe::config::CliffCountersSummary;
+use arkhe::env::{FiniteStateGenerator, NoiseModel};
 use arkhe::harness::t4_tasks::{T4Family, T4SourceCensusOutcome, t4_task_registry};
-use arkhe::harness::transfer_runner::{HoistedSourceEntry, select_unrelated_library_with_sources};
+use arkhe::harness::transfer_runner::{
+    AuditStatus, HoistedSourceEntry, SourceCacheKey, audit_source_accounting, run_t4_seed_batch,
+    select_unrelated_library_with_sources,
+};
 use arkhe::metrics::MacroDef;
 use arkhe::metrics::mdl::{AxiomEntry, AxiomLibrary};
 use arkhe::substrate::{Circuit, WireDelayMode};
@@ -37,6 +41,7 @@ fn synthetic_selection_records_skipped_empty_and_stops_before_unconsulted() {
             width_bits: task.width.bits(),
             regime: task.regime,
             seed: 7,
+            noise_identity: Some(task.source_a.noise_identity()),
             source_promotion: None,
             promotions_committed: 0,
             archive_arities: vec![],
@@ -53,7 +58,13 @@ fn synthetic_selection_records_skipped_empty_and_stops_before_unconsulted() {
             palette_entries_count: library.len(),
         };
         cache.insert(
-            (id.to_owned(), task.width.bits(), task.regime, 7),
+            SourceCacheKey::from_parts(
+                id.to_owned(),
+                task.width.bits(),
+                task.regime,
+                task.source_a.noise_identity(),
+                7,
+            ),
             HoistedSourceEntry {
                 outcome,
                 library,
@@ -67,7 +78,7 @@ fn synthetic_selection_records_skipped_empty_and_stops_before_unconsulted() {
     assert_eq!(
         consulted
             .iter()
-            .map(|item| item.key.0.as_str())
+            .map(|item| item.key.source_id.as_str())
             .collect::<Vec<_>>(),
         ["spatial_ca_kernel", "modular_eqz_delay"]
     );
@@ -79,4 +90,92 @@ fn synthetic_selection_records_skipped_empty_and_stops_before_unconsulted() {
     let (_, _, with_absent) = select_unrelated_library_with_sources(&task, &cache, 7);
     assert!(!with_absent[0].present);
     assert!(with_absent[1].present);
+}
+
+#[test]
+fn batch_cache_shares_exact_noise_identities_and_isolates_distinct_noise_points() {
+    let spatial = t4_task_registry()
+        .into_iter()
+        .find(|task| task.id == "T4:SpatialCA:k1:clean")
+        .unwrap();
+    let level2 = t4_task_registry()
+        .into_iter()
+        .find(|task| task.id == "T4:Level2Composite:k1:clean")
+        .unwrap();
+    let mut distinct = spatial.clone();
+    distinct.id = "T4:SpatialCA:k1:clean:noise_point_b".into();
+    let channels = distinct
+        .source_a
+        .build_clean_generator()
+        .unwrap()
+        .channels();
+    distinct.source_a.epsilon = 0.03125;
+    distinct.source_a.noise = NoiseModel::IndependentSubstitution {
+        epsilon: 0.03125,
+        channels: (0..channels).collect(),
+    };
+
+    let tasks = [spatial.clone(), level2, distinct.clone()];
+    let (cache, outcomes) = run_t4_seed_batch(&tasks, 0, 1, false);
+    let baseline_key = SourceCacheKey::from_subtask(&spatial.source_a, 0);
+    let distinct_key = SourceCacheKey::from_subtask(&distinct.source_a, 0);
+    assert_ne!(baseline_key.noise, distinct_key.noise);
+    assert_eq!(
+        cache
+            .keys()
+            .filter(|key| key.source_id == "spatial_ca_kernel")
+            .count(),
+        2,
+        "the baseline SpatialCA and Level2 source share one trajectory; the altered noise point has another"
+    );
+    assert!(cache.contains_key(&baseline_key));
+    assert!(cache.contains_key(&distinct_key));
+
+    let distinct_outcome = outcomes
+        .iter()
+        .find(|outcome| outcome.task_id == distinct.id)
+        .unwrap();
+    let distinct_source_key = distinct_outcome
+        .source_a
+        .noise_identity
+        .as_ref()
+        .map(|noise| {
+            SourceCacheKey::from_parts(
+                distinct_outcome.source_a.source_id.clone(),
+                distinct_outcome.source_a.width_bits,
+                distinct_outcome.source_a.regime,
+                noise.clone(),
+                distinct_outcome.source_a.seed,
+            )
+        })
+        .unwrap();
+    assert_eq!(distinct_source_key, distinct_key);
+    let distinct_consulted = distinct_outcome.arm_b_consulted.as_ref().unwrap();
+    assert!(distinct_consulted.iter().all(|item| !item.present));
+    let baseline_outcome = outcomes
+        .iter()
+        .find(|outcome| outcome.task_id == spatial.id)
+        .unwrap();
+    let baseline_consulted = baseline_outcome.arm_b_consulted.as_ref().unwrap();
+    for consultation in distinct_consulted {
+        if let Some(baseline) = baseline_consulted
+            .iter()
+            .find(|item| item.key.source_id == consultation.key.source_id)
+        {
+            assert_ne!(consultation.key.noise, baseline.key.noise);
+        }
+    }
+
+    let audit = audit_source_accounting(&tasks, &cache, &outcomes);
+    assert!(audit.coverage_complete);
+    assert!(audit.telemetry_complete);
+    assert_ne!(audit.status, AuditStatus::Excluded);
+    assert!(audit.require_complete_for_diagnostics().is_ok());
+    let distinct_case = audit
+        .cases
+        .iter()
+        .find(|case| case.task_id == distinct.id)
+        .unwrap();
+    assert_eq!(distinct_case.related, vec![distinct_key]);
+    assert!(distinct_case.missing_sources.is_empty());
 }

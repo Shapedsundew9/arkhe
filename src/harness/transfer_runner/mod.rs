@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::baselines::PredictorBaseline;
 use crate::config::CliffCountersSummary;
-use crate::env::{FiniteStateGenerator, FiniteStateSpec, NoisyEnvironment};
+use crate::env::{
+    FiniteStateGenerator, FiniteStateSpec, NoiseModel, NoiseModelIdentity, NoisyEnvironment,
+};
 use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::harness::paired_runner::{
     COMMON_EVAL_HORIZONS, COMMON_EVAL_WARMUP_TICKS, COMMON_EVAL_WINDOW_TICKS,
@@ -44,8 +46,55 @@ pub const M4C_CONSERVATION_TOL: f64 = 1e-11;
 /// Domain separation tag for the disjoint common evaluation stream (`G4C.5`).
 pub const M4C_COMMON_STREAM_DOMAIN_TAG: &str = "M4C_COMMON_EVAL_STREAM_V1";
 
-/// Hoisting key `(source_id, width_bits, regime, seed)` for source consolidation caching.
-pub type SourceCacheKey = (String, u8, T4Regime, u64);
+/// Complete identity for one hoisted source trajectory.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SourceCacheKey {
+    pub source_id: String,
+    pub width_bits: u8,
+    pub regime: T4Regime,
+    pub noise: NoiseModelIdentity,
+    pub seed: u64,
+}
+
+impl SourceCacheKey {
+    /// Constructs a source identity from an effective source specification and seed.
+    #[must_use]
+    pub fn from_subtask(sub: &T4SubTaskSpec, seed: u64) -> Self {
+        Self {
+            source_id: sub.source_id.clone(),
+            width_bits: sub.width.bits(),
+            regime: sub.regime,
+            noise: sub.noise_identity(),
+            seed,
+        }
+    }
+
+    /// Constructs a synthetic identity with an explicitly audited noise model.
+    #[must_use]
+    pub fn from_parts(
+        source_id: String,
+        width_bits: u8,
+        regime: T4Regime,
+        noise: NoiseModelIdentity,
+        seed: u64,
+    ) -> Self {
+        Self {
+            source_id,
+            width_bits,
+            regime,
+            noise,
+            seed,
+        }
+    }
+
+    /// Rebinds the identity to another deterministic seed.
+    #[must_use]
+    pub fn at_seed(&self, seed: u64) -> Self {
+        let mut key = self.clone();
+        key.seed = seed;
+        key
+    }
+}
 /// Hoisting key `(target_id, width_bits, regime, seed)` for `Arm A` scratch caching.
 pub type ArmACacheKey = (String, u8, T4Regime, u64);
 
@@ -753,6 +802,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         width_bits: sub.width.bits(),
         regime: sub.regime,
         seed,
+        noise_identity: Some(sub.noise_identity()),
         source_promotion: Some(
             crate::harness::t4_tasks::SourcePromotionTelemetry::from_observations(
                 consol,
@@ -1148,6 +1198,92 @@ pub fn select_unrelated_library(
     select_unrelated_library_with_sources(task, source_cache, seed).0
 }
 
+fn retarget_channels(channels: &[u16], from_channels: u16, to_channels: u16) -> Vec<u16> {
+    let mut normalized = channels.to_vec();
+    normalized.sort_unstable();
+    normalized.dedup();
+    if normalized == (0..from_channels).collect::<Vec<_>>() {
+        (0..to_channels).collect()
+    } else {
+        normalized
+    }
+}
+
+fn retarget_source_noise(task: &T4TaskPairSpec, source: &mut T4SubTaskSpec) {
+    let from_channels = task
+        .source_a
+        .build_clean_generator()
+        .expect("registered T4 source generator must be valid")
+        .channels();
+    let to_channels = source
+        .build_clean_generator()
+        .expect("registered T4 source generator must be valid")
+        .channels();
+    source.noise = match &task.source_a.noise {
+        NoiseModel::None => NoiseModel::None,
+        NoiseModel::IndependentSubstitution { epsilon, channels } => {
+            NoiseModel::IndependentSubstitution {
+                epsilon: *epsilon,
+                channels: retarget_channels(channels, from_channels, to_channels),
+            }
+        }
+        NoiseModel::ChannelFaultSchedule {
+            base_epsilon,
+            base_channels,
+            fault_tick,
+            fault_epsilon,
+            fault_channels,
+        } => NoiseModel::ChannelFaultSchedule {
+            base_epsilon: *base_epsilon,
+            base_channels: retarget_channels(base_channels, from_channels, to_channels),
+            fault_tick: *fault_tick,
+            fault_epsilon: *fault_epsilon,
+            fault_channels: retarget_channels(fault_channels, from_channels, to_channels),
+        },
+    };
+    source
+        .noise
+        .validate(to_channels)
+        .expect("task source noise point must apply to unrelated source candidates");
+    source.epsilon = task.source_a.epsilon;
+}
+
+fn unrelated_candidate_subtask(task: &T4TaskPairSpec, source_id: &str) -> T4SubTaskSpec {
+    let mut candidate = match source_id {
+        "modular_eqz_delay" => modular_eqz_delay_source_subtask(task.width, task.regime),
+        "rhythm_kernel" => rhythm_kernel_source_subtask(task.width, task.regime),
+        _ => t4_task_registry()
+            .into_iter()
+            .flat_map(|candidate| std::iter::once(candidate.source_a).chain(candidate.source_b))
+            .find(|sub| {
+                sub.source_id == source_id && sub.width == task.width && sub.regime == task.regime
+            })
+            .unwrap_or_else(|| panic!("unknown T4 Arm B source candidate: {source_id}")),
+    };
+    retarget_source_noise(task, &mut candidate);
+    candidate
+}
+
+fn unrelated_candidate_ids(task: &T4TaskPairSpec) -> &'static [&'static str] {
+    match task.family {
+        T4Family::RhythmRecombination => &["spatial_ca_kernel", "modular_eqz_delay"],
+        T4Family::SharedTapLfsr => &["spatial_ca_kernel", "modular_eqz_delay", "rhythm_kernel"],
+        T4Family::SpatialCa => &["rhythm_kernel", "shared_tap_lfsr"],
+        T4Family::Level2Composite => &["rhythm_kernel", "modular_eqz_delay"],
+        T4Family::UnrelatedControl => &["modular_eqz_delay", "spatial_ca_kernel"],
+    }
+}
+
+pub(super) fn unrelated_candidate_cache_key(
+    task: &T4TaskPairSpec,
+    source_id: &str,
+    seed: u64,
+) -> Option<SourceCacheKey> {
+    unrelated_candidate_ids(task)
+        .contains(&source_id)
+        .then(|| SourceCacheKey::from_subtask(&unrelated_candidate_subtask(task, source_id), seed))
+}
+
 /// Selects Arm B's library and records every lookup, including empty and absent candidates.
 #[must_use]
 pub fn select_unrelated_library_with_sources(
@@ -1159,19 +1295,12 @@ pub fn select_unrelated_library_with_sources(
     Vec<T4SourceCensusOutcome>,
     Vec<SourceConsultation>,
 ) {
-    let w = task.width.bits();
-    let r = task.regime;
-    let candidates: &[&str] = match task.family {
-        T4Family::RhythmRecombination => &["spatial_ca_kernel", "modular_eqz_delay"],
-        T4Family::SharedTapLfsr => &["spatial_ca_kernel", "modular_eqz_delay", "rhythm_kernel"],
-        T4Family::SpatialCa => &["rhythm_kernel", "shared_tap_lfsr"],
-        T4Family::Level2Composite => &["rhythm_kernel", "modular_eqz_delay"],
-        T4Family::UnrelatedControl => &["modular_eqz_delay", "spatial_ca_kernel"],
-    };
+    let candidates = unrelated_candidate_ids(task);
 
     let mut consulted = Vec::new();
     let mut lookup = |src_id: &str| {
-        let key = (src_id.to_owned(), w, r, seed);
+        let candidate = unrelated_candidate_subtask(task, src_id);
+        let key = SourceCacheKey::from_subtask(&candidate, seed);
         let entry = source_cache.get(&key);
         consulted.push(SourceConsultation {
             key,

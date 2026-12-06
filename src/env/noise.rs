@@ -77,6 +77,37 @@ pub enum NoiseModel {
     },
 }
 
+/// Canonical, ordered identity for an effective declared noise model.
+///
+/// Probabilities are encoded as IEEE-754 bits so cache keys remain totally ordered without
+/// floating-point equality or silent tolerance. Channel lists are normalized as sorted sets.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum NoiseModelIdentity {
+    /// No channel has a positive substitution probability.
+    None,
+    /// Stationary independent substitution.
+    IndependentSubstitution {
+        /// Canonical IEEE-754 bits of the substitution probability.
+        epsilon_bits: u64,
+        /// Sorted, duplicate-free zero-based channel indices.
+        channels: Vec<u16>,
+    },
+    /// Mid-run channel-fault schedule.
+    ChannelFaultSchedule {
+        /// Canonical IEEE-754 bits of the baseline substitution probability.
+        base_epsilon_bits: u64,
+        /// Sorted, duplicate-free baseline channel indices.
+        base_channels: Vec<u16>,
+        /// First tick at which fault channels use `fault_epsilon`.
+        fault_tick: u64,
+        /// Canonical IEEE-754 bits of the fault substitution probability.
+        fault_epsilon_bits: u64,
+        /// Sorted, duplicate-free fault channel indices.
+        fault_channels: Vec<u16>,
+    },
+}
+
 fn validate_rate_and_channels(
     epsilon: f64,
     channels: &[u16],
@@ -97,6 +128,70 @@ fn validate_rate_and_channels(
 }
 
 impl NoiseModel {
+    /// Returns the canonical identity used to isolate cached source trajectories.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NoiseError`] if the model cannot be applied to `num_channels`.
+    pub fn identity(&self, num_channels: u16) -> Result<NoiseModelIdentity, NoiseError> {
+        self.validate(num_channels)?;
+        let probability_bits = |value: f64| {
+            if value == 0.0 {
+                0.0f64.to_bits()
+            } else {
+                value.to_bits()
+            }
+        };
+        let sorted_channels = |channels: &[u16]| {
+            let mut normalized = channels.to_vec();
+            normalized.sort_unstable();
+            normalized.dedup();
+            normalized
+        };
+        Ok(match self {
+            Self::None => NoiseModelIdentity::None,
+            Self::IndependentSubstitution { epsilon, channels } => {
+                if *epsilon == 0.0 || channels.is_empty() {
+                    NoiseModelIdentity::None
+                } else {
+                    NoiseModelIdentity::IndependentSubstitution {
+                        epsilon_bits: probability_bits(*epsilon),
+                        channels: sorted_channels(channels),
+                    }
+                }
+            }
+            Self::ChannelFaultSchedule {
+                base_epsilon,
+                base_channels,
+                fault_tick,
+                fault_epsilon,
+                fault_channels,
+            } => {
+                let base_channels = if *base_epsilon == 0.0 {
+                    Vec::new()
+                } else {
+                    sorted_channels(base_channels)
+                };
+                let fault_channels = if *fault_epsilon == 0.0 {
+                    Vec::new()
+                } else {
+                    sorted_channels(fault_channels)
+                };
+                if base_channels.is_empty() && fault_channels.is_empty() {
+                    NoiseModelIdentity::None
+                } else {
+                    NoiseModelIdentity::ChannelFaultSchedule {
+                        base_epsilon_bits: probability_bits(*base_epsilon),
+                        base_channels,
+                        fault_tick: *fault_tick,
+                        fault_epsilon_bits: probability_bits(*fault_epsilon),
+                        fault_channels,
+                    }
+                }
+            }
+        })
+    }
+
     /// Validates noise parameters against `num_channels`.
     ///
     /// # Errors
@@ -359,6 +454,59 @@ impl<G: FiniteStateGenerator> NoisyEnvironment<G> {
 mod tests {
     use super::*;
     use crate::env::tiers::{GeneratorConfig, LfsrStage};
+
+    #[test]
+    fn source_cache_noise_identity_is_canonical_and_complete() {
+        let all_channels = NoiseModel::IndependentSubstitution {
+            epsilon: 0.05,
+            channels: vec![2, 0, 1, 0],
+        };
+        let canonical = NoiseModel::IndependentSubstitution {
+            epsilon: 0.05,
+            channels: vec![0, 1, 2],
+        };
+        assert_eq!(all_channels.identity(3), canonical.identity(3));
+        assert_ne!(
+            canonical.identity(3),
+            NoiseModel::IndependentSubstitution {
+                epsilon: 0.125,
+                channels: vec![0, 1, 2],
+            }
+            .identity(3)
+        );
+        assert_ne!(
+            canonical.identity(3),
+            NoiseModel::IndependentSubstitution {
+                epsilon: 0.05,
+                channels: vec![0, 2],
+            }
+            .identity(3)
+        );
+
+        let schedule = NoiseModel::ChannelFaultSchedule {
+            base_epsilon: 0.01,
+            base_channels: vec![0],
+            fault_tick: 100,
+            fault_epsilon: 0.5,
+            fault_channels: vec![1],
+        };
+        let changed_tick = NoiseModel::ChannelFaultSchedule {
+            base_epsilon: 0.01,
+            base_channels: vec![0],
+            fault_tick: 101,
+            fault_epsilon: 0.5,
+            fault_channels: vec![1],
+        };
+        assert_ne!(schedule.identity(2), changed_tick.identity(2));
+        assert_eq!(
+            NoiseModel::IndependentSubstitution {
+                epsilon: -0.0,
+                channels: vec![0],
+            }
+            .identity(1),
+            NoiseModel::None.identity(1)
+        );
+    }
 
     #[test]
     fn channel_fault_schedule_validation_and_rates() {

@@ -34,16 +34,11 @@ pub(super) fn run_paired_transfer_case_with_caps(
         None => run_arm_a_target(&task.target, spec, oracle, &common_stream, seed),
     };
 
-    let src_a_entry = &source_cache[&(
-        task.source_a.source_id.clone(),
-        task.width.bits(),
-        task.regime,
-        seed,
-    )];
+    let src_a_entry = &source_cache[&SourceCacheKey::from_subtask(&task.source_a, seed)];
     let src_b_entry = task
         .source_b
         .as_ref()
-        .map(|sb| &source_cache[&(sb.source_id.clone(), task.width.bits(), task.regime, seed)]);
+        .map(|sb| &source_cache[&SourceCacheKey::from_subtask(sb, seed)]);
 
     let (lib_b, arm_b_sources, arm_b_consulted) =
         select_unrelated_library_with_sources(task, source_cache, seed);

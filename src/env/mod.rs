@@ -17,7 +17,7 @@ pub use generator::{
     DEFAULT_MAX_EXPORT_STATES, EpsilonMachineScope, FiniteStateGenerator, FiniteStateSpec,
     SpecExportError,
 };
-pub use noise::{NoiseError, NoiseModel, NoisyEnvironment};
+pub use noise::{NoiseError, NoiseModel, NoiseModelIdentity, NoisyEnvironment};
 pub use reeds_sloane::{ReedsSloaneSynthesizer, odd_inverse_mod_pow2};
 pub use tiers::{
     CrossLinearOp, CrossNonlinearOp, GeneratorConfig, GeneratorError, LfsrStage,

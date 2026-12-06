@@ -1564,20 +1564,11 @@ fn export_first_level2_witness(
     let common_stream =
         build_common_eval_stream(&l2_task.target, ep.seed, COMMON_EVAL_WINDOW_TICKS);
 
-    let src_a = &source_cache[&(
-        l2_task.source_a.source_id.clone(),
-        l2_task.width.bits(),
-        l2_task.regime,
-        ep.seed,
-    )];
-    let src_b = l2_task.source_b.as_ref().map(|sb| {
-        &source_cache[&(
-            sb.source_id.clone(),
-            l2_task.width.bits(),
-            l2_task.regime,
-            ep.seed,
-        )]
-    });
+    let src_a = &source_cache[&SourceCacheKey::from_subtask(&l2_task.source_a, ep.seed)];
+    let src_b = l2_task
+        .source_b
+        .as_ref()
+        .map(|sb| &source_cache[&SourceCacheKey::from_subtask(sb, ep.seed)]);
     let mut merged_initial = src_a.library.clone();
     if let Some(sb) = src_b {
         merged_initial

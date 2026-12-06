@@ -57,13 +57,16 @@ fn valid_cliff(c: &CliffCountersSummary) -> bool {
             == Some(c.sprout_budget_exhausted)
 }
 
-fn source_key(source: &T4SourceCensusOutcome) -> SourceCacheKey {
-    (
-        source.source_id.clone(),
-        source.width_bits,
-        source.regime,
-        source.seed,
-    )
+fn source_key(source: &T4SourceCensusOutcome) -> Option<SourceCacheKey> {
+    source.noise_identity.clone().map(|noise| {
+        SourceCacheKey::from_parts(
+            source.source_id.clone(),
+            source.width_bits,
+            source.regime,
+            noise,
+            source.seed,
+        )
+    })
 }
 
 /// One cache entry; the wake reference is kept separate because its prefix is shared with the fork.
@@ -166,7 +169,7 @@ pub fn audit_source_accounting(
                 .source_promotion
                 .as_ref()
                 .is_some_and(|p| p.committed_net_mdl_gain_bits.is_some_and(f64::is_finite))
-            && source_key(outcome) == *key
+            && source_key(outcome).as_ref() == Some(key)
             && cliffs.iter().all(|c| valid_cliff(c));
         sources.push(SourceAuditEntry {
             key: key.clone(),
@@ -211,14 +214,9 @@ pub fn audit_source_accounting(
         let task = task_index.get(ep.task_id.as_str());
         let mut related = Vec::new();
         if let Some(task) = task {
-            related.push((
-                task.source_a.source_id.clone(),
-                ep.width_bits,
-                ep.regime,
-                ep.seed,
-            ));
+            related.push(SourceCacheKey::from_subtask(&task.source_a, ep.seed));
             if let Some(source) = &task.source_b {
-                related.push((source.source_id.clone(), ep.width_bits, ep.regime, ep.seed));
+                related.push(SourceCacheKey::from_subtask(source, ep.seed));
             }
         }
         related.sort();
@@ -229,8 +227,11 @@ pub fn audit_source_accounting(
             keys.dedup();
             keys
         });
+        let mut selected_missing_identity = false;
         let selected = ep.arm_b_sources.as_ref().map(|sources| {
-            let mut keys: Vec<_> = sources.iter().map(source_key).collect();
+            let keys: Vec<_> = sources.iter().map(source_key).collect();
+            selected_missing_identity = keys.iter().any(Option::is_none);
+            let mut keys: Vec<_> = keys.into_iter().flatten().collect();
             keys.sort();
             keys.dedup();
             keys
@@ -255,26 +256,19 @@ pub fn audit_source_accounting(
         let target_guardrail_flags = arms.map(|arm| arm.guardrail_bound);
         let mut cliffs: Vec<_> = target_cliffs.iter().collect();
         let mut consolidations = target_consolidation.to_vec();
-        let mut unknown =
-            task.is_none() || consulted.is_none() || selected.is_none() || !missing.is_empty();
+        let mut unknown = task.is_none()
+            || consulted.is_none()
+            || selected.is_none()
+            || selected_missing_identity
+            || !missing.is_empty();
         if let Some(task) = task {
             unknown |= task.width.bits() != ep.width_bits || task.regime != ep.regime;
-            unknown |= source_key(&ep.source_a)
-                != (
-                    task.source_a.source_id.clone(),
-                    ep.width_bits,
-                    ep.regime,
-                    ep.seed,
-                );
+            unknown |= source_key(&ep.source_a).as_ref()
+                != Some(&SourceCacheKey::from_subtask(&task.source_a, ep.seed));
             unknown |= match (&task.source_b, &ep.source_b) {
                 (Some(expected), Some(actual)) => {
-                    source_key(actual)
-                        != (
-                            expected.source_id.clone(),
-                            ep.width_bits,
-                            ep.regime,
-                            ep.seed,
-                        )
+                    source_key(actual).as_ref()
+                        != Some(&SourceCacheKey::from_subtask(expected, ep.seed))
                 }
                 (None, None) => false,
                 _ => true,
@@ -287,12 +281,17 @@ pub fn audit_source_accounting(
         }
         if let Some(consulted) = &consulted {
             unknown |= consulted.iter().any(|c| {
-                (c.key.1, c.key.2, c.key.3) != (ep.width_bits, ep.regime, ep.seed)
+                let expected_noise_key = task.and_then(|task| {
+                    super::unrelated_candidate_cache_key(task, &c.key.source_id, ep.seed)
+                });
+                (c.key.width_bits, c.key.regime, c.key.seed) != (ep.width_bits, ep.regime, ep.seed)
                     || (!c.present && source_index.contains_key(&c.key))
+                    || expected_noise_key.is_some_and(|expected| c.key != expected)
             });
         }
         for key in &refs {
-            unknown |= (key.1, key.2, key.3) != (ep.width_bits, ep.regime, ep.seed);
+            unknown |=
+                (key.width_bits, key.regime, key.seed) != (ep.width_bits, ep.regime, ep.seed);
             if let Some(source) = source_index.get(key) {
                 cliffs.push(&source.cliff);
                 if let Some(wake) = &source.wake_cliff {

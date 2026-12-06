@@ -26,6 +26,18 @@ pub struct T4SubTaskSpec {
 }
 
 impl T4SubTaskSpec {
+    /// Canonical identity of the effective observation-noise configuration.
+    #[must_use]
+    pub fn noise_identity(&self) -> NoiseModelIdentity {
+        let channels = self
+            .build_clean_generator()
+            .expect("registered T4 sub-task generator must be valid")
+            .channels();
+        self.noise
+            .identity(channels)
+            .expect("registered T4 sub-task noise must be valid")
+    }
+
     /// Builds the clean [`T4EnvGenerator`].
     ///
     /// # Errors
@@ -541,6 +553,9 @@ pub struct T4SourceCensusOutcome {
     pub width_bits: u8,
     pub regime: T4Regime,
     pub seed: u64,
+    /// `None` identifies historical records that did not emit the source noise identity.
+    #[serde(default)]
+    pub noise_identity: Option<NoiseModelIdentity>,
     /// `None` only for older records that did not capture source promotion telemetry.
     pub source_promotion: Option<SourcePromotionTelemetry>,
     pub promotions_committed: u64,
@@ -763,6 +778,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         width_bits: sub.width.bits(),
         regime: sub.regime,
         seed,
+        noise_identity: Some(sub.noise_identity()),
         source_promotion: Some(SourcePromotionTelemetry::from_observations(
             consol,
             learner.promotion_archives(),

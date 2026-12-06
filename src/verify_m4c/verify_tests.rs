@@ -99,6 +99,7 @@ fn mock_case(task: &T4TaskPairSpec, seed: u64, l2_promote: bool) -> PairedTransf
             width_bits: task.width.bits(),
             regime: task.regime,
             seed,
+            noise_identity: Some(task.source_a.noise_identity()),
             source_promotion: None,
             promotions_committed: 1,
             archive_arities: vec![(1, 1)],
@@ -176,7 +177,17 @@ fn source_accounting_synthetic_dependencies_totals_missing_and_precedence() {
     skipped.source_id = "skipped_empty".into();
     let mut unused = selected.clone();
     unused.source_id = "unconsulted".into();
-    let key = |s: &T4SourceCensusOutcome| (s.source_id.clone(), s.width_bits, s.regime, s.seed);
+    let key = |s: &T4SourceCensusOutcome| {
+        crate::harness::transfer_runner::SourceCacheKey::from_parts(
+            s.source_id.clone(),
+            s.width_bits,
+            s.regime,
+            s.noise_identity
+                .clone()
+                .expect("forward source fixture has noise identity"),
+            s.seed,
+        )
+    };
     ep.arm_b_sources = Some(vec![selected.clone()]);
     ep.arm_b_consulted = Some(vec![
         crate::harness::transfer_runner::SourceConsultation {
@@ -316,7 +327,13 @@ fn source_accounting_synthetic_dependencies_totals_missing_and_precedence() {
         .unwrap()
         .outcome
         .consolidation_budget_exhausted = 0;
-    let unused_key = ("unconsulted".to_owned(), ep.width_bits, ep.regime, ep.seed);
+    let unused_key = crate::harness::transfer_runner::SourceCacheKey::from_parts(
+        "unconsulted".to_owned(),
+        ep.width_bits,
+        ep.regime,
+        task.source_a.noise_identity(),
+        ep.seed,
+    );
     cache
         .get_mut(&unused_key)
         .unwrap()
@@ -437,10 +454,14 @@ fn source_accounting_does_not_change_retained_gate_outputs() {
         selected.cliff.sprout_budget_exhausted = 1;
         selected.consolidation_budget_exhausted = 1;
         case.arm_b_consulted = Some(vec![crate::harness::transfer_runner::SourceConsultation {
-            key: (
+            key: crate::harness::transfer_runner::SourceCacheKey::from_parts(
                 selected.source_id.clone(),
                 selected.width_bits,
                 selected.regime,
+                selected
+                    .noise_identity
+                    .clone()
+                    .expect("forward source fixture has noise identity"),
                 selected.seed,
             ),
             present: true,
