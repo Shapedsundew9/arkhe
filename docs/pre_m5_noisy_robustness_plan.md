@@ -390,3 +390,33 @@ preconditions.
       retains per-family results.
 - [ ] Every completion claim links to a command/output, test, commit, or
       decision record.
+
+## 6. Next Actions (execution state, 2026-12-06)
+
+Committed: seed reservations/guards (`0196567`, `f988a34`), WP1a source
+telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`). No
+diagnostic, confirmation, or holdout seed has been run.
+
+1. **WP1b target/per-port telemetry** (one commit, behavior-neutral): per arm,
+   target macro-sprout attempts/acceptances, `target_wake_macro_calls`,
+   post-binding lock result/time, per-port eval/envelope consumption and
+   binding counters, and candidate rejection reasons. Shared episode-envelope
+   cost must not be attributed to individual ports; unavailable observations
+   are explicit `None`. Add the four WP1 exit fixtures; golden traces and the
+   retained-gate invariance test must pass.
+2. **WP0b diagnostic CLI + manifest:** reuse the canonical paired runner; add
+   the explicit `{1, 2}` envelope-cap intervention (§WP2 cap formulas), restrict
+   execution to the reserved banks `3_400..=3_499` (WP2) and `3_500..=3_519`
+   (WP3), call `require_complete_for_diagnostics` before any analysis, and
+   prove factor-1 identity, the `TickBudget` no-op, overflow/zero rejection, and
+   that the source cache key cannot reuse a trajectory across noise points.
+   Freeze the manifest, then a ≤ 20-seed smoke; measure `t_20` and apply the
+   repository runtime gate before larger runs.
+3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
+   exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
+4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
+   against `epsilon_machine.rs`; report channel and reactive entropy.
+5. **WP4:** Chief Scientist disposition memo and M5/H9 handoff. Any max-node
+   binding found by the audit is reported for evaluation before analysis
+   proceeds (user ruling above); experiment-only runner changes live only in a
+   throwaway worktree.
