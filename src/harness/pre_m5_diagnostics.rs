@@ -596,10 +596,11 @@ fn diagnostic_range(owner: PreM5DiagnosticOwner) -> Result<(u64, u64), String> {
         .ok_or_else(|| format!("missing diagnostic reservation for {owner:?}"))
 }
 
-/// Validates an explicit, nonempty seed span as wholly contained in its dedicated reservation.
+/// Validates an explicit, nonempty seed span as a permitted diagnostic smoke or full allocation.
 ///
 /// The canonical guard is always called first, then this runner-specific ownership/containment
 /// check rejects any span outside the exact owner allocation, including arithmetic overflow.
+/// Partial spans are limited to 20 seeds; the exact full allocation remains valid.
 ///
 /// # Errors
 ///
@@ -629,6 +630,13 @@ pub fn validate_pre_m5_diagnostic_seed_range(
     if seed_offset < start || last > range_last {
         return Err(format!(
             "refusing pre-M5 {} diagnostic span {seed_offset}..={last}: entire nonempty span must be inside {start}..={range_last}",
+            allocation.as_str()
+        ));
+    }
+    let is_full_allocation = seed_offset == start && last == range_last;
+    if !is_full_allocation && seeds_u64 > 20 {
+        return Err(format!(
+            "refusing pre-M5 {} partial diagnostic span {seed_offset}..={last}: partial spans are limited to 20 seeds",
             allocation.as_str()
         ));
     }
@@ -981,9 +989,13 @@ pub(crate) fn run_pre_m5_diagnostic(
         PreM5DiagnosticAllocation::Budget => (manifest.budget_seed_offset, manifest.budget_seeds),
         PreM5DiagnosticAllocation::Noise => (manifest.noise_seed_offset, manifest.noise_seeds),
     };
-    if (seed_offset, seeds.seeds) != requested_span {
+    let requested_last = requested_span
+        .0
+        .checked_add(requested_span.1 - 1)
+        .ok_or_else(|| "frozen pre-M5 diagnostic allocation overflows u64".to_owned())?;
+    if seed_offset < requested_span.0 || seeds.last_inclusive > requested_last {
         return Err(format!(
-            "manifest allocation drift: requested {} span seed_offset={} seeds={} but frozen allocation is seed_offset={} seeds={}",
+            "manifest allocation drift: requested {} span seed_offset={} seeds={} is outside frozen allocation seed_offset={} seeds={}",
             allocation.as_str(),
             seed_offset,
             seeds.seeds,
@@ -1045,6 +1057,7 @@ mod tests {
             (PreM5DiagnosticAllocation::Noise, 3_500, 3_519),
         ] {
             assert!(validate_pre_m5_diagnostic_seed_range(allocation, start, 1).is_ok());
+            assert!(validate_pre_m5_diagnostic_seed_range(allocation, start, 20).is_ok());
             assert!(validate_pre_m5_diagnostic_seed_range(allocation, last, 1).is_ok());
             assert!(validate_pre_m5_diagnostic_seed_range(allocation, start, 0).is_err());
             assert!(validate_pre_m5_diagnostic_seed_range(allocation, start - 1, 1).is_err());
@@ -1060,6 +1073,18 @@ mod tests {
         );
         assert!(
             validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, u64::MAX, 2)
+                .is_err()
+        );
+        assert!(
+            validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, 3_400, 100)
+                .is_ok()
+        );
+        assert!(
+            validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Noise, 3_500, 20)
+                .is_ok()
+        );
+        assert!(
+            validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, 3_400, 21)
                 .is_err()
         );
     }

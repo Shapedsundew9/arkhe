@@ -497,10 +497,16 @@ in ordinary tests is invariant checking, not seed use.
    `3_400..=3_499` (WP2) and `3_500..=3_519` (WP3), call
    `require_complete_for_diagnostics` before any analysis, and freeze the
    manifest. Remaining blockers, each one worker phase plus a fresh verifier:
-   - **(a) Smoke span:** `run_pre_m5_diagnostic` currently requires the exact
-     full manifest span, so a ≤ 20-seed Budget smoke (e.g. offset `3_400`,
-     20 seeds) is refused. Allow any in-allocation sub-span of at most 20
-     seeds, or the exact full span; keep all other manifest checks.
+   - **(a) Smoke span — worker implementation evidence (fresh verifier
+     pending):** `validate_pre_m5_diagnostic_seed_range` permits any owned,
+     contained partial span of at most 20 seeds or the exact full allocation;
+     the runner retains manifest-allocation containment and every other
+     manifest, canonical reservation, ownership, and overflow check. Focused
+     validation-only evidence:
+     `cargo test --locked --test pre_m5_diagnostics direct_seed_validation_covers_exact_boundaries_without_executing_them -- --exact`
+     (`1 passed`) and
+     `cargo test --locked --test pre_m5_diagnostics validation_only_cli_accepts_a_twenty_seed_in_allocation_subspan -- --exact`
+     (`1 passed`). No reserved trajectory executed.
    - **(b) Manifest enforcement:** `source_cache_identity.noise_identity`,
      `deduplication`, `expected_output_fields` and `audit_policy` in
      `docs/manifests/pre_m5_diagnostic_manifest.json` deserialize but are not

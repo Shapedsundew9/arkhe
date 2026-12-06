@@ -24,6 +24,7 @@ fn cli_refuses_noncontained_and_wrong_owner_spans_before_any_run() {
         ("budget", "3499", "2"),
         ("budget", "3500", "1"),
         ("noise", "3400", "1"),
+        ("budget", "3400", "21"),
     ]
     .into_iter()
     .enumerate()
@@ -306,6 +307,40 @@ fn validation_only_cli(path: &Path) -> std::process::Output {
         ])
         .output()
         .expect("run validation-only diagnostic CLI")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn validation_only_cli_accepts_a_twenty_seed_in_allocation_subspan() {
+    let output_path = unique_path("validation_only_subspan", false).with_extension("json");
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+        .args([
+            "pre-m5-diagnostic",
+            "--allocation",
+            "budget",
+            "--seed-offset",
+            "3480",
+            "--seeds",
+            "20",
+            "--validation-only",
+            "--output",
+            output_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run validation-only diagnostic subspan");
+    assert!(
+        output.status.success(),
+        "validation-only subspan failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&output_path).expect("JSON output exists")).unwrap();
+    assert_eq!(value["validation_only"], true);
+    assert_eq!(value["scientific_results"], false);
+    assert_eq!(value["points"], serde_json::json!([]));
+    assert_eq!(value["seeds"]["first_inclusive"], 3480);
+    assert_eq!(value["seeds"]["last_inclusive"], 3499);
+    std::fs::remove_file(output_path).unwrap();
 }
 
 #[cfg(target_os = "linux")]
@@ -663,5 +698,18 @@ fn direct_seed_validation_covers_exact_boundaries_without_executing_them() {
     );
     assert!(
         validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Noise, 3519, 2).is_err()
+    );
+    assert!(
+        validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, 3479, 20).is_ok()
+    );
+    assert!(
+        validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, 3479, 21).is_err()
+    );
+    assert!(
+        validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, 3399, 1).is_err()
+    );
+    assert!(
+        validate_pre_m5_diagnostic_seed_range(PreM5DiagnosticAllocation::Budget, u64::MAX, 2)
+            .is_err()
     );
 }
