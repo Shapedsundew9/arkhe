@@ -1,7 +1,11 @@
 //! Frozen pre-M5 diagnostic CLI protocol for the WP2 budget and WP3 noise allocations.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{CString, OsString};
+use std::fs::File;
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::io::FromRawFd;
 use std::path::{Component, Path};
 use std::process::Command;
 use std::time::Instant;
@@ -22,6 +26,7 @@ use crate::harness::transfer_runner::{
     SourceAccountingAudit, SourceCacheKey, TargetEnvelopeFactor, audit_source_accounting,
     run_paired_target_envelope_intervention_from_baseline, run_t4_seed_batch_with_threads,
 };
+use crate::rng::fnv1a_128_hex;
 use crate::stats::{
     PRE_M5_DIAGNOSTIC_RANGES, PreM5DiagnosticOwner, check_pre_m5_diagnostic_seed_range,
 };
@@ -29,6 +34,138 @@ use crate::stats::{
 /// Frozen manifest shipped with this diagnostic protocol.
 pub const PRE_M5_DIAGNOSTIC_MANIFEST: &str =
     include_str!("../../docs/manifests/pre_m5_diagnostic_manifest.json");
+
+const PRE_M5_MANIFEST_PATH: &str = "docs/manifests/pre_m5_diagnostic_manifest.json";
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FrozenCapsManifest {
+    #[serde(rename = "A1")]
+    a1: String,
+    #[serde(rename = "B1")]
+    b1: String,
+    #[serde(rename = "C1")]
+    c1: String,
+    #[serde(rename = "B2")]
+    b2: String,
+    #[serde(rename = "C2")]
+    c2: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BudgetAllocationManifest {
+    owner: String,
+    seed_offset: u64,
+    seeds: u64,
+    first_inclusive: u64,
+    last_inclusive: u64,
+    factors: Vec<u64>,
+    frozen_caps: FrozenCapsManifest,
+    canonical_epsilon_symbol: f64,
+    noise_model: String,
+    channels: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SymbolEpsilonPointManifest {
+    q: f64,
+    k1: f64,
+    k2: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NoiseAllocationManifest {
+    owner: String,
+    seed_offset: u64,
+    seeds: u64,
+    first_inclusive: u64,
+    last_inclusive: u64,
+    factors: Vec<u64>,
+    per_bit_flip_probabilities_q: Vec<f64>,
+    symbol_mapping: String,
+    symbol_epsilon_by_width: Vec<SymbolEpsilonPointManifest>,
+    noise_model: String,
+    channels: String,
+    zero_q_noise_model: String,
+    entropy_fields: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AllocationManifest {
+    budget: BudgetAllocationManifest,
+    noise: NoiseAllocationManifest,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SourceCacheIdentityManifest {
+    fields: Vec<String>,
+    noise_identity: String,
+    deduplication: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AuditPolicyManifest {
+    required_before_analysis: String,
+    max_node_binding: String,
+    missing_telemetry: String,
+    other_bindings: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExactCommandsManifest {
+    budget: String,
+    noise: String,
+    validation_only: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FrozenDiagnosticManifest {
+    schema_version: u32,
+    manifest_id: String,
+    status: String,
+    plan: String,
+    task_ids: Vec<String>,
+    arms: Vec<String>,
+    allocations: AllocationManifest,
+    source_cache_identity: SourceCacheIdentityManifest,
+    expected_output_fields: Vec<String>,
+    audit_policy: AuditPolicyManifest,
+    exact_commands: ExactCommandsManifest,
+}
+
+/// Parsed manifest identity retained in every diagnostic output.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticManifestProvenance {
+    pub path: String,
+    pub manifest_id: String,
+    pub schema_version: u32,
+    pub fnv1a128: String,
+    pub byte_len: u64,
+}
+
+/// Validated manifest values used by the runner, never merely advisory text.
+#[derive(Clone, Debug, Serialize)]
+pub struct ValidatedPreM5Manifest {
+    provenance: DiagnosticManifestProvenance,
+    task_ids: Vec<String>,
+    arms: Vec<String>,
+    source_cache_identity_fields: Vec<String>,
+    budget_factors: Vec<u64>,
+    budget_seed_offset: u64,
+    budget_seeds: u64,
+    noise_factors: Vec<u64>,
+    noise_seed_offset: u64,
+    noise_seeds: u64,
+    noise_q_points: Vec<f64>,
+}
 
 /// Stable owner/allocation selector for the two reserved pre-M5 banks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
@@ -143,6 +280,9 @@ pub struct DiagnosticPointReport {
 pub struct PreM5DiagnosticReport {
     pub schema_version: u32,
     pub manifest_path: String,
+    pub manifest: DiagnosticManifestProvenance,
+    pub validation_only: bool,
+    pub scientific_results: bool,
     pub provenance: DiagnosticProvenance,
     pub seeds: DiagnosticSeedAllocation,
     pub arms: Vec<String>,
@@ -155,6 +295,300 @@ pub struct PreM5DiagnosticReport {
 
 /// WP3 q points frozen by the matched-per-bit protocol.
 pub const PRE_M5_NOISE_Q_POINTS: [f64; 5] = [0.0, 0.0251, 0.0267, 0.0333, 0.05];
+
+fn expected_task_ids() -> Vec<String> {
+    pre_m5_related_noisy_tasks()
+        .into_iter()
+        .map(|task| task.id)
+        .collect()
+}
+
+fn require_manifest_eq<T: std::fmt::Debug + PartialEq>(
+    field: &str,
+    actual: T,
+    expected: T,
+) -> Result<(), String> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "frozen diagnostic manifest drift in {field}: actual={actual:?}, expected={expected:?}"
+        ))
+    }
+}
+
+fn require_manifest_float(field: &str, actual: f64, expected: f64) -> Result<(), String> {
+    if actual.is_finite() && (actual - expected).abs() <= f64::EPSILON * expected.abs().max(1.0) {
+        Ok(())
+    } else {
+        Err(format!(
+            "frozen diagnostic manifest drift in {field}: actual={actual:?}, expected={expected:?}"
+        ))
+    }
+}
+
+fn require_float_vector(field: &str, actual: &[f64], expected: &[f64]) -> Result<(), String> {
+    if actual.len() != expected.len() {
+        return Err(format!(
+            "frozen diagnostic manifest drift in {field}: length={} expected={}",
+            actual.len(),
+            expected.len()
+        ));
+    }
+    for (index, (&actual, &expected)) in actual.iter().zip(expected).enumerate() {
+        require_manifest_float(&format!("{field}[{index}]"), actual, expected)?;
+    }
+    Ok(())
+}
+
+/// Parses the frozen manifest with strict schema handling and enforces every runtime-critical
+/// allocation value against the canonical registry and central reservation ledger.
+///
+/// # Errors
+///
+/// Returns an explicit parse, schema, registry, allocation, factor, arm, or noise drift error.
+pub fn validate_pre_m5_manifest(manifest_text: &str) -> Result<ValidatedPreM5Manifest, String> {
+    let manifest: FrozenDiagnosticManifest = serde_json::from_str(manifest_text)
+        .map_err(|error| format!("invalid frozen diagnostic manifest schema: {error}"))?;
+    require_manifest_eq("schema_version", manifest.schema_version, 1)?;
+    require_manifest_eq(
+        "manifest_id",
+        manifest.manifest_id.as_str(),
+        "PRE_M5_WP0B_DIAGNOSTIC_V1",
+    )?;
+    require_manifest_eq("status", manifest.status.as_str(), "frozen")?;
+    require_manifest_eq(
+        "plan",
+        manifest.plan.as_str(),
+        "docs/pre_m5_noisy_robustness_plan.md",
+    )?;
+    require_manifest_eq("task_ids", manifest.task_ids.clone(), expected_task_ids())?;
+    require_manifest_eq(
+        "arms",
+        manifest.arms.clone(),
+        vec!["A".to_owned(), "B".to_owned(), "C".to_owned()],
+    )?;
+
+    let budget_range = PRE_M5_DIAGNOSTIC_RANGES
+        .iter()
+        .find(|range| range.owner == PreM5DiagnosticOwner::Budget)
+        .ok_or_else(|| "central Budget diagnostic reservation is missing".to_owned())?;
+    let noise_range = PRE_M5_DIAGNOSTIC_RANGES
+        .iter()
+        .find(|range| range.owner == PreM5DiagnosticOwner::Noise)
+        .ok_or_else(|| "central Noise diagnostic reservation is missing".to_owned())?;
+    let budget = &manifest.allocations.budget;
+    require_manifest_eq("allocations.budget.owner", budget.owner.as_str(), "Budget")?;
+    require_manifest_eq(
+        "allocations.budget.seed_offset",
+        budget.seed_offset,
+        budget_range.start,
+    )?;
+    require_manifest_eq(
+        "allocations.budget.first_inclusive",
+        budget.first_inclusive,
+        budget_range.start,
+    )?;
+    require_manifest_eq(
+        "allocations.budget.last_inclusive",
+        budget.last_inclusive,
+        budget_range.end_inclusive,
+    )?;
+    require_manifest_eq(
+        "allocations.budget.seeds",
+        budget.seeds,
+        budget_range.end_inclusive - budget_range.start + 1,
+    )?;
+    require_manifest_eq(
+        "allocations.budget.factors",
+        budget.factors.clone(),
+        vec![1, 2],
+    )?;
+    require_manifest_float(
+        "allocations.budget.canonical_epsilon_symbol",
+        budget.canonical_epsilon_symbol,
+        crate::harness::t4_tasks::DEFAULT_T4_NOISE_EPSILON,
+    )?;
+    require_manifest_eq(
+        "allocations.budget.noise_model",
+        budget.noise_model.as_str(),
+        "IndependentSubstitution",
+    )?;
+    require_manifest_eq(
+        "allocations.budget.channels",
+        budget.channels.as_str(),
+        "all",
+    )?;
+
+    let noise = &manifest.allocations.noise;
+    require_manifest_eq("allocations.noise.owner", noise.owner.as_str(), "Noise")?;
+    require_manifest_eq(
+        "allocations.noise.seed_offset",
+        noise.seed_offset,
+        noise_range.start,
+    )?;
+    require_manifest_eq(
+        "allocations.noise.first_inclusive",
+        noise.first_inclusive,
+        noise_range.start,
+    )?;
+    require_manifest_eq(
+        "allocations.noise.last_inclusive",
+        noise.last_inclusive,
+        noise_range.end_inclusive,
+    )?;
+    require_manifest_eq(
+        "allocations.noise.seeds",
+        noise.seeds,
+        noise_range.end_inclusive - noise_range.start + 1,
+    )?;
+    require_manifest_eq("allocations.noise.factors", noise.factors.clone(), vec![1])?;
+    require_float_vector(
+        "allocations.noise.per_bit_flip_probabilities_q",
+        &noise.per_bit_flip_probabilities_q,
+        &PRE_M5_NOISE_Q_POINTS,
+    )?;
+    if noise.symbol_epsilon_by_width.len() != PRE_M5_NOISE_Q_POINTS.len() {
+        return Err(
+            "frozen diagnostic manifest drift in allocations.noise.symbol_epsilon_by_width"
+                .to_owned(),
+        );
+    }
+    for (index, point) in noise.symbol_epsilon_by_width.iter().enumerate() {
+        let q = PRE_M5_NOISE_Q_POINTS[index];
+        require_manifest_float(
+            &format!("allocations.noise.symbol_epsilon_by_width[{index}].q"),
+            point.q,
+            q,
+        )?;
+        require_manifest_float(
+            &format!("allocations.noise.symbol_epsilon_by_width[{index}].k1"),
+            point.k1,
+            symbol_epsilon_for_per_bit_q(q, 1)?,
+        )?;
+        require_manifest_float(
+            &format!("allocations.noise.symbol_epsilon_by_width[{index}].k2"),
+            point.k2,
+            symbol_epsilon_for_per_bit_q(q, 2)?,
+        )?;
+    }
+    require_manifest_eq(
+        "allocations.noise.noise_model",
+        noise.noise_model.as_str(),
+        "IndependentSubstitution",
+    )?;
+    require_manifest_eq("allocations.noise.channels", noise.channels.as_str(), "all")?;
+    require_manifest_eq(
+        "allocations.noise.zero_q_noise_model",
+        noise.zero_q_noise_model.as_str(),
+        "None",
+    )?;
+    require_manifest_eq(
+        "allocations.noise.entropy_fields",
+        noise.entropy_fields.clone(),
+        vec![
+            "channel_substitution_entropy_bits".to_owned(),
+            "compound_reactive_entropy_bits".to_owned(),
+        ],
+    )?;
+    require_manifest_eq(
+        "allocations.noise.symbol_mapping",
+        noise.symbol_mapping.as_str(),
+        "epsilon_symbol = q * (2^k - 1) / 2^(k-1)",
+    )?;
+    require_manifest_eq(
+        "source_cache_identity.fields",
+        manifest.source_cache_identity.fields.clone(),
+        vec![
+            "source_id".to_owned(),
+            "width_bits".to_owned(),
+            "regime".to_owned(),
+            "noise".to_owned(),
+            "seed".to_owned(),
+        ],
+    )?;
+    require_manifest_eq(
+        "exact_commands.budget",
+        manifest.exact_commands.budget.as_str(),
+        "arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --threads 1 --output /tmp/pre_m5_budget_raw.json",
+    )?;
+    require_manifest_eq(
+        "exact_commands.noise",
+        manifest.exact_commands.noise.as_str(),
+        "arkhe pre-m5-diagnostic --allocation noise --seed-offset 3500 --seeds 20 --threads 1 --output /tmp/pre_m5_noise_raw.json",
+    )?;
+    require_manifest_eq(
+        "exact_commands.validation_only",
+        manifest.exact_commands.validation_only.as_str(),
+        "arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --validation-only --output /tmp/pre_m5_validation_only.json",
+    )?;
+    require_manifest_eq(
+        "allocations.budget.frozen_caps",
+        serde_json::to_value(&budget.frozen_caps).map_err(|e| e.to_string())?,
+        serde_json::json!({
+            "A1": "raw_A1 (unchanged, reused)",
+            "B1": "raw_A1",
+            "C1": "max(raw_A1, raw_B1)",
+            "B2": "2 * raw_A1",
+            "C2": "2 * max(raw_A1, raw_B1)"
+        }),
+    )?;
+
+    // Force all registered Budget tasks to retain the canonical noisy declaration at runtime.
+    for task in pre_m5_related_noisy_tasks() {
+        let canonical_noise = |subtask: &T4SubTaskSpec| {
+            let channels = subtask
+                .build_clean_generator()
+                .expect("registered T4 sub-task generator must be valid")
+                .channels();
+            subtask.epsilon == crate::harness::t4_tasks::DEFAULT_T4_NOISE_EPSILON
+                && matches!(
+                    &subtask.noise,
+                    NoiseModel::IndependentSubstitution { epsilon, channels: actual }
+                        if *epsilon == crate::harness::t4_tasks::DEFAULT_T4_NOISE_EPSILON
+                            && *actual == (0..channels).collect::<Vec<_>>()
+                )
+        };
+        if task.regime != T4Regime::Noisy
+            || !canonical_noise(&task.source_a)
+            || !canonical_noise(&task.target)
+            || task
+                .source_b
+                .as_ref()
+                .is_some_and(|source| !canonical_noise(source))
+        {
+            return Err(format!(
+                "canonical T4 registry drifted from frozen Budget noise settings for {}",
+                task.id
+            ));
+        }
+    }
+
+    Ok(ValidatedPreM5Manifest {
+        provenance: DiagnosticManifestProvenance {
+            path: PRE_M5_MANIFEST_PATH.to_owned(),
+            manifest_id: manifest.manifest_id,
+            schema_version: manifest.schema_version,
+            fnv1a128: fnv1a_128_hex(manifest_text.as_bytes()),
+            byte_len: u64::try_from(manifest_text.len())
+                .map_err(|_| "manifest byte length does not fit in u64".to_owned())?,
+        },
+        task_ids: manifest.task_ids,
+        arms: manifest.arms,
+        source_cache_identity_fields: manifest.source_cache_identity.fields,
+        budget_factors: budget.factors.clone(),
+        budget_seed_offset: budget.seed_offset,
+        budget_seeds: budget.seeds,
+        noise_factors: noise.factors.clone(),
+        noise_seed_offset: noise.seed_offset,
+        noise_seeds: noise.seeds,
+        noise_q_points: noise.per_bit_flip_probabilities_q.clone(),
+    })
+}
+
+fn frozen_pre_m5_manifest() -> Result<ValidatedPreM5Manifest, String> {
+    validate_pre_m5_manifest(PRE_M5_DIAGNOSTIC_MANIFEST)
+}
 
 fn diagnostic_range(owner: PreM5DiagnosticOwner) -> Result<(u64, u64), String> {
     PRE_M5_DIAGNOSTIC_RANGES
@@ -233,6 +667,171 @@ pub fn validate_pre_m5_output_path(path: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn path_beneath_tmp(path: &Path) -> Result<Vec<OsString>, String> {
+    validate_pre_m5_output_path(path)?;
+    let relative = path
+        .strip_prefix("/tmp")
+        .expect("lexically validated /tmp prefix");
+    let components = relative
+        .components()
+        .map(|component| match component {
+            Component::Normal(name) => Ok(name.to_owned()),
+            _ => Err(format!(
+                "pre-M5 diagnostic output path has a non-normal component: {}",
+                path.display()
+            )),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(components)
+}
+
+fn c_path_component(name: &std::ffi::OsStr) -> Result<CString, String> {
+    CString::new(name.as_bytes())
+        .map_err(|_| "pre-M5 diagnostic output path contains an interior NUL byte".to_owned())
+}
+
+fn open_dir_at(
+    parent_fd: i32,
+    name: &std::ffi::OsStr,
+    path: &Path,
+) -> Result<File, (std::io::ErrorKind, String)> {
+    let name = c_path_component(name).map_err(|error| (std::io::ErrorKind::InvalidInput, error))?;
+    // SAFETY: `name` is NUL-terminated, `parent_fd` is live for the call, and the returned fd is
+    // owned immediately by File. O_NOFOLLOW pins a physical directory and rejects symlink races.
+    let fd = unsafe {
+        libc::openat(
+            parent_fd,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+        )
+    };
+    if fd < 0 {
+        let error = std::io::Error::last_os_error();
+        Err((
+            error.kind(),
+            format!(
+                "refusing non-directory or symlinked pre-M5 output ancestor {}: {error}",
+                path.display()
+            ),
+        ))
+    } else {
+        // SAFETY: `openat` returned a unique owned descriptor on success.
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+}
+
+/// Securely opens a new diagnostic JSON file beneath the physical `/tmp` directory.
+///
+/// Every ancestor is opened relative to a pinned descriptor with `O_NOFOLLOW`, and the final
+/// component is created with `O_EXCL|O_NOFOLLOW`. Existing files are never overwritten. This
+/// makes containment independent of later symlink or directory renames.
+///
+/// # Errors
+///
+/// Returns an error for lexical traversal, symlinked ancestors/final entries, non-directories,
+/// existing files, or creation failures.
+pub fn secure_create_pre_m5_output(path: &Path) -> Result<File, String> {
+    let components = path_beneath_tmp(path)?;
+    let Some((file_name, ancestors)) = components.split_last() else {
+        return Err("pre-M5 diagnostic output must name a file beneath /tmp".to_owned());
+    };
+    let tmp = CString::new("/tmp").expect("literal /tmp has no NUL");
+    // SAFETY: `tmp` is a valid NUL-terminated literal and the returned fd is immediately owned.
+    let tmp_fd = unsafe {
+        libc::open(
+            tmp.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+        )
+    };
+    if tmp_fd < 0 {
+        return Err(format!(
+            "failed to pin physical /tmp directory: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: a successful open returned a unique owned descriptor.
+    let mut directory = unsafe { File::from_raw_fd(tmp_fd) };
+    for ancestor in ancestors {
+        let c_ancestor = c_path_component(ancestor)?;
+        let opened = open_dir_at(std::os::fd::AsRawFd::as_raw_fd(&directory), ancestor, path);
+        directory = match opened {
+            Ok(opened) => opened,
+            Err((kind, error)) => {
+                if kind != std::io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+                // SAFETY: both pointers and descriptors are live; mkdirat is descriptor-relative.
+                let created = unsafe {
+                    libc::mkdirat(
+                        std::os::fd::AsRawFd::as_raw_fd(&directory),
+                        c_ancestor.as_ptr(),
+                        0o700,
+                    )
+                };
+                if created != 0 {
+                    let create_error = std::io::Error::last_os_error();
+                    if create_error.kind() != std::io::ErrorKind::AlreadyExists {
+                        return Err(format!(
+                            "failed to create contained pre-M5 output ancestor {}: {create_error}",
+                            path.display()
+                        ));
+                    }
+                }
+                open_dir_at(std::os::fd::AsRawFd::as_raw_fd(&directory), ancestor, path)
+                    .map_err(|(_, error)| error)?
+            }
+        };
+    }
+    let file_name = c_path_component(file_name)?;
+    // SAFETY: the directory fd and NUL-terminated name are live; O_EXCL prevents replacement or
+    // overwrite, while O_NOFOLLOW rejects a symlink final entry atomically at open time.
+    let output_fd = unsafe {
+        libc::openat(
+            std::os::fd::AsRawFd::as_raw_fd(&directory),
+            file_name.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+            0o600,
+        )
+    };
+    if output_fd < 0 {
+        return Err(format!(
+            "refusing to create pre-M5 diagnostic output {} (existing or symlinked final entry): {}",
+            path.display(),
+            std::io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: successful openat returned a unique owned descriptor.
+    Ok(unsafe { File::from_raw_fd(output_fd) })
+}
+
+/// Writes bytes to a securely created output and requires durable completion.
+///
+/// # Errors
+///
+/// Returns a write or sync error while preserving physical containment through the pinned file
+/// descriptor.
+pub fn finish_pre_m5_output(mut output: File, path: &Path, bytes: &[u8]) -> Result<(), String> {
+    output
+        .write_all(bytes)
+        .and_then(|_| output.sync_all())
+        .map_err(|error| {
+            format!(
+                "failed to write contained pre-M5 diagnostic output {}: {error}",
+                path.display()
+            )
+        })
+}
+
+/// Convenience wrapper that atomically creates a new contained file and writes it.
+///
+/// # Errors
+///
+/// Returns path containment, creation, write, or sync errors.
+pub fn secure_write_pre_m5_output(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let output = secure_create_pre_m5_output(path)?;
+    finish_pre_m5_output(output, path, bytes)
 }
 
 /// Returns the eight canonical Noisy related cells in registry order.
@@ -441,6 +1040,7 @@ fn finalize_audit(
 fn run_budget(
     seeds: &DiagnosticSeedAllocation,
     threads: Option<usize>,
+    factors: &[u64],
 ) -> Result<Vec<DiagnosticPointReport>, String> {
     let tasks = pre_m5_related_noisy_tasks();
     let (cache, canonical, _workers, _baseline_seconds) =
@@ -452,10 +1052,12 @@ fn run_budget(
         .map(|(i, task)| (task.id.as_str(), i))
         .collect::<BTreeMap<_, _>>();
     let mut points = Vec::with_capacity(2);
-    for (factor, target_factor) in [
-        (1_u64, TargetEnvelopeFactor::Identity),
-        (2_u64, TargetEnvelopeFactor::Double),
-    ] {
+    for &factor in factors {
+        let target_factor = match factor {
+            1 => TargetEnvelopeFactor::Identity,
+            2 => TargetEnvelopeFactor::Double,
+            _ => return Err(format!("unrecognized frozen Budget factor {factor}")),
+        };
         let started = Instant::now();
         let mut paired = Vec::with_capacity(canonical.len());
         let mut errors = Vec::new();
@@ -513,9 +1115,11 @@ fn run_budget(
 fn run_noise(
     seeds: &DiagnosticSeedAllocation,
     threads: Option<usize>,
+    q_points: &[f64],
+    envelope_factor: u64,
 ) -> Result<Vec<DiagnosticPointReport>, String> {
-    let mut points = Vec::with_capacity(PRE_M5_NOISE_Q_POINTS.len());
-    for &q in &PRE_M5_NOISE_Q_POINTS {
+    let mut points = Vec::with_capacity(q_points.len());
+    for &q in q_points {
         let started = Instant::now();
         let tasks = pre_m5_tasks_at_noise_q(q)?;
         let (cache, outcomes, _, _) = run_t4_seed_batch_with_threads(
@@ -528,7 +1132,7 @@ fn run_noise(
         points.push(DiagnosticPointReport {
             point_id: format!("noise_q_{q}"),
             configuration: DiagnosticPointConfiguration {
-                envelope_factor: 1,
+                envelope_factor,
                 noise_point: Some(DiagnosticNoisePoint {
                     per_bit_flip_probability: q,
                 }),
@@ -561,28 +1165,54 @@ pub fn run_pre_m5_diagnostic(
     threads: Option<usize>,
     output_path: &Path,
     argv: &[OsString],
+    validation_only: bool,
 ) -> Result<PreM5DiagnosticReport, String> {
+    let manifest = frozen_pre_m5_manifest()?;
     let seeds = validate_pre_m5_diagnostic_seed_range(allocation, seed_offset, seeds)?;
+    let requested_span = match allocation {
+        PreM5DiagnosticAllocation::Budget => (manifest.budget_seed_offset, manifest.budget_seeds),
+        PreM5DiagnosticAllocation::Noise => (manifest.noise_seed_offset, manifest.noise_seeds),
+    };
+    if (seed_offset, seeds.seeds) != requested_span {
+        return Err(format!(
+            "manifest allocation drift: requested {} span seed_offset={} seeds={} but frozen allocation is seed_offset={} seeds={}",
+            allocation.as_str(),
+            seed_offset,
+            seeds.seeds,
+            requested_span.0,
+            requested_span.1
+        ));
+    }
+    require_manifest_eq("runtime task_ids", expected_task_ids(), manifest.task_ids)?;
+    let arms = manifest.arms.clone();
     validate_pre_m5_output_path(output_path)?;
     let source_provenance = provenance(argv)?;
     let started = Instant::now();
-    let points = match allocation {
-        PreM5DiagnosticAllocation::Budget => run_budget(&seeds, threads)?,
-        PreM5DiagnosticAllocation::Noise => run_noise(&seeds, threads)?,
+    let points = if validation_only {
+        Vec::new()
+    } else {
+        match allocation {
+            PreM5DiagnosticAllocation::Budget => {
+                run_budget(&seeds, threads, &manifest.budget_factors)?
+            }
+            PreM5DiagnosticAllocation::Noise => run_noise(
+                &seeds,
+                threads,
+                &manifest.noise_q_points,
+                manifest.noise_factors[0],
+            )?,
+        }
     };
     Ok(PreM5DiagnosticReport {
         schema_version: 1,
-        manifest_path: "docs/manifests/pre_m5_diagnostic_manifest.json".to_owned(),
+        manifest_path: manifest.provenance.path.clone(),
+        manifest: manifest.provenance,
+        validation_only,
+        scientific_results: !validation_only,
         provenance: source_provenance,
         seeds,
-        arms: vec!["A".to_owned(), "B".to_owned(), "C".to_owned()],
-        source_cache_identity_fields: vec![
-            "source_id".to_owned(),
-            "width_bits".to_owned(),
-            "regime".to_owned(),
-            "noise".to_owned(),
-            "seed".to_owned(),
-        ],
+        arms,
+        source_cache_identity_fields: manifest.source_cache_identity_fields,
         source_cache_identity_note:
             "noise is the canonical NoiseModelIdentity (IEEE-754 epsilon bits and sorted channels)"
                 .to_owned(),

@@ -29,7 +29,9 @@
         "B2": "2 * raw_A1",
         "C2": "2 * max(raw_A1, raw_B1)"
       },
-      "noise_settings": "canonical T4 Noisy epsilon_symbol=0.05 on all source and target channels"
+      "canonical_epsilon_symbol": 0.05,
+      "noise_model": "IndependentSubstitution",
+      "channels": "all"
     },
     "noise": {
       "owner": "Noise",
@@ -47,7 +49,9 @@
         { "q": 0.0333, "k1": 0.0333, "k2": 0.04995 },
         { "q": 0.05, "k1": 0.05, "k2": 0.075 }
       ],
-      "channel": "IndependentSubstitution on every source and target channel; q=0 uses NoiseModel::None",
+      "noise_model": "IndependentSubstitution",
+      "channels": "all",
+      "zero_q_noise_model": "None",
       "entropy_fields": [
         "channel_substitution_entropy_bits",
         "compound_reactive_entropy_bits"
@@ -62,6 +66,13 @@
   "expected_output_fields": [
     "schema_version",
     "manifest_path",
+    "manifest.path",
+    "manifest.manifest_id",
+    "manifest.schema_version",
+    "manifest.fnv1a128",
+    "manifest.byte_len",
+    "validation_only",
+    "scientific_results",
     "provenance.source_commit",
     "provenance.git_dirty",
     "provenance.dirty_files",
@@ -94,6 +105,7 @@
   },
   "exact_commands": {
     "budget": "arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --threads 1 --output /tmp/pre_m5_budget_raw.json",
-    "noise": "arkhe pre-m5-diagnostic --allocation noise --seed-offset 3500 --seeds 20 --threads 1 --output /tmp/pre_m5_noise_raw.json"
+    "noise": "arkhe pre-m5-diagnostic --allocation noise --seed-offset 3500 --seeds 20 --threads 1 --output /tmp/pre_m5_noise_raw.json",
+    "validation_only": "arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --validation-only --output /tmp/pre_m5_validation_only.json"
   }
 }

@@ -1,17 +1,20 @@
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use arkhe::config::CliffCountersSummary;
 use arkhe::env::NoiseModelIdentity;
 use arkhe::harness::pre_m5_diagnostics::{
-    DiagnosticProvenance, DiagnosticSeedAllocation, PRE_M5_DIAGNOSTIC_MANIFEST,
-    PRE_M5_NOISE_Q_POINTS, PreM5DiagnosticAllocation, PreM5DiagnosticReport,
-    pre_m5_related_noisy_tasks, pre_m5_tasks_at_noise_q, symbol_epsilon_for_per_bit_q,
-    validate_pre_m5_diagnostic_seed_range, validate_pre_m5_output_path,
+    DiagnosticManifestProvenance, DiagnosticProvenance, DiagnosticSeedAllocation,
+    PRE_M5_DIAGNOSTIC_MANIFEST, PRE_M5_NOISE_Q_POINTS, PreM5DiagnosticAllocation,
+    PreM5DiagnosticReport, pre_m5_related_noisy_tasks, pre_m5_tasks_at_noise_q,
+    secure_write_pre_m5_output, symbol_epsilon_for_per_bit_q,
+    validate_pre_m5_diagnostic_seed_range, validate_pre_m5_manifest, validate_pre_m5_output_path,
 };
 use arkhe::harness::transfer_runner::{
     AuditStatus, SourceAccountingAudit, SourceCacheKey, TargetEnvelopeFactor,
-    derive_frozen_target_envelope_caps,
+    audit_source_accounting, derive_frozen_target_envelope_caps, run_t4_seed_batch,
 };
 
 #[test]
@@ -80,6 +83,13 @@ fn cli_refuses_noncontained_and_wrong_owner_spans_before_any_run() {
 
 #[test]
 fn frozen_manifest_lists_exact_related_tasks_allocations_and_output_contract() {
+    let first = serde_json::to_value(validate_pre_m5_manifest(PRE_M5_DIAGNOSTIC_MANIFEST).unwrap())
+        .unwrap();
+    let second =
+        serde_json::to_value(validate_pre_m5_manifest(PRE_M5_DIAGNOSTIC_MANIFEST).unwrap())
+            .unwrap();
+    assert_eq!(first["provenance"], second["provenance"]);
+    assert_eq!(first["provenance"]["fnv1a128"].as_str().unwrap().len(), 32);
     let manifest: serde_json::Value =
         serde_json::from_str(PRE_M5_DIAGNOSTIC_MANIFEST).expect("manifest is valid JSON");
     let expected = pre_m5_related_noisy_tasks()
@@ -158,11 +168,291 @@ fn frozen_manifest_lists_exact_related_tasks_allocations_and_output_contract() {
     );
 }
 
+fn mutate_manifest(path: &str, replacement: serde_json::Value) -> String {
+    let mut value: serde_json::Value =
+        serde_json::from_str(PRE_M5_DIAGNOSTIC_MANIFEST).expect("frozen manifest parses");
+    *value
+        .pointer_mut(path)
+        .unwrap_or_else(|| panic!("missing manifest pointer {path}")) = replacement;
+    serde_json::to_string(&value).expect("mutated manifest serializes")
+}
+
+#[test]
+fn mutated_runtime_manifest_elements_are_refused_not_decorative() {
+    let mut mutations = Vec::new();
+    let base: serde_json::Value = serde_json::from_str(PRE_M5_DIAGNOSTIC_MANIFEST).unwrap();
+    for index in 0..8 {
+        mutations.push((
+            format!("/task_ids/{index}"),
+            serde_json::json!(format!("mutated_task_{index}")),
+        ));
+    }
+    for index in 0..3 {
+        mutations.push((
+            format!("/arms/{index}"),
+            serde_json::json!(format!("arm_{index}_drift")),
+        ));
+    }
+    mutations.extend([
+        ("/schema_version".into(), serde_json::json!(2)),
+        (
+            "/allocations/budget/owner".into(),
+            serde_json::json!("Noise"),
+        ),
+        (
+            "/allocations/budget/seed_offset".into(),
+            serde_json::json!(3401),
+        ),
+        ("/allocations/budget/seeds".into(), serde_json::json!(99)),
+        (
+            "/allocations/budget/first_inclusive".into(),
+            serde_json::json!(3401),
+        ),
+        (
+            "/allocations/budget/last_inclusive".into(),
+            serde_json::json!(3498),
+        ),
+        ("/allocations/budget/factors".into(), serde_json::json!([1])),
+        (
+            "/allocations/budget/canonical_epsilon_symbol".into(),
+            serde_json::json!(0.04),
+        ),
+        (
+            "/allocations/budget/noise_model".into(),
+            serde_json::json!("None"),
+        ),
+        (
+            "/allocations/budget/channels".into(),
+            serde_json::json!("some"),
+        ),
+        (
+            "/allocations/budget/frozen_caps/B2".into(),
+            serde_json::json!("raw_A1"),
+        ),
+        (
+            "/allocations/noise/owner".into(),
+            serde_json::json!("Budget"),
+        ),
+        (
+            "/allocations/noise/seed_offset".into(),
+            serde_json::json!(3501),
+        ),
+        ("/allocations/noise/seeds".into(), serde_json::json!(19)),
+        (
+            "/allocations/noise/first_inclusive".into(),
+            serde_json::json!(3501),
+        ),
+        (
+            "/allocations/noise/last_inclusive".into(),
+            serde_json::json!(3518),
+        ),
+        (
+            "/allocations/noise/factors".into(),
+            serde_json::json!([1, 2]),
+        ),
+        (
+            "/allocations/noise/noise_model".into(),
+            serde_json::json!("None"),
+        ),
+        (
+            "/allocations/noise/channels".into(),
+            serde_json::json!("none"),
+        ),
+        (
+            "/allocations/noise/zero_q_noise_model".into(),
+            serde_json::json!("IndependentSubstitution"),
+        ),
+        (
+            "/allocations/noise/symbol_mapping".into(),
+            serde_json::json!("epsilon_symbol = q"),
+        ),
+        (
+            "/allocations/noise/entropy_fields/0".into(),
+            serde_json::json!("unknown_entropy"),
+        ),
+    ]);
+    for index in 0..base["allocations"]["noise"]["per_bit_flip_probabilities_q"]
+        .as_array()
+        .unwrap()
+        .len()
+    {
+        mutations.push((
+            format!("/allocations/noise/per_bit_flip_probabilities_q/{index}"),
+            serde_json::json!(0.1234),
+        ));
+        mutations.push((
+            format!("/allocations/noise/symbol_epsilon_by_width/{index}/q"),
+            serde_json::json!(0.1234),
+        ));
+        mutations.push((
+            format!("/allocations/noise/symbol_epsilon_by_width/{index}/k1"),
+            serde_json::json!(0.1234),
+        ));
+        mutations.push((
+            format!("/allocations/noise/symbol_epsilon_by_width/{index}/k2"),
+            serde_json::json!(0.1234),
+        ));
+    }
+    for (path, replacement) in mutations {
+        let error = validate_pre_m5_manifest(&mutate_manifest(&path, replacement)).unwrap_err();
+        assert!(
+            error.contains("drift") || error.contains("schema"),
+            "mutation {path} produced unclear refusal: {error}"
+        );
+    }
+    let mut unknown: serde_json::Value = serde_json::from_str(PRE_M5_DIAGNOSTIC_MANIFEST).unwrap();
+    unknown["unexpected"] = serde_json::json!(true);
+    let error = validate_pre_m5_manifest(&unknown.to_string()).unwrap_err();
+    assert!(error.contains("schema"), "{error}");
+}
+
+fn unique_path(label: &str, outside_tmp: bool) -> PathBuf {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = if outside_tmp { "/var/tmp" } else { "/tmp" };
+    Path::new(root).join(format!("arkhe_wp0b_{label}_{}_{}", std::process::id(), now))
+}
+
+#[test]
+fn validation_only_cli_emits_real_json_without_invoking_reserved_seeds() {
+    let output_path = unique_path("validation_only", false).with_extension("json");
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+        .args([
+            "pre-m5-diagnostic",
+            "--allocation",
+            "budget",
+            "--seed-offset",
+            "3400",
+            "--seeds",
+            "100",
+            "--validation-only",
+            "--output",
+            output_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run validation-only diagnostic CLI");
+    assert!(
+        output.status.success(),
+        "validation-only CLI failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&output_path).expect("JSON output exists")).unwrap();
+    assert_eq!(value["validation_only"], true);
+    assert_eq!(value["scientific_results"], false);
+    assert_eq!(value["points"], serde_json::json!([]));
+    assert_eq!(value["seeds"]["first_inclusive"], 3400);
+    assert_eq!(value["seeds"]["last_inclusive"], 3499);
+    assert_eq!(value["manifest"]["schema_version"], 1);
+    assert_eq!(value["manifest"]["fnv1a128"].as_str().unwrap().len(), 32);
+    assert!(
+        value["provenance"]["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|arg| arg == "--validation-only")
+    );
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_writer_refuses_symlink_ancestors_finals_traversal_and_overwrite() {
+    use std::os::unix::fs::symlink;
+
+    let root = unique_path("secure_writer", false);
+    std::fs::create_dir(&root).unwrap();
+    let normal = root.join("nested").join("report.json");
+    secure_write_pre_m5_output(&normal, br#"{"normal":true}"#).unwrap();
+    assert_eq!(std::fs::read(&normal).unwrap(), br#"{"normal":true}"#);
+    assert!(secure_write_pre_m5_output(&normal, b"overwrite").is_err());
+    assert_eq!(std::fs::read(&normal).unwrap(), br#"{"normal":true}"#);
+
+    let outside = unique_path("outside", true);
+    std::fs::create_dir(&outside).unwrap();
+    let ancestor_link = root.join("ancestor_link");
+    symlink(&outside, &ancestor_link).unwrap();
+    let escaped = ancestor_link.join("escaped.json");
+    assert!(secure_write_pre_m5_output(&escaped, b"escape").is_err());
+    assert!(!outside.join("escaped.json").exists());
+
+    let outside_file = outside.join("target.json");
+    std::fs::write(&outside_file, b"outside-marker").unwrap();
+    let final_link = root.join("final_link.json");
+    symlink(&outside_file, &final_link).unwrap();
+    assert!(secure_write_pre_m5_output(&final_link, b"escape").is_err());
+    assert_eq!(std::fs::read(&outside_file).unwrap(), b"outside-marker");
+    assert!(secure_write_pre_m5_output(Path::new("/tmp/../var/tmp/escape.json"), b"x").is_err());
+
+    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn fixed_seed_zero_runner_and_secure_output_fixture_is_real_and_audited() {
+    let task = arkhe::harness::t4_tasks::t4_task_registry()
+        .into_iter()
+        .find(|task| task.id == "T4:SpatialCA:k1:clean")
+        .unwrap();
+    let tasks = vec![task];
+    let (cache, outcomes) = run_t4_seed_batch(&tasks, 0, 1, false);
+    let audit = audit_source_accounting(&tasks, &cache, &outcomes);
+    assert!(audit.require_complete_for_diagnostics().is_ok());
+    assert_eq!(audit.source_totals.sprout_blocked_max_nodes, 0);
+    for case in &audit.cases {
+        assert!(case.target_guardrail_flags.iter().all(|bound| !bound));
+    }
+    let mut max_node_after_run = audit.clone();
+    max_node_after_run.stop = true;
+    max_node_after_run.status = AuditStatus::Excluded;
+    assert!(
+        max_node_after_run
+            .require_complete_for_diagnostics()
+            .is_err()
+    );
+    let mut incomplete_after_run = audit.clone();
+    incomplete_after_run.telemetry_complete = false;
+    incomplete_after_run.status = AuditStatus::Unknown;
+    assert!(
+        incomplete_after_run
+            .require_complete_for_diagnostics()
+            .is_err()
+    );
+    let evidence = serde_json::json!({
+        "fixture": "ordinary fixed seed-0 real runner/output writer",
+        "seed": 0,
+        "task_id": tasks[0].id,
+        "source_cache_entries": cache.len(),
+        "case_count": outcomes.len(),
+        "audit": audit
+    });
+    let output_path = unique_path("seed_zero_runner", false).with_extension("json");
+    secure_write_pre_m5_output(&output_path, &serde_json::to_vec_pretty(&evidence).unwrap())
+        .unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&output_path).unwrap()).unwrap();
+    assert_eq!(written["seed"], 0);
+    assert_eq!(written["case_count"], 1);
+    assert_eq!(written["audit"]["telemetry_complete"], true);
+    std::fs::remove_file(output_path).unwrap();
+}
+
 #[test]
 fn raw_report_shape_is_machine_readable_without_executing_a_reserved_seed() {
     let report = PreM5DiagnosticReport {
         schema_version: 1,
         manifest_path: "docs/manifests/pre_m5_diagnostic_manifest.json".to_owned(),
+        manifest: DiagnosticManifestProvenance {
+            path: "docs/manifests/pre_m5_diagnostic_manifest.json".to_owned(),
+            manifest_id: "fixture".to_owned(),
+            schema_version: 1,
+            fnv1a128: "fixture".to_owned(),
+            byte_len: 0,
+        },
+        validation_only: true,
+        scientific_results: false,
         provenance: DiagnosticProvenance {
             source_commit: "fixture".to_owned(),
             git_dirty: false,

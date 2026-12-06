@@ -213,6 +213,9 @@ pub enum Commands {
         /// Required raw machine-readable report path beneath /tmp.
         #[arg(long)]
         output: PathBuf,
+        /// Validate the frozen manifest, exact allocation, and output path without invoking runners.
+        #[arg(long, default_value_t = false)]
+        validation_only: bool,
     },
     /// Run Milestone 3 free-rider resistance and verified local excision verification gates (`G3.1`–`G3.5`).
     VerifyM3 {
@@ -517,8 +520,10 @@ where
             seeds,
             threads,
             output,
+            validation_only,
         }) => {
             harness::pre_m5_diagnostics::validate_pre_m5_output_path(&output)?;
+            let output_file = harness::pre_m5_diagnostics::secure_create_pre_m5_output(&output)?;
             let report = harness::pre_m5_diagnostics::run_pre_m5_diagnostic(
                 allocation,
                 seed_offset,
@@ -526,11 +531,10 @@ where
                 threads,
                 &output,
                 &raw_args,
+                validation_only,
             )?;
-            if let Some(parent) = output.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&output, serde_json::to_string_pretty(&report)?)?;
+            let json = serde_json::to_vec_pretty(&report)?;
+            harness::pre_m5_diagnostics::finish_pre_m5_output(output_file, &output, &json)?;
             let refusals = report
                 .points
                 .iter()
