@@ -23,4 +23,4 @@ Read, in order, and follow:
 
 Model tier `sidecar` ([registry](../../../docs/instructions/agent_roles.json)):
 
-- **antigravity:** `gemini-4-hydrogen-high`
+- **antigravity:** `gemini-4-hydrogen-medium`

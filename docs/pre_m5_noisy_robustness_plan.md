@@ -98,8 +98,8 @@ diagnostic owner can pass its reservation guard. All canonical holdout banks
 are still checked for both owners, and no existing `allow_with_flag` changed.
 `tests/pre_m5_seed_guard.rs` covers ownership, overlaps, boundaries and
 refusals. These are not confirmation or holdout banks; never silently
-substitute seeds. WP0b still owes a verified CLI/configuration path, enforced
-manifest and smoke; WP0 as a whole is not complete.
+substitute seeds. WP0b's CLI/configuration path and enforced manifest, and the
+authorized smoke, are complete; see the verified execution record in §6.
 
 ### WP0b verification incident, 2026-12-06
 
@@ -231,14 +231,18 @@ unconsulted, shared, missing, and multi-source entries, both binding classes
 and precedence; verify unchanged predicates, factor-1 identity, deterministic
 attribution, and golden traces before seeds.
 
-**User ruling, 2026-12-06 (interpretation of "stop"):** `SproutBlockedMaxNodes`
+**User ruling, 2026-12-06 (interpretation of "stop" and audit stop semantics):** `SproutBlockedMaxNodes`
 is a guardrail against excessive compute; when it binds it is a limit to be
 evaluated, not a reason to abort shared runners. "Stop" therefore means *halt
 analysis and report for evaluation*, applied after the run by the audit and the
-diagnostic pipeline. Canonical source/target loops and retained gate behavior
-(exclude-and-log) are unchanged; no runner panic or batch cancellation is
-committed. Any experiment-only runner modification must be applied in a
-throwaway worktree and never committed.
+diagnostic pipeline. Only `SproutBlockedMaxNodes` (`AuditStatus::Excluded`) or
+incomplete/unknown telemetry sets `stop = true` and refuses analysis;
+non-guardrail bindings (including in unconsulted source-cache entries) remain
+`AuditStatus::Failed` run-level observations for WP2/WP4 triage with
+`stop = false` and `analysis_allowed = true`. Canonical source/target loops and
+retained gate behavior (exclude-and-log) are unchanged; no runner panic or batch
+cancellation is committed. Any experiment-only runner modification must be
+applied in a throwaway worktree and never committed.
 
 **Forward source-accounting subphase:** `SourceAccountingAudit` is separate
 from the retained M4c gate verdicts and task summaries. It records each cache
@@ -251,9 +255,11 @@ Wake-only source reference counters are reported separately because the fork
 shares their prefix; they are not added to source totals. `lag_deepening_steps`
 is an observation, not a binding; budget component totals include the aggregate
 once, with its identity checked. A binding in an unconsulted entry remains a
-run-level observation, but still sets the audit's `stop` flag. Any max-node
-binding sets `stop`, and `require_complete_for_diagnostics` then refuses
-analysis; the runner itself is not interrupted. The separate audit's status,
+run-level observation; only a max-node binding sets `stop`, while non-guardrail
+bindings in unconsulted entries record `AuditStatus::Failed` with `stop = false`
+(per the User ruling above). Any max-node binding sets `stop`, and
+`require_complete_for_diagnostics` then refuses analysis; the runner itself is
+not interrupted. The separate audit's status,
 not retained `all_passed`, is the Rule-5 accounting result. Counters are read
 after the run and never feed learner decisions.
 
@@ -444,8 +450,9 @@ preconditions.
       before execution. *(`0196567`, `f988a34`; `tests/pre_m5_seed_guard.rs`.)*
 - [ ] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
       results, equal-compute deviations, and exact McNemar outputs are published
-      per cell, without claiming literal R-G4 compliance. *(Not started: WP0b
-      CLI/manifest and WP2 runs pending.)*
+      per cell, without claiming literal R-G4 compliance. *(WP0b CLI/manifest
+      and the 20-seed runtime smoke are complete; the audit-semantics User
+      ruling in §6 is resolved and WP2 is unblocked.)*
 - [ ] Bindings and outcomes are attributed by task, arm, port, and pipeline
       stage; shared-source dependence is reported. *(Partial: source-promotion
       telemetry `6ea0689`, source-accounting audit `a5f1412`, and verified
@@ -487,16 +494,24 @@ deterministic `m4c_unbounded_tick_budget` test proves the M4c
 `TickBudget × {1,2}` no-op without seed runs. Archived witness re-verification
 in ordinary tests is invariant checking, not seed use.
 
+**Current handoff — User ruling resolved; ready for WP2:**
+WP0b blockers (a)–(c) passed verification, the Budget-bank release is recorded,
+the authorized 20-seed smoke/runtime gate is complete below, and the
+audit-semantics User ruling is resolved (Option 1). Proceed to WP2 (full
+100-seed Budget-bank run `3_400..=3_499` + paired analysis). Do not run the
+Noise bank (`3_500..=3_519`) until WP3's `q ↔ ε_symbol` verification and
+Noise-bank release are recorded.
+
 1. **WP1b target/per-port telemetry — verified PASS:** the four real-runner
    `wp1_exit_*` fixtures, retained-gate invariance test, and independent full
    test/golden pass provide the evidence above. Verification corrections were
    landed as separate follow-up commits with hooks enabled.
 2. **WP0b diagnostic CLI + manifest:** the paired-cap core, factor-1 identity,
-   `TickBudget` no-op, overflow/zero tests, and noise-point source-cache
-   isolation are verified above. Still restrict execution to reserved banks
-   `3_400..=3_499` (WP2) and `3_500..=3_519` (WP3), call
-   `require_complete_for_diagnostics` before any analysis, and freeze the
-   manifest. Remaining blockers, each one worker phase plus a fresh verifier:
+   `TickBudget` no-op, overflow/zero tests, noise-point source-cache isolation,
+   CLI, enforced manifest, and smoke-span validation are verified above. Before
+   any analysis, use only the assigned reserved bank and call
+   `require_complete_for_diagnostics`; the manifest is frozen. The three former
+   blockers, each completed as one worker phase followed by a fresh verifier:
    - **(a) Smoke span — verifier PASS (`c580c999`):** the full Cargo suite
      passed (374 passed, 2 ignored) and the golden suite passed (1 passed).
      `validate_pre_m5_diagnostic_seed_range` permits any owned, contained
@@ -597,13 +612,15 @@ in ordinary tests is invariant checking, not seed use.
    as failures, never exclusions. DR #63(b) is unchanged; no scaling law,
    paired-outcome inference, or scientific acceptance follows from this smoke.
 
-   **Stopped at requested endpoint:** no larger sweep, Noise-bank run, or
-   WP2 scientific analysis was performed. The Chief Scientist additionally
-   flagged an unresolved plan/code interpretation: the plan says an
-   unconsulted binding sets `stop`, whereas the audit sets it for `Excluded`.
-   All sources had case references, but 22 failed sources per factor were
-   never B-consulted and were related sources. Record this for User ruling
-   before future analysis or sweeps; no repair or runner change was sent.
+   **User ruling, 2026-12-06 (audit stop semantics — Option 1):** the User
+   clarified that only `SproutBlockedMaxNodes` (`AuditStatus::Excluded`) or
+   incomplete/unknown telemetry sets `stop = true` and refuses analysis, while
+   non-guardrail bindings—including in unconsulted source-cache entries—remain
+   `AuditStatus::Failed` observations for WP2/WP4 triage with `stop = false`
+   and `analysis_allowed = true`. [`audit.rs`](../src/harness/transfer_runner/audit.rs)
+   already implements this behavior, so no runner or audit code changes are
+   required. DR #63(b), thresholds, and the frozen manifest remain unchanged.
+   WP2 (100-seed Budget-bank run and analysis) is now unblocked.
 3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
    exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping

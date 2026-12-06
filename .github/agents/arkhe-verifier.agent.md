@@ -6,7 +6,7 @@ description: >-
   deterministically, and returns an evidence-linked verdict without editing code.
 model:
   - mai-code-2
-reasoning-effort: high
+reasoning-effort: medium
 tools:
   - 'execute'
   - 'read'

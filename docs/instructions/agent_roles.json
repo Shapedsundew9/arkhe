@@ -19,22 +19,35 @@
     "frontier-reasoning": {
       "purpose": "Highest-capability reasoning for Level-1/Level-2 scientific decisions.",
       "models": {
-        "antigravity": ["gemini-4-carbon", "gemini-4-neon"],
-        "copilot": ["gpt-6.1-terra"]
+        "antigravity": [
+          "gemini-4-carbon",
+          "gemini-4-neon"
+        ],
+        "copilot": [
+          "gpt-6.1-terra"
+        ]
       }
     },
     "implementer": {
       "purpose": "Code implementation, verification, and mechanical refactors under a bounded brief.",
       "models": {
-        "antigravity": ["gemini-4-hydrogen"],
-        "copilot": ["mai-code-2"]
+        "antigravity": [
+          "gemini-4-hydrogen"
+        ],
+        "copilot": [
+          "mai-code-2"
+        ]
       }
     },
     "sidecar": {
       "purpose": "Low-cost operational monitoring that never makes scientific decisions.",
       "models": {
-        "antigravity": ["gemini-4-hydrogen"],
-        "copilot": ["mai-code-2"]
+        "antigravity": [
+          "gemini-4-hydrogen"
+        ],
+        "copilot": [
+          "mai-code-2"
+        ]
       }
     }
   },
@@ -46,16 +59,31 @@
       "effort": "high",
       "effort_opt_in": "xhigh",
       "model_check": "none",
-      "member_names": ["coordinator"],
-      "harnesses": ["antigravity", "copilot"],
+      "member_names": [
+        "coordinator"
+      ],
+      "harnesses": [
+        "antigravity",
+        "copilot"
+      ],
       "description": "Level 1 Senior Scientist & Orchestrator for Arkhe milestone runs. Owns intra-phase and intra-milestone execution, worker/verifier lifecycle, context ceilings, effort tiering, and CodeGraph-first execution; escalates Charter §§2–3 amendments, parameter/gate changes, Derived Scaling Laws, milestone splitting/re-ordering, and holdout authorization (S3/S4) to the Chief Scientist.",
       "skill": {
         "name": "arkhe-orchestrator",
-        "frontmatter": {"disable-slash-command": true}
+        "frontmatter": {
+          "disable-slash-command": true
+        }
       },
       "copilot_agent": {
         "name": "arkhe-coordinator",
-        "tools": ["agent", "execute", "read", "edit", "search", "todo", "codegraph/*"],
+        "tools": [
+          "agent",
+          "execute",
+          "read",
+          "edit",
+          "search",
+          "todo",
+          "codegraph/*"
+        ],
         "user_invocable": true
       }
     },
@@ -65,16 +93,30 @@
       "tier": "frontier-reasoning",
       "effort": "high",
       "model_check": "exact",
-      "member_names": ["chief-scientist", "chief_scientist"],
-      "harnesses": ["antigravity", "copilot"],
+      "member_names": [
+        "chief-scientist",
+        "chief_scientist"
+      ],
+      "harnesses": [
+        "antigravity",
+        "copilot"
+      ],
       "description": "Level 2 Foundational Arbiter & User Stand-In for Arkhe. Holds authority to amend Charter §§2–3 when required to achieve Charter §§0–1 goals, evolve parameter_inventory.md constants via reasoned Derived Scaling Laws (no magic numbers), recalibrate pre-registered gates, authorize Rule-4 golden re-blessing, split or re-order milestones, authorize single-shot holdouts (S3), adjudicate holdout failures, and approve milestone progression (S4). Escalates to the User only when the Charter §§0–1 goal is at risk with no realistic path forward.",
       "skill": {
         "name": "arkhe-chief-scientist",
-        "frontmatter": {"disable-slash-command": true}
+        "frontmatter": {
+          "disable-slash-command": true
+        }
       },
       "copilot_agent": {
         "name": "arkhe-chief-scientist",
-        "tools": ["read", "edit", "search", "execute", "codegraph/*"],
+        "tools": [
+          "read",
+          "edit",
+          "search",
+          "execute",
+          "codegraph/*"
+        ],
         "user_invocable": true
       }
     },
@@ -86,11 +128,21 @@
       "effort_opt_in": "xhigh",
       "model_check": "tier",
       "member_names": [],
-      "harnesses": ["antigravity", "copilot"],
+      "harnesses": [
+        "antigravity",
+        "copilot"
+      ],
       "description": "2-strike-bounded Arkhe implementation worker. Implements exactly one phase brief (parameters, formulas, file scope, tests), runs the deduplicated pre-commit gate, reports every limit binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning constants.",
       "copilot_agent": {
         "name": "arkhe-worker",
-        "tools": ["execute", "read", "edit", "search", "todo", "codegraph/*"],
+        "tools": [
+          "execute",
+          "read",
+          "edit",
+          "search",
+          "todo",
+          "codegraph/*"
+        ],
         "user_invocable": false
       }
     },
@@ -98,15 +150,26 @@
       "title": "Per-Phase Diff-First Verifier",
       "doc": "docs/instructions/roles/verifier.md",
       "tier": "implementer",
-      "effort": "high",
+      "effort": "medium",
+      "effort_opt_in": "high",
       "model_check": "tier",
       "member_names": [],
-      "member_prefixes": ["verifier"],
-      "harnesses": ["antigravity", "copilot"],
+      "member_prefixes": [
+        "verifier"
+      ],
+      "harnesses": [
+        "antigravity",
+        "copilot"
+      ],
       "description": "Fresh, diff-first Arkhe phase verifier. Audits one merged phase commit against its brief, runs the single authoritative full test + golden-trace pass, inspects verification JSON deterministically, and returns an evidence-linked verdict without editing code.",
       "copilot_agent": {
         "name": "arkhe-verifier",
-        "tools": ["execute", "read", "search", "codegraph/*"],
+        "tools": [
+          "execute",
+          "read",
+          "search",
+          "codegraph/*"
+        ],
         "user_invocable": false
       }
     },
@@ -114,14 +177,20 @@
       "title": "Operational Watchdog Sidecar",
       "doc": "docs/instructions/roles/watchdog.md",
       "tier": "sidecar",
-      "effort": "high",
+      "effort": "medium",
       "model_check": "none",
-      "member_names": ["monitor"],
-      "harnesses": ["antigravity"],
+      "member_names": [
+        "monitor"
+      ],
+      "harnesses": [
+        "antigravity"
+      ],
       "description": "Antigravity-only operational anti-grind, quota-pause, runtime, context-ceiling, and stall watchdog sidecar for Arkhe swarm runs. Delegates zero-token polling to scripts/swarm_watchdog.py --watch, triggers the W8 pre-emptive quota pause, enforces W1–W12 checks, and self-resets via [W9_MONITOR_RESET].",
       "skill": {
         "name": "arkhe-watchdog",
-        "frontmatter": {"disable-slash-command": true}
+        "frontmatter": {
+          "disable-slash-command": true
+        }
       }
     },
     "swarm-audit": {
@@ -130,7 +199,9 @@
       "tier": null,
       "model_check": "none",
       "member_names": [],
-      "harnesses": ["antigravity"],
+      "harnesses": [
+        "antigravity"
+      ],
       "description": "Antigravity-only, milestone-agnostic forensic workflow, wall-clock, quota, total-token, and repository-architecture efficiency auditor for swarm runs. Activate after a milestone or major swarm session (or via /arkhe-swarm-audit) to quantify stalls, quota burn, no-op wakeups, context drag, grind loops, tool gaps, monoliths, dead code, and harness duplication, producing a forensic audit artifact and a conflict-checked docs/pre_<next>_refactoring_plan.md.",
       "skill": {
         "name": "arkhe-swarm-audit",

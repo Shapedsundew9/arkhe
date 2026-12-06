@@ -169,7 +169,7 @@ def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str
 
     prov = doc.get("provenance") or doc.get("live_provenance") or doc.get("build_provenance") or {}
     if isinstance(prov, dict) and prov:
-        commit = str(prov.get("git_commit_sha") or "?")[:12]
+        commit = str(prov.get("git_commit_sha") or prov.get("source_commit") or "?")[:12]
         dirty = prov.get("git_dirty")
         src_dig = prov.get("source_tree_fnv1a128") or "?"
         lock_dig = prov.get("cargo_lock_fnv1a128") or "?"
@@ -263,6 +263,36 @@ def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str
                 if k != "task_id" and not isinstance(v, (dict, list))
             )
             lines.append(f"  ROW {tid}: {preview}")
+    elif isinstance(doc.get("points"), list) and isinstance(doc.get("seeds"), dict) and "manifest" in doc:
+        # Case 2d: pre-m5-diagnostic JSON artifact (`points` list)
+        sinfo = doc["seeds"]
+        man = doc.get("manifest") if isinstance(doc.get("manifest"), dict) else {}
+        wall = doc.get("elapsed_seconds")
+        wall_s = f" wall={wall:.2f}s" if isinstance(wall, (int, float)) else ""
+        lines.append(
+            f"PRE_M5_DIAG: owner={_counter(sinfo, 'owner')} "
+            f"seeds={_counter(sinfo, 'seed_offset')}+{_counter(sinfo, 'seeds')} "
+            f"validation_only={_counter(doc, 'validation_only')} sci={_counter(doc, 'scientific_results')}{wall_s} "
+            f"manifest={_counter(man, 'manifest_id')}({_counter(man, 'fnv1a128')})"
+        )
+        for pt in doc["points"]:
+            if not isinstance(pt, dict):
+                continue
+            pid = str(pt.get("point_id") or "?")
+            audit = pt.get("source_accounting_audit") if isinstance(pt.get("source_accounting_audit"), dict) else {}
+            pt_wall = pt.get("elapsed_seconds")
+            pt_wall_s = f" wall={pt_wall:.2f}s" if isinstance(pt_wall, (int, float)) else ""
+            errs = len(pt.get("case_errors") or []) if isinstance(pt.get("case_errors"), list) else MISSING
+            lines.append(
+                f"  POINT {pid}: audit={_counter(audit, 'status')} stop={_counter(audit, 'stop')} "
+                f"analysis_allowed={_counter(pt, 'analysis_allowed')} errors={errs}{pt_wall_s}"
+            )
+            for label, totals in (("SRC", audit.get("source_totals")), ("TGT", audit.get("target_totals"))):
+                blk = _counter(totals, "sprout_blocked_max_nodes")
+                bex = _counter(totals, "sprout_budget_exhausted")
+                lines.append(
+                    f"    {label}: blocked_max_nodes={blk} budget_exhausted={bex} {_fmt_bound_counters(totals)}"
+                )
     else:
         # Case 2: verify_* / explore_* / census_* / pilot_* JSON artifact
         verdict = next(

@@ -295,6 +295,68 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("M4C_CENSUS: seeds=0+20 wall=14.50s proj200=2.42m blocked_max_nodes=0 zero_yield=0", out_cen)
             self.assertIn("ROW T4_SpatialCA:k1:clean: yield=20", out_cen)
 
+    def test_summarizes_pre_m5_diagnostic_report(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            dpath = Path(td) / "pre_m5_diag.json"
+            dpath.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "validation_only": False,
+                        "scientific_results": True,
+                        "elapsed_seconds": 148.85,
+                        "provenance": {
+                            "source_commit": "2dc2db4f6a1bae39e988204d0b277d2b642e2311",
+                            "git_dirty": False,
+                        },
+                        "seeds": {"owner": "budget", "seed_offset": 3400, "seeds": 20},
+                        "manifest": {"manifest_id": "PRE_M5_WP0B_DIAGNOSTIC_V1", "fnv1a128": "6e0b896cd4116c5fb243d7463788944d"},
+                        "points": [
+                            {
+                                "point_id": "budget_factor_1",
+                                "elapsed_seconds": 0.01,
+                                "analysis_allowed": True,
+                                "case_errors": [],
+                                "source_accounting_audit": {
+                                    "status": "Failed",
+                                    "stop": False,
+                                    "source_totals": {
+                                        "sprout_blocked_max_nodes": 0,
+                                        "sprout_budget_exhausted": 0,
+                                        "candidate_list_truncated": 5384,
+                                        "lag_horizon_bound": 0,
+                                        "ring_period_bound": 0,
+                                        "replay_budget_exhausted": 0,
+                                        "eval_cap_exhausted": 0,
+                                        "episode_envelope_exhausted": 0,
+                                        "surgery_cap_exhausted": 0,
+                                    },
+                                    "target_totals": {
+                                        "sprout_blocked_max_nodes": 0,
+                                        "sprout_budget_exhausted": 845,
+                                        "candidate_list_truncated": 14594,
+                                        "lag_horizon_bound": 0,
+                                        "ring_period_bound": 0,
+                                        "replay_budget_exhausted": 0,
+                                        "eval_cap_exhausted": 798,
+                                        "episode_envelope_exhausted": 38,
+                                        "surgery_cap_exhausted": 9,
+                                    },
+                                },
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = ivj.summarize_artifact(dpath)
+            self.assertIn("commit=2dc2db4f6a1b git_dirty=False", out)
+            self.assertIn("PRE_M5_DIAG: owner=budget seeds=3400+20 validation_only=False sci=True wall=148.85s", out)
+            self.assertIn("POINT budget_factor_1: audit=Failed stop=False analysis_allowed=True errors=0 wall=0.01s", out)
+            self.assertIn("SRC: blocked_max_nodes=0 budget_exhausted=0 cand_trunc=5384", out)
+            self.assertIn("TGT: blocked_max_nodes=0 budget_exhausted=845 cand_trunc=14594", out)
+            self.assertIn("split[replay=0 eval=798 episode=38 surgery=9]", out)
+
 
 if __name__ == "__main__":
     unittest.main()
