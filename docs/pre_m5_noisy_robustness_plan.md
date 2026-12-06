@@ -448,15 +448,16 @@ preconditions.
       code by `f988a34`; no closed seed has been run. Final tick at WP4.)*
 - [x] Diagnostic seed ranges passed collision checks and were centrally guarded
       before execution. *(`0196567`, `f988a34`; `tests/pre_m5_seed_guard.rs`.)*
-- [ ] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
+- [x] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
       results, equal-compute deviations, and exact McNemar outputs are published
-      per cell, without claiming literal R-G4 compliance. *(WP0b CLI/manifest
-      and the 20-seed runtime smoke are complete; the audit-semantics User
-      ruling in §6 is resolved and WP2 is unblocked.)*
-- [ ] Bindings and outcomes are attributed by task, arm, port, and pipeline
-      stage; shared-source dependence is reported. *(Partial: source-promotion
-      telemetry `6ea0689`, source-accounting audit `a5f1412`, and verified
-      target/per-port telemetry `b69d070`; diagnostic attribution is pending.)*
+      per cell, without claiming literal R-G4 compliance. *(WP2 completed on
+      clean `ffdda37` over `3_400..=3_499`; receipt and tables in
+      [`docs/evidence/pre_m5/wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).)*
+- [x] Bindings and outcomes are attributed by task, arm, port, and pipeline
+      stage; shared-source dependence is reported. *(WP2 completed on
+      `3_400..=3_499`; source-cache clustering, per-arm/per-port/per-stage
+      bindings, funnel breakdown, and discordant case attribution published in
+      [`docs/evidence/pre_m5/wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).)*
 - [ ] The noise sweep uses a verified per-bit-to-symbol mapping and reports
       both channel and reactive entropy. *(Not started: WP3; seeds
       `3_500..=3_519` reserved only.)*
@@ -494,12 +495,11 @@ deterministic `m4c_unbounded_tick_budget` test proves the M4c
 `TickBudget × {1,2}` no-op without seed runs. Archived witness re-verification
 in ordinary tests is invariant checking, not seed use.
 
-**Current handoff — User ruling resolved; ready for WP2:**
-WP0b blockers (a)–(c) passed verification, the Budget-bank release is recorded,
-the authorized 20-seed smoke/runtime gate is complete below, and the
-audit-semantics User ruling is resolved (Option 1). Proceed to WP2 (full
-100-seed Budget-bank run `3_400..=3_499` + paired analysis). Do not run the
-Noise bank (`3_500..=3_519`) until WP3's `q ↔ ε_symbol` verification and
+**Current handoff — WP2 complete (`ffdda37`); ready for WP3:**
+WP2's 100-seed Budget-bank run (`3_400..=3_499`) and paired statistical /
+attribution analysis are complete and recorded in
+[`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md). Do not run
+the Noise bank (`3_500..=3_519`) until WP3's `q ↔ ε_symbol` verification and
 Noise-bank release are recorded.
 
 1. **WP1b target/per-port telemetry — verified PASS:** the four real-runner
@@ -621,8 +621,18 @@ Noise-bank release are recorded.
    already implements this behavior, so no runner or audit code changes are
    required. DR #63(b), thresholds, and the frozen manifest remain unchanged.
    WP2 (100-seed Budget-bank run and analysis) is now unblocked.
-3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
-   exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
+3. **WP2 runs + analysis — complete (`ffdda37`):** executed
+   `target/release/arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --output /tmp/pre_m5_budget_ffdda37.json`
+   (`git_dirty: false`, `258.54 s`, SHA-256
+   `736dca1fe7b38d6a209ca4f5b8ab8c8389dd36c3fef2920bc18740884b95a04c`,
+   manifest `6e0b896cd4116c5fb243d7463788944d`). Both factor audits returned
+   `status = Failed`, `stop = false`, `analysis_allowed = true` with `0` case
+   errors and `0` `sprout_blocked_max_nodes`. No diagnostic gate verdict flipped
+   (`G4C.3` `k=2`: `161/400 → 167/400`; `G4C.4` `k=2`: `35/100 → 28/100`), zero
+   cells were significant by exact two-sided McNemar, and `DR #63(b)` stays
+   unchanged. Full paired, A/B/C, source-cluster, port/stage, and discordant
+   (`F3` `0→1` and `consolidation_ops.rs` `1→0` caching interaction) attribution
+   is in [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
    against `epsilon_machine.rs`; report channel and reactive entropy.
 5. **WP4:** Chief Scientist disposition memo and M5/H9 handoff. Any max-node
