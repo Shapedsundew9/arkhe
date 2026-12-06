@@ -42,12 +42,6 @@ fn evaluate_segment(learner: &mut ArkheLearner, disagreements: &[u64]) {
     );
 }
 
-pub(crate) fn wp1_source_rejection_fixture() -> SourcePromotionTelemetry {
-    let mut source = source_fixture();
-    evaluate_segment(&mut source, &[1]);
-    source_observation(&source)
-}
-
 fn source_observation(learner: &ArkheLearner) -> SourcePromotionTelemetry {
     SourcePromotionTelemetry::from_observations(
         learner.consolidation_telemetry(),

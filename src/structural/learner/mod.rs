@@ -361,7 +361,7 @@ mod sleep_support;
 mod wake;
 mod wake_telemetry;
 #[cfg(test)]
-pub(crate) use wake::macro_wake_tests::{wp1_accepted_macro_fixture, wp1_no_macro_attempt_fixture};
+pub(crate) use wake::macro_wake_tests::wp1_no_macro_attempt_fixture;
 
 use self::sleep_support::*;
 
@@ -1582,4 +1582,4 @@ struct EscrowedSleepAgreement {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) mod tests_promotion_telemetry;
+mod tests_promotion_telemetry;

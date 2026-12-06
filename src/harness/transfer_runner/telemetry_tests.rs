@@ -1,79 +1,148 @@
 use super::*;
 use crate::structural::growth::SproutTelemetry;
 
+fn fixed_spatial_seed0() -> (
+    T4TaskPairSpec,
+    FiniteStateSpec,
+    PortLanguageOracle,
+    CommonEvalStream,
+    HoistedSourceEntry,
+) {
+    let task = t4_task_registry()
+        .into_iter()
+        .find(|task| {
+            task.width.bits() == 1
+                && task.regime == T4Regime::Clean
+                && task.family == T4Family::SpatialCa
+        })
+        .unwrap();
+    let spec = task.target.to_clean_finite_state_spec().unwrap();
+    let oracle = PortLanguageOracle::from_clean_spec(&spec);
+    let stream = build_common_eval_stream(&task.target, 0, COMMON_EVAL_WINDOW_TICKS);
+    let source = run_hoisted_source(&task.source_a, 0);
+    (task, spec, oracle, stream, source)
+}
+
 #[test]
 fn wp1_exit_source_rejection_is_attempted_not_missing() {
-    let source =
-        crate::structural::learner::tests_promotion_telemetry::wp1_source_rejection_fixture();
-    assert_eq!(source.consolidation.promotion_evaluations, 1);
-    assert_eq!(source.consolidation.promotion_candidates_checked, 0);
-    assert_eq!(
-        source
-            .consolidation
-            .promotions_rejected_observed_disagreement,
-        1
+    let (_task, _spec, _oracle, _stream, source) = fixed_spatial_seed0();
+    let promotion = source
+        .outcome
+        .source_promotion
+        .as_ref()
+        .expect("runner emits source telemetry");
+    assert!(promotion.consolidation.promotion_evaluations > 0);
+    assert!(promotion.consolidation.promotion_candidates_checked > 0);
+    assert!(promotion.consolidation.promotions_rejected_gate1_loopback > 0);
+    assert_eq!(source.outcome.promotions_committed, 1);
+    assert!(
+        promotion
+            .committed_net_mdl_gain_bits
+            .is_some_and(|gain| gain > 0.0)
     );
-    assert_eq!(source.committed_net_mdl_gain_bits, Some(0.0));
-    assert!(serde_json::to_value(source).is_ok());
+    assert!(serde_json::to_value(&source.outcome).is_ok());
 }
 
 #[test]
 fn wp1_exit_no_target_macro_attempt_is_explicit() {
-    let learner = crate::structural::learner::wp1_no_macro_attempt_fixture();
-    let trace = PostBindingLockTrace::new(&[1]);
-    let target = TargetArmTelemetry::capture_observed(&learner, &[1], &[Some(false)], &trace);
+    let (task, spec, oracle, stream, _source) = fixed_spatial_seed0();
+    let outcome = run_arm_a_target(&task.target, &spec, &oracle, &stream, 0);
+    let target = outcome
+        .target
+        .as_ref()
+        .expect("runner emits target telemetry");
 
+    assert!(!outcome.locked_at_end);
     assert_eq!(target.target_macro_sprout_attempts, 0);
     assert_eq!(target.target_macro_sprout_accepted, 0);
     assert_eq!(target.post_binding_lock_result, None);
     assert_eq!(target.post_binding_lock_time, None);
     assert_eq!(target.ports.len(), 1);
-    let growth = target.ports[0].growth.as_ref().expect("observed port");
+    let port = &target.ports[0];
+    let growth = port
+        .growth
+        .as_ref()
+        .expect("requested runner port observed");
     assert_eq!(growth.macro_sprout_attempts, 0);
     assert_eq!(growth.macro_sprout_accepted, 0);
-    assert_eq!(target.ports[0].episode_envelope_consumed_node_evals, None);
-    assert!(serde_json::to_value(target).is_ok());
+    assert_eq!(port.episode_envelope_consumed_node_evals, None);
+    assert_eq!(port.locked_at_end, Some(false));
+    assert!(serde_json::to_value(&outcome).is_ok());
 }
 
 #[test]
 fn wp1_exit_accepted_target_macro_with_failed_lock() {
-    let learner = crate::structural::learner::wp1_accepted_macro_fixture();
-    assert!(learner.m4c_telemetry().macro_sprout_accepted > 0);
-    let mut trace = PostBindingLockTrace::new(&[1]);
-    telemetry::observe_post_binding_results(&mut trace, &learner, &[Some(false)]);
-    let target = TargetArmTelemetry::capture_observed(&learner, &[1], &[Some(false)], &trace);
+    let (task, spec, oracle, _stream, source) = fixed_spatial_seed0();
+    let mut target_spec = task.target.clone();
+    target_spec.target_ports = vec![1, 2];
+    let stream = build_common_eval_stream(&target_spec, 0, COMMON_EVAL_WINDOW_TICKS);
+    let arm_a = run_arm_a_target(&target_spec, &spec, &oracle, &stream, 0);
+    let detail = run_transferred_target_arm_detailed(
+        &target_spec,
+        &spec,
+        &oracle,
+        &stream,
+        0,
+        source.library,
+        arm_a.raw_total_node_evals,
+    );
+    let target = detail
+        .outcome
+        .target
+        .as_ref()
+        .expect("runner emits target telemetry");
 
+    assert!(target.target_macro_sprout_accepted > 0);
+    assert!(!detail.outcome.locked_at_end);
     assert_eq!(target.post_binding_lock_result, Some(false));
     assert_eq!(target.post_binding_lock_time, None);
-    assert_eq!(target.ports[0].post_binding_lock_result, Some(false));
-    assert_eq!(target.ports[0].post_binding_lock_time, None);
-    assert_eq!(target.ports[0].episode_envelope_consumed_node_evals, None);
-    assert!(serde_json::to_value(target).is_ok());
+    assert_eq!(target.ports.len(), 2);
+    assert_eq!(target.ports[0].port, 1);
+    assert_eq!(target.ports[0].locked_at_end, Some(false));
+    assert_eq!(target.ports[1].port, 2);
+    assert_eq!(target.ports[1].locked_at_end, Some(true));
+    assert_eq!(target.ports[1].post_binding_lock_result, Some(true));
+    assert!(target.ports[1].post_binding_lock_time.is_some());
+    assert!(
+        target
+            .ports
+            .iter()
+            .all(|port| port.episode_envelope_consumed_node_evals.is_none())
+    );
+    assert!(serde_json::to_value(&detail.outcome).is_ok());
 }
 
 #[test]
 fn wp1_exit_accepted_target_macro_with_successful_lock() {
-    let learner = crate::structural::learner::wp1_accepted_macro_fixture();
-    assert!(learner.m4c_telemetry().macro_sprout_accepted > 0);
-    let mut trace = PostBindingLockTrace::new(&[1]);
-    telemetry::observe_post_binding_results(&mut trace, &learner, &[Some(true)]);
-    let target = TargetArmTelemetry::capture_observed(&learner, &[1], &[Some(true)], &trace);
+    let (task, spec, oracle, stream, source) = fixed_spatial_seed0();
+    let arm_a = run_arm_a_target(&task.target, &spec, &oracle, &stream, 0);
+    let detail = run_transferred_target_arm_detailed(
+        &task.target,
+        &spec,
+        &oracle,
+        &stream,
+        0,
+        source.library,
+        arm_a.raw_total_node_evals,
+    );
+    let target = detail
+        .outcome
+        .target
+        .as_ref()
+        .expect("runner emits target telemetry");
 
-    assert_eq!(
-        target.target_wake_macro_calls,
-        learner.m4c_telemetry().target_wake_macro_calls
-    );
+    assert!(target.target_macro_sprout_attempts > 0);
+    assert!(target.target_macro_sprout_accepted > 0);
+    assert!(target.target_wake_macro_calls > 0);
+    assert!(detail.outcome.locked_at_end);
     assert_eq!(target.post_binding_lock_result, Some(true));
-    assert_eq!(
-        target.post_binding_lock_time,
-        Some(learner.compute_ledger().total_substrate_ticks())
-    );
+    assert_eq!(target.post_binding_lock_time, Some(65));
+    assert_eq!(target.ports.len(), 1);
+    assert_eq!(target.ports[0].locked_at_end, Some(true));
     assert_eq!(target.ports[0].post_binding_lock_result, Some(true));
-    assert_eq!(
-        target.ports[0].post_binding_lock_time,
-        Some(learner.compute_ledger().total_substrate_ticks())
-    );
-    assert!(serde_json::to_value(target).is_ok());
+    assert_eq!(target.ports[0].post_binding_lock_time, Some(65));
+    assert_eq!(target.ports[0].episode_envelope_consumed_node_evals, None);
+    assert!(serde_json::to_value(&detail.outcome).is_ok());
 }
 
 #[test]
@@ -99,9 +168,20 @@ fn post_binding_time_ignores_a_pre_binding_lock() {
 
 #[test]
 fn missing_requested_port_and_lock_observation_stay_unavailable() {
-    let learner = crate::structural::learner::wp1_no_macro_attempt_fixture();
-    let trace = PostBindingLockTrace::new(&[9]);
-    let target = TargetArmTelemetry::capture_observed(&learner, &[9], &[None], &trace);
+    let (task, spec, oracle, _stream, source) = fixed_spatial_seed0();
+    let mut target_spec = task.target.clone();
+    target_spec.target_ports = vec![9];
+    let stream = build_common_eval_stream(&target_spec, 0, COMMON_EVAL_WINDOW_TICKS);
+    let detail = run_transferred_target_arm_detailed(
+        &target_spec,
+        &spec,
+        &oracle,
+        &stream,
+        0,
+        source.library,
+        u64::MAX,
+    );
+    let target = detail.outcome.target.as_ref().unwrap();
     assert_eq!(target.ports.len(), 1);
     assert_eq!(target.ports[0].port, 9);
     assert_eq!(target.ports[0].growth, None);

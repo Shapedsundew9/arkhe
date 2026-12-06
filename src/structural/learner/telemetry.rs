@@ -9,6 +9,7 @@ use crate::structural::growth::{
 pub struct PortGrowthTelemetry {
     pub macro_sprout_attempts: u64,
     pub macro_sprout_accepted: u64,
+    /// Number of `MacroNode::Call` sites added, not observed runtime invocations.
     pub target_wake_macro_calls: u64,
     pub macro_candidate_evals: u64,
     pub replay_budget_ticks_consumed: u64,
