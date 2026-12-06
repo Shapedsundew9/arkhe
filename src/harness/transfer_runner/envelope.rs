@@ -395,6 +395,29 @@ pub fn run_paired_target_envelope_intervention(
     factor: TargetEnvelopeFactor,
 ) -> Result<PairedTargetEnvelopeIntervention, TargetEnvelopeError> {
     let baseline = super::run_paired_transfer_case(task, spec, oracle, seed, source_cache, None);
+    run_paired_target_envelope_intervention_from_baseline(
+        task,
+        spec,
+        oracle,
+        baseline,
+        source_cache,
+        factor,
+    )
+}
+
+/// Applies one target-envelope intervention to an already-computed canonical baseline.
+///
+/// Diagnostic batches use this entry point to retain the single canonical A/B/C trajectory and
+/// hoisted source cache, avoiding a redundant baseline run when collecting multiple factors.
+pub fn run_paired_target_envelope_intervention_from_baseline(
+    task: &T4TaskPairSpec,
+    spec: &FiniteStateSpec,
+    oracle: &PortLanguageOracle,
+    baseline: PairedTransferCaseOutcome,
+    source_cache: &BTreeMap<SourceCacheKey, HoistedSourceEntry>,
+    factor: TargetEnvelopeFactor,
+) -> Result<PairedTargetEnvelopeIntervention, TargetEnvelopeError> {
+    let seed = baseline.seed;
     let baseline_caps = derive_frozen_target_envelope_caps(
         baseline.arm_a.raw_total_node_evals,
         baseline.arm_b.raw_total_node_evals,

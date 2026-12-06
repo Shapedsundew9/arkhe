@@ -32,6 +32,7 @@ pub mod verify_m4a;
 pub mod verify_m4b;
 pub mod verify_m4c;
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 
@@ -195,6 +196,24 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Run one frozen WP0b pre-M5 diagnostic allocation (raw JSON is written beneath /tmp).
+    PreM5Diagnostic {
+        /// Dedicated reserved owner: `budget` (3400..=3499) or `noise` (3500..=3519).
+        #[arg(long, value_enum)]
+        allocation: harness::pre_m5_diagnostics::PreM5DiagnosticAllocation,
+        /// Starting seed; the entire requested nonempty span must stay inside that owner's bank.
+        #[arg(long)]
+        seed_offset: u64,
+        /// Number of master seeds in the allocation span.
+        #[arg(long)]
+        seeds: usize,
+        /// Optional worker thread count (defaults to available parallelism).
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Required raw machine-readable report path beneath /tmp.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Run Milestone 3 free-rider resistance and verified local excision verification gates (`G3.1`–`G3.5`).
     VerifyM3 {
         /// Starting master seed offset (`seed_offset .. seed_offset + seeds`).
@@ -243,7 +262,11 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
-    let cli = Cli::try_parse_from(args)?;
+    let raw_args = args
+        .into_iter()
+        .map(Into::<OsString>::into)
+        .collect::<Vec<_>>();
+    let cli = Cli::try_parse_from(raw_args.clone())?;
     match cli.command {
         None => {
             println!("{}", greeting());
@@ -488,6 +511,46 @@ where
                 }
             },
         ),
+        Some(Commands::PreM5Diagnostic {
+            allocation,
+            seed_offset,
+            seeds,
+            threads,
+            output,
+        }) => {
+            harness::pre_m5_diagnostics::validate_pre_m5_output_path(&output)?;
+            let report = harness::pre_m5_diagnostics::run_pre_m5_diagnostic(
+                allocation,
+                seed_offset,
+                seeds,
+                threads,
+                &output,
+                &raw_args,
+            )?;
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&output, serde_json::to_string_pretty(&report)?)?;
+            let refusals = report
+                .points
+                .iter()
+                .filter_map(|point| {
+                    point
+                        .analysis_refusal
+                        .as_ref()
+                        .map(|reason| format!("{}: {reason}", point.point_id))
+                })
+                .collect::<Vec<_>>();
+            if refusals.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "diagnostic run completed, but analysis halted: {}",
+                    refusals.join("; ")
+                )
+                .into())
+            }
+        }
         Some(Commands::VerifyM3 {
             seed_offset,
             seeds,

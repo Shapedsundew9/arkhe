@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "manifest_id": "PRE_M5_WP0B_DIAGNOSTIC_V1",
+  "status": "frozen",
+  "plan": "docs/pre_m5_noisy_robustness_plan.md",
+  "task_ids": [
+    "T4:RhythmRecombination:k1:noisy",
+    "T4:SharedTapLfsr:k1:noisy",
+    "T4:SpatialCA:k1:noisy",
+    "T4:Level2Composite:k1:noisy",
+    "T4:RhythmRecombination:k2:noisy",
+    "T4:SharedTapLfsr:k2:noisy",
+    "T4:SpatialCA:k2:noisy",
+    "T4:Level2Composite:k2:noisy"
+  ],
+  "arms": ["A", "B", "C"],
+  "allocations": {
+    "budget": {
+      "owner": "Budget",
+      "seed_offset": 3400,
+      "seeds": 100,
+      "first_inclusive": 3400,
+      "last_inclusive": 3499,
+      "factors": [1, 2],
+      "frozen_caps": {
+        "A1": "raw_A1 (unchanged, reused)",
+        "B1": "raw_A1",
+        "C1": "max(raw_A1, raw_B1)",
+        "B2": "2 * raw_A1",
+        "C2": "2 * max(raw_A1, raw_B1)"
+      },
+      "noise_settings": "canonical T4 Noisy epsilon_symbol=0.05 on all source and target channels"
+    },
+    "noise": {
+      "owner": "Noise",
+      "seed_offset": 3500,
+      "seeds": 20,
+      "first_inclusive": 3500,
+      "last_inclusive": 3519,
+      "factors": [1],
+      "per_bit_flip_probabilities_q": [0.0, 0.0251, 0.0267, 0.0333, 0.05],
+      "symbol_mapping": "epsilon_symbol = q * (2^k - 1) / 2^(k-1)",
+      "symbol_epsilon_by_width": [
+        { "q": 0.0, "k1": 0.0, "k2": 0.0 },
+        { "q": 0.0251, "k1": 0.0251, "k2": 0.03765 },
+        { "q": 0.0267, "k1": 0.0267, "k2": 0.04005 },
+        { "q": 0.0333, "k1": 0.0333, "k2": 0.04995 },
+        { "q": 0.05, "k1": 0.05, "k2": 0.075 }
+      ],
+      "channel": "IndependentSubstitution on every source and target channel; q=0 uses NoiseModel::None",
+      "entropy_fields": [
+        "channel_substitution_entropy_bits",
+        "compound_reactive_entropy_bits"
+      ]
+    }
+  },
+  "source_cache_identity": {
+    "fields": ["source_id", "width_bits", "regime", "noise", "seed"],
+    "noise_identity": "NoiseModelIdentity with canonical IEEE-754 epsilon bits and sorted channel sets",
+    "deduplication": "one retained trajectory per exact key; baseline is retained and never rerun for factor 2"
+  },
+  "expected_output_fields": [
+    "schema_version",
+    "manifest_path",
+    "provenance.source_commit",
+    "provenance.git_dirty",
+    "provenance.dirty_files",
+    "provenance.argv",
+    "provenance.exact_command",
+    "seeds",
+    "arms",
+    "source_cache_identity_fields",
+    "points.configuration",
+    "points.source_cache_keys",
+    "points.cases",
+    "points.cases[*].baseline.source_a/source_b/arm_b_sources/arm_b_consulted",
+    "points.cases[*].baseline.arm_a/arm_b/arm_c.cliff",
+    "points.cases[*].baseline.arm_a/arm_b/arm_c.target.ports",
+    "points.cases[*].baseline_observation/intervention_observation (caps and work)",
+    "points.cases[*].intervention.arm_a/arm_b/arm_c (factor output)",
+    "points.case_errors",
+    "points.source_accounting_audit",
+    "points.analysis_allowed",
+    "points.analysis_refusal",
+    "points.elapsed_seconds",
+    "elapsed_seconds",
+    "output_path"
+  ],
+  "audit_policy": {
+    "required_before_analysis": "SourceAccountingAudit::require_complete_for_diagnostics",
+    "max_node_binding": "halt_analysis_after_shared_run_and_report; never panic or cancel runners",
+    "missing_telemetry": "halt_analysis_and_report_unknown",
+    "other_bindings": "retain as failed cases; never exclude"
+  },
+  "exact_commands": {
+    "budget": "arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --threads 1 --output /tmp/pre_m5_budget_raw.json",
+    "noise": "arkhe pre-m5-diagnostic --allocation noise --seed-offset 3500 --seeds 20 --threads 1 --output /tmp/pre_m5_noise_raw.json"
+  }
+}
