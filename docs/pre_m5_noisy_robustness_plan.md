@@ -89,7 +89,7 @@ check is retained as `pre_m5_reservations_are_disjoint_from_registered_banks`.
 
 | Reservation | Inclusive range | Dedicated owner | Status |
 | :--- | :--- | :--- | :--- |
-| Paired envelope-budget diagnostic | `3_400..=3_499` | `PreM5DiagnosticOwner::Budget` | Stopped attempt; work unknown |
+| Paired envelope-budget diagnostic | `3_400..=3_499` | `PreM5DiagnosticOwner::Budget` | Released for unchanged exploratory design; see §6 |
 | Noise characterization | `3_500..=3_519` | `PreM5DiagnosticOwner::Noise` | Reserved; no runs |
 
 `PRE_M5_DIAGNOSTIC_RANGES` centrally blocks unrelated milestone, exploratory,
@@ -477,7 +477,7 @@ accept only a direct `/tmp/<name>` and never overwrite an existing file or
 symlink. Hostile-process threat modelling is out of scope (user ruling,
 2026-12-06), and the over-engineered `O_TMPFILE` and trust-boundary layers
 (`03221a4`, `ec7db04`) were replaced by that simple writer. The three blockers
-in item 2 must still be repaired and verified before any diagnostic run.
+in item 2 are resolved below; no reserved seeds ran during their repair.
 
 **Resuming in a fresh context:** act as Level-1 coordinator; run each item as
 one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
@@ -508,7 +508,8 @@ in ordinary tests is invariant checking, not seed use.
      (`1 passed`) and
      `cargo test --locked --test pre_m5_diagnostics validation_only_cli_accepts_a_twenty_seed_in_allocation_subspan -- --exact`
      (`1 passed`). No reserved trajectory executed.
-   - **(b) Manifest enforcement — verifier PASS:** the fresh verifier confirmed
+   - **(b) Manifest enforcement — verified enforcement, User-accepted coverage
+     (`6b01e01`):** the fresh verifier confirmed
      all frozen enforcement, the full suite (`378 passed`, `2 ignored`), and
      golden (`1 passed`). The four-field mutation coverage is accepted under
      the User ruling: **“Accept the four-field mutation coverage; proceed to
@@ -517,8 +518,10 @@ in ordinary tests is invariant checking, not seed use.
      authorized or made. Focused rejection evidence:
      `cargo test --locked --test pre_m5_diagnostics mutated_ -- --nocapture`
      (`5 passed`). No reserved trajectory executed.
-   - **(c) Per-port entropy dependencies — worker implementation evidence
-     (fresh verifier pending):** target dependency metadata now derives from
+   - **(c) Per-port entropy dependencies — verifier PASS (`836e09f`):** the
+     authoritative `cargo test --locked && cargo test --locked --test golden_traces`
+     passed (379 passed, 2 ignored; separate golden 1 passed). Target dependency
+     metadata now derives from
      the registered `T4GeneratorSpec` combiner topology and
      `T4SubTaskSpec.target_ports`. Every composed diagnostic target reports
      port 2 with drivers `(0,1)`. Level2Composite reports ports 3/4/5 with
@@ -535,10 +538,26 @@ in ordinary tests is invariant checking, not seed use.
      `cargo clippy --all-targets --all-features -- -D warnings` all passed.
      No reserved trajectory executed.
 
-   After (a)–(c) pass verification, the coordinator records the Budget-bank
-   release here. Then run the ≤ 20-seed smoke, measure `t_20`, and apply the
-   runtime gate: if extrapolation exceeds 30 min, escalate. Only then run
-   larger sweeps. Do not reopen output-path hardening.
+   **Budget-bank release, 2026-12-06 (Level 1):** (a) and (c) passed fresh
+   verification; (b)'s enforcement and full/golden checks passed, with the
+   User accepting the four-field mutation coverage over the verifier's
+   additional nested-member test demand. The earlier no-observed-or-used
+   attestation remains accepted under the Chief Scientist ruling above.
+   CLI, frozen manifest, isolation, output-writing and scientific-semantics
+   prerequisites are satisfied. Release `3_400..=3_499` only for the unchanged
+   exploratory eight-cell, A/B/C, factors `{1,2}` design; no seed selection,
+   confirmatory claim, or Noise-bank run is authorized by this release.
+
+   **Next finite run (20-seed smoke):** use the clean release-record commit
+   containing this entry, resolve and record its SHA before execution, and
+   build `cargo build --locked --release`. Exact command:
+   `target/release/arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 20 --threads 1 --output /tmp/pre_m5_budget_smoke_836e09f.json`.
+   Range `3_400..=3_419`; all eight frozen cells, three arms, factors `{1,2}`,
+   canonical symbol epsilon `0.05`, independent substitution on all channels.
+   Measure `t_20` and extrapolate the 100-seed paired run as `5 * t_20`;
+   if it exceeds 30 min, escalate before any larger sweep. Apply the
+   source-accounting analysis refusal before scientific analysis. No larger
+   sweep is part of this resume request. Do not reopen output-path hardening.
 3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
    exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
