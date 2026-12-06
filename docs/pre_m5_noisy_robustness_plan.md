@@ -497,21 +497,25 @@ in ordinary tests is invariant checking, not seed use.
    `3_400..=3_499` (WP2) and `3_500..=3_519` (WP3), call
    `require_complete_for_diagnostics` before any analysis, and freeze the
    manifest. Remaining blockers, each one worker phase plus a fresh verifier:
-   - **(a) Smoke span — worker implementation evidence (fresh verifier
-     pending):** `validate_pre_m5_diagnostic_seed_range` permits any owned,
-     contained partial span of at most 20 seeds or the exact full allocation;
-     the runner retains manifest-allocation containment and every other
-     manifest, canonical reservation, ownership, and overflow check. Focused
-     validation-only evidence:
+   - **(a) Smoke span — verifier PASS (`c580c999`):** the full Cargo suite
+     passed (374 passed, 2 ignored) and the golden suite passed (1 passed).
+     `validate_pre_m5_diagnostic_seed_range` permits any owned, contained
+     partial span of at most 20 seeds or the exact full allocation; the
+     runner retains manifest-allocation containment and every other manifest,
+     canonical reservation, ownership, and overflow check. Focused
+     validation-only worker evidence:
      `cargo test --locked --test pre_m5_diagnostics direct_seed_validation_covers_exact_boundaries_without_executing_them -- --exact`
      (`1 passed`) and
      `cargo test --locked --test pre_m5_diagnostics validation_only_cli_accepts_a_twenty_seed_in_allocation_subspan -- --exact`
      (`1 passed`). No reserved trajectory executed.
-   - **(b) Manifest enforcement:** `source_cache_identity.noise_identity`,
-     `deduplication`, `expected_output_fields` and `audit_policy` in
-     `docs/manifests/pre_m5_diagnostic_manifest.json` deserialize but are not
-     compared to frozen values. Enforce each field and add one mutation test
-     per field.
+   - **(b) Manifest enforcement — worker implementation evidence (fresh
+     verifier pending):** validation now exact-compares
+     `source_cache_identity.noise_identity`, `deduplication`,
+     `expected_output_fields`, and every `audit_policy` value against frozen
+     values. Focused rejection evidence:
+     `cargo test --locked --test pre_m5_diagnostics mutated_ -- --nocapture`
+     (`5 passed`, including one dedicated mutation test for each requested
+     field). No reserved trajectory executed.
    - **(c) Per-port entropy dependencies:** `target_num_noisy_inputs` returns 2
      for both composed and shared-ring targets rather than deriving it.
      Derive per-port driver dependencies from the registered target specs

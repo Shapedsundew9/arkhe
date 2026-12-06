@@ -506,6 +506,75 @@ pub fn validate_pre_m5_manifest(manifest_text: &str) -> Result<ValidatedPreM5Man
         ],
     )?;
     require_manifest_eq(
+        "source_cache_identity.noise_identity",
+        manifest.source_cache_identity.noise_identity.as_str(),
+        "NoiseModelIdentity with canonical IEEE-754 epsilon bits and sorted channel sets",
+    )?;
+    require_manifest_eq(
+        "source_cache_identity.deduplication",
+        manifest.source_cache_identity.deduplication.as_str(),
+        "one retained trajectory per exact key; baseline is retained and never rerun for factor 2",
+    )?;
+    require_manifest_eq(
+        "expected_output_fields",
+        manifest.expected_output_fields.clone(),
+        vec![
+            "schema_version".to_owned(),
+            "manifest_path".to_owned(),
+            "manifest.path".to_owned(),
+            "manifest.manifest_id".to_owned(),
+            "manifest.schema_version".to_owned(),
+            "manifest.fnv1a128".to_owned(),
+            "manifest.byte_len".to_owned(),
+            "validation_only".to_owned(),
+            "scientific_results".to_owned(),
+            "provenance.source_commit".to_owned(),
+            "provenance.git_dirty".to_owned(),
+            "provenance.dirty_files".to_owned(),
+            "provenance.argv".to_owned(),
+            "provenance.exact_command".to_owned(),
+            "seeds".to_owned(),
+            "arms".to_owned(),
+            "source_cache_identity_fields".to_owned(),
+            "points.configuration".to_owned(),
+            "points.source_cache_keys".to_owned(),
+            "points.cases".to_owned(),
+            "points.cases[*].baseline.source_a/source_b/arm_b_sources/arm_b_consulted".to_owned(),
+            "points.cases[*].baseline.arm_a/arm_b/arm_c.cliff".to_owned(),
+            "points.cases[*].baseline.arm_a/arm_b/arm_c.target.ports".to_owned(),
+            "points.cases[*].baseline_observation/intervention_observation (caps and work)"
+                .to_owned(),
+            "points.cases[*].intervention.arm_a/arm_b/arm_c (factor output)".to_owned(),
+            "points.case_errors".to_owned(),
+            "points.source_accounting_audit".to_owned(),
+            "points.analysis_allowed".to_owned(),
+            "points.analysis_refusal".to_owned(),
+            "points.elapsed_seconds".to_owned(),
+            "elapsed_seconds".to_owned(),
+            "output_path".to_owned(),
+        ],
+    )?;
+    require_manifest_eq(
+        "audit_policy.required_before_analysis",
+        manifest.audit_policy.required_before_analysis.as_str(),
+        "SourceAccountingAudit::require_complete_for_diagnostics",
+    )?;
+    require_manifest_eq(
+        "audit_policy.max_node_binding",
+        manifest.audit_policy.max_node_binding.as_str(),
+        "halt_analysis_after_shared_run_and_report; never panic or cancel runners",
+    )?;
+    require_manifest_eq(
+        "audit_policy.missing_telemetry",
+        manifest.audit_policy.missing_telemetry.as_str(),
+        "halt_analysis_and_report_unknown",
+    )?;
+    require_manifest_eq(
+        "audit_policy.other_bindings",
+        manifest.audit_policy.other_bindings.as_str(),
+        "retain as failed cases; never exclude",
+    )?;
+    require_manifest_eq(
         "exact_commands.budget",
         manifest.exact_commands.budget.as_str(),
         "arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --threads 1 --output /tmp/pre_m5_budget_raw.json",

@@ -153,6 +153,50 @@ fn mutate_manifest(path: &str, replacement: serde_json::Value) -> String {
     serde_json::to_string(&value).expect("mutated manifest serializes")
 }
 
+fn assert_manifest_mutation_rejected(path: &str, replacement: serde_json::Value, field: &str) {
+    let error = validate_pre_m5_manifest(&mutate_manifest(path, replacement)).unwrap_err();
+    assert!(
+        error.contains(field),
+        "mutation {path} produced refusal for the wrong field: {error}"
+    );
+}
+
+#[test]
+fn mutated_source_cache_noise_identity_is_rejected() {
+    assert_manifest_mutation_rejected(
+        "/source_cache_identity/noise_identity",
+        serde_json::json!("unchecked noise identity"),
+        "source_cache_identity.noise_identity",
+    );
+}
+
+#[test]
+fn mutated_source_cache_deduplication_is_rejected() {
+    assert_manifest_mutation_rejected(
+        "/source_cache_identity/deduplication",
+        serde_json::json!("rerun all trajectories"),
+        "source_cache_identity.deduplication",
+    );
+}
+
+#[test]
+fn mutated_expected_output_fields_are_rejected() {
+    assert_manifest_mutation_rejected(
+        "/expected_output_fields/0",
+        serde_json::json!("unchecked_output"),
+        "expected_output_fields",
+    );
+}
+
+#[test]
+fn mutated_audit_policy_is_rejected() {
+    assert_manifest_mutation_rejected(
+        "/audit_policy/max_node_binding",
+        serde_json::json!("continue_analysis"),
+        "audit_policy.max_node_binding",
+    );
+}
+
 #[test]
 fn mutated_runtime_manifest_elements_are_refused_not_decorative() {
     let mut mutations = Vec::new();
