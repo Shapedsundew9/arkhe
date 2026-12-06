@@ -94,16 +94,7 @@ behavior-preserving refactoring.
 
 ## 5. M4c Reusable Axiom Handoff
 
-M4b established H7 through independently verified non-trivial sequential theorem
-discovery and compiled wake execution. Clean H5 superiority is scoped to the
-`SP:Period6_LagRedundancy:k1:clean` task; all six clean spontaneous cells satisfy
-non-inferiority but five tie. The full verdict and evidence are in the
-[M4b closeout record](archive/research_record_m0_m4b.md#16-milestone-4b-h7--scoped-clean-h5-holdout-attainment--closeout-record-2026-11-28).
-
-The replayable witness [`m4b_f0f7c250777c612d`](evidence/m4b/reusable_axiom_m4b_witness.json)
-is verified by `archived_reusable_axiom_m4b_witness_replays_and_verifies_independently`
-in [m4b_pilot.rs](../tests/m4b_pilot.rs); it is the handoff for M4c cross-task transfer.
-The [completed M4b plan](archive/milestone_4b_plan.md) retains pre-registration details.
+M4b attained `H7` and scoped Clean `H5` ([M4b closeout record](archive/research_record_m0_m4b.md#16-milestone-4b-h7--scoped-clean-h5-holdout-attainment--closeout-record-2026-11-28); [completed M4b plan](archive/milestone_4b_plan.md)). Its replayable witness [`m4b_f0f7c250777c612d`](evidence/m4b/reusable_axiom_m4b_witness.json) (re-verified by `archived_reusable_axiom_m4b_witness_replays_and_verifies_independently` in [m4b_pilot.rs](../tests/m4b_pilot.rs)) served as the handoff to M4c.
 
 ## 6. M4c Cross-Task Transfer & Level-2 Composition (`H8`) Attainment
 
@@ -119,10 +110,20 @@ gate tables, and binding attribution are in
 - **Noisy stratum:** `G4C.3` `160/400` (CP99 `0.3430`), `G4C.4` `32/100` (CP99 `0.2156`), and
   `G4C.5` `992/1000` (CP99 `0.9827`). The pre-registered pooled bounds pass, but the k=2 Noisy
   related cells (`RhythmRecombination`, `SpatialCA`, `Level2Composite`) remain the frontier.
-- **Binding dispositions:** the eval/episode caps on those k=2 Noisy cells take disposition **(b)**.
-  A Derived Scaling Law for Noisy-regime eval/envelope allocation is owed in M5. All other bound
-  counters take **(a)** ([plan §6.1](archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
+- **Binding dispositions (`DR #63` & [`DR #64`](decision_records.md)):** the eval/episode caps on
+  those k=2 Noisy cells take disposition **(b)**, re-scoped under `DR #64` to the M5 width- and
+  noise-consistent prequential diagnostic and shared equal-compute horizon scaling law (rejecting
+  Arm-B/C target-envelope subsidies `> 1× raw_A`); M4c `S4` closeout and `H8` attainment stand
+  unchanged. All other bound counters take **(a)** ([plan §6.1](archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)).
 - **Handoff witness:** [`reusable_axiom_m4c_level2_witness.json`](evidence/m4c/reusable_axiom_m4c_level2_witness.json)
   (`T4:Level2Composite:k2:clean`, seed `60200`, `reuse_depth = 3`, two source families) is
   re-verified by `archived_m4c_level2_witness_replays_and_verifies_independently` in
   [m4c_pilot.rs](../tests/m4c_pilot.rs).
+
+## 7. Pre-M5 Noisy-Robustness Diagnostics & M5/H9 Handoff (`WP0`–`WP4`, `DR #64`)
+
+Completed pre-M5 exploratory work (`WP0`–`WP4`, [archived plan](archive/pre_m5_noisy_robustness_plan.md); [WP4 disposition memo](archive/wp4_disposition_memo.md); [`DR #64`](decision_records.md)) evaluated `DR #63(b)` without reopening closed banks (`0` `sprout_blocked_max_nodes`):
+
+- **WP2 paired target-envelope doubling (`3_400..=3_499`, `N = 100`):** doubling target `B/C` caps (`F1 → F2`) produced `0` gate flips, `0` significant McNemar shifts (`p >= 0.1185`), `0/133` `F2` (`All Rej`) rescues, and `0` `F0` rescues, while rescuing `6` `F3` post-binding lock tail cases and breaking `G4C.1` equal-compute containment (`532/800`). It also uncovered a Case-A learner bug (`UMQ-1`, `11` `G4C.4` `1 → 0` regressions when `consolidation_budget_exhausted` dropped `3 → 0` via `last_completed_consolidation_key` in `consolidation_ops.rs` omitting fact-buffer/Level-2 call state).
+- **WP3 matched-per-bit noise sweep (`3_500..=3_519`, `N = 20` across `5` $q$ points):** `k = 1` passed `20/20` at $q = 0$ and collapsed to `0/20` at $q = 0.0251$ despite retaining `83.08%` channel capacity ($1 - H_{\text{ch}}/k$) and `62.82%` per-port proxy margin ($1 - H_{\text{react,port}}/k$), recorded as an active Rule-11 mechanism-revisit finding rather than a capacity impossibility.
+- **Rule-5 triage & M5 pre-registration:** `lag_horizon_bound`, `surgery_cap_exhausted`, `candidate_list_truncated`, `reserve_clipped_count`, and `consolidation_budget_exhausted` take **(a)** (with mandatory Phase 0b `UMQ-1` fix); `DR #63(b)` remains **(b)** as `UMQ-2`–`UMQ-5` in [milestone_5_plan.md](milestone_5_plan.md) and [milestone_5_execution.md](milestone_5_execution.md).

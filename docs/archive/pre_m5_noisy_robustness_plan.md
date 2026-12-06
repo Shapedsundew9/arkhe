@@ -18,7 +18,7 @@ compliance. DR #63 and its M5 scaling-law obligation remain unchanged.
 
 ## 1. Decision Context and Scope
 
-M4c is closed under DR #63, recorded in the [decision-record index](./decision_records.md).
+M4c is closed under DR #63, recorded in the [decision-record index](../decision_records.md).
 Its confirmation range `20_600..=20_699` and single-shot holdout
 `60_200..=60_299` are permanently closed. Do not rerun, inspect for tuning, or use
 either range to choose a mechanism, threshold, or noise level.
@@ -30,8 +30,8 @@ diagnostic evidence for that obligation and for M5/H9's width comparison. It
 does not revoke that disposition: any change requires a separate Chief Scientist
 ruling and decision record.
 
-The evidence motivating this work is in [the archived M4c plan](./archive/milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)
-and [M4c holdout attainment summary](./evidence/m4c/phase5_holdout_attainment.md).
+The evidence motivating this work is in [the archived M4c plan](milestone_4c_plan.md#61-binding-dispositions-dr-58-rule-5--required-complete-before-s4)
+and [M4c holdout attainment summary](../evidence/m4c/phase5_holdout_attainment.md).
 In brief, the Noisy k=2 family rates ranged from 5% to 99%; a pooled gate passed
 because of the SharedTapLfsr cell; the k=1 Noisy related cells had no transfer;
 and the DR #58 paired `TickBudget × {1, 2}` rerun was not performed before the
@@ -78,12 +78,12 @@ The following non-holdout diagnostic allocations are reserved before any run:
 ### WP0a collision check and reservation ledger
 
 At `afd8703`, the canonical and exploratory registries in
-[`src/stats.rs`](../src/stats.rs), tracked test fixtures and seed-range tests,
+[`src/stats.rs`](../../src/stats.rs), tracked test fixtures and seed-range tests,
 the documented run ledgers and ranges, and `docs/retained_baselines.json` were
 checked without opening holdout evidence data. No collision was found.
 The nearest documented M4c exploratory and locked-development banks are
 `3_000..=3_199` and `3_200..=3_399`
-([ledger](archive/milestone_4c_plan.md#43-disjoint-seed-bank-ledger--retained-baseline-gate));
+([ledger](milestone_4c_plan.md#43-disjoint-seed-bank-ledger--retained-baseline-gate));
 the latter ends immediately before the first reservation. The registry overlap
 check is retained as `pre_m5_reservations_are_disjoint_from_registered_banks`.
 
@@ -205,7 +205,7 @@ verification fixes `2d68199` and `b69d070`. Arm and port observations preserve
 unknown values; shared episode-envelope consumption is reported only at arm
 level. `target_wake_macro_calls` counts added call sites, not runtime
 invocations. The four `wp1_exit_*` tests in
-[`telemetry_tests.rs`](../src/harness/transfer_runner/telemetry_tests.rs)
+[`telemetry_tests.rs`](../../src/harness/transfer_runner/telemetry_tests.rs)
 exercise production source/target runners and oracle-derived lock results.
 The failed-lock fixture adds a second target port to the fixed SpatialCA test
 task; it is not a diagnostic run. A fresh verifier passed
@@ -392,7 +392,7 @@ curves. Include the `q=0` control and do not pool across families or widths.
 
 **Exit evidence:** a reproducible table/plot and the exact transformation from
 per-bit to symbol-level noise, checked against
-[`epsilon_machine.rs`](../src/env/epsilon_machine.rs).
+[`epsilon_machine.rs`](../../src/env/epsilon_machine.rs).
 
 ### WP4 — Mechanism adjudication and M5 handoff
 
@@ -437,8 +437,8 @@ pre-registered predicate changes, stop and obtain the required Level-2 decision
 before implementing it. Never weaken a test to fit these diagnostics.
 
 Before any later M5 `S3`/`S4` request, follow the full retained-baseline and
-statistical evidence requirements in [repository Rule 6](./instructions/repo-common.md#architectural-integrity--parameter-discipline)
-and the [milestone plan template](./templates/milestone_plan_template.md).
+statistical evidence requirements in [repository Rule 6](../instructions/repo-common.md#architectural-integrity--parameter-discipline)
+and the [milestone plan template](../templates/milestone_plan_template.md).
 These exploratory runs do not satisfy confirmation, holdout, or `S3`/`S4`
 preconditions.
 
@@ -452,28 +452,28 @@ preconditions.
 - [x] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
       results, equal-compute deviations, and exact McNemar outputs are published
       per cell without literal R-G4 claims
-      ([`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md)).
+      (`wp2_budget_summary.md`).
 - [x] Bindings and outcomes are attributed by task, arm, port, and pipeline
       stage, with shared-source clustering
-      ([`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md)).
+      (`wp2_budget_summary.md`).
 - [x] The noise sweep uses a verified per-bit-to-symbol mapping and reports
       both channel and reactive entropy
-      ([`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md)).
+      (`wp3_noise_summary.md`).
 - [x] Exploratory findings are not presented as new gates or confirmatory
-      evidence ([`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md),
-      [`DR #64`](decision_records.md)).
+      evidence ([`wp4_disposition_memo.md`](wp4_disposition_memo.md),
+      [`DR #64`](../decision_records.md)).
 - [x] Chief Scientist separately adjudicated `DR #63(b)`, parameter laws,
-      Charter §§2–3, and M5 gates ([`DR #64`](decision_records.md);
-      [`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md) §3).
+      Charter §§2–3, and M5 gates ([`DR #64`](../decision_records.md);
+      [`wp4_disposition_memo.md`](wp4_disposition_memo.md) §3).
 - [x] M5 pre-registration inputs deconfounding width from noise and retaining
       per-family results are specified with named owners `UMQ-1`..`UMQ-5`
-      ([`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md) §5;
-      [`DR #64`](decision_records.md)).
+      ([`wp4_disposition_memo.md`](wp4_disposition_memo.md) §5;
+      [`DR #64`](../decision_records.md)).
 - [x] Every completion claim links to a command/output, test, commit, or
-      decision record (§5–§6, [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
-      [`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md),
-      [`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md),
-      [`DR #64`](decision_records.md)).
+      decision record (§5–§6, `wp2_budget_summary.md`,
+      `wp3_noise_summary.md`,
+      [`wp4_disposition_memo.md`](wp4_disposition_memo.md),
+      [`DR #64`](../decision_records.md)).
 
 ## 6. Next Actions (execution state, 2026-12-06)
 
@@ -501,10 +501,10 @@ deterministic `m4c_unbounded_tick_budget` test proves the M4c
 in ordinary tests is invariant checking, not seed use.
 
 **Current handoff — WP0–WP4 complete (`DR #64`); ready for M5 planning:**
-See [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
-[`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md),
-[`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md), and
-[`DR #64`](decision_records.md). No M5 holdout is authorized here.
+See `wp2_budget_summary.md`,
+`wp3_noise_summary.md`,
+[`wp4_disposition_memo.md`](wp4_disposition_memo.md), and
+[`DR #64`](../decision_records.md). No M5 holdout is authorized here.
 
 1. **WP1b target/per-port telemetry — verified PASS:** the four real-runner
    `wp1_exit_*` fixtures, retained-gate invariance test, and independent full
@@ -621,7 +621,7 @@ See [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
    incomplete/unknown telemetry sets `stop = true` and refuses analysis, while
    non-guardrail bindings—including in unconsulted source-cache entries—remain
    `AuditStatus::Failed` observations for WP2/WP4 triage with `stop = false`
-   and `analysis_allowed = true`. [`audit.rs`](../src/harness/transfer_runner/audit.rs)
+   and `analysis_allowed = true`. [`audit.rs`](../../src/harness/transfer_runner/audit.rs)
    already implements this behavior, so no runner or audit code changes are
    required. DR #63(b), thresholds, and the frozen manifest remain unchanged.
    WP2 (100-seed Budget-bank run and analysis) is now unblocked.
@@ -636,7 +636,7 @@ See [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
    cells were significant by exact two-sided McNemar, and `DR #63(b)` stays
    unchanged. Full paired, A/B/C, source-cluster, port/stage, and discordant
    (`F3` `0→1` and `consolidation_ops.rs` `1→0` caching interaction) attribution
-   is in [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).
+   is in `wp2_budget_summary.md`.
 4. **WP3 matched-per-bit noise sweep — complete (`531e06d`):** verified
    `q ↔ ε_symbol` (`ε_symbol = q·(2^k−1)/2^(k−1)`) against `noise.rs`,
    `epsilon_machine.rs`, `pre_m5_diagnostics.rs` (`18 passed`), and
@@ -651,9 +651,9 @@ See [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
    (`SharedTapLfsr` `20..16/20`, `RhythmRecombination` `1,0,1,1/20` target
    cliff, `SpatialCA` `11..0/20` source-driven, `Level2Composite` `12..0/20`
    gated on `spatial_ca_kernel`). See
-   [`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md); ready for WP4.
+   `wp3_noise_summary.md`; ready for WP4.
 5. **WP4 — complete (`DR #64`):** Chief Scientist disposition and M5/H9 handoff
-   recorded in [`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md)
-   and [`DR #64`](decision_records.md) (all four §1 questions, facts vs
+   recorded in [`wp4_disposition_memo.md`](wp4_disposition_memo.md)
+   and [`DR #64`](../decision_records.md) (all four §1 questions, facts vs
    hypotheses, `DR #63(b)` scope refinement, `consolidation_ops.rs` Case-A fix,
    `k = 1` revisit finding, and M5/H9 owners `UMQ-1`..`UMQ-5`).

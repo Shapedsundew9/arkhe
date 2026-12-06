@@ -2,7 +2,7 @@
 
 Deterministic variable-width modular circuit simulator, ground-truth yardstick, compute-matched baseline harness, and online neurogenesis learner implementing the [Foundational Research Charter v3](docs/foundational_research_charter_v3.md).
 
-**Status:** Milestones `M0`–`M4c` are complete (`M4c` `S4` approved under `DR #63`); [M4c's `H8` attainment](docs/research_record.md#6-m4c-cross-task-transfer--level-2-composition-h8-attainment) is recorded. The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
+**Status:** Milestones `M0`–`M4c` are complete (`M4c` `S4` approved under `DR #63`; [M4c's `H8` attainment](docs/research_record.md#6-m4c-cross-task-transfer--level-2-composition-h8-attainment) is recorded); `M5` (`H9`) is pre-registered under `DR #64` in [docs/milestone_5_plan.md](docs/milestone_5_plan.md) and [docs/milestone_5_execution.md](docs/milestone_5_execution.md). The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
 
 ## Overview
 
@@ -14,7 +14,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 - **`metrics`**: Epistemic & boundary-null surprisal models ($\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$), Minimum Description Length ($L$) accounting, and standardised `Scorecard` manifests (with per-channel breakdowns) separating distributional log-loss, KT point-prediction residual loss, paired noise-oracle regret, and internal vs. boundary-lag state registers.
 - **`baselines`**: Compute-matched prequential baseline harness (`RandomSearch`, `(1+λ) CGP`, `CTW`, `CrossChannelCtw`, BPTT `Rnn`, `ReedsSloane`, and certified small-circuit `Exhaustive` synthesis) over phase-exact sliding observation windows.
 - **`harness`**: Shared task registry, oracle instrumentation, paired episode runners, and multi-bank execution.
-- **`rng`, `config`, `stats`, and `verify_m*`**: Domain-separated portable `ChaCha8Rng` streams (`SeedBank`), TOML/JSON manifests with embedded `BuildProvenance`, regime-stratified per-task FWER (`StratifiedGateAudit`) with finite Option D `tail_metrics`, and M2a–M4b verification batteries. Registered suites are gated by `scripts/check_retained_baselines.py` against `docs/retained_baselines.json`.
+- **`rng`, `config`, `stats`, and `verify_m*`**: Domain-separated portable `ChaCha8Rng` streams (`SeedBank`), TOML/JSON manifests with embedded `BuildProvenance`, regime-stratified per-task FWER (`StratifiedGateAudit`) with finite Option D `tail_metrics`, and M2a–M4c verification batteries. Registered suites are gated by `scripts/check_retained_baselines.py` against `docs/retained_baselines.json`.
 
 ## Project Structure
 
@@ -28,11 +28,14 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   ├── decision_records_m4c.md
 │   │   ├── milestone_4b_plan.md
 │   │   ├── milestone_4c_plan.md
-│   │   └── parameter_changelog_m2_m4c.md
+│   │   ├── parameter_changelog_m2_m4c.md
+│   │   ├── pre_m5_noisy_robustness_plan.md
+│   │   └── wp4_disposition_memo.md
 │   ├── evidence/
 │   │   ├── m3_v2/
 │   │   ├── m4a/
-│   │   └── m4b/
+│   │   ├── m4b/
+│   │   └── m4c/
 │   ├── instructions/
 │   │   ├── harness/          # per-harness primitive mappings
 │   │   ├── roles/            # vendor-neutral agent role contracts
@@ -44,10 +47,13 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   └── milestone_plan_template.md
 │   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
+│   ├── milestone_5_execution.md
+│   ├── milestone_5_plan.md
 │   ├── milestone_invariants.md
 │   ├── parameter_inventory.md
 │   ├── research_record.md
-│   └── retained_baselines.json
+│   ├── retained_baselines.json
+│   └── size_budgets.json
 ├── scripts/
 │   ├── agent_roles.py
 │   ├── binding_attribution.py
@@ -75,6 +81,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   ├── verify_m3/
 │   ├── verify_m4a/
 │   ├── verify_m4b/
+│   ├── verify_m4c/
 │   ├── config.rs
 │   ├── lib.rs
 │   ├── main.rs
@@ -210,11 +217,12 @@ Run Clippy across all targets and features with warnings denied:
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-Check code formatting, documentation relative links/anchors, and the retained-baseline regression gate (`golden_traces` plus `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, and `verify-m4b` under `StratifiedGateAudit` against `docs/retained_baselines.json`, required clean before any `S3`/`S4` request):
+Check code formatting, documentation relative links/anchors, size budgets, and the retained-baseline regression gate (`golden_traces` plus `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, `verify-m4b`, and `verify-m4c` under `StratifiedGateAudit` against `docs/retained_baselines.json`, required clean before any `S3`/`S4` request):
 
 ```bash
 cargo fmt --check
 python3 scripts/check_doc_links.py
+python3 scripts/check_size_budgets.py
 python3 scripts/check_retained_baselines.py --require-clean
 ```
 

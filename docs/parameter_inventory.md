@@ -459,7 +459,7 @@ Change a value only with the reasoned governance required by
   - Telemetry: `consolidation_budget_exhausted`, `consolidation_node_evals`
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-066).
 
-### 1.1 Verification & Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, `src/verify_m4b/`)
+### 1.1 Verification & Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, `src/verify_m4b/`, `src/verify_m4c/`)
 
 - **Historical confirmation closure (Chief Scientist, 2026-12-06):** the canonical
   `HOLDOUT_BANKS` also unconditionally closes consumed `20_000..=20_079`
@@ -488,7 +488,7 @@ Change a value only with the reasoned governance required by
 - **Pre-M5 diagnostic seed reservations:** `PRE_M5_DIAGNOSTIC_RANGES` reserves
   `3_400..=3_499` for the budget diagnostic and `3_500..=3_519` for the noise
   diagnostic. Class: pre-registered non-holdout governance (WP0a); refusal
-  telemetry: descriptive seed-range error. See the [reservation ledger](pre_m5_noisy_robustness_plan.md#wp0a-collision-check-and-reservation-ledger).
+  telemetry: descriptive seed-range error. See the [reservation ledger](archive/pre_m5_noisy_robustness_plan.md#wp0a-collision-check-and-reservation-ledger).
 - **M4a verification constants (`DR #50`):** Closed task/oracle constants, gate thresholds, and seed-bank details are preserved in the [M4a verification archive](archive/parameter_changelog_m2_m4c.md#m4a-verification-constants).
 - **M4c (`T4` / `H8`) derived rules:** Transfer-specific behavior remains gated by `palette_transfer_enabled`; grounded-cone and comparator-free sleep constraints, 1:1 source accounting and target parity, proof-certificate validation, and the linear Level-2 reserve are detailed in the [M4c derivation archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
 - **M4c pre-registered gates (`DR #62`):** The closed `G4C.1`–`G4C.5` thresholds and their evidence are preserved in the same [archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
