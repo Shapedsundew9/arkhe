@@ -68,21 +68,38 @@ dependence rather than treating source-related cells as independent replicates.
 Only `SproutBlockedMaxNodes` excludes a case. All other bindings count as
 failures and must be attributed by task, arm, and pipeline stage.
 
-Use the following **proposed diagnostic allocations**, subject to a final
-collision check and central guard registration before any run:
+The following non-holdout diagnostic allocations are reserved before any run:
 
-| Purpose | Proposed seeds | Design |
+| Purpose | Reserved seeds | Design |
 | :--- | :--- | :--- |
 | Paired exploratory envelope diagnostic | `3_400..=3_499` | 100 identical seeds at each envelope factor |
 | Noise characterization sweep | `3_500..=3_519` | 20 identical seeds across all sweep points |
 
-These are fresh non-holdout allocations, not confirmation or holdout banks. The
-implementing coordinator must confirm the ranges are unused in the live seed
-registry, test fixtures, and run ledger, then block/register them centrally
-before execution. If either range conflicts, stop before running and revise this
-plan with a new disjoint allocation. Do not silently substitute seeds after
-seeing results. Preserve the committed M4c holdout closures in
-[`src/stats.rs`](../src/stats.rs).
+### WP0a collision check and reservation ledger
+
+At `afd8703`, the canonical and exploratory registries in
+[`src/stats.rs`](../src/stats.rs), tracked test fixtures and seed-range tests,
+the documented run ledgers and ranges, and `docs/retained_baselines.json` were
+checked without opening holdout evidence data. No collision was found.
+The nearest documented M4c exploratory and locked-development banks are
+`3_000..=3_199` and `3_200..=3_399`
+([ledger](archive/milestone_4c_plan.md#43-disjoint-seed-bank-ledger--retained-baseline-gate));
+the latter ends immediately before the first reservation. The registry overlap
+check is retained as `pre_m5_reservations_are_disjoint_from_registered_banks`.
+
+| Reservation | Inclusive range | Dedicated owner | Status |
+| :--- | :--- | :--- | :--- |
+| Paired envelope-budget diagnostic | `3_400..=3_499` | `PreM5DiagnosticOwner::Budget` | Reserved; no runs |
+| Noise characterization | `3_500..=3_519` | `PreM5DiagnosticOwner::Noise` | Reserved; no runs |
+
+`PRE_M5_DIAGNOSTIC_RANGES` centrally blocks unrelated milestone, exploratory,
+and study runs, including with `--holdout`; only the corresponding dedicated
+diagnostic owner can pass its reservation guard. All canonical holdout banks
+are still checked for both owners, and no existing `allow_with_flag` changed.
+`tests/pre_m5_seed_guard.rs` covers ownership, overlaps, boundaries and
+refusals. These are not confirmation or holdout banks; never silently
+substitute seeds. WP0b still owes the actual CLI/configuration path, manifest
+and smoke; WP0 as a whole is not complete.
 
 Before each finite run, record the source commit, clean/dirty status, exact
 command, configuration, seed range, and output path. Raw JSON/JSONL and

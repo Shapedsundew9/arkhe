@@ -479,6 +479,10 @@ Change a value only with the reasoned governance required by
   (`allow_with_flag: false`, even with `--holdout`) all ranges in [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`,
   `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_699`, `60_100..=60_199`, and `60_200..=60_299`)
   across `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, `verify-m4b`, and `verify-m4c`.
+- **Pre-M5 diagnostic seed reservations:** `PRE_M5_DIAGNOSTIC_RANGES` reserves
+  `3_400..=3_499` for the budget diagnostic and `3_500..=3_519` for the noise
+  diagnostic. Class: pre-registered non-holdout governance (WP0a); refusal
+  telemetry: descriptive seed-range error. See the [reservation ledger](pre_m5_noisy_robustness_plan.md#wp0a-collision-check-and-reservation-ledger).
 - **M4a verification constants (`DR #50`):** Closed task/oracle constants, gate thresholds, and seed-bank details are preserved in the [M4a verification archive](archive/parameter_changelog_m2_m4c.md#m4a-verification-constants).
 - **M4c (`T4` / `H8`) derived rules:** Transfer-specific behavior remains gated by `palette_transfer_enabled`; grounded-cone and comparator-free sleep constraints, 1:1 source accounting and target parity, proof-certificate validation, and the linear Level-2 reserve are detailed in the [M4c derivation archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
 - **M4c pre-registered gates (`DR #62`):** The closed `G4C.1`–`G4C.5` thresholds and their evidence are preserved in the same [archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).

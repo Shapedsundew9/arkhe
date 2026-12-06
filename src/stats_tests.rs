@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn pre_m5_reservations_are_disjoint_from_registered_banks() {
+    let existing = HOLDOUT_BANKS
+        .iter()
+        .chain(M4A_EXPLORATORY_BLOCKED_BANKS)
+        .chain(M4B_EXPLORATORY_BLOCKED_BANKS)
+        .chain(M4C_EXPLORATORY_BLOCKED_BANKS);
+    for diagnostic in PRE_M5_DIAGNOSTIC_RANGES {
+        for bank in existing.clone() {
+            assert!(
+                diagnostic.end_inclusive < bank.start || diagnostic.start > bank.end_inclusive,
+                "{diagnostic:?} overlaps {bank:?}"
+            );
+        }
+    }
+    for (i, a) in PRE_M5_DIAGNOSTIC_RANGES.iter().enumerate() {
+        for b in &PRE_M5_DIAGNOSTIC_RANGES[i + 1..] {
+            assert!(a.end_inclusive < b.start || a.start > b.end_inclusive);
+        }
+    }
+}
+
+#[test]
 fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() {
     for label in [
         "M1",
