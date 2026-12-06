@@ -394,8 +394,17 @@ preconditions.
 ## 6. Next Actions (execution state, 2026-12-06)
 
 Committed: seed reservations/guards (`0196567`, `f988a34`), WP1a source
-telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`). No
-diagnostic, confirmation, or holdout seed has been run.
+telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`, verified
+PASS), Copilot role models mapped to available IDs (`648959f`). No
+diagnostic, confirmation, or holdout seed has been run. Resume at item 1.
+
+**Resuming in a fresh context:** act as Level-1 coordinator; run each item as
+one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
+guards protect reserved/closed banks from each other but do not by themselves
+enforce a run manifest, so the WP0b CLI must check its own allocation. Literal
+`TickBudget × {1,2}` is a no-op in M4c (source/target loops use `u64::MAX`);
+prove this by deterministic test, not by seed runs. Archived witness
+re-verification in ordinary tests is invariant checking, not seed use.
 
 1. **WP1b target/per-port telemetry** (one commit, behavior-neutral): per arm,
    target macro-sprout attempts/acceptances, `target_wake_macro_calls`,
