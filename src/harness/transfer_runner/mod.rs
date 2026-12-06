@@ -54,6 +54,8 @@ pub type ArmACacheKey = (String, u8, T4Regime, u64);
 pub struct HoistedSourceEntry {
     pub outcome: T4SourceCensusOutcome,
     pub library: AxiomLibrary,
+    /// Separate wake-only reference trajectory used to meter this source.
+    pub wake_cliff: Option<CliffCountersSummary>,
 }
 
 /// Disjoint common evaluation stream aligned to `target.horizon` (`M4C_COMMON_EVAL_STREAM_V1`).
@@ -123,6 +125,10 @@ pub struct PairedTransferCaseOutcome {
     /// Sources actually selected for Arm B. `None` denotes a historical record
     /// without this observation; an empty list means no nonempty library was selected.
     pub arm_b_sources: Option<Vec<T4SourceCensusOutcome>>,
+    /// Cache entries actually inspected by Arm B, including empty libraries.
+    /// `None` means the observations were not recorded.
+    #[serde(default)]
+    pub arm_b_consulted: Option<Vec<SourceConsultation>>,
     pub arm_a: TransferArmOutcome,
     pub arm_b: TransferArmOutcome,
     pub arm_c: TransferArmOutcome,
@@ -589,7 +595,7 @@ fn run_wake_baseline_for_source(
     seed: u64,
     w_wake: u64,
     w_sleep: u64,
-) -> (u64, Option<SourceOnsetFork>) {
+) -> (u64, Option<SourceOnsetFork>, CliffCountersSummary) {
     let econ_cfg = EconomyConfig::default();
     let growth_cfg = GrowthConfig {
         sleep_schedule: SleepSchedule::None,
@@ -644,7 +650,11 @@ fn run_wake_baseline_for_source(
         }
     }
 
-    (learner.raw_total_node_evals(), onset_fork)
+    (
+        learner.raw_total_node_evals(),
+        onset_fork,
+        CliffCountersSummary::from(&learner.telemetry()),
+    )
 }
 
 /// Runs spontaneous Level-1 source consolidation once and exports the verified [`AxiomLibrary`]
@@ -657,7 +667,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         ..GrowthConfig::default()
     };
     let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ_cfg, &growth_cfg);
-    let (wake_total_node_evals, onset_fork) =
+    let (wake_total_node_evals, onset_fork, wake_cliff) =
         run_wake_baseline_for_source(sub, seed, w_wake, w_sleep);
 
     let mut env = sub
@@ -788,7 +798,11 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         palette_entries_count: library.len(),
     };
 
-    HoistedSourceEntry { outcome, library }
+    HoistedSourceEntry {
+        outcome,
+        library,
+        wake_cliff: Some(wake_cliff),
+    }
 }
 
 /// Shared `(w_wake, w_sleep)` `ConsistencyOnly` wake/sleep loop for `Arm A`, `Arm B`, and `Arm C`.
@@ -1138,11 +1152,17 @@ pub fn select_unrelated_library(
     select_unrelated_library_with_sources(task, source_cache, seed).0
 }
 
-fn select_unrelated_library_with_sources(
+/// Selects Arm B's library and records every lookup, including empty and absent candidates.
+#[must_use]
+pub fn select_unrelated_library_with_sources(
     task: &T4TaskPairSpec,
     source_cache: &BTreeMap<SourceCacheKey, HoistedSourceEntry>,
     seed: u64,
-) -> (AxiomLibrary, Vec<T4SourceCensusOutcome>) {
+) -> (
+    AxiomLibrary,
+    Vec<T4SourceCensusOutcome>,
+    Vec<SourceConsultation>,
+) {
     let w = task.width.bits();
     let r = task.regime;
     let candidates: &[&str] = match task.family {
@@ -1153,33 +1173,44 @@ fn select_unrelated_library_with_sources(
         T4Family::UnrelatedControl => &["modular_eqz_delay", "spatial_ca_kernel"],
     };
 
+    let mut consulted = Vec::new();
+    let mut lookup = |src_id: &str| {
+        let key = (src_id.to_owned(), w, r, seed);
+        let entry = source_cache.get(&key);
+        consulted.push(SourceConsultation {
+            key,
+            present: entry.is_some(),
+        });
+        entry.filter(|e| !e.library.is_empty())
+    };
+
     if task.family == T4Family::Level2Composite {
         let mut merged = AxiomLibrary::new(EconomyConfig::default().split_code_tax);
         let mut sources = Vec::new();
         for &src_id in candidates {
-            if let Some(entry) = source_cache.get(&(src_id.to_owned(), w, r, seed))
-                && !entry.library.is_empty()
-            {
+            if let Some(entry) = lookup(src_id) {
                 merged
                     .merge_from(&entry.library)
                     .expect("merging disjoint unrelated AxiomLibraries must preserve DAG");
                 sources.push(entry.outcome.clone());
             }
         }
-        return (merged, sources);
+        return (merged, sources, consulted);
     }
 
-    for &src_id in candidates {
-        if let Some(entry) = source_cache.get(&(src_id.to_owned(), w, r, seed))
-            && !entry.library.is_empty()
-        {
-            return (entry.library.clone(), vec![entry.outcome.clone()]);
-        }
+    let selected = candidates.iter().find_map(|&src_id| lookup(src_id));
+    match selected {
+        Some(entry) => (
+            entry.library.clone(),
+            vec![entry.outcome.clone()],
+            consulted,
+        ),
+        None => (
+            AxiomLibrary::new(EconomyConfig::default().split_code_tax),
+            Vec::new(),
+            consulted,
+        ),
     }
-    (
-        AxiomLibrary::new(EconomyConfig::default().split_code_tax),
-        Vec::new(),
-    )
 }
 
 /// Runs one complete paired `(Arm A, Arm B, Arm C)` transfer episode for `(task, seed)`.
@@ -1215,7 +1246,8 @@ pub fn run_paired_transfer_case(
         .map(|sb| &source_cache[&(sb.source_id.clone(), task.width.bits(), task.regime, seed)]);
 
     // Arm B: unrelated / shuffled-palette control bounded by Arm A eval envelope.
-    let (lib_b, arm_b_sources) = select_unrelated_library_with_sources(task, source_cache, seed);
+    let (lib_b, arm_b_sources, arm_b_consulted) =
+        select_unrelated_library_with_sources(task, source_cache, seed);
     let arm_b = run_transferred_target_arm(
         &task.target,
         spec,
@@ -1328,6 +1360,7 @@ pub fn run_paired_transfer_case(
         source_a: src_a_entry.outcome.clone(),
         source_b: src_b_entry.map(|b| b.outcome.clone()),
         arm_b_sources: Some(arm_b_sources),
+        arm_b_consulted: Some(arm_b_consulted),
         arm_b_unrelated_retired: arm_b.unrelated_entries_retired,
         arm_c_unrelated_retired: arm_c.unrelated_entries_retired,
         arm_a,
@@ -1356,6 +1389,9 @@ pub fn run_paired_transfer_case(
 
 mod batch;
 pub use batch::*;
+
+mod audit;
+pub use audit::*;
 
 mod summary;
 pub use summary::*;

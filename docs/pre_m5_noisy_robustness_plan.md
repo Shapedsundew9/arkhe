@@ -190,6 +190,43 @@ unconsulted, shared, missing, and multi-source entries, both binding classes
 and precedence; verify unchanged predicates, factor-1 identity, deterministic
 attribution, and golden traces before seeds.
 
+**User ruling, 2026-12-06 (interpretation of "stop"):** `SproutBlockedMaxNodes`
+is a guardrail against excessive compute; when it binds it is a limit to be
+evaluated, not a reason to abort shared runners. "Stop" therefore means *halt
+analysis and report for evaluation*, applied after the run by the audit and the
+diagnostic pipeline. Canonical source/target loops and retained gate behavior
+(exclude-and-log) are unchanged; no runner panic or batch cancellation is
+committed. Any experiment-only runner modification must be applied in a
+throwaway worktree and never committed.
+
+**Forward source-accounting subphase:** `SourceAccountingAudit` is separate
+from the retained M4c gate verdicts and task summaries. It records each cache
+key once, the related/consulted/selected case references, target-arm counters,
+and independent Rule-5 statuses. Absent candidate lookups are recorded as
+known not generated, not as zero counters; a missing referenced entry or
+unrecorded telemetry is unknown. Case coverage must match the observed
+task-by-seed product, and target totals are unavailable if it does not.
+Wake-only source reference counters are reported separately because the fork
+shares their prefix; they are not added to source totals. `lag_deepening_steps`
+is an observation, not a binding; budget component totals include the aggregate
+once, with its identity checked. A binding in an unconsulted entry remains a
+run-level observation, but still sets the audit's `stop` flag. Any max-node
+binding sets `stop`, and `require_complete_for_diagnostics` then refuses
+analysis; the runner itself is not interrupted. The separate audit's status,
+not retained `all_passed`, is the Rule-5 accounting result. Counters are read
+after the run and never feed learner decisions.
+
+The synthetic `source_accounting_synthetic_dependencies_totals_missing_and_precedence`,
+`source_accounting_does_not_change_retained_gate_outputs`, and
+`synthetic_selection_records_skipped_empty_and_stops_before_unconsulted`
+fixtures exercise the accounting and selection paths. The first deliberately
+injects a max-node counter and checks the audit's stop flag: this is a
+synthetic guard test, not a scientific-run exclusion. No diagnostic seeds are authorized
+by these tests. WP2 is not implemented: its future runner must call
+`require_complete_for_diagnostics` before diagnostics and satisfy the remaining
+protocol prerequisites. Factor-1 intervention identity and independent golden
+trace verification remain pending; do not run diagnostics until both pass.
+
 ### WP2 — Paired exploratory envelope perturbation
 
 **Owner:** verification worker under Level 1; Chief Scientist reviews the
@@ -329,16 +366,22 @@ preconditions.
 
 ## 5. Completion Checklist
 
-- [ ] M4c consumed ranges remain closed and were not accessed.
-- [ ] Diagnostic seed ranges passed collision checks and were centrally guarded
-      before execution.
+- [ ] M4c consumed ranges remain closed and were not accessed. *(Guarded in
+      code by `f988a34`; no closed seed has been run. Final tick at WP4.)*
+- [x] Diagnostic seed ranges passed collision checks and were centrally guarded
+      before execution. *(`0196567`, `f988a34`; `tests/pre_m5_seed_guard.rs`.)*
 - [ ] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
       results, equal-compute deviations, and exact McNemar outputs are published
-      per cell, without claiming literal R-G4 compliance.
+      per cell, without claiming literal R-G4 compliance. *(Not started: WP0b
+      CLI/manifest and WP2 runs pending.)*
 - [ ] Bindings and outcomes are attributed by task, arm, port, and pipeline
-      stage; shared-source dependence is reported.
+      stage; shared-source dependence is reported. *(Partial: source-promotion
+      telemetry `6ea0689`; forward-only source-accounting audit reworked per
+      the user ruling (no runner panics; size budgets met). Target/per-port
+      telemetry not started.)*
 - [ ] The noise sweep uses a verified per-bit-to-symbol mapping and reports
-      both channel and reactive entropy.
+      both channel and reactive entropy. *(Not started: WP3; seeds
+      `3_500..=3_519` reserved only.)*
 - [ ] Exploratory findings are not presented as new gates or confirmatory
       evidence.
 - [ ] Chief Scientist has separately adjudicated any change to DR #63,
