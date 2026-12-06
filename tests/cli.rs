@@ -97,7 +97,8 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     ];
     for (start, end) in [
         (10_000, 10_019),
-        (20_300, 20_699),
+        (20_000, 20_079),
+        (20_100, 20_699),
         (30_000, 30_019),
         (40_000, 40_019),
         (50_000, 50_019),
@@ -120,7 +121,7 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         assert!(check_milestone_seed_range("explore-m4a", seed, 1, false).is_err());
     }
     for seed in [20_200, 20_299] {
-        assert!(check_milestone_seed_range("verify-m4a", seed, 1, false).is_ok());
+        assert!(check_milestone_seed_range("verify-m4a", seed, 1, false).is_err());
         assert!(check_milestone_seed_range("explore-m4a", seed, 1, true).is_err());
     }
 

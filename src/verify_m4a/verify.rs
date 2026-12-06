@@ -1735,7 +1735,7 @@ mod tests {
         assert!(check(59_920, 100, false).is_err());
         assert!(check(59_920, 100, true).is_err());
 
-        for safe in [(0u64, 20), (520, 200), (20_200, 100)] {
+        for safe in [(0u64, 20), (520, 200), (20_080, 20)] {
             assert!(check(safe.0, safe.1, false).is_ok());
             assert!(check(safe.0, safe.1, true).is_ok());
         }

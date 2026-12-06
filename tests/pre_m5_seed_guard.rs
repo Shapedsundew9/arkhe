@@ -39,7 +39,9 @@ fn reservations_reject_unrelated_suites_studies_and_boundary_overlaps() {
         assert!(check_milestone_seed_range(suite, 3_520, 1, false).is_ok());
         assert!(check_study_seed_range(suite, 3_399, 1, false).is_ok());
         assert!(check_study_seed_range(suite, 3_520, 1, false).is_ok());
-        assert!(check_milestone_seed_range(suite, u64::MAX, 2, false).is_ok());
+        assert!(check_milestone_seed_range(suite, u64::MAX, 2, false).is_err());
+        assert!(check_milestone_seed_range(suite, u64::MAX, 1, false).is_ok());
+        assert!(check_milestone_seed_range(suite, u64::MAX, 0, false).is_ok());
     }
     for check in [
         check_m4b_exploratory_seed_range,
@@ -48,6 +50,38 @@ fn reservations_reject_unrelated_suites_studies_and_boundary_overlaps() {
         assert!(check("custom-explorer", 3_399, 2).is_err());
         assert!(check("custom-explorer", 3_519, 1).is_err());
         assert!(check("custom-explorer", 3_520, 1).is_ok());
+    }
+}
+
+#[test]
+fn historic_confirmations_and_overflow_are_closed_for_every_guard() {
+    for (start, end) in [(20_000, 20_079), (20_100, 20_699)] {
+        for holdout in [false, true] {
+            for (offset, count) in [(start - 1, 2), (start, 1), (end, 1)] {
+                assert!(check_milestone_seed_range("verify-m4c", offset, count, holdout).is_err());
+                assert!(check_study_seed_range("study", offset, count, holdout).is_err());
+                for owner in [PreM5DiagnosticOwner::Budget, PreM5DiagnosticOwner::Noise] {
+                    assert!(
+                        check_pre_m5_diagnostic_seed_range(owner, offset, count, holdout).is_err()
+                    );
+                }
+            }
+            assert!(check_milestone_seed_range("verify-m4c", start - 1, 1, holdout).is_ok());
+            assert!(check_milestone_seed_range("verify-m4c", end + 1, 1, holdout).is_ok());
+        }
+    }
+    for seeds in [2, 3_402] {
+        assert!(check_study_seed_range("study", u64::MAX, seeds, false).is_err());
+        assert!(
+            check_pre_m5_diagnostic_seed_range(
+                PreM5DiagnosticOwner::Budget,
+                u64::MAX,
+                seeds,
+                false
+            )
+            .is_err()
+        );
+        assert!(check_m4c_exploratory_seed_range("explorer", u64::MAX, seeds).is_err());
     }
 }
 

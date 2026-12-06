@@ -773,11 +773,34 @@ const M4C_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     status_note: "consumed once at eefae81 under User/PI S3 authorization and permanently closed",
 };
 
-/// Holdout banks guarded by the existing verification and exploration commands.
+const M4A_CONF: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M4a_Confirmation",
+    start: 20_200,
+    end_inclusive: 20_299,
+    allow_with_flag: false,
+    status_note: "consumed confirmation; permanently closed",
+};
+
+/// Holdout and consumed confirmation banks guarded by verification and exploration commands.
 ///
 /// Reserved banks stay blocked here even if a future milestone verifier is authorized to run
 /// its own holdout; that verifier must apply its authorization without opening earlier commands.
 pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
+    HoldoutRangeSpec {
+        label: "M1_M3_v1_Confirmations",
+        start: 20_000,
+        end_inclusive: 20_079,
+        allow_with_flag: false,
+        status_note: "consumed confirmations; permanently closed",
+    },
+    HoldoutRangeSpec {
+        label: "M3_v2_Confirmation",
+        start: 20_100,
+        end_inclusive: 20_199,
+        allow_with_flag: false,
+        status_note: "consumed confirmation; permanently closed",
+    },
+    M4A_CONF,
     HoldoutRangeSpec {
         label: "M1",
         start: 10_000,
@@ -828,13 +851,7 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     M4C_HOLDOUT,
 ];
 
-const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[HoldoutRangeSpec {
-    label: "M4a_Confirmation",
-    start: 20_200,
-    end_inclusive: 20_299,
-    allow_with_flag: false,
-    status_note: "reserved M4a confirmation bank; unconditionally blocked in explore-m4a",
-}];
+const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[M4A_CONF];
 
 /// Reserved M4b locked-development, confirmation, and holdout banks blocked in exploratory
 /// commands. Consumed ranges reuse the canonical bounds in [`HOLDOUT_BANKS`].
@@ -928,6 +945,16 @@ pub const PRE_M5_DIAGNOSTIC_RANGES: &[DiagnosticRangeSpec] = &[
     },
 ];
 
+fn checked_seed_end(command_name: &str, seed_offset: u64, seeds: u64) -> Result<u128, String> {
+    let end = u128::from(seed_offset) + u128::from(seeds.max(1));
+    if end > u128::from(u64::MAX) + 1 {
+        return Err(format!(
+            "refusing seed range under {command_name}: last seed exceeds u64::MAX"
+        ));
+    }
+    Ok(end)
+}
+
 fn check_diagnostic_reservations(
     command_name: &str,
     seed_offset: u64,
@@ -935,7 +962,7 @@ fn check_diagnostic_reservations(
     owner: Option<PreM5DiagnosticOwner>,
 ) -> Result<(), String> {
     let start = u128::from(seed_offset);
-    let end = start + u128::from(seeds.max(1));
+    let end = checked_seed_end(command_name, seed_offset, seeds)?;
     for range in PRE_M5_DIAGNOSTIC_RANGES {
         if start <= u128::from(range.end_inclusive)
             && end > u128::from(range.start)
@@ -1038,7 +1065,7 @@ pub fn check_seed_range_holdouts(
     ranges: &[HoldoutRangeSpec],
 ) -> Result<(), String> {
     let start = u128::from(seed_offset);
-    let end = start.saturating_add(u128::from(seeds.max(1)));
+    let end = checked_seed_end(command_name, seed_offset, seeds)?;
     for r in ranges {
         let hs = u128::from(r.start);
         let he = u128::from(r.end_inclusive);

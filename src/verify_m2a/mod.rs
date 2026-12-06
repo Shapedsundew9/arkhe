@@ -2963,8 +2963,8 @@ mod tests {
             .is_err()
         );
 
-        // Disjoint dev and confirmation ranges succeed cleanly
-        for safe in [0u32, 20, 20_020, 49_980, 50_020, 50_200, 59_980, 60_300] {
+        // Disjoint development ranges succeed cleanly.
+        for safe in [0u32, 20, 20_080, 49_980, 50_020, 50_200, 59_980, 60_300] {
             assert!(
                 check_milestone_seed_range("verify-m2a", u64::from(safe), u64::from(20u32), false)
                     .is_ok()

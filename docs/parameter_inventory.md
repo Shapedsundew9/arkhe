@@ -461,6 +461,12 @@ Change a value only with the reasoned governance required by
 
 ### 1.1 Verification & Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, `src/verify_m4b/`)
 
+- **Historical confirmation closure (Chief Scientist, 2026-12-06):** the canonical
+  `HOLDOUT_BANKS` also unconditionally closes consumed `20_000..=20_079`
+  (M1–M3 v1), `20_100..=20_199` (M3 v2), and `20_200..=20_299` (M4a).
+  `20_080..=20_099` remains unreserved. Seed-range guards reject spans whose
+  last seed exceeds `u64::MAX`.
+
 - Holdout and consumed confirmation seed ranges are maintained centrally in [`HOLDOUT_BANKS`](../src/stats.rs): `10_000..=10_019` (`M1`), `30_000..=30_019` (`M2a`, `aa6fb6d`), `40_000..=40_019` (`M2b`, `b211afa`), `50_000..=50_019` (`M3 v1`, `dd13839`), `50_100..=50_199` (`M3 v2`, `2b62140`), `60_000..=60_099` (`M4a`, `0f62e2f` under `S3` `#65`), `20_300..=20_399` (`M4b` v1 conf, `d921621`, `DR #54`), `20_400..=20_499` (`M4b` v2 conf, `5103353`, `DR #56`), `20_500..=20_599` (`M4b` v3 conf, `d80ff19`), `60_100..=60_199` (`M4b` holdout, `65a6a2b` under `S3` `#53`), `20_600..=20_699` (`M4c` conf, `eefae81`), and `60_200..=60_299` (`M4c` holdout, `eefae81` under User/PI `S3`, `DR #63`) are all permanently closed unconditionally (`allow_with_flag: false`, rejecting even `--holdout`). Retired `verify_m1` and `B5` profiler constants live in [parameter_changelog_m2_m4c.md §1.1](archive/parameter_changelog_m2_m4c.md#11-verification--profiler-harness-constants-srcverify_m2a-srcverify_m2b-srcverify_m3-srcverify_m4a--retired-verify_m1). M2a defaults remain `DEFAULT_M2A_HORIZON = 2000`, `DEFAULT_M2A_WARMUP = 500`, `DEFAULT_M2A_BUDGET = 200_000`, and `G2A4_EPSILON = 0.05`.
 - `verify-m2b` suite & holdout guard constants ([`src/verify_m2b/mod.rs`](../src/verify_m2b/mod.rs)): `DEFAULT_M2B_HORIZON = 2_000`,
   `DEFAULT_M2B_WARMUP = 500`, `DEFAULT_M2B_BUDGET = 200_000`, `DEFAULT_M2B_LOOPBACK_TICKS = 128` (`2 * W_diag`), deferring to canonical [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_599`, `60_100..=60_199`, `allow_with_flag: false`),

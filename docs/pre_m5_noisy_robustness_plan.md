@@ -129,6 +129,11 @@ registry.
 **Exit evidence:** committed manifest/guard change and a smoke run on no more
 than 20 seeds, with no holdout or confirmation access and no gate interpretation.
 
+**Isolation repair, 2026-12-06 (Chief Scientist):** before diagnostic runs,
+close the previously consumed M1–M3 v1, M3 v2, and M4a confirmation ranges in
+the canonical registry and reject seed spans that overflow `u64`. Historical
+receipts remain unchanged; guard tests do not execute the closed seeds.
+
 ### WP1 — Add stage-attributed diagnostic telemetry
 
 **Owner:** implementation worker, scoped by Level 1  

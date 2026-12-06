@@ -430,7 +430,7 @@ fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
         (20, 200),
         (2_200, 20),
         (2_620, 20),
-        (20_280, 20),
+        (20_080, 20),
         (20_700, 20),
         (60_300, 20),
     ] {
