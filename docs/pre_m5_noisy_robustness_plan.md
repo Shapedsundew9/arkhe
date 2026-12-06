@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-05
 
-**Status:** Exploratory work; not an M5 pre-registration or gate change
+**Status:** Complete (`WP0`–`WP4`, `DR #64`); exploratory diagnostic record only — not an M5 pre-registration or gate change
 
 **Purpose:** Resolve the M4c Noisy k=2 binding question and characterize the noisy
 transfer failure modes before M5/H9 is pre-registered.
@@ -444,32 +444,36 @@ preconditions.
 
 ## 5. Completion Checklist
 
-- [ ] M4c consumed ranges remain closed and were not accessed. *(Guarded in
-      code by `f988a34`; no closed seed has been run. Final tick at WP4.)*
+- [x] M4c consumed ranges remain closed and were not accessed (`src/stats.rs`,
+      `f988a34`, `tests/pre_m5_seed_guard.rs`; WP2 `3_400..=3_499`, WP3
+      `3_500..=3_519`).
 - [x] Diagnostic seed ranges passed collision checks and were centrally guarded
-      before execution. *(`0196567`, `f988a34`; `tests/pre_m5_seed_guard.rs`.)*
+      before execution (`0196567`, `f988a34`; `tests/pre_m5_seed_guard.rs`).
 - [x] Paired envelope runs preserve identical seeds and arm pairing; A/B/C
       results, equal-compute deviations, and exact McNemar outputs are published
-      per cell, without claiming literal R-G4 compliance. *(WP2 completed on
-      clean `ffdda37` over `3_400..=3_499`; receipt and tables in
-      [`docs/evidence/pre_m5/wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).)*
+      per cell without literal R-G4 claims
+      ([`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md)).
 - [x] Bindings and outcomes are attributed by task, arm, port, and pipeline
-      stage; shared-source dependence is reported. *(WP2 completed on
-      `3_400..=3_499`; source-cache clustering, per-arm/per-port/per-stage
-      bindings, funnel breakdown, and discordant case attribution published in
-      [`docs/evidence/pre_m5/wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).)*
+      stage, with shared-source clustering
+      ([`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md)).
 - [x] The noise sweep uses a verified per-bit-to-symbol mapping and reports
-      both channel and reactive entropy. *(WP3 completed on clean `531e06d` over
-      `3_500..=3_519`; receipt, verified mapping, and per-family/per-width
-      tables in [`docs/evidence/pre_m5/wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md).)*
-- [ ] Exploratory findings are not presented as new gates or confirmatory
-      evidence.
-- [ ] Chief Scientist has separately adjudicated any change to DR #63,
-      parameter laws, Charter §§2–3, or M5 gates.
-- [ ] The M5 pre-registration explicitly controls the width/noise confound and
-      retains per-family results.
-- [ ] Every completion claim links to a command/output, test, commit, or
-      decision record.
+      both channel and reactive entropy
+      ([`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md)).
+- [x] Exploratory findings are not presented as new gates or confirmatory
+      evidence ([`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md),
+      [`DR #64`](decision_records.md)).
+- [x] Chief Scientist separately adjudicated `DR #63(b)`, parameter laws,
+      Charter §§2–3, and M5 gates ([`DR #64`](decision_records.md);
+      [`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md) §3).
+- [x] M5 pre-registration inputs deconfounding width from noise and retaining
+      per-family results are specified with named owners `UMQ-1`..`UMQ-5`
+      ([`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md) §5;
+      [`DR #64`](decision_records.md)).
+- [x] Every completion claim links to a command/output, test, commit, or
+      decision record (§5–§6, [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
+      [`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md),
+      [`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md),
+      [`DR #64`](decision_records.md)).
 
 ## 6. Next Actions (execution state, 2026-12-06)
 
@@ -496,12 +500,11 @@ deterministic `m4c_unbounded_tick_budget` test proves the M4c
 `TickBudget × {1,2}` no-op without seed runs. Archived witness re-verification
 in ordinary tests is invariant checking, not seed use.
 
-**Current handoff — WP2 complete (`ffdda37`); ready for WP3:**
-WP2's 100-seed Budget-bank run (`3_400..=3_499`) and paired statistical /
-attribution analysis are complete and recorded in
-[`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md). Do not run
-the Noise bank (`3_500..=3_519`) until WP3's `q ↔ ε_symbol` verification and
-Noise-bank release are recorded.
+**Current handoff — WP0–WP4 complete (`DR #64`); ready for M5 planning:**
+See [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md),
+[`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md),
+[`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md), and
+[`DR #64`](decision_records.md). No M5 holdout is authorized here.
 
 1. **WP1b target/per-port telemetry — verified PASS:** the four real-runner
    `wp1_exit_*` fixtures, retained-gate invariance test, and independent full
@@ -649,7 +652,8 @@ Noise-bank release are recorded.
    cliff, `SpatialCA` `11..0/20` source-driven, `Level2Composite` `12..0/20`
    gated on `spatial_ca_kernel`). See
    [`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md); ready for WP4.
-5. **WP4:** Chief Scientist disposition memo and M5/H9 handoff. Any max-node
-   binding found by the audit is reported for evaluation before analysis
-   proceeds (user ruling above); experiment-only runner changes live only in a
-   throwaway worktree.
+5. **WP4 — complete (`DR #64`):** Chief Scientist disposition and M5/H9 handoff
+   recorded in [`wp4_disposition_memo.md`](evidence/pre_m5/wp4_disposition_memo.md)
+   and [`DR #64`](decision_records.md) (all four §1 questions, facts vs
+   hypotheses, `DR #63(b)` scope refinement, `consolidation_ops.rs` Case-A fix,
+   `k = 1` revisit finding, and M5/H9 owners `UMQ-1`..`UMQ-5`).
