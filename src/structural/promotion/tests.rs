@@ -82,7 +82,7 @@ fn consolidation_envelope_exhaustion_halts_cleanly_without_raw_overrun_or_mutati
     assert!(learner.editable().active_palette().is_none());
 }
 
-fn build_three_copy_4node_circuit(detach_copies: bool) -> (Circuit, FactBuffer) {
+pub(crate) fn build_three_copy_4node_circuit(detach_copies: bool) -> (Circuit, FactBuffer) {
     use crate::substrate::{Primitive, Width};
     let width = Width::new(4).unwrap();
     let (num_in, num_out) = if detach_copies { (5, 2) } else { (3, 3) };

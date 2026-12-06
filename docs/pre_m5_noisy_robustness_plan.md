@@ -161,6 +161,17 @@ telemetry finite and deterministic; do not silently substitute missing values.
 rejection, no macro attempt, accepted macro with failed lock, and a successful
 lock; existing behavior and gate calculations remain unchanged.
 
+**WP1a source instrumentation:** source promotion evaluation, rejection
+reasons, commits, and committed MDL gain are recorded in the source outcome;
+Arm B also records its selected source identities. Focused fixtures are
+`source_promotion_telemetry_distinguishes_no_attempt_disagreement_and_other_gate1`,
+`source_promotion_candidate_guard_rejection_is_not_no_attempt`, and
+`source_promotion_telemetry_records_actual_commit_and_mdl_gain`.
+Target/per-port telemetry and the remaining WP1 exit tests are still pending.
+The library test suite intentionally exercises a max-node refusal in
+`src/structural/growth/tests/core.rs`; this is a synthetic guard test, not a
+diagnostic case or a scientific exclusion.
+
 ### WP2 — Paired exploratory envelope perturbation
 
 **Owner:** verification worker under Level 1; Chief Scientist reviews the

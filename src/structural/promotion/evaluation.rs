@@ -35,6 +35,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
     telemetry: &mut ConsolidationTelemetry,
     max_consolidation_evals: Option<u64>,
 ) -> (Option<EvaluatedPromotion>, u64) {
+    telemetry.promotion_evaluations += 1;
     let rates = ConsolidationWorkRates::canonical_v1();
     telemetry.work_rates = rates;
     let mut evals_spent = 0u64;
@@ -60,6 +61,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
     let total_disagreements: u64 = ctx.segment_loopback_disagreements.iter().sum();
     if total_disagreements > 0 {
         telemetry.promotions_rejected_gate1_loopback += 1;
+        telemetry.promotions_rejected_observed_disagreement += 1;
         return finish_none(evals_spent, telemetry);
     }
 
@@ -93,16 +95,19 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         });
     if active_agreeing_comps == 0 && !comparator_free_grounded_ok {
         telemetry.promotions_rejected_gate1_loopback += 1;
+        telemetry.promotion_segment_no_agreement += 1;
         return finish_none(evals_spent, telemetry);
     }
 
     // Gate (ii): recorded wake-buffer vs sleep loopback fact stats (and S-B KT check if grounded).
     if ctx.fact_buffer.is_empty() {
         telemetry.promotions_rejected_gate2_fact_stats += 1;
+        telemetry.promotion_empty_fact_buffer += 1;
         return finish_none(evals_spent, telemetry);
     }
     if ctx.sb_kt_match_required_any && ctx.sb_kt_match_passed_any != Some(true) {
         telemetry.promotions_rejected_gate2_fact_stats += 1;
+        telemetry.promotion_sb_kt_mismatch_or_missing += 1;
         return finish_none(evals_spent, telemetry);
     }
 
@@ -120,6 +125,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
     let mut wake_means = vec![0.0f64; num_out];
     for idx in 0..ctx.fact_buffer.len() {
         let Some(raw_in) = ctx.fact_buffer.input_for_frame(idx) else {
+            telemetry.promotion_missing_replay_input += 1;
             return finish_none(evals_spent, telemetry);
         };
         let mut inp = vec![0u64; num_in];
@@ -127,6 +133,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             *slot = editable.circuit().width().normalize(val);
         }
         let Some(raw_fact) = ctx.fact_buffer.frame_at(idx) else {
+            telemetry.promotion_missing_replay_fact += 1;
             return finish_none(evals_spent, telemetry);
         };
         let mut fact = vec![0u64; num_out];
@@ -293,6 +300,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
     }
     telemetry.proposals_generated += total_proposals as u64;
     if total_proposals == 0 {
+        telemetry.promotion_no_proposals += 1;
         return finish_none(evals_spent, telemetry);
     }
 
@@ -363,13 +371,19 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         if ctx.palette_transfer_enabled && !editable.axiom_library().is_empty() {
             match persistent_before_mdl_bits(editable, &pre_circuit, ctx.split_code_tax) {
                 Ok(v) => v,
-                Err(_) => return finish_none(evals_spent, telemetry),
+                Err(_) => {
+                    telemetry.promotion_before_mdl_encoding_failed += 1;
+                    return finish_none(evals_spent, telemetry);
+                }
             }
         } else {
             match editable.active_palette() {
                 Some(pc) => match palette_circuit_code_bits_with_tax(pc, ctx.split_code_tax) {
                     Ok(v) => v,
-                    Err(_) => return finish_none(evals_spent, telemetry),
+                    Err(_) => {
+                        telemetry.promotion_before_mdl_encoding_failed += 1;
+                        return finish_none(evals_spent, telemetry);
+                    }
                 },
                 None => (
                     0.0,
@@ -408,6 +422,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         if has_hier_candidates
             && ((cand.is_level2() && best_l2.is_some()) || (!cand.is_level2() && best_l1.is_some()))
         {
+            telemetry.promotion_candidates_skipped_prior_winner += 1;
             continue;
         }
         let proposal = cand.base();
@@ -419,9 +434,11 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                     .any(|n| existing_call_nodes.contains(n))
             })
         {
+            telemetry.promotion_candidates_skipped_existing_call += 1;
             continue;
         }
 
+        telemetry.promotion_candidates_checked += 1;
         // Gate (i)/(iv): ensure no comparator on promoted routes is suspended/voided, and >= 1
         // active non-suspended comparator agrees on those promoted routes (or comparator-free
         // grounded mode under M4c), plus §3.1.7 Grounded-Cone Guard when palette_transfer_enabled.
@@ -543,6 +560,18 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                     || (!touched_any_comp && suspended_comps > 0)))
         {
             telemetry.promotions_rejected_gate1_loopback += 1;
+            if ctx.palette_transfer_enabled && !grounded_guard_ok {
+                telemetry.promotion_candidate_ungrounded_or_immature += 1;
+            }
+            if touched_suspended_comp_count > 0 {
+                telemetry.promotion_candidate_suspended_or_voided += 1;
+            }
+            if !comparators.is_empty()
+                && ((touched_any_comp && touched_active_agreeing_count == 0)
+                    || (!touched_any_comp && suspended_comps > 0))
+            {
+                telemetry.promotion_candidate_no_route_agreement += 1;
+            }
             continue;
         }
         let recorded_active_agreeing_comps = if touched_any_comp {
@@ -944,6 +973,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
 
         // Populate post_promo_regs cleanly for surviving nodes + per-call verified private registers.
         let Ok(compiled_before) = pre_circuit.compile() else {
+            telemetry.promotions_rejected_host_compile += 1;
             continue;
         };
         let reg_map = register_mapping(
@@ -1064,6 +1094,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                 .map_err(|e| format!("{e}"))
         }) else {
             telemetry.promotions_rejected_gate3_nonpositive_b += 1;
+            telemetry.promotions_rejected_mdl_encoding += 1;
             continue;
         };
         let (l_facts_before, l_corr_before) = if let Some(cached) = pre_replay_cache {
@@ -1136,6 +1167,9 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         }
         if !(ledger.savings_b_bits > 0.0 && ledger.savings_b_bits.is_finite()) {
             telemetry.promotions_rejected_gate3_nonpositive_b += 1;
+            if !ledger.savings_b_bits.is_finite() {
+                telemetry.promotions_rejected_nonfinite_mdl += 1;
+            }
             continue;
         }
 
@@ -1208,6 +1242,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             hierarchical_body: hier_body,
         };
         if !has_hier_candidates {
+            telemetry.promotion_evaluations_accepted += 1;
             telemetry.promotions_committed += 1;
             telemetry.consolidation_node_evals = telemetry
                 .consolidation_node_evals
@@ -1241,6 +1276,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             return finish_none(evals_spent, telemetry);
         }
     };
+    telemetry.promotion_evaluations_accepted += 1;
     telemetry.promotions_committed += 1;
     telemetry.consolidation_node_evals = telemetry
         .consolidation_node_evals

@@ -495,6 +495,44 @@ pub fn t4_task_registry() -> Vec<T4TaskPairSpec> {
     out
 }
 
+/// Observations from a source learner, not independent samples for each target arm.
+///
+/// An evaluation is an attempt at the segment-level promotion procedure; it can reject
+/// before any candidate exists. `promotion_candidates_checked` counts only proposals
+/// reaching candidate gates. Existing rejection counters mix segment and candidate
+/// decisions and may record several rejections in one evaluation; they are not a
+/// partition of evaluations. Gate-passing evaluations are not necessarily commits.
+/// The legacy gate-1 counter includes observed disagreements, exposed separately.
+/// The legacy gate-3 nonpositive counter includes MDL encoding errors, also exposed
+/// separately, as are non-finite savings. Candidate gate-1 condition counts can
+/// overlap. Proof-unknown is a subset of proof rejections. Explorer budget flags
+/// describe the latest pass rather than a cumulative count.
+///
+/// Net gain sums the four-term savings of committed archives only. `None` means the
+/// sum was non-finite, not zero; an empty set of commits has an exact gain of zero.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourcePromotionTelemetry {
+    pub consolidation: ConsolidationTelemetry,
+    pub committed_net_mdl_gain_bits: Option<f64>,
+}
+
+impl SourcePromotionTelemetry {
+    pub(crate) fn from_observations(
+        consolidation: &ConsolidationTelemetry,
+        archives: &[crate::structural::PromotionArchive],
+    ) -> Self {
+        let committed_net_mdl_gain_bits = archives.iter().try_fold(0.0, |sum, archive| {
+            let gain = archive.gate3_mdl_ledger.savings_b_bits;
+            let next = sum + gain;
+            (gain.is_finite() && next.is_finite()).then_some(next)
+        });
+        Self {
+            consolidation: consolidation.clone(),
+            committed_net_mdl_gain_bits,
+        }
+    }
+}
+
 /// Result of running spontaneous Level-1 source consolidation (`wake + S-A sleep + M4b`) under `Option 1` metering.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct T4SourceCensusOutcome {
@@ -503,6 +541,8 @@ pub struct T4SourceCensusOutcome {
     pub width_bits: u8,
     pub regime: T4Regime,
     pub seed: u64,
+    /// `None` only for older records that did not capture source promotion telemetry.
+    pub source_promotion: Option<SourcePromotionTelemetry>,
     pub promotions_committed: u64,
     pub archive_arities: Vec<(u16, u16)>,
     pub consolidation_budget_exhausted: u64,
@@ -723,6 +763,10 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         width_bits: sub.width.bits(),
         regime: sub.regime,
         seed,
+        source_promotion: Some(SourcePromotionTelemetry::from_observations(
+            consol,
+            learner.promotion_archives(),
+        )),
         promotions_committed: consol.promotions_committed,
         archive_arities,
         consolidation_budget_exhausted: consol.consolidation_budget_exhausted,

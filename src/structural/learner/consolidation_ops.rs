@@ -212,6 +212,7 @@ impl ArkheLearner {
                             &post_targets,
                             0,
                         ) {
+                            self.consolidation_telemetry.promotion_apply_budget_rejected += 1;
                             let post_c_res = archive.expanded_after_circuit.compile();
                             let (per_tick_delta, extra_r3) = if let Ok(post_c) = post_c_res {
                                 let pre_rate = (self.editable.circuit().node_count() as u64)
@@ -332,6 +333,7 @@ impl ArkheLearner {
                                 self.last_completed_consolidation_key = None;
                                 self.last_exhausted_consolidation_budget = None;
                             } else {
+                                self.consolidation_telemetry.promotion_apply_failed += 1;
                                 self.consolidation_telemetry.promotions_committed = self
                                     .consolidation_telemetry
                                     .promotions_committed
