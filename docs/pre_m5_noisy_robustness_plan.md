@@ -558,6 +558,52 @@ in ordinary tests is invariant checking, not seed use.
    if it exceeds 30 min, escalate before any larger sweep. Apply the
    source-accounting analysis refusal before scientific analysis. No larger
    sweep is part of this resume request. Do not reopen output-path hardening.
+
+   **Smoke receipt, 2026-12-06:** the exact command above completed at clean
+   source commit `2dc2db4f6a1bae39e988204d0b277d2b642e2311`, using the freshly
+   built release binary. Output SHA-256:
+   `b4f9ca12080887ff21191a2978c124ee7dccef0b2bdc8577714b06e3b0cc057f`;
+   frozen manifest FNV-1a-128 `6e0b896cd4116c5fb243d7463788944d`.
+   `t_20 = 148.85137621 s`; `5 * t_20 = 744.25688105 s` (12.40 min),
+   so the 30-minute runtime gate **passes**. This is a runtime projection,
+   not permission to enlarge or select the seed bank.
+
+   `python3 scripts/inspect_verify_json.py /tmp/pre_m5_budget_smoke_836e09f.json`
+   recorded the receipt and elapsed time; its generic top-level provenance
+   and binding summary does not recognize this diagnostic schema (missing
+   fields are not zero). Targeted `jq` checks of the actual nested fields
+   confirmed source SHA, clean provenance, seeds `3_400..=3_419`, A/B/C,
+   factors `{1,2}`, eight tasks and 160 cases per factor, no case errors,
+   complete audit coverage/telemetry, zero source/target max-node counters,
+   and `5 * elapsed_seconds <= 1800` (`jq -e` returned `true`).
+   Both audits report `status = Failed`, `stop = false`,
+   `analysis_allowed = true`: this is **not Rule-5 cleanliness**.
+
+   | Observed binding total | Factor 1 | Factor 2 |
+   | :--- | ---: | ---: |
+   | Shared source candidate truncation | 5,384 | 5,384 |
+   | Shared source reserve clips | 1,279,893 | 1,279,893 |
+   | Target candidate truncation | 14,594 | 15,582 |
+   | Target reserve clips | 1,665,864 | 1,749,234 |
+   | Target eval / episode / surgery exhaustion | 798 / 38 / 9 | 86 / 1 / 9 |
+   | Target budget aggregate (not added again) | 845 | 96 |
+   | Target consolidation exhaustion | 24 | 8 |
+
+   Source totals describe the same shared cache, not two independent runs.
+   Undecidable-candidate observations were 34,634 for shared sources and
+   96,361 / 97,665 for targets; they are not silently interpreted as bindings.
+   Chief Scientist triage leaves the listed bindings pending WP2
+   arm/port/stage/outcome attribution; dependent non-guardrail bindings count
+   as failures, never exclusions. DR #63(b) is unchanged; no scaling law,
+   paired-outcome inference, or scientific acceptance follows from this smoke.
+
+   **Stopped at requested endpoint:** no larger sweep, Noise-bank run, or
+   WP2 scientific analysis was performed. The Chief Scientist additionally
+   flagged an unresolved plan/code interpretation: the plan says an
+   unconsulted binding sets `stop`, whereas the audit sets it for `Excluded`.
+   All sources had case references, but 22 failed sources per factor were
+   never B-consulted and were related sources. Record this for User ruling
+   before future analysis or sweeps; no repair or runner change was sent.
 3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
    exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
