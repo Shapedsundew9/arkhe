@@ -167,10 +167,22 @@ Arm B also records its selected source identities. Focused fixtures are
 `source_promotion_telemetry_distinguishes_no_attempt_disagreement_and_other_gate1`,
 `source_promotion_candidate_guard_rejection_is_not_no_attempt`, and
 `source_promotion_telemetry_records_actual_commit_and_mdl_gain`.
-Target/per-port telemetry and the remaining WP1 exit tests are still pending.
 The library test suite intentionally exercises a max-node refusal in
 `src/structural/growth/tests/core.rs`; this is a synthetic guard test, not a
 diagnostic case or a scientific exclusion.
+
+**WP1b target/per-port instrumentation:** implemented in `4b867ef` with
+verification fixes `2d68199` and `b69d070`. Arm and port observations preserve
+unknown values; shared episode-envelope consumption is reported only at arm
+level. `target_wake_macro_calls` counts added call sites, not runtime
+invocations. The four `wp1_exit_*` tests in
+[`telemetry_tests.rs`](../src/harness/transfer_runner/telemetry_tests.rs)
+exercise production source/target runners and oracle-derived lock results.
+The failed-lock fixture adds a second target port to the fixed SpatialCA test
+task; it is not a diagnostic run. A fresh verifier passed
+`cargo test --locked && cargo test --locked --test golden_traces` at `b69d070`
+(352 passed, 2 ignored; golden trace bit-identical), plus
+`source_accounting_does_not_change_retained_gate_outputs`.
 
 **Source accounting ruling, 2026-12-06 (Chief Scientist):** the retained M4c
 summary omits Arm B's selected source counters. Do not infer a historical
@@ -224,8 +236,9 @@ injects a max-node counter and checks the audit's stop flag: this is a
 synthetic guard test, not a scientific-run exclusion. No diagnostic seeds are authorized
 by these tests. WP2 is not implemented: its future runner must call
 `require_complete_for_diagnostics` before diagnostics and satisfy the remaining
-protocol prerequisites. Factor-1 intervention identity and independent golden
-trace verification remain pending; do not run diagnostics until both pass.
+protocol prerequisites. The independent golden trace passed at `b69d070`;
+factor-1 intervention identity remains pending. Do not run diagnostics until
+that identity and the remaining protocol prerequisites pass.
 
 ### WP2 — Paired exploratory envelope perturbation
 
@@ -376,9 +389,8 @@ preconditions.
       CLI/manifest and WP2 runs pending.)*
 - [ ] Bindings and outcomes are attributed by task, arm, port, and pipeline
       stage; shared-source dependence is reported. *(Partial: source-promotion
-      telemetry `6ea0689`; forward-only source-accounting audit reworked per
-      the user ruling (no runner panics; size budgets met). Target/per-port
-      telemetry not started.)*
+      telemetry `6ea0689`, source-accounting audit `a5f1412`, and verified
+      target/per-port telemetry `b69d070`; diagnostic attribution is pending.)*
 - [ ] The noise sweep uses a verified per-bit-to-symbol mapping and reports
       both channel and reactive entropy. *(Not started: WP3; seeds
       `3_500..=3_519` reserved only.)*
@@ -395,8 +407,9 @@ preconditions.
 
 Committed: seed reservations/guards (`0196567`, `f988a34`), WP1a source
 telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`, verified
-PASS), Copilot role models mapped to available IDs (`648959f`). No
-diagnostic, confirmation, or holdout seed has been run. Resume at item 1.
+PASS), Copilot model correction (`90764bd`), and WP1b target telemetry
+(`4b867ef`, `2d68199`, `b69d070`, verified PASS). No diagnostic, confirmation,
+or holdout seed has been run. Resume at item 2.
 
 **Resuming in a fresh context:** act as Level-1 coordinator; run each item as
 one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
@@ -406,13 +419,10 @@ enforce a run manifest, so the WP0b CLI must check its own allocation. Literal
 prove this by deterministic test, not by seed runs. Archived witness
 re-verification in ordinary tests is invariant checking, not seed use.
 
-1. **WP1b target/per-port telemetry** (one commit, behavior-neutral): per arm,
-   target macro-sprout attempts/acceptances, `target_wake_macro_calls`,
-   post-binding lock result/time, per-port eval/envelope consumption and
-   binding counters, and candidate rejection reasons. Shared episode-envelope
-   cost must not be attributed to individual ports; unavailable observations
-   are explicit `None`. Add the four WP1 exit fixtures; golden traces and the
-   retained-gate invariance test must pass.
+1. **WP1b target/per-port telemetry — verified PASS:** the four real-runner
+   `wp1_exit_*` fixtures, retained-gate invariance test, and independent full
+   test/golden pass provide the evidence above. Verification corrections were
+   landed as separate follow-up commits with hooks enabled.
 2. **WP0b diagnostic CLI + manifest:** reuse the canonical paired runner; add
    the explicit `{1, 2}` envelope-cap intervention (§WP2 cap formulas), restrict
    execution to the reserved banks `3_400..=3_499` (WP2) and `3_500..=3_519`
