@@ -9,8 +9,8 @@ use arkhe::harness::pre_m5_diagnostics::{
     DiagnosticManifestProvenance, DiagnosticProvenance, DiagnosticSeedAllocation,
     PRE_M5_DIAGNOSTIC_MANIFEST, PRE_M5_NOISE_Q_POINTS, PreM5DiagnosticAllocation,
     PreM5DiagnosticReport, pre_m5_related_noisy_tasks, pre_m5_tasks_at_noise_q,
-    secure_write_pre_m5_output, symbol_epsilon_for_per_bit_q,
-    validate_pre_m5_diagnostic_seed_range, validate_pre_m5_manifest, validate_pre_m5_output_path,
+    symbol_epsilon_for_per_bit_q, validate_pre_m5_diagnostic_seed_range, validate_pre_m5_manifest,
+    validate_pre_m5_output_path, write_pre_m5_output,
 };
 use arkhe::harness::transfer_runner::{
     AuditStatus, SourceAccountingAudit, SourceCacheKey, TargetEnvelopeFactor,
@@ -401,7 +401,7 @@ fn validation_only_cli_refuses_each_unsafe_output_shape_without_overwrite() {
     let final_link_refusal = validation_only_cli(&final_link);
     assert!(!final_link_refusal.status.success());
     assert!(
-        String::from_utf8_lossy(&final_link_refusal.stderr).contains("regular file or symlink"),
+        String::from_utf8_lossy(&final_link_refusal.stderr).contains("refusing to overwrite"),
         "{}",
         String::from_utf8_lossy(&final_link_refusal.stderr)
     );
@@ -412,7 +412,7 @@ fn validation_only_cli_refuses_each_unsafe_output_shape_without_overwrite() {
     let existing_refusal = validation_only_cli(&existing);
     assert!(!existing_refusal.status.success());
     assert!(
-        String::from_utf8_lossy(&existing_refusal.stderr).contains("without overwrite"),
+        String::from_utf8_lossy(&existing_refusal.stderr).contains("refusing to overwrite"),
         "{}",
         String::from_utf8_lossy(&existing_refusal.stderr)
     );
@@ -436,13 +436,13 @@ fn validation_only_cli_refuses_each_unsafe_output_shape_without_overwrite() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn secure_writer_refuses_symlink_ancestors_finals_traversal_and_overwrite() {
+fn output_writer_refuses_symlinks_traversal_nesting_and_overwrite() {
     use std::os::unix::fs::symlink;
 
-    let normal = unique_path("secure_writer_normal", false);
-    secure_write_pre_m5_output(&normal, br#"{"normal":true}"#).unwrap();
+    let normal = unique_path("output_writer_normal", false);
+    write_pre_m5_output(&normal, br#"{"normal":true}"#).unwrap();
     assert_eq!(std::fs::read(&normal).unwrap(), br#"{"normal":true}"#);
-    assert!(secure_write_pre_m5_output(&normal, b"overwrite").is_err());
+    assert!(write_pre_m5_output(&normal, b"overwrite").is_err());
     assert_eq!(std::fs::read(&normal).unwrap(), br#"{"normal":true}"#);
 
     let outside = unique_path("outside", true);
@@ -450,19 +450,19 @@ fn secure_writer_refuses_symlink_ancestors_finals_traversal_and_overwrite() {
     let ancestor_link = unique_path("ancestor_link", false);
     symlink(&outside, &ancestor_link).unwrap();
     let escaped = ancestor_link.join("escaped.json");
-    assert!(secure_write_pre_m5_output(&escaped, b"escape").is_err());
+    assert!(write_pre_m5_output(&escaped, b"escape").is_err());
     assert!(!outside.join("escaped.json").exists());
 
     let outside_file = outside.join("target.json");
     std::fs::write(&outside_file, b"outside-marker").unwrap();
     let final_link = unique_path("final_link", false);
     symlink(&outside_file, &final_link).unwrap();
-    assert!(secure_write_pre_m5_output(&final_link, b"escape").is_err());
+    assert!(write_pre_m5_output(&final_link, b"escape").is_err());
     assert_eq!(std::fs::read(&outside_file).unwrap(), b"outside-marker");
-    assert!(secure_write_pre_m5_output(Path::new("/tmp/../var/tmp/escape.json"), b"x").is_err());
+    assert!(write_pre_m5_output(Path::new("/tmp/../var/tmp/escape.json"), b"x").is_err());
 
     let nested_root = unique_path("nested_root", false);
-    assert!(secure_write_pre_m5_output(&nested_root.join("report.json"), b"nested").is_err());
+    assert!(write_pre_m5_output(&nested_root.join("report.json"), b"nested").is_err());
     assert!(!nested_root.exists());
     std::fs::remove_file(normal).unwrap();
     std::fs::remove_file(ancestor_link).unwrap();
@@ -509,8 +509,7 @@ fn fixed_seed_zero_runner_and_secure_output_fixture_is_real_and_audited() {
         "audit": audit
     });
     let output_path = unique_path("seed_zero_runner", false).with_extension("json");
-    secure_write_pre_m5_output(&output_path, &serde_json::to_vec_pretty(&evidence).unwrap())
-        .unwrap();
+    write_pre_m5_output(&output_path, &serde_json::to_vec_pretty(&evidence).unwrap()).unwrap();
     let written: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&output_path).unwrap()).unwrap();
     assert_eq!(written["seed"], 0);

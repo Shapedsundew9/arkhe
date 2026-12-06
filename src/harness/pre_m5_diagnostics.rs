@@ -14,8 +14,8 @@ use crate::env::{
     compound_reactive_entropy_bits,
 };
 use crate::harness::oracle::PortLanguageOracle;
-use crate::harness::pre_m5_output::SecurePreM5Output;
-pub use crate::harness::pre_m5_output::{secure_write_pre_m5_output, validate_pre_m5_output_path};
+use crate::harness::pre_m5_output::PreM5Output;
+pub use crate::harness::pre_m5_output::{validate_pre_m5_output_path, write_pre_m5_output};
 use crate::harness::t4_tasks::{
     T4Family, T4GeneratorSpec, T4Regime, T4SubTaskSpec, T4TaskPairSpec, t4_task_registry,
 };
@@ -994,7 +994,7 @@ pub(crate) fn run_pre_m5_diagnostic(
     require_manifest_eq("runtime task_ids", expected_task_ids(), manifest.task_ids)?;
     let arms = manifest.arms.clone();
     let source_provenance = provenance(argv)?;
-    let output = SecurePreM5Output::prepare(output_path)?;
+    let output = PreM5Output::prepare(output_path)?;
     let started = Instant::now();
     let points = if validation_only {
         Vec::new()

@@ -470,8 +470,14 @@ PASS), Copilot model correction (`90764bd`), and WP1b target telemetry
 (`4b867ef`, `2d68199`, `b69d070`, verified PASS). WP0b-a paired caps and the
 unbounded-budget proof (`7fd9b63`, `b2e55b7`), and WP0b-b noise-aware source
 cache (`8d7ddfa`), are also verified PASS. The stopped Budget attempt is
-recorded above; confirmation and holdout ranges were not requested. The CLI
-and manifest require fixes and re-verification before any diagnostic run.
+recorded above; confirmation and holdout ranges were not requested. CLI and
+manifest repairs (`3685871`) passed scoped verification for the validation-only
+mode and the fixed seed-0 fixture. Output writing is deliberately simple:
+accept only a direct `/tmp/<name>` and never overwrite an existing file or
+symlink. Hostile-process threat modelling is out of scope (user ruling,
+2026-12-06), and the over-engineered `O_TMPFILE` and trust-boundary layers
+(`03221a4`, `ec7db04`) were replaced by that simple writer. The three blockers
+in item 2 must still be repaired and verified before any diagnostic run.
 
 **Resuming in a fresh context:** act as Level-1 coordinator; run each item as
 one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
@@ -490,8 +496,28 @@ in ordinary tests is invariant checking, not seed use.
    isolation are verified above. Still restrict execution to reserved banks
    `3_400..=3_499` (WP2) and `3_500..=3_519` (WP3), call
    `require_complete_for_diagnostics` before any analysis, and freeze the
-   manifest. Then run a ≤ 20-seed smoke; measure `t_20` and apply the
-   repository runtime gate before larger runs.
+   manifest. Remaining blockers, each one worker phase plus a fresh verifier:
+   - **(a) Smoke span:** `run_pre_m5_diagnostic` currently requires the exact
+     full manifest span, so a ≤ 20-seed Budget smoke (e.g. offset `3_400`,
+     20 seeds) is refused. Allow any in-allocation sub-span of at most 20
+     seeds, or the exact full span; keep all other manifest checks.
+   - **(b) Manifest enforcement:** `source_cache_identity.noise_identity`,
+     `deduplication`, `expected_output_fields` and `audit_policy` in
+     `docs/manifests/pre_m5_diagnostic_manifest.json` deserialize but are not
+     compared to frozen values. Enforce each field and add one mutation test
+     per field.
+   - **(c) Per-port entropy dependencies:** `target_num_noisy_inputs` returns 2
+     for both composed and shared-ring targets rather than deriving it.
+     Derive per-port driver dependencies from the registered target specs
+     (`t4_tasks/specs.rs`, `generators.rs`). For example, Level2Composite
+     ports 3/4/5 depend on driver pairs (0,1)/(1,2)/(2,0), so `m = 2` per
+     port while the task-wide union has 3 drivers. Report the union
+     separately and label compound reactive entropy as a per-port proxy.
+
+   After (a)–(c) pass verification, the coordinator records the Budget-bank
+   release here. Then run the ≤ 20-seed smoke, measure `t_20`, and apply the
+   runtime gate: if extrapolation exceeds 30 min, escalate. Only then run
+   larger sweeps. Do not reopen output-path hardening.
 3. **WP2 runs + analysis** (outputs in `/tmp/`, provenance recorded): per-cell
    exact McNemar, intervals, raw work/ratios/overruns, binding attribution.
 4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
