@@ -25,4 +25,4 @@ Read, in order, and follow:
 Model tier `frontier-reasoning` ([registry](../../../docs/instructions/agent_roles.json)):
 
 - **antigravity:** `gemini-4-carbon-high`
-- **copilot:** `hydrafusion-max`
+- **copilot:** `gpt-6.1-terra`

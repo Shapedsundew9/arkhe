@@ -7,7 +7,8 @@ description: >-
   Scaling Laws, milestone splitting/re-ordering, and holdout authorization (S3/S4) to the Chief
   Scientist.
 model:
-  - hydrafusion-max
+  - gpt-6.1-terra
+reasoning-effort: high
 tools:
   - 'agent'
   - 'execute'

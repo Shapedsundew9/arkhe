@@ -6,7 +6,8 @@ when your session runs in Copilot.
 
 Copilot custom agents for each Copilot-capable role are generated into `.github/agents/arkhe-*.agent.md`
 from [`agent_roles.json`](../agent_roles.json); their `model:` field is a *preferred* model (the user may
-override it, and an unavailable model falls back to the session model). Copilot also loads the
+override it, and an unavailable model falls back to the session model). Their `reasoning-effort:` field
+is generated from the role's default effort. Copilot also loads the
 `.agents/skills/arkhe-*` skills; the Antigravity-only skills (`arkhe-watchdog`, `arkhe-swarm-audit`) do
 not apply here.
 

@@ -8,7 +8,8 @@ description: >-
   adjudicate holdout failures, and approve milestone progression (S4). Escalates to the User only
   when the Charter §§0–1 goal is at risk with no realistic path forward.
 model:
-  - hydrafusion-max
+  - gpt-6.1-terra
+reasoning-effort: high
 tools:
   - 'read'
   - 'edit'

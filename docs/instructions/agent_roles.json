@@ -20,21 +20,21 @@
       "purpose": "Highest-capability reasoning for Level-1/Level-2 scientific decisions.",
       "models": {
         "antigravity": ["gemini-4-carbon", "gemini-4-neon"],
-        "copilot": ["hydrafusion-max"]
+        "copilot": ["gpt-6.1-terra"]
       }
     },
     "implementer": {
       "purpose": "Code implementation, verification, and mechanical refactors under a bounded brief.",
       "models": {
         "antigravity": ["gemini-4-hydrogen"],
-        "copilot": ["hydrafusion"]
+        "copilot": ["mai-code-2"]
       }
     },
     "sidecar": {
       "purpose": "Low-cost operational monitoring that never makes scientific decisions.",
       "models": {
         "antigravity": ["gemini-4-hydrogen"],
-        "copilot": ["hydrafusion"]
+        "copilot": ["mai-code-2"]
       }
     }
   },

@@ -107,6 +107,8 @@ def render_copilot_agent(role_name: str) -> tuple[Path, str]:
     front = ["---", f"name: {agent['name']}", *_folded("description", role["description"])]
     front.append("model:")
     front += [f"  - {m}" for m in models]
+    if effort := role.get("effort"):
+        front.append(f"reasoning-effort: {effort}")
     front.append("tools:")
     front += [f"  - '{t}'" for t in agent["tools"]]
     front.append(f"user-invocable: {_yaml_scalar(agent['user_invocable'])}")

@@ -6,7 +6,8 @@ description: >-
   binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning
   constants.
 model:
-  - hydrafusion
+  - mai-code-2
+reasoning-effort: high
 tools:
   - 'execute'
   - 'read'

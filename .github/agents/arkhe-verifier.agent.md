@@ -5,7 +5,8 @@ description: >-
   the single authoritative full test + golden-trace pass, inspects verification JSON
   deterministically, and returns an evidence-linked verdict without editing code.
 model:
-  - hydrafusion
+  - mai-code-2
+reasoning-effort: high
 tools:
   - 'execute'
   - 'read'

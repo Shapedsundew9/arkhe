@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import agent_roles
 import sync_agent_shims
@@ -44,6 +45,14 @@ class SyncAgentShimsTest(unittest.TestCase):
         self.assertIn("harness/copilot.md", text)
         custom_skill = sync_agent_shims.SKILLS_DIR / "arkhe-instructions" / "SKILL.md"
         self.assertNotIn(custom_skill, sync_agent_shims.stale_shim_files(sync_agent_shims.expected_shims()))
+
+    def test_copilot_agent_uses_configured_reasoning_effort(self) -> None:
+        role = agent_roles.role("implementation-worker")
+        _, text = sync_agent_shims.render_copilot_agent("implementation-worker")
+        self.assertIn("\nreasoning-effort: high\n", text)
+        with mock.patch.object(agent_roles, "role", return_value={**role, "effort": "medium"}):
+            _, text = sync_agent_shims.render_copilot_agent("implementation-worker")
+        self.assertIn("\nreasoning-effort: medium\n", text)
 
     def test_orphaned_generated_skill_is_detected_but_hand_written_skill_is_not(self) -> None:
         expected = sync_agent_shims.expected_shims()
