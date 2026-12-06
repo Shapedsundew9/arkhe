@@ -772,6 +772,13 @@ const M4C_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     allow_with_flag: false,
     status_note: "consumed once at eefae81 under User/PI S3 authorization and permanently closed",
 };
+const M5_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M5",
+    start: 60_300,
+    end_inclusive: 60_399,
+    allow_with_flag: false,
+    status_note: "reserved M5 single-shot holdout bank; globally closed until Phase 5 (DR #66)",
+};
 
 const M4A_CONF: HoldoutRangeSpec = HoldoutRangeSpec {
     label: "M4a_Confirmation",
@@ -843,12 +850,27 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         allow_with_flag: false,
         status_note: "consumed once at 0f62e2f under S3 #65 and permanently closed",
     },
+    HoldoutRangeSpec {
+        label: "PreM5_Budget",
+        start: 3_400,
+        end_inclusive: 3_499,
+        allow_with_flag: false,
+        status_note: "consumed pre-M5 budget diagnostic; permanently closed",
+    },
+    HoldoutRangeSpec {
+        label: "PreM5_Noise",
+        start: 3_500,
+        end_inclusive: 3_519,
+        allow_with_flag: false,
+        status_note: "consumed pre-M5 noise diagnostic; permanently closed",
+    },
     M4B_CONF_V1,
     M4B_CONF_V2,
     M4B_CONF_V3,
     M4B_HOLDOUT,
     M4C_CONF,
     M4C_HOLDOUT,
+    M5_HOLDOUT,
 ];
 
 const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[M4A_CONF];
@@ -914,34 +936,38 @@ pub const M4C_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[
     },
 ];
 
-/// Dedicated owners of the pre-M5 non-holdout diagnostic reservations.
+/// Non-holdout seed range reserved strictly for a single named milestone command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PreM5DiagnosticOwner {
-    /// Paired envelope-budget diagnostic.
-    Budget,
-    /// Noise characterization diagnostic.
-    Noise,
-}
-
-/// A non-holdout seed reservation for one dedicated diagnostic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DiagnosticRangeSpec {
-    pub owner: PreM5DiagnosticOwner,
+pub struct ReservedSeedRangeSpec {
+    pub label: &'static str,
+    pub owner: &'static str,
     pub start: u64,
     pub end_inclusive: u64,
+    pub status_note: &'static str,
 }
 
-/// Pre-M5 diagnostic reservations; these are not holdout banks.
-pub const PRE_M5_DIAGNOSTIC_RANGES: &[DiagnosticRangeSpec] = &[
-    DiagnosticRangeSpec {
-        owner: PreM5DiagnosticOwner::Budget,
-        start: 3_400,
-        end_inclusive: 3_499,
+/// Central, owner-scoped non-holdout seed reservations checked globally across commands and studies.
+pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
+    ReservedSeedRangeSpec {
+        label: "M5_Exploratory",
+        owner: "explore-m5",
+        start: 4_000,
+        end_inclusive: 4_199,
+        status_note: "reserved M5 exploratory bank (W1 + W2); owned strictly by explore-m5",
     },
-    DiagnosticRangeSpec {
-        owner: PreM5DiagnosticOwner::Noise,
-        start: 3_500,
-        end_inclusive: 3_519,
+    ReservedSeedRangeSpec {
+        label: "M5_LockedDev",
+        owner: "verify-m5",
+        start: 4_200,
+        end_inclusive: 4_399,
+        status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
+    },
+    ReservedSeedRangeSpec {
+        label: "M5_Confirmation",
+        owner: "verify-m5",
+        start: 20_700,
+        end_inclusive: 20_799,
+        status_note: "reserved M5 S3 confirmation bank; owned strictly by verify-m5",
     },
 ];
 
@@ -955,53 +981,32 @@ fn checked_seed_end(command_name: &str, seed_offset: u64, seeds: u64) -> Result<
     Ok(end)
 }
 
-fn check_diagnostic_reservations(
+fn check_reserved_seed_ranges(
     command_name: &str,
     seed_offset: u64,
     seeds: u64,
-    owner: Option<PreM5DiagnosticOwner>,
+    owner: Option<&str>,
+    allow_holdout: bool,
 ) -> Result<(), String> {
     let start = u128::from(seed_offset);
     let end = checked_seed_end(command_name, seed_offset, seeds)?;
-    for range in PRE_M5_DIAGNOSTIC_RANGES {
-        if start <= u128::from(range.end_inclusive)
-            && end > u128::from(range.start)
-            && owner != Some(range.owner)
-        {
-            return Err(format!(
-                "refusing seed range {start}..{end} under {command_name}: pre-M5 {:?} diagnostic reservation {}..={}",
-                range.owner, range.start, range.end_inclusive
-            ));
+    for range in RESERVED_SEED_RANGES {
+        if start <= u128::from(range.end_inclusive) && end > u128::from(range.start) {
+            if owner != Some(range.owner) {
+                return Err(format!(
+                    "refusing seed range {start}..{end} under {command_name}: overlaps reserved {} ({}..={}; {})",
+                    range.label, range.start, range.end_inclusive, range.status_note
+                ));
+            }
+            if allow_holdout {
+                return Err(format!(
+                    "refusing --holdout on non-holdout reserved range {} ({}..={}) under {command_name}",
+                    range.label, range.start, range.end_inclusive
+                ));
+            }
         }
     }
     Ok(())
-}
-
-/// Guards a dedicated pre-M5 diagnostic against other reservations and every holdout bank.
-///
-/// The caller must be the dedicated diagnostic runner, not a general milestone or study suite.
-/// This API grants no holdout authorization.
-///
-/// # Errors
-///
-/// Returns a refusal for `--holdout`, a different diagnostic's reservation, or any holdout.
-pub fn check_pre_m5_diagnostic_seed_range(
-    owner: PreM5DiagnosticOwner,
-    seed_offset: u64,
-    seeds: u64,
-    holdout: bool,
-) -> Result<(), String> {
-    if holdout {
-        return Err("refusing --holdout for pre-M5 diagnostics".to_owned());
-    }
-    check_diagnostic_reservations("pre-M5 diagnostic", seed_offset, seeds, Some(owner))?;
-    check_seed_range_holdouts(
-        "pre-M5 diagnostic",
-        seed_offset,
-        seeds,
-        false,
-        HOLDOUT_BANKS,
-    )
 }
 
 fn check_exploratory_against(
@@ -1010,7 +1015,7 @@ fn check_exploratory_against(
     total_seeds: u64,
     blocked: &[HoldoutRangeSpec],
 ) -> Result<(), String> {
-    check_diagnostic_reservations(command_name, seed_offset, total_seeds, None)?;
+    check_reserved_seed_ranges(command_name, seed_offset, total_seeds, None, false)?;
     check_seed_range_holdouts(command_name, seed_offset, total_seeds, false, blocked)?;
     check_seed_range_holdouts(command_name, seed_offset, total_seeds, false, HOLDOUT_BANKS)
 }
@@ -1102,7 +1107,16 @@ pub fn check_milestone_seed_range(
     total_seeds: u64,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    check_diagnostic_reservations(suite_id, seed_offset, total_seeds, None)?;
+    if suite_id == "explore-m5" && allow_holdout {
+        return Err("refusing --holdout under explore-m5".to_owned());
+    }
+    check_reserved_seed_ranges(
+        suite_id,
+        seed_offset,
+        total_seeds,
+        Some(suite_id),
+        allow_holdout,
+    )?;
     let m4b_exploratory = matches!(suite_id, "explore-m4b" | "census-m4b" | "pilot-m4b");
     let m4c_exploratory = matches!(suite_id, "explore-m4c" | "census-m4c" | "m4c_phase1_census");
     let m4a_exploratory = suite_id == "explore-m4a";
@@ -1150,7 +1164,7 @@ pub fn check_study_seed_range(
             "refusing --holdout under {suite_id}: study overrides are restricted to non-holdout banks"
         ));
     }
-    check_diagnostic_reservations(suite_id, seed_offset, total_seeds, None)?;
+    check_reserved_seed_ranges(suite_id, seed_offset, total_seeds, None, false)?;
     check_seed_range_holdouts(suite_id, seed_offset, total_seeds, false, HOLDOUT_BANKS)
         .map_err(|e| format!("study overrides: {e}"))
 }

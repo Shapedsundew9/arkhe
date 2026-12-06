@@ -34,6 +34,7 @@ pub struct FactBuffer {
     capacity: usize,
     start_tick: u64,
     evictions: u64,
+    content_version: u64,
     prior_frame: Vec<u64>,
     frames: VecDeque<Vec<u64>>,
     state_snapshots: VecDeque<(u64, Vec<u64>)>,
@@ -48,6 +49,7 @@ impl FactBuffer {
             capacity,
             start_tick: 0,
             evictions: 0,
+            content_version: 0,
             prior_frame: vec![0u64; usize::from(channels)],
             frames: VecDeque::with_capacity(capacity),
             state_snapshots: VecDeque::with_capacity(capacity),
@@ -99,7 +101,19 @@ impl FactBuffer {
         self.state_snapshots
             .push_back((structure_epoch, pre_step_registers.to_vec()));
         self.consistent_masks.push_back(consistent_channel_mask);
+        self.content_version = self.content_version.saturating_add(1);
         evicted
+    }
+
+    /// Clears all buffered frames and resets tick/eviction counters while advancing `content_version`.
+    pub fn clear(&mut self) {
+        self.start_tick = 0;
+        self.evictions = 0;
+        self.prior_frame.fill(0);
+        self.frames.clear();
+        self.state_snapshots.clear();
+        self.consistent_masks.clear();
+        self.content_version = self.content_version.saturating_add(1);
     }
 
     /// Configured exact capacity ($W_{\text{obs}} / 2$).
@@ -130,6 +144,12 @@ impl FactBuffer {
     #[must_use]
     pub const fn evictions(&self) -> u64 {
         self.evictions
+    }
+
+    /// Monotonic version counter incremented on every accepted push or clear.
+    #[must_use]
+    pub const fn content_version(&self) -> u64 {
+        self.content_version
     }
 
     /// Observed frame immediately preceding `frame_at(0)` (`[0; channels]` before first eviction).
@@ -1098,6 +1118,11 @@ mod tests {
         assert_eq!(fb.state_snapshot_at(0), Some((0, &[1u64][..])));
         assert_eq!(fb.frame_at(127), Some(&[128u64, 1128u64][..]));
         assert_eq!(fb.state_snapshot_at(127), Some((99, &[128u64][..])));
+        let v_before_clear = fb.content_version();
+        assert_eq!(v_before_clear, 129);
+        fb.clear();
+        assert!(fb.is_empty());
+        assert_eq!(fb.content_version(), v_before_clear + 1);
     }
 
     #[test]

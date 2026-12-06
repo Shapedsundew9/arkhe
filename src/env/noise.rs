@@ -327,6 +327,61 @@ fn sample_distinct_symbol(rng: &mut ChaCha8Rng, width: Width, clean: u64) -> u64
     }
 }
 
+/// Converts a per-bit flip probability `q` in `[0.0, 0.5]` to the equivalent symbol-substitution
+/// channel parameter `epsilon_symbol` for width `k = width_bits`.
+///
+/// The symmetric symbol-substitution channel yields
+/// `q = epsilon_symbol * 2^(k-1) / (2^k - 1)`, so
+/// `epsilon_symbol = q * (2^k - 1) / 2^(k-1)`.
+///
+/// # Errors
+///
+/// Returns an error if `q` is not finite or outside `[0.0, 0.5]`, `width_bits` is outside
+/// `1..=63`, or the mapped `epsilon_symbol` is not finite or `>= 1.0`.
+pub fn symbol_epsilon_for_per_bit_q(q: f64, width_bits: u8) -> Result<f64, String> {
+    if !q.is_finite() || !(0.0..=0.5).contains(&q) {
+        return Err(format!(
+            "per-bit flip probability q={q} is outside [0, 0.5]"
+        ));
+    }
+    if !(1..=63).contains(&width_bits) {
+        return Err(format!("width k={width_bits} is unsupported for q mapping"));
+    }
+    let cardinality = (1u128 << width_bits) as f64;
+    let symbol_epsilon = q * (cardinality - 1.0) / (cardinality / 2.0);
+    if !symbol_epsilon.is_finite() || symbol_epsilon >= 1.0 {
+        return Err(format!(
+            "mapped symbol epsilon {symbol_epsilon} is invalid for q={q}, k={width_bits}"
+        ));
+    }
+    Ok(symbol_epsilon)
+}
+
+/// Converts a symbol-substitution channel parameter `epsilon_symbol` in `[0.0, 1.0)` for width
+/// `k = width_bits` to the equivalent per-bit flip probability `q`.
+///
+/// This is the exact inverse of [`symbol_epsilon_for_per_bit_q`]:
+/// `q = epsilon_symbol * 2^(k-1) / (2^k - 1)`.
+///
+/// # Errors
+///
+/// Returns an error if `epsilon_symbol` is not finite or outside `[0.0, 1.0)`, or if
+/// `width_bits` is outside `1..=63`.
+pub fn per_bit_q_for_symbol_epsilon(epsilon_symbol: f64, width_bits: u8) -> Result<f64, String> {
+    if !epsilon_symbol.is_finite() || !(0.0..1.0).contains(&epsilon_symbol) {
+        return Err(format!(
+            "symbol substitution rate epsilon_symbol={epsilon_symbol} is outside [0, 1)"
+        ));
+    }
+    if !(1..=63).contains(&width_bits) {
+        return Err(format!(
+            "width k={width_bits} is unsupported for epsilon mapping"
+        ));
+    }
+    let cardinality = (1u128 << width_bits) as f64;
+    Ok(epsilon_symbol * (cardinality / 2.0) / (cardinality - 1.0))
+}
+
 /// Paired environment runner emitting both clean ground-truth and noisy observed frames per tick.
 #[derive(Clone, Debug)]
 pub struct NoisyEnvironment<G> {
@@ -661,5 +716,31 @@ mod tests {
         assert!(((pre_flips_1 as f64 / 1000.0) - 0.05).abs() < 0.03);
         assert!(((post_flips_0 as f64 / 2000.0) - 0.75).abs() < 0.05);
         assert!(((post_flips_1 as f64 / 2000.0) - 0.05).abs() < 0.03);
+    }
+
+    #[test]
+    fn symbol_epsilon_per_bit_q_roundtrip_and_bounds() {
+        for k in [1u8, 2, 4, 8] {
+            for q in [0.0, 0.002, 0.005, 0.01, 0.02, 0.0333, 0.1] {
+                let eps = symbol_epsilon_for_per_bit_q(q, k).unwrap();
+                let roundtrip = per_bit_q_for_symbol_epsilon(eps, k).unwrap();
+                assert!(
+                    (roundtrip - q).abs() < 1e-12,
+                    "roundtrip mismatch at k={k}, q={q}: eps={eps}, roundtrip={roundtrip}"
+                );
+            }
+        }
+        assert!((symbol_epsilon_for_per_bit_q(0.0333, 2).unwrap() - 0.04995).abs() < 1e-12);
+        assert!((per_bit_q_for_symbol_epsilon(0.04995, 2).unwrap() - 0.0333).abs() < 1e-12);
+        assert!((symbol_epsilon_for_per_bit_q(0.5, 1).unwrap() - 0.5).abs() < 1e-12);
+        assert!(symbol_epsilon_for_per_bit_q(0.51, 1).is_err());
+        assert!(symbol_epsilon_for_per_bit_q(-0.1, 1).is_err());
+        assert!(symbol_epsilon_for_per_bit_q(f64::NAN, 1).is_err());
+        assert!(symbol_epsilon_for_per_bit_q(0.01, 0).is_err());
+        assert!(symbol_epsilon_for_per_bit_q(0.01, 64).is_err());
+        assert!(per_bit_q_for_symbol_epsilon(-0.1, 1).is_err());
+        assert!(per_bit_q_for_symbol_epsilon(1.0, 1).is_err());
+        assert!(per_bit_q_for_symbol_epsilon(f64::NAN, 1).is_err());
+        assert!(per_bit_q_for_symbol_epsilon(0.1, 0).is_err());
     }
 }

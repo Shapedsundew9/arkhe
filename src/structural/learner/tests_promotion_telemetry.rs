@@ -153,3 +153,93 @@ fn source_promotion_telemetry_records_actual_commit_and_mdl_gain() {
     );
     assert_eq!(invalid.committed_net_mdl_gain_bits, None);
 }
+
+#[test]
+fn umq1_sleep_consolidation_reconsiders_after_full_saturated_buffer_replacement() {
+    use crate::substrate::{Circuit, Primitive, SignalSink, SignalSource, Width, WireDelayMode};
+
+    // Single-channel grounded circuit with no repeated cones so consolidation completes with
+    // 0 promotions committed and arms `last_completed_consolidation_key`.
+    let width = Width::new(4).unwrap();
+    let mut circuit = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+    let sp = circuit.add_node(Primitive::Split);
+    let add = circuit.add_node(Primitive::Add);
+    circuit.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn { node: sp, port: 0 },
+    );
+    circuit.connect(
+        SignalSource::NodeOut { node: sp, port: 0 },
+        SignalSink::NodeIn { node: add, port: 0 },
+    );
+    circuit.connect(
+        SignalSource::NodeOut { node: sp, port: 1 },
+        SignalSink::NodeIn { node: add, port: 1 },
+    );
+    circuit.connect(
+        SignalSource::NodeOut { node: add, port: 0 },
+        SignalSink::BoundaryOut(0),
+    );
+
+    let cap = 16usize;
+    let mut fb = FactBuffer::new(1, cap);
+    for t in 0..cap as u64 {
+        assert!(!fb.push_frame_with_state(&[t % 16], 0, &[]));
+    }
+    let editable = EditableCircuit::new(
+        circuit,
+        EconomyConfig {
+            juvenile_ticks: 0,
+            ..EconomyConfig::default()
+        },
+    )
+    .unwrap();
+    let mut source = ArkheLearner::from_editable(
+        editable,
+        GrowthConfig {
+            consolidation_enabled: true,
+            palette_transfer_enabled: true,
+            ..GrowthConfig::default()
+        },
+        SeedBank::new(0),
+    )
+    .unwrap();
+    source.fact_buffer = fb;
+    ground_port(&mut source, 0);
+
+    assert_eq!(source.fact_buffer.len(), cap);
+    assert_eq!(source.fact_buffer.evictions(), 0);
+    let epoch_before = source.editable.structure_epoch();
+
+    // 1. Run consolidation to completion with no promotion committed -> latch set.
+    evaluate_segment(&mut source, &[]);
+    assert_eq!(source.consolidation_telemetry().promotion_evaluations, 1);
+    assert_eq!(source.consolidation_telemetry().promotions_committed, 0);
+    assert!(source.last_completed_consolidation_key.is_some());
+
+    // 2. Re-invoke with genuinely unchanged inputs -> memoization suppresses re-evaluation.
+    evaluate_segment(&mut source, &[]);
+    assert_eq!(source.consolidation_telemetry().promotion_evaluations, 1);
+
+    // 3. Push enough wake frames to replace the full saturated buffer at unchanged
+    //    structure_epoch and fact_buffer.len().
+    let version_before = source.fact_buffer.content_version();
+    for offset in 0..cap as u64 {
+        assert!(
+            source
+                .fact_buffer
+                .push_frame_with_state(&[(offset + 3) % 16], 0, &[])
+        );
+    }
+    assert_eq!(source.editable.structure_epoch(), epoch_before);
+    assert_eq!(source.fact_buffer.len(), cap);
+    assert_eq!(source.fact_buffer.evictions(), cap as u64);
+    assert_eq!(
+        source.fact_buffer.content_version(),
+        version_before + (cap as u64)
+    );
+
+    // 4. Re-invoke consolidation -> latch invalidated by content_version change; reconsidered.
+    evaluate_segment(&mut source, &[]);
+    assert_eq!(source.consolidation_telemetry().promotion_evaluations, 2);
+}

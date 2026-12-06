@@ -98,12 +98,12 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     for (start, end) in [
         (10_000, 10_019),
         (20_000, 20_079),
-        (20_100, 20_699),
+        (20_100, 20_799),
         (30_000, 30_019),
         (40_000, 40_019),
         (50_000, 50_019),
         (50_100, 50_199),
-        (60_000, 60_299),
+        (60_000, 60_399),
     ] {
         for suite in suites {
             let upper_safe = end + 1;
@@ -195,7 +195,9 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(2_420, 20, 10, false).is_ok());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_200, 20, 1, false).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_200, 20, 5, true).is_err());
-    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_300, 20, 1, false).is_ok());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_300, 20, 1, false).is_err());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_300, 20, 5, true).is_err());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_400, 20, 1, false).is_ok());
 
     let m4c_spec = arkhe::stats::HOLDOUT_BANKS
         .iter()

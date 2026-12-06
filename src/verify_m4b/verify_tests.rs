@@ -240,12 +240,15 @@ fn verify_m4b_holdout_and_partial_range_guards() {
         (0, 20, 1),
         (2_220, 20, 10),
         (2_420, 20, 10),
-        (20_700, 20, 5),
-        (60_300, 20, 1),
+        (20_800, 20, 5),
+        (60_400, 20, 1),
     ] {
         assert!(check_verify_m4b_seed_range(offset, seeds, banks, false).is_ok());
     }
+    assert!(check_verify_m4b_seed_range(20_700, 20, 5, false).is_err());
     assert!(check_verify_m4b_seed_range(60_200, 20, 1, false).is_err());
+    assert!(check_verify_m4b_seed_range(60_300, 20, 1, false).is_err());
+    assert!(check_verify_m4b_seed_range(60_300, 20, 5, true).is_err());
 }
 
 #[test]

@@ -1,22 +1,22 @@
 use super::*;
 
 #[test]
-fn pre_m5_reservations_are_disjoint_from_registered_banks() {
+fn m5_reserved_seed_ranges_are_disjoint_from_registered_banks() {
     let existing = HOLDOUT_BANKS
         .iter()
         .chain(M4A_EXPLORATORY_BLOCKED_BANKS)
         .chain(M4B_EXPLORATORY_BLOCKED_BANKS)
         .chain(M4C_EXPLORATORY_BLOCKED_BANKS);
-    for diagnostic in PRE_M5_DIAGNOSTIC_RANGES {
+    for reserved in RESERVED_SEED_RANGES {
         for bank in existing.clone() {
             assert!(
-                diagnostic.end_inclusive < bank.start || diagnostic.start > bank.end_inclusive,
-                "{diagnostic:?} overlaps {bank:?}"
+                reserved.end_inclusive < bank.start || reserved.start > bank.end_inclusive,
+                "{reserved:?} overlaps {bank:?}"
             );
         }
     }
-    for (i, a) in PRE_M5_DIAGNOSTIC_RANGES.iter().enumerate() {
-        for b in &PRE_M5_DIAGNOSTIC_RANGES[i + 1..] {
+    for (i, a) in RESERVED_SEED_RANGES.iter().enumerate() {
+        for b in &RESERVED_SEED_RANGES[i + 1..] {
             assert!(a.end_inclusive < b.start || a.start > b.end_inclusive);
         }
     }
@@ -431,13 +431,24 @@ fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
         (2_200, 20),
         (2_620, 20),
         (20_080, 20),
-        (20_700, 20),
-        (60_300, 20),
+        (60_400, 20),
     ] {
         assert!(
             check_milestone_seed_range("census-m4b", start, len, false).is_ok(),
             "expected safe exploratory range {start}..+{len}"
         );
+    }
+    // M5 reserved and holdout banks are globally refused for census-m4b.
+    for (start, len) in [
+        (3_400u64, 20),
+        (3_500, 20),
+        (4_000, 20),
+        (4_200, 20),
+        (20_700, 20),
+        (60_300, 20),
+    ] {
+        assert!(check_milestone_seed_range("census-m4b", start, len, false).is_err());
+        assert!(check_milestone_seed_range("census-m4b", start, len, true).is_err());
     }
     assert!(check_milestone_seed_range("census-m4b", 60_200, 20, false).is_err());
     assert!(check_milestone_seed_range("census-m4b", 60_200, 20, true).is_err());

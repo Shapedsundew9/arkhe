@@ -1,6 +1,30 @@
 use super::*;
 
 impl ArkheLearner {
+    /// Computes a deterministic fingerprint of the wake-fact buffer and active `MacroNode::Call`
+    /// multiset so sleep consolidation memoization invalidates whenever buffered facts or call
+    /// sites change even at saturated buffer capacity and constant `structure_epoch` (`UMQ-1`).
+    fn sleep_consolidation_input_signature(&self) -> u64 {
+        let mut sig = 14695981039346656037u64;
+        let mix = |h: &mut u64, v: u64| {
+            *h ^= v;
+            *h = h.wrapping_mul(1099511628211u64);
+        };
+        mix(&mut sig, self.fact_buffer.content_version());
+        mix(&mut sig, self.fact_buffer.len() as u64);
+        if let Some(rt) = self.editable.active_palette_runtime() {
+            let counts = rt.active_call_counts();
+            mix(&mut sig, counts.len() as u64);
+            for (macro_id, count) in counts.into_iter().enumerate() {
+                if count > 0 {
+                    mix(&mut sig, (macro_id as u64).wrapping_add(1));
+                    mix(&mut sig, count as u64);
+                }
+            }
+        }
+        sig
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_sleep_consolidation(
         &mut self,
@@ -96,6 +120,7 @@ impl ArkheLearner {
                 comp_elig_sig ^= self.editable.axiom_library().len() as u64;
                 comp_elig_sig = comp_elig_sig.wrapping_mul(1099511628211u64);
             }
+            comp_elig_sig ^= self.sleep_consolidation_input_signature();
             let consolidation_key = (
                 self.editable.structure_epoch(),
                 comp_count,

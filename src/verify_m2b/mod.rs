@@ -3203,7 +3203,7 @@ mod tests {
 
         for safe in [
             0u32, 9_980, 10_020, 20_080, 29_980, 30_020, 39_980, 40_020, 49_980, 50_020, 50_200,
-            59_980, 60_300,
+            59_980, 60_400,
         ] {
             assert!(
                 check_milestone_seed_range("verify-m2b", u64::from(safe), u64::from(20u32), false)
@@ -3212,6 +3212,8 @@ mod tests {
             );
         }
         assert!(check_milestone_seed_range("verify-m2b", 60_200, 20, true).is_err());
+        assert!(check_milestone_seed_range("verify-m2b", 60_300, 20, false).is_err());
+        assert!(check_milestone_seed_range("verify-m2b", 60_300, 20, true).is_err());
     }
 
     #[test]

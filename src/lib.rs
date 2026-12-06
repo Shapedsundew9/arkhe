@@ -196,27 +196,6 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Run one frozen WP0b pre-M5 diagnostic allocation (raw JSON is written beneath /tmp).
-    PreM5Diagnostic {
-        /// Dedicated reserved owner: `budget` (3400..=3499) or `noise` (3500..=3519).
-        #[arg(long, value_enum)]
-        allocation: harness::pre_m5_diagnostics::PreM5DiagnosticAllocation,
-        /// Starting seed; the entire requested nonempty span must stay inside that owner's bank.
-        #[arg(long)]
-        seed_offset: u64,
-        /// Number of master seeds in the allocation span.
-        #[arg(long)]
-        seeds: usize,
-        /// Optional worker thread count (defaults to available parallelism).
-        #[arg(long)]
-        threads: Option<usize>,
-        /// Required raw machine-readable report path beneath /tmp.
-        #[arg(long)]
-        output: PathBuf,
-        /// Validate the frozen manifest, exact allocation, and output path without invoking runners.
-        #[arg(long, default_value_t = false)]
-        validation_only: bool,
-    },
     /// Run Milestone 3 free-rider resistance and verified local excision verification gates (`G3.1`–`G3.5`).
     VerifyM3 {
         /// Starting master seed offset (`seed_offset .. seed_offset + seeds`).
@@ -514,43 +493,6 @@ where
                 }
             },
         ),
-        Some(Commands::PreM5Diagnostic {
-            allocation,
-            seed_offset,
-            seeds,
-            threads,
-            output,
-            validation_only,
-        }) => {
-            let report = harness::pre_m5_diagnostics::run_pre_m5_diagnostic(
-                allocation,
-                seed_offset,
-                seeds,
-                threads,
-                &output,
-                &raw_args,
-                validation_only,
-            )?;
-            let refusals = report
-                .points
-                .iter()
-                .filter_map(|point| {
-                    point
-                        .analysis_refusal
-                        .as_ref()
-                        .map(|reason| format!("{}: {reason}", point.point_id))
-                })
-                .collect::<Vec<_>>();
-            if refusals.is_empty() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "diagnostic run completed, but analysis halted: {}",
-                    refusals.join("; ")
-                )
-                .into())
-            }
-        }
         Some(Commands::VerifyM3 {
             seed_offset,
             seeds,
