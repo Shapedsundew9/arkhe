@@ -89,7 +89,7 @@ check is retained as `pre_m5_reservations_are_disjoint_from_registered_banks`.
 
 | Reservation | Inclusive range | Dedicated owner | Status |
 | :--- | :--- | :--- | :--- |
-| Paired envelope-budget diagnostic | `3_400..=3_499` | `PreM5DiagnosticOwner::Budget` | Reserved; no runs |
+| Paired envelope-budget diagnostic | `3_400..=3_499` | `PreM5DiagnosticOwner::Budget` | Stopped attempt; work unknown |
 | Noise characterization | `3_500..=3_519` | `PreM5DiagnosticOwner::Noise` | Reserved; no runs |
 
 `PRE_M5_DIAGNOSTIC_RANGES` centrally blocks unrelated milestone, exploratory,
@@ -98,8 +98,24 @@ diagnostic owner can pass its reservation guard. All canonical holdout banks
 are still checked for both owners, and no existing `allow_with_flag` changed.
 `tests/pre_m5_seed_guard.rs` covers ownership, overlaps, boundaries and
 refusals. These are not confirmation or holdout banks; never silently
-substitute seeds. WP0b still owes the actual CLI/configuration path, manifest
-and smoke; WP0 as a whole is not complete.
+substitute seeds. WP0b still owes a verified CLI/configuration path, enforced
+manifest and smoke; WP0 as a whole is not complete.
+
+### WP0b verification incident, 2026-12-06
+
+At worktree commit `760893a`, a verifier mistakenly launched the following
+command before the CLI and manifest passed independent verification:
+
+```text
+target/debug/arkhe pre-m5-diagnostic --allocation budget --seed-offset 3400 --seeds 100 --output /tmp/pre_m5_no_run.json
+```
+
+The verifier reports stopping it after 120 seconds. The coordinator confirmed
+that no matching process remained and the requested output file was absent.
+The binary provenance and which seeds or trajectories actually executed are
+unknown; no diagnostic result was emitted or used for tuning. No confirmation
+or holdout range was requested. Chief Scientist adjudication is pending; do not
+run or analyze diagnostics until the ruling and remaining prerequisites.
 
 Before each finite run, record the source commit, clean/dirty status, exact
 command, configuration, seed range, and output path. Raw JSON/JSONL and
@@ -263,7 +279,7 @@ different-noise isolation in a real batch; historical missing noise identity
 remains unknown. A fresh verifier passed `cargo test --locked` (358 passed,
 2 ignored), `cargo test --locked --test golden_traces`, the source-accounting
 tests, factor-1 identity, and retained-gate invariance. Only ordinary seed 0
-was run; no diagnostic seeds were used.
+was used for this checkpoint.
 
 ### WP2 — Paired exploratory envelope perturbation
 
@@ -435,8 +451,9 @@ telemetry (`6ea0689`), forward source-accounting audit (`a5f1412`, verified
 PASS), Copilot model correction (`90764bd`), and WP1b target telemetry
 (`4b867ef`, `2d68199`, `b69d070`, verified PASS). WP0b-a paired caps and the
 unbounded-budget proof (`7fd9b63`, `b2e55b7`), and WP0b-b noise-aware source
-cache (`8d7ddfa`), are also verified PASS. No diagnostic, confirmation, or
-holdout seed has been run. Resume item 2 at the CLI and manifest.
+cache (`8d7ddfa`), are also verified PASS. The stopped Budget attempt is
+recorded above; confirmation and holdout ranges were not requested. The CLI
+and manifest require fixes and re-verification before any diagnostic run.
 
 **Resuming in a fresh context:** act as Level-1 coordinator; run each item as
 one worker phase (one commit, hooks on) followed by a fresh verifier. Seed
