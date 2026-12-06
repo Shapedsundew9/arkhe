@@ -40,11 +40,13 @@ decisions: anything outside the brief is escalated.
 5. **Deterministic evidence inspection.** Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]` (covers `verify-*`,
    `retained_baselines_*`, and transfer/census JSON), never bespoke inline Python.
-6. **CodeGraph-first, bounded exploration (`<= 120K` pre-code).** Use `codegraph-explore` before reading
+6. **CodeGraph-first, bounded exploration (`<= 120K` pre-code) & zero wait-polling.** Use `codegraph-explore` before reading
    large Rust modules (`src/structural/{learner,growth,egraph,surgery}/`, `src/harness/`). Keep
    pre-implementation exploration **`<= 120K` context tokens**; never full-scan multi-thousand-line `.rs`
    files from line 1. For wide-line Markdown (`docs/research_record.md`, the Charter,
-   `docs/parameter_inventory.md`), locate headings with `rg -n` and read `<= 40`-line slices.
+   `docs/parameter_inventory.md`), locate headings with `rg -n` and read `<= 40`-line slices. After
+   starting a finite build/test/sweep (`run-finite-job`), end the turn immediately and let the harness
+   wake you on exit—never poll task status or speculatively read unrelated files while it runs.
 7. **Concise, correctly addressed messages.** Every `post` is `<= 3 KB` and addressed only to its intended
    recipient; long specs and tables go to `scratch-dir` or `docs/`.
 8. **Quota self-pause** where the harness has a shared quota pool (see your harness document).

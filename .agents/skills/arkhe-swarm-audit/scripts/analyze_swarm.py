@@ -237,16 +237,18 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     board_rows = load_jsonl(swarm_dir / "board.jsonl")
     msg_dir = brain_dir / swarm_id / ".system_generated" / "messages"
     watchdog_alert_counts: Counter[str] = Counter()
-    seen_watchdog_alerts: set[tuple[str, str]] = set()
+    seen_watchdog_alerts: set[str] = set()
 
-    def record_watchdog_alerts(text: str, agent: str) -> None:
+    def record_watchdog_alerts(text: str) -> None:
         for line in text.splitlines():
-            match = WATCHDOG_ALERT_RE.search(line)
+            stripped = line.strip()
+            if not stripped.startswith("[W"):
+                continue
+            match = WATCHDOG_ALERT_RE.match(stripped)
             if not match:
                 continue
-            key = (agent, line.strip())
-            if key not in seen_watchdog_alerts:
-                seen_watchdog_alerts.add(key)
+            if stripped not in seen_watchdog_alerts:
+                seen_watchdog_alerts.add(stripped)
                 watchdog_alert_counts[match.group(1)] += 1
 
     all_member_names = set(members.keys())
@@ -265,7 +267,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         author = str(row.get("agent") or "?")
         text = str(row.get("text") or "")
         seq = int(row.get("seq") or 0)
-        record_watchdog_alerts(text, author)
+        if author == "monitor" or author.startswith("monitor-"):
+            record_watchdog_alerts(text)
         blen = len(text.encode("utf-8"))
         board_total_bytes += blen
         board_by_author[author]["posts"] += 1
@@ -389,7 +392,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         for r in rows:
             rtype = str(r.get("type") or "")
             content = str(r.get("content") or "")
-            record_watchdog_alerts(content, name)
+            if rtype == "SYSTEM_MESSAGE" or ((name == "monitor" or name.startswith("monitor-")) and rtype == "GENERIC"):
+                record_watchdog_alerts(content)
             ts_str = r.get("created_at")
             ts_dt = parse_iso(ts_str)
             step_idx = r.get("step_index")

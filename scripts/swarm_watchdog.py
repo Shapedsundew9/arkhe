@@ -109,6 +109,41 @@ ACTION_BY_PREFIX = {
     "SWARM_DONE": "WARN_ONLY",
 }
 WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
+REREAD_EXEMPT_PREFIXES = ("docs/instructions/", ".agents/skills/")
+
+
+def _is_verifier(name: str) -> bool:
+    return agent_roles.role_for_member(name) == "verifier"
+
+
+def _read_slice(args: dict[str, Any]) -> tuple[int, int]:
+    try:
+        start = int(args.get("StartLine") or args.get("start_line") or 0)
+    except (TypeError, ValueError):
+        start = 0
+    try:
+        end = int(args.get("EndLine") or args.get("end_line") or 10**9)
+    except (TypeError, ValueError):
+        end = 10**9
+    return (start, max(start, end))
+
+
+def _record_agent_reread(
+    state: dict[str, Any], phase_id: str, agent: str, path: str, start: int, end: int
+) -> int:
+    key = f"{phase_id}:{agent}"
+    slices_map = state["read_slices_by_agent"].setdefault(key, {})
+    counts_map = state["read_counts_by_agent"].setdefault(key, {})
+    prior: list[list[int]] = slices_map.setdefault(path, [])
+    overlaps = any(not (end < s or start > e) for s, e in prior)
+    if not prior:
+        prior.append([start, end])
+        counts_map[path] = 1
+    elif overlaps:
+        counts_map[path] = int(counts_map.get(path, 1)) + 1
+    else:
+        prior.append([start, end])
+    return int(counts_map.get(path, 1))
 
 
 def parse_iso_utc(raw: str | None) -> datetime | None:
@@ -160,7 +195,7 @@ class WatchdogConfig:
     worker_pre_edit_ctx_warn: int = 120_000
     worker_progress_ctx_warn: int = 100_000
     verifier_progress_ctx_warn: int = 120_000
-    chief_progress_ctx_warn: int = 120_000
+    chief_progress_ctx_warn: int = 180_000
     coordinator_progress_ctx_warn: int = 150_000
     reread_warn_count: int = 5
     phase_id: str = "current"
@@ -209,6 +244,8 @@ def init_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("last_progress_event", {})
     state.setdefault("agent_peak_ctx", {})
     state.setdefault("read_counts_by_phase", {})
+    state.setdefault("read_counts_by_agent", {})
+    state.setdefault("read_slices_by_agent", {})
     state.setdefault("worker_io_seen", {})
     state.setdefault("last_budget_head", None)
     return state
@@ -241,7 +278,7 @@ def _progress_limit(name: str, state: dict[str, Any], cfg: WatchdogConfig) -> tu
         return cfg.coordinator_progress_ctx_warn, str(state["last_progress_event"].get(name, "spawn/kill/merge"))
     if name == "chief-scientist":
         return cfg.chief_progress_ctx_warn, str(state["last_progress_event"].get(name, "DR post"))
-    if name.startswith("verifier"):
+    if _is_verifier(name):
         return cfg.verifier_progress_ctx_warn, str(state["last_progress_event"].get(name, "post"))
     if not state["progress_seen"].get(name, False):
         return cfg.worker_pre_edit_ctx_warn, "first edit"
@@ -534,7 +571,7 @@ def inspect_once(
                     }
 
             # W1 hygiene: detect casual mid-body @mentions waking chief-scientist / verifier
-            wake_sensitive = {n for n in live_names if n == "chief-scientist" or n.startswith("verifier")}
+            wake_sensitive = {n for n in live_names if n == "chief-scientist" or _is_verifier(n)}
             casual = find_midbody_mentions(text, wake_sensitive, author)
             if casual and seq - int(state.get("hygiene_last_seq", 0)) >= 5:
                 state["hygiene_last_seq"] = seq
@@ -600,7 +637,7 @@ def inspect_once(
                         f"(registry default {agent_roles.resolve_model(role_name, 'antigravity')}). "
                         "Kill and respawn without fork."
                     )
-        if name == "chief-scientist" or name.startswith("verifier"):
+        if name == "chief-scientist" or _is_verifier(name):
             if wake_mode == "all":
                 key = f"w1_wake:{name}:{highest_seq}"
                 if not state["alerted_keys"].get(key):
@@ -608,6 +645,9 @@ def inspect_once(
                     res.alerts.append(
                         f"[W1_WAKE] {name} has wake_mode='all' (must use mentions_only: true)."
                     )
+
+    procs = procs_override if procs_override is not None else get_running_arkhe_procs()
+    has_active_compute = any(cpu >= 10.0 for _, _, cpu, _ in procs)
 
     # ------------------------------------------------------------------
     # 3. Coordinator messages/*.json check for 429 RESOURCE_EXHAUSTED
@@ -753,7 +793,8 @@ def inspect_once(
                     ctx_at_progress = int(state["ctx_at_progress"].get(name, 0))
                     progress_limit, progress_label = _progress_limit(name, state, cfg)
                     progress_delta = max(0, peak_ctx - ctx_at_progress)
-                    if progress_delta >= progress_limit:
+                    is_worker_role = name not in ("coordinator", "chief-scientist") and not _is_verifier(name)
+                    if progress_delta >= progress_limit and not (is_worker_role and has_active_compute):
                         pkey = f"w10_progress:{name}:{ctx_at_progress}:{progress_limit}"
                         if not state["alerted_keys"].get(pkey):
                             state["alerted_keys"][pkey] = True
@@ -780,20 +821,30 @@ def inspect_once(
                         raw_path = str(args.get("Path") or args.get("path") or args.get("file_path") or "")
                         normalized_path = _normalize_read_path(raw_path, cfg.repo_dir)
                         phase_counts = state["read_counts_by_phase"].setdefault(cfg.phase_id, {})
-                        read_count = int(phase_counts.get(normalized_path, 0)) + 1
-                        phase_counts[normalized_path] = read_count
-                        if read_count == cfg.reread_warn_count:
-                            rkey = f"w10_reread:{cfg.phase_id}:{normalized_path}"
-                            if not state["alerted_keys"].get(rkey):
-                                state["alerted_keys"][rkey] = True
-                                res.alerts.append(
-                                    f"[W10_REREAD] {name} read {normalized_path} {read_count} times this phase."
-                                )
+                        phase_counts[normalized_path] = int(phase_counts.get(normalized_path, 0)) + 1
+                        if not normalized_path.startswith(REREAD_EXEMPT_PREFIXES):
+                            start_line, end_line = _read_slice(args)
+                            agent_read_count = _record_agent_reread(
+                                state, cfg.phase_id, name, normalized_path, start_line, end_line
+                            )
+                            if agent_read_count == cfg.reread_warn_count:
+                                rkey = f"w10_reread:{cfg.phase_id}:{name}:{normalized_path}"
+                                if not state["alerted_keys"].get(rkey):
+                                    state["alerted_keys"][rkey] = True
+                                    res.alerts.append(
+                                        f"[W10_REREAD] {name} read {normalized_path} {agent_read_count} times this phase."
+                                    )
 
                     progress_event: str | None = None
                     if tname in ("edit_file", "write_file"):
                         ws["saw_edit"] = True
-                        if name not in ("coordinator", "monitor", "chief-scientist") and not name.startswith("verifier"):
+                        if name == "chief-scientist":
+                            edit_path = _normalize_read_path(
+                                str(args.get("Path") or args.get("path") or ""), cfg.repo_dir
+                            )
+                            if edit_path.startswith("docs/"):
+                                progress_event = "doc edit"
+                        elif name not in ("coordinator", "monitor") and not _is_verifier(name):
                             progress_event = tname.removesuffix("_file")
                     elif tname == "run_command":
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
@@ -812,7 +863,7 @@ def inspect_once(
                             ws["saw_edit"] = False
                             ws["test_streaks"] = {}
                             ws["compile_streak"] = 0
-                        if name.startswith("verifier"):
+                        if _is_verifier(name):
                             progress_event = "post"
                         elif name == "chief-scientist" and re.search(r"\bdr\s*#\s*\d+", message_text):
                             progress_event = "DR post"
@@ -908,7 +959,7 @@ def inspect_once(
                             f"[W9_CTX] coordinator reached {peak_ctx:,} tokens (limit {cfg.coordinator_ctx_warn:,}); write the phase ledger and request a reset."
                         )
             elif name not in ("coordinator", "chief-scientist"):
-                threshold = cfg.verifier_ctx_warn if name.startswith("verifier") else cfg.worker_ctx_warn
+                threshold = cfg.verifier_ctx_warn if _is_verifier(name) else cfg.worker_ctx_warn
                 if peak_ctx >= threshold:
                     ckey = f"w9_ctx:{cid}:{threshold}"
                     if not state["alerted_keys"].get(ckey):
@@ -1089,7 +1140,6 @@ def inspect_once(
     # ------------------------------------------------------------------
     # 7. W6 Runaway Process Check & W5 Swarm Stall Check
     # ------------------------------------------------------------------
-    procs = procs_override if procs_override is not None else get_running_arkhe_procs()
     if procs:
         res.ps_summary = "; ".join(f"pid={p}({et}s,{cpu:.0f}%):{a[:45]}" for p, et, cpu, a in procs[:3])
     else:
@@ -1168,7 +1218,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worker-pre-edit-ctx-warn", type=int, default=120000, help="W10 pre-first-edit context ceiling.")
     parser.add_argument("--worker-progress-ctx-warn", type=int, default=100000, help="W10 worker context between progress events.")
     parser.add_argument("--verifier-progress-ctx-warn", type=int, default=120000, help="W10 verifier context between posts.")
-    parser.add_argument("--chief-progress-ctx-warn", type=int, default=120000, help="W10 Chief Scientist context between DR posts.")
+    parser.add_argument("--chief-progress-ctx-warn", type=int, default=180000, help="W10 Chief Scientist context between DR/doc progress.")
     parser.add_argument("--coordinator-progress-ctx-warn", type=int, default=150000, help="W10 coordinator context between orchestration events.")
     parser.add_argument("--reread-warn-count", type=int, default=5, help="W10_REREAD threshold per file and phase.")
     parser.add_argument("--phase-id", default="current", help="Phase key for W10_REREAD read counts.")
@@ -1258,7 +1308,8 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         res = inspect_once(cfg, state, init_only=False)
         save_json_atomic(state_file, state)
-        if res.alerts or res.swarm_done or res.quota_pause_triggered:
+        has_actionable = any(not alert.endswith("ACTION=WARN_ONLY") for alert in res.alerts)
+        if has_actionable or res.swarm_done or res.quota_pause_triggered:
             print(format_output(res, cfg.max_output_lines))
             return 0
         sleep_s = min(cfg.interval, cfg.fast_strike_interval) if res.has_near_strike else cfg.interval

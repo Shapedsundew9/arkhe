@@ -152,6 +152,22 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn("PREFLIGHT_FAIL worker unknown spawn_record:", missing_record.getvalue())
 
+    def test_inherit_verifier_worker_preflight_passes_in_main_repo(self) -> None:
+        code, spawn_out = self._spawn("wp2-verifier")
+        self.assertEqual(code, 0, spawn_out)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = preflight.worker_preflight(
+                name="wp2-verifier",
+                cwd=self.repo,
+                state_dir=self.state,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(result, 0, output.getvalue())
+        self.assertIn("PREFLIGHT_OK worker wp2-verifier", output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

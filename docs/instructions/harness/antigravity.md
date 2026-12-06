@@ -10,7 +10,7 @@ is a model-ID suffix (`<tier-model>-<effort>`), so resolve them with
 
 | Primitive | Antigravity mechanism |
 | :--- | :--- |
-| `spawn-fresh(role)` | `swarm` spawn of a new member with `model = role-model(role)`. **Never** `fork: "coordinator"`. Before every spawn require `PREFLIGHT_OK` from `python3 scripts/swarm_preflight.py --stage spawn --name <name> --subphase <id> --model <model> --brief <path>`; the worker's mandatory first command is `python3 /workspaces/arkhe/scripts/swarm_preflight.py --stage worker --name <name>`. |
+| `spawn-fresh(role)` | `swarm` spawn of a new member with `model = role-model(role)`. **Never** `fork: "coordinator"`. Before every spawn require `PREFLIGHT_OK` from `python3 scripts/swarm_preflight.py --stage spawn --name <name> --subphase <id> --model <model> --brief <path>` (pass `--workspace inherit` for non-verifier `inherit` roles; `verifier*`/`*-verifier` default to `inherit`); every worker and verifier's mandatory first command is `python3 /workspaces/arkhe/scripts/swarm_preflight.py --stage worker --name <name>`. |
 | `retire(agent)` | `swarm{action: "kill", name: "<member>"}`. |
 | `post(recipient, tag, body)` | Board post. Recipients go **exclusively on line 1** (`@coordinator [escalation]`); never write `@<member>` in body prose, quotes, or backticks unless you intend to wake that agent now — use plain role names (`verifier`, `Chief Scientist`, `monitor`). Posts are **`<= 3 KB`** (the watchdog flags `> 4 KB`); offload longer specs to `scratch-dir` or `docs/`. |
 | `sleep-until-addressed` | End the turn with `swarm_wait{since: <highest_seq_seen>, mentions_only: true}`. Chief Scientist and verifiers **always** set `mentions_only: true`. |

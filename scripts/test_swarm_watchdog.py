@@ -654,6 +654,96 @@ class SwarmWatchdogTests(unittest.TestCase):
         )
         self.assertFalse(any("[W12_BUDGET]" in alert for alert in authorized.alerts))
 
+    def test_w10_reread_scoped_per_agent_and_exempts_instructions_and_disjoint_slices(self) -> None:
+        members_path = self.brain / self.swarm_id / ".system_generated" / "swarm" / "members.json"
+        members_doc = json.loads(members_path.read_text(encoding="utf-8"))
+        members_doc["members"]["wp2-verifier"] = {
+            "conversation_id": "v-0002",
+            "model": "gemini-4-hydrogen-medium",
+            "wake_mode": "mentions_only",
+        }
+        members_path.write_text(json.dumps(members_doc), encoding="utf-8")
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        # 3 reads by worker1 + 3 reads by wp2-verifier (6 total, <=3 each) + 6 instruction reads + 6 disjoint slices
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 20_000,
+                    "tool_calls": [
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/shared.rs")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/shared.rs")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/shared.rs")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "docs/instructions/repo-common.md")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "docs/instructions/repo-common.md")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "docs/instructions/repo-common.md")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "docs/instructions/repo-common.md")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "docs/instructions/repo-common.md")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/long.rs"), "StartLine": 1, "EndLine": 50}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/long.rs"), "StartLine": 51, "EndLine": 100}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/long.rs"), "StartLine": 101, "EndLine": 150}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/long.rs"), "StartLine": 151, "EndLine": 200}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/long.rs"), "StartLine": 201, "EndLine": 250}},
+                    ],
+                }
+            ],
+        )
+        self._append_transcript(
+            "v-0002",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 20_000,
+                    "tool_calls": [
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/shared.rs")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/shared.rs")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/shared.rs")}},
+                    ],
+                }
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("[W10_REREAD]" in a for a in res.alerts), res.alerts)
+        self.assertTrue(sw._is_verifier("wp2-verifier"))
+
+    def test_w10_progress_defers_for_active_compute_and_allows_cs_180k(self) -> None:
+        members_path = self.brain / self.swarm_id / ".system_generated" / "swarm" / "members.json"
+        members_doc = json.loads(members_path.read_text(encoding="utf-8"))
+        members_doc["members"]["chief-scientist"] = {
+            "conversation_id": "cs-0001",
+            "model": "gemini-4-carbon-high",
+            "wake_mode": "mentions_only",
+        }
+        members_path.write_text(json.dumps(members_doc), encoding="utf-8")
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        self._append_transcript(
+            "w-0001",
+            [{"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 135_000, "tool_calls": []}],
+        )
+        self._append_transcript(
+            "cs-0001",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 157_000,
+                    "tool_calls": [{"name": "write_file", "arguments": {"Path": str(self.repo / "docs/memo.md")}}],
+                }
+            ],
+        )
+        res = sw.inspect_once(
+            self._cfg(),
+            state,
+            procs_override=[(99999, 60, 400.0, "target/release/arkhe pre-m5-diagnostic")],
+            diff_files_override=[],
+        )
+        self.assertFalse(any("[W10_PROGRESS]" in a for a in res.alerts), res.alerts)
+
 
 if __name__ == "__main__":
     unittest.main()

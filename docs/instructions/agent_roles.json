@@ -157,6 +157,10 @@
       "member_prefixes": [
         "verifier"
       ],
+      "member_suffixes": [
+        "-verifier",
+        "_verifier"
+      ],
       "harnesses": [
         "antigravity",
         "copilot"

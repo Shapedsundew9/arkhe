@@ -80,6 +80,12 @@ def _spawn_model_check(name: str, model: str) -> tuple[bool, str]:
     return agent_roles.check_model(name, model, harness="antigravity", strict=True)
 
 
+def _default_workspace(name: str, explicit: str | None = None) -> str:
+    if explicit:
+        return explicit
+    return "inherit" if agent_roles.role_for_member(name) == "verifier" else "share"
+
+
 def spawn_preflight(
     *,
     name: str,
@@ -92,15 +98,18 @@ def spawn_preflight(
     repo_path: Path,
     runner: Runner,
     budget_override: str | None = None,
+    workspace: str | None = None,
     now: datetime | None = None,
 ) -> int:
     now = now or datetime.now(timezone.utc)
+    resolved_workspace = _default_workspace(name, workspace)
     record_path = _result_path(state_dir, "spawn", name)
     record: dict[str, object] = {
         "name": name,
         "main_head": None,
         "subphase": subphase,
         "model": model,
+        "workspace": resolved_workspace,
         "ts": now.isoformat().replace("+00:00", "Z"),
     }
     history_path = state_dir / "preflight" / "spawn_history.json"
@@ -267,6 +276,7 @@ def worker_preflight(
     state_dir: Path,
     repo_path: Path,
     runner: Runner,
+    workspace: str | None = None,
     now: datetime | None = None,
 ) -> int:
     now = now or datetime.now(timezone.utc)
@@ -299,8 +309,24 @@ def worker_preflight(
             record=record,
         )
 
+    resolved_workspace = _default_workspace(
+        name,
+        workspace or (str(spawn_record.get("workspace")) if spawn_record.get("workspace") else None),
+    )
+    record["workspace"] = resolved_workspace
     git_dir = cwd / ".git"
-    if not git_dir.is_file():
+    if resolved_workspace == "inherit":
+        if not git_dir.exists():
+            return _fail(
+                stage="worker",
+                name=name,
+                check="worktree",
+                detail=f"{cwd} is not a git workspace (.git missing)",
+                hint="run this command from the inherited repository root",
+                record_path=record_path,
+                record=record,
+            )
+    elif not git_dir.is_file():
         return _fail(
             stage="worker",
             name=name,
@@ -365,6 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model")
     parser.add_argument("--brief", type=Path)
     parser.add_argument("--budget-override")
+    parser.add_argument("--workspace", choices=("share", "inherit", "branch"))
     parser.add_argument("--swarm-id")
     parser.add_argument("--brain-dir", type=Path, default=DEFAULT_BRAIN_DIR)
     parser.add_argument("--repo-dir", type=Path, default=DEFAULT_REPO_DIR)
@@ -389,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_path=args.repo_dir,
             runner=run_command,
             budget_override=args.budget_override,
+            workspace=args.workspace,
         )
     return worker_preflight(
         name=args.name,
@@ -396,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
         state_dir=state_dir,
         repo_path=args.repo_dir,
         runner=run_command,
+        workspace=args.workspace,
     )
 
 

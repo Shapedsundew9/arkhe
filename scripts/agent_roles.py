@@ -100,7 +100,9 @@ def role_for_member(member_name: str) -> str:
         if normalized in spec.get("member_names", []):
             return role_name
     for role_name, spec in roles.items():
-        if any(normalized.startswith(p) for p in spec.get("member_prefixes", [])):
+        if any(normalized.startswith(p) for p in spec.get("member_prefixes", [])) or any(
+            normalized.endswith(s) for s in spec.get("member_suffixes", [])
+        ):
             return role_name
     return "implementation-worker"
 
