@@ -102,6 +102,26 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn("PREFLIGHT_FAIL spawn worker-4 respawn_budget:", output)
 
+    def test_failed_preflight_checks_do_not_consume_respawn_budget(self) -> None:
+        self.watchdog.write_text(
+            json.dumps({"last_quota": {"pct": -1}, "quota_paused_reset": None}),
+            encoding="utf-8",
+        )
+        for i in range(1, 4):
+            result, output = self._spawn(f"setup-fail-{i}")
+            self.assertEqual(result, 1)
+            self.assertIn("quota:", output)
+        self.watchdog.write_text(
+            json.dumps({"last_quota": {"pct": 90}, "quota_paused_reset": None}),
+            encoding="utf-8",
+        )
+        for i in range(1, 4):
+            result, _ = self._spawn(f"worker-{i}")
+            self.assertEqual(result, 0)
+        result, output = self._spawn("worker-4")
+        self.assertEqual(result, 1)
+        self.assertIn("PREFLIGHT_FAIL spawn worker-4 respawn_budget:", output)
+
     def test_worker_preflight_requires_linked_worktree_spawn_record_and_cargo(self) -> None:
         self.assertEqual(self._spawn("worker-1")[0], 0)
         worktree = self.base / "worktree"

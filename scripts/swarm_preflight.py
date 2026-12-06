@@ -115,7 +115,13 @@ def spawn_preflight(
             record_path=record_path,
             record=record,
         )
-    prior = [row for row in history if isinstance(row, dict) and row.get("subphase") == subphase]
+    prior = [
+        row
+        for row in history
+        if isinstance(row, dict)
+        and row.get("subphase") == subphase
+        and row.get("result") == "OK"
+    ]
     legacy: list[Path] = []
     for path in (state_dir / "preflight").glob("spawn_*.json"):
         if path.name == "spawn_history.json":
@@ -123,8 +129,10 @@ def spawn_preflight(
         saved = load_json_file(path, {})
         if not isinstance(saved, dict):
             continue
-        if saved.get("subphase") == subphase and not any(
-            row.get("name") == saved.get("name") for row in prior
+        if (
+            saved.get("subphase") == subphase
+            and saved.get("result") == "OK"
+            and not any(row.get("name") == saved.get("name") for row in prior)
         ):
             legacy.append(path)
     spawn_count = len(prior) + len(legacy)

@@ -29,11 +29,13 @@ Wide-line Markdown files truncate at `46,080` bytes in `read_file`; locate headi
 
 ## Swarm startup (coordinator)
 
-1. Clean-tree check (`git status --short`) as in the [coordinator role](../roles/coordinator.md#1-pre-flight).
-2. Spawn `@monitor` fresh on `role-model(watchdog)` loading the `arkhe-watchdog` skill so zero-token
-   `scripts/swarm_watchdog.py --watch` polling is active from Turn 1.
-3. Refresh `.codegraph/` with `codegraph index` (`codegraph sync|status|index` take a positional path, not `-p`).
-4. Spawn the Chief Scientist **on demand** only at the first Level-2 escalation or `S3` gate.
+Run these steps **in order** before the first `swarm_preflight.py --stage spawn` call:
+
+1. **Clean-tree check:** `git status --short` as in the [coordinator role](../roles/coordinator.md#1-pre-flight).
+2. **Refresh CodeGraph and stamp `indexed_head`:** `codegraph index /workspaces/arkhe && python3 scripts/swarm_merge.py --reindex-only --swarm-id <id>` (`codegraph index` alone does not write `/tmp/arkhe_swarm_<id>/indexed_head`).
+3. **Initialize quota state:** query `swarm{action: "models"}` and record live quota with `python3 scripts/swarm_watchdog.py --swarm-id <id> --record-quota <pct> --record-reset <iso>` so `last_quota.pct` is populated before preflight.
+4. **Spawn `@monitor`:** run `swarm_preflight.py --stage spawn --name monitor --subphase monitor --model <watchdog-model> --brief <path> --swarm-id <id>` (always use `--subphase monitor`, never an implementation subphase), then spawn `@monitor` fresh on `role-model(watchdog)` loading the `arkhe-watchdog` skill so zero-token `scripts/swarm_watchdog.py --watch` polling is active from Turn 1.
+5. **Chief Scientist on demand:** spawn the Chief Scientist only at the first Level-2 escalation or `S3` gate.
 
 ## Quota governance (`W8`)
 
