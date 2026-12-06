@@ -90,7 +90,7 @@ check is retained as `pre_m5_reservations_are_disjoint_from_registered_banks`.
 | Reservation | Inclusive range | Dedicated owner | Status |
 | :--- | :--- | :--- | :--- |
 | Paired envelope-budget diagnostic | `3_400..=3_499` | `PreM5DiagnosticOwner::Budget` | Released for unchanged exploratory design; see §6 |
-| Noise characterization | `3_500..=3_519` | `PreM5DiagnosticOwner::Noise` | Reserved; no runs |
+| Noise characterization | `3_500..=3_519` | `PreM5DiagnosticOwner::Noise` | Released for unchanged exploratory 5-point `q` sweep; see §6 |
 
 `PRE_M5_DIAGNOSTIC_RANGES` centrally blocks unrelated milestone, exploratory,
 and study runs, including with `--holdout`; only the corresponding dedicated
@@ -633,8 +633,11 @@ Noise-bank release are recorded.
    unchanged. Full paired, A/B/C, source-cluster, port/stage, and discordant
    (`F3` `0→1` and `consolidation_ops.rs` `1→0` caching interaction) attribution
    is in [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).
-4. **WP3 matched-per-bit noise sweep:** verify the `q ↔ ε_symbol` mapping
-   against `epsilon_machine.rs`; report channel and reactive entropy.
+4. **WP3 matched-per-bit noise sweep — `q ↔ ε_symbol` verified & Noise-bank released (`2026-12-06`):**
+   - Verified `src/env/noise.rs` (`sample_distinct_symbol` via `Width::add` mod `2^k`), `src/env/epsilon_machine.rs` (`channel_substitution_entropy_bits`, `compound_reactive_error_rate`, `compound_reactive_entropy_bits`), `src/harness/pre_m5_diagnostics.rs` (`symbol_epsilon_for_per_bit_q`, `pre_m5_tasks_at_noise_q`, `point_tasks_configuration`), and `docs/manifests/pre_m5_diagnostic_manifest.json` (`PRE_M5_WP0B_DIAGNOSTIC_V1`).
+   - Exact mapping confirmed: $q = \varepsilon_{\text{symbol}} \cdot 2^{k-1}/(2^k - 1)$ and $\varepsilon_{\text{symbol}} = q \cdot (2^k - 1)/2^{k-1}$, realizing $\varepsilon_{\text{symbol}} = q$ at $k=1$ (`0, 0.0251, 0.0267, 0.0333, 0.05`) and $\varepsilon_{\text{symbol}} = 1.5 q$ at $k=2$ (`0, 0.03765, 0.04005, 0.04995, 0.075`) across $q \in \{0, 0.0251, 0.0267, 0.0333, 0.05\}$ (`NoiseModel::None` at $q=0$; `IndependentSubstitution` on all channels for $q>0$). `channel_substitution_entropy_bits` and per-port `compound_reactive_entropy_bits_per_port_proxy` ($m = 2$ drivers per port; 3-driver union reported separately for `Level2Composite`) match the manifest.
+   - `cargo test --locked --test pre_m5_diagnostics` passed (`18 passed; 0 failed`) with zero reserved seeds executed.
+   - **Noise-bank release (`3_500..=3_519`, Level 1):** release `3_500..=3_519` (`PreM5DiagnosticOwner::Noise`) for the unchanged exploratory 8-cell, A/B/C, 5-point `q` sweep (`factor = 1`); no seed selection or confirmatory claims. Run from the clean release-record commit SHA of this entry.
 5. **WP4:** Chief Scientist disposition memo and M5/H9 handoff. Any max-node
    binding found by the audit is reported for evaluation before analysis
    proceeds (user ruling above); experiment-only runner changes live only in a
