@@ -458,9 +458,10 @@ preconditions.
       `3_400..=3_499`; source-cache clustering, per-arm/per-port/per-stage
       bindings, funnel breakdown, and discordant case attribution published in
       [`docs/evidence/pre_m5/wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).)*
-- [ ] The noise sweep uses a verified per-bit-to-symbol mapping and reports
-      both channel and reactive entropy. *(Not started: WP3; seeds
-      `3_500..=3_519` reserved only.)*
+- [x] The noise sweep uses a verified per-bit-to-symbol mapping and reports
+      both channel and reactive entropy. *(WP3 completed on clean `531e06d` over
+      `3_500..=3_519`; receipt, verified mapping, and per-family/per-width
+      tables in [`docs/evidence/pre_m5/wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md).)*
 - [ ] Exploratory findings are not presented as new gates or confirmatory
       evidence.
 - [ ] Chief Scientist has separately adjudicated any change to DR #63,
@@ -633,11 +634,21 @@ Noise-bank release are recorded.
    unchanged. Full paired, A/B/C, source-cluster, port/stage, and discordant
    (`F3` `0→1` and `consolidation_ops.rs` `1→0` caching interaction) attribution
    is in [`wp2_budget_summary.md`](evidence/pre_m5/wp2_budget_summary.md).
-4. **WP3 matched-per-bit noise sweep — `q ↔ ε_symbol` verified & Noise-bank released (`2026-12-06`):**
-   - Verified `src/env/noise.rs` (`sample_distinct_symbol` via `Width::add` mod `2^k`), `src/env/epsilon_machine.rs` (`channel_substitution_entropy_bits`, `compound_reactive_error_rate`, `compound_reactive_entropy_bits`), `src/harness/pre_m5_diagnostics.rs` (`symbol_epsilon_for_per_bit_q`, `pre_m5_tasks_at_noise_q`, `point_tasks_configuration`), and `docs/manifests/pre_m5_diagnostic_manifest.json` (`PRE_M5_WP0B_DIAGNOSTIC_V1`).
-   - Exact mapping confirmed: $q = \varepsilon_{\text{symbol}} \cdot 2^{k-1}/(2^k - 1)$ and $\varepsilon_{\text{symbol}} = q \cdot (2^k - 1)/2^{k-1}$, realizing $\varepsilon_{\text{symbol}} = q$ at $k=1$ (`0, 0.0251, 0.0267, 0.0333, 0.05`) and $\varepsilon_{\text{symbol}} = 1.5 q$ at $k=2$ (`0, 0.03765, 0.04005, 0.04995, 0.075`) across $q \in \{0, 0.0251, 0.0267, 0.0333, 0.05\}$ (`NoiseModel::None` at $q=0$; `IndependentSubstitution` on all channels for $q>0$). `channel_substitution_entropy_bits` and per-port `compound_reactive_entropy_bits_per_port_proxy` ($m = 2$ drivers per port; 3-driver union reported separately for `Level2Composite`) match the manifest.
-   - `cargo test --locked --test pre_m5_diagnostics` passed (`18 passed; 0 failed`) with zero reserved seeds executed.
-   - **Noise-bank release (`3_500..=3_519`, Level 1):** release `3_500..=3_519` (`PreM5DiagnosticOwner::Noise`) for the unchanged exploratory 8-cell, A/B/C, 5-point `q` sweep (`factor = 1`); no seed selection or confirmatory claims. Run from the clean release-record commit SHA of this entry.
+4. **WP3 matched-per-bit noise sweep — complete (`531e06d`):** verified
+   `q ↔ ε_symbol` (`ε_symbol = q·(2^k−1)/2^(k−1)`) against `noise.rs`,
+   `epsilon_machine.rs`, `pre_m5_diagnostics.rs` (`18 passed`), and
+   `PRE_M5_WP0B_DIAGNOSTIC_V1`; released `3_500..=3_519` at `531e06d` and ran
+   `target/release/arkhe pre-m5-diagnostic --allocation noise --seed-offset 3500 --seeds 20 --output /tmp/pre_m5_noise_531e06d.json`
+   (`git_dirty: false`, `16` threads, `114.68 s`, SHA-256
+   `eafcbb431e54a52b25c49661cc84284f3b198a3cef8ab971d583a38dd81b2d97`). All 5
+   points had `audit=Failed`, `stop=False`, `analysis_allowed=True`, `errors=0`,
+   `sprout_blocked_max_nodes=0`. `q=0` passed `20/20` on all 8 cells (`G4C.3` /
+   `k1` L2 / `G4C.4`); for `q >= 0.0251`, `k=1` collapsed (`0/20` `G4C.3`)
+   despite lower entropy than `k=2`, while `k=2` split by family
+   (`SharedTapLfsr` `20..16/20`, `RhythmRecombination` `1,0,1,1/20` target
+   cliff, `SpatialCA` `11..0/20` source-driven, `Level2Composite` `12..0/20`
+   gated on `spatial_ca_kernel`). See
+   [`wp3_noise_summary.md`](evidence/pre_m5/wp3_noise_summary.md); ready for WP4.
 5. **WP4:** Chief Scientist disposition memo and M5/H9 handoff. Any max-node
    binding found by the audit is reported for evaluation before analysis
    proceeds (user ruling above); experiment-only runner changes live only in a
