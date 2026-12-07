@@ -25,8 +25,9 @@ use crate::structural::growth::{
     AutonomousRingProposal, BudgetExhaustionSource, DiagnosticBuffer, ExcisionMode, GrowthConfig,
     GrowthError, GrowthEvalAudit, MacroScreenCache, RedundancySproutProposal, ScoredSproutProposal,
     SproutTelemetry, assign_stage3_juvenile_ticks, check_deeper_lag_for_port_audited,
-    diagnose_residual, effective_juvenile_ticks, evaluate_comparator_ring_promotion_audited,
-    observation_horizon, port_cone_register_depth, port_primary_cone_is_mature,
+    diagnose_residual, diagnostic_buffer_capacity_for_width, effective_diagnostic_window,
+    effective_juvenile_ticks, evaluate_comparator_ring_promotion_audited,
+    observation_horizon_for_width, port_cone_register_depth, port_primary_cone_is_mature,
     propose_autonomous_delay_ring_scored_audited, propose_redundancy_sprout_audited_with_macro,
     propose_sprout_band_scored_internal_audited_with_macro_cache,
 };
@@ -416,11 +417,12 @@ impl ArkheLearner {
             .map_err(|_| GrowthError::InvalidConfig)?;
 
         let channels_usize = usize::from(channels);
-        let obs_capacity =
-            crate::structural::growth::observation_horizon(&economy_config, &growth_config);
+        let obs_capacity = observation_horizon_for_width(width, &economy_config, &growth_config);
+        let diag_capacity =
+            diagnostic_buffer_capacity_for_width(width, &economy_config, &growth_config);
 
         let port_states = (0..channels_usize)
-            .map(|_| PortDevelopmentalState::new(growth_config.diagnostic_window))
+            .map(|_| PortDevelopmentalState::new(diag_capacity))
             .collect();
         let initial_energy_sum: f64 = editable.economy().nodes().iter().map(|n| n.energy).sum();
         let fact_capacity = (obs_capacity / 2).max(1);
@@ -539,10 +541,12 @@ impl ArkheLearner {
             editable.set_palette_transfer_enabled(true);
         }
         let economy_config = editable.economy().config();
+        let width = editable.circuit().width();
         let num_inputs = editable.circuit().num_inputs();
         let num_outputs = usize::from(editable.circuit().num_outputs());
-        let obs_capacity =
-            crate::structural::growth::observation_horizon(&economy_config, &growth_config);
+        let obs_capacity = observation_horizon_for_width(width, &economy_config, &growth_config);
+        let diag_capacity =
+            diagnostic_buffer_capacity_for_width(width, &economy_config, &growth_config);
         let mut ledger = MarginalDebtLedger::new();
         ledger.ensure_capacity(editable.circuit(), economy_config.split_code_tax);
         ledger.last_committed_code_bits =
@@ -555,7 +559,7 @@ impl ArkheLearner {
         }
         let port_states = (0..num_outputs)
             .map(|p| {
-                let mut state = PortDevelopmentalState::new(growth_config.diagnostic_window);
+                let mut state = PortDevelopmentalState::new(diag_capacity);
                 let (cone, _) = port_upstream_cone_and_edges(editable.circuit(), p as u16);
                 let max_juv = cone
                     .iter()
@@ -567,8 +571,7 @@ impl ArkheLearner {
                 state
             })
             .collect();
-        let comp_cap = observation_horizon(&economy_config, &growth_config)
-            .max(growth_config.diagnostic_window);
+        let comp_cap = obs_capacity.max(effective_diagnostic_window(width, &growth_config));
         let comparator_windows = editable
             .economy()
             .comparators()
@@ -1175,8 +1178,7 @@ impl ArkheLearner {
         let lib = self.editable.axiom_library();
         if !lib.is_empty() {
             let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
-            let w_obs = u64::from(self.economy_config.juvenile_ticks)
-                .saturating_add((self.growth_config.diagnostic_window as u64).saturating_mul(2));
+            let w_obs = self.obs_horizon() as u64;
             let n_entries = lib.entries.len();
             let mut used: Vec<bool> = lib
                 .entries
@@ -1550,39 +1552,6 @@ impl ArkheLearner {
             exogenous_injection_bits: self.exogenous_injection_bits,
         }
     }
-}
-
-#[derive(Clone, Debug)]
-struct RecordedReplayFrame {
-    pre_regs: Vec<u64>,
-    input_buf: Vec<u64>,
-    facts: Vec<u64>,
-    pri_vals: Vec<u64>,
-    alt_vals: Vec<u64>,
-    eqz_vals: Vec<u64>,
-}
-
-struct SleepLoopState<'a> {
-    grounded_channels: &'a [bool],
-    schedule: SleepSchedule,
-    consensus_thr: u64,
-    composed_old_to_new: &'a mut Vec<Option<NodeId>>,
-    sleep_edited: &'a mut bool,
-    minority_routes_pruned: &'a mut u64,
-    starvation_excisions: &'a mut u64,
-    is_suspended: &'a mut Vec<bool>,
-    r5a_primary_at_fault: &'a mut Vec<bool>,
-    segment_loopback_disagreements: &'a mut Vec<u64>,
-    escrowed_by_comp: &'a mut Vec<Vec<EscrowedSleepAgreement>>,
-    dropped_escrow_ids: &'a mut Vec<u64>,
-    voided_agreement_flux_bits: &'a mut f64,
-}
-
-#[derive(Clone, Debug)]
-struct EscrowedSleepAgreement {
-    id: u64,
-    reward: f64,
-    node_shares: Vec<f64>,
 }
 
 #[cfg(test)]

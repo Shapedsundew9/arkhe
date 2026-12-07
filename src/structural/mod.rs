@@ -33,13 +33,14 @@ pub use graph_edit::{
     splice_comparator_onto_port, stack_output_binary_op, swap_comparator_driver, tap_source,
 };
 pub use growth::{
-    AutonomousRingProposal, COMPARATOR_PRIMITIVE_COUNT, FeatureScore, GrowthConfig, GrowthError,
-    MDL_TIE_BREAK_EPS, RING_SIM_SENSITIVITY_SAMPLES, RedundancySproutProposal, ResidualDiagnostics,
-    ResidualFeature, SMALL_CONST_CANDIDATE_CAP, ScoredSproutProposal, SproutTelemetry,
-    diagnose_residual, effective_comparator_juvenile_ticks,
-    effective_comparator_juvenile_ticks_with_primitives, effective_juvenile_ticks,
-    effective_max_nodes, motif_is_cross_channel, observation_horizon, port_cone_register_depth,
-    propose_autonomous_delay_ring_scored_with_telemetry,
+    AutonomousRingProposal, COMPARATOR_PRIMITIVE_COUNT, DiagnosticLaw, FeatureScore, GrowthConfig,
+    GrowthError, MDL_TIE_BREAK_EPS, RING_SIM_SENSITIVITY_SAMPLES, RedundancySproutProposal,
+    ResidualDiagnostics, ResidualFeature, ResidualFeedbackMode, SMALL_CONST_CANDIDATE_CAP,
+    ScoredSproutProposal, SproutTelemetry, diagnose_residual, diagnostic_buffer_capacity_for_width,
+    effective_comparator_juvenile_ticks, effective_comparator_juvenile_ticks_with_primitives,
+    effective_diagnostic_window, effective_juvenile_ticks, effective_max_nodes,
+    motif_is_cross_channel, observation_horizon, observation_horizon_for_width,
+    port_cone_register_depth, propose_autonomous_delay_ring_scored_with_telemetry,
     propose_autonomous_delay_ring_with_telemetry, propose_redundancy_sprout,
     propose_sprout_band_scored_with_telemetry, propose_sprout_band_with_telemetry,
 };
@@ -55,13 +56,15 @@ pub use promotion::{
 };
 pub use sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
-    EXACT_SENSITIVITY_MAX_BITS, NodeActivity, SensitivityError, SensitivitySnapshot,
-    SleepSensitivityMask, assemble_causal_ancestry, assemble_causal_ancestry_sleep_masked,
+    EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS, EXACT_SENSITIVITY_MAX_BITS, NodeActivity,
+    SensitivityError, SensitivityEvaluationMode, SensitivitySnapshot, SleepSensitivityMask,
+    assemble_causal_ancestry, assemble_causal_ancestry_sleep_masked,
     assemble_causal_ancestry_with_comparators, counterfactual_sensitivity,
     counterfactual_sensitivity_audited, counterfactual_sensitivity_sleep_masked_audited,
     counterfactual_sensitivity_with_comparators,
-    counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
-    ring_identity_input_weights, source_node_for_wire,
+    counterfactual_sensitivity_with_comparators_audited,
+    counterfactual_sensitivity_with_mode_audited, exact_wake_sensitivity_node_evals,
+    exact_wake_sensitivity_node_evals_with_mode, ring_identity_input_weights, source_node_for_wire,
 };
 pub use sleep::{
     ComputeLedger, EpistemicConservationReport, EpistemicTraceCollector, FactBuffer, SleepSchedule,

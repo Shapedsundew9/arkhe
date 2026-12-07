@@ -136,11 +136,11 @@ fn wp1_exit_accepted_target_macro_with_successful_lock() {
     assert!(target.target_wake_macro_calls > 0);
     assert!(detail.outcome.locked_at_end);
     assert_eq!(target.post_binding_lock_result, Some(true));
-    assert_eq!(target.post_binding_lock_time, Some(65));
+    assert_eq!(target.post_binding_lock_time, Some(64));
     assert_eq!(target.ports.len(), 1);
     assert_eq!(target.ports[0].locked_at_end, Some(true));
     assert_eq!(target.ports[0].post_binding_lock_result, Some(true));
-    assert_eq!(target.ports[0].post_binding_lock_time, Some(65));
+    assert_eq!(target.ports[0].post_binding_lock_time, Some(64));
     assert_eq!(target.ports[0].episode_envelope_consumed_node_evals, None);
     assert!(serde_json::to_value(&detail.outcome).is_ok());
 }

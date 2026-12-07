@@ -906,3 +906,36 @@ pub(super) fn settle_injected_tph_constant_subgraphs(
     }
     let _ = editable.set_registers(&live_regs);
 }
+
+#[derive(Clone, Debug)]
+pub(super) struct RecordedReplayFrame {
+    pub(super) pre_regs: Vec<u64>,
+    pub(super) input_buf: Vec<u64>,
+    pub(super) facts: Vec<u64>,
+    pub(super) pri_vals: Vec<u64>,
+    pub(super) alt_vals: Vec<u64>,
+    pub(super) eqz_vals: Vec<u64>,
+}
+
+pub(super) struct SleepLoopState<'a> {
+    pub(super) grounded_channels: &'a [bool],
+    pub(super) schedule: SleepSchedule,
+    pub(super) consensus_thr: u64,
+    pub(super) composed_old_to_new: &'a mut Vec<Option<NodeId>>,
+    pub(super) sleep_edited: &'a mut bool,
+    pub(super) minority_routes_pruned: &'a mut u64,
+    pub(super) starvation_excisions: &'a mut u64,
+    pub(super) is_suspended: &'a mut Vec<bool>,
+    pub(super) r5a_primary_at_fault: &'a mut Vec<bool>,
+    pub(super) segment_loopback_disagreements: &'a mut Vec<u64>,
+    pub(super) escrowed_by_comp: &'a mut Vec<Vec<EscrowedSleepAgreement>>,
+    pub(super) dropped_escrow_ids: &'a mut Vec<u64>,
+    pub(super) voided_agreement_flux_bits: &'a mut f64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct EscrowedSleepAgreement {
+    pub(super) id: u64,
+    pub(super) reward: f64,
+    pub(super) node_shares: Vec<f64>,
+}

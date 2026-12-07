@@ -72,8 +72,9 @@ pub(crate) use sprout::{
 };
 
 use diagnostics::{
-    ResidualContext, diagnose_residual_with_band, feature_lag, frequencies, score_pair_normalized,
-    score_singleton_normalized,
+    DiagnosticScratch, ResidualContext, candidate_passes_diagnostic, diagnose_residual_with_band,
+    feature_lag, frequencies, pool_index_code_bits, score_feature_pool,
+    score_singleton_with_context,
 };
 use features::fill_lagged_boundary_values;
 use motifs::{
@@ -92,9 +93,11 @@ use redundancy_eval::{
     evaluate_stage3_candidate_pre, feature_channel_mask, port_comparator_root_sinks,
     stage3_measure_z_alt_and_survive,
 };
+#[cfg(test)]
+use replay::replay_current_baseline;
 use replay::{
     BaselineReplayMetrics, compute_debt_amortization_juvenile_ticks, replay_causal_tick,
-    replay_current_baseline, verify_stage2_debt_amortization_and_survival,
+    replay_current_baseline_with_diag_len, verify_stage2_debt_amortization_and_survival,
 };
 use sprout::{is_better_mdl, sprout_rank_scale};
 use sprout_comb::{SproutMotifOutcome, evaluate_sprout_motif};
@@ -159,6 +162,75 @@ pub(crate) fn propose_sprout_band_scored_internal(
     )
 }
 
+/// Minimum bare 2-primitive comparator/ring site opcode cost $\Delta L_{\text{site,min}}$ (`DR #66`).
+#[inline]
+pub(super) fn min_site_opcode_bits() -> f64 {
+    (COMPARATOR_PRIMITIVE_COUNT as f64) * (crate::substrate::Primitive::PALETTE_SIZE as f64).log2()
+}
+
+/// Returns `true` if `e_alt` strictly improves `facts_code_bits` over `e_ref` after paying
+/// `min_site_opcode_bits()` under [`DiagnosticLaw::PrequentialKt`], or satisfies
+/// `e_alt + min_match_gain <= e_ref` under [`DiagnosticLaw::LegacyFixedScaffolding`].
+#[inline]
+pub(super) fn alt_errors_beat_ref(
+    width: Width,
+    window_len: usize,
+    e_alt: usize,
+    e_ref: usize,
+    growth: &GrowthConfig,
+) -> bool {
+    match growth.diagnostic_law {
+        DiagnosticLaw::LegacyFixedScaffolding => {
+            e_alt.saturating_add(growth.min_match_gain) <= e_ref
+        }
+        DiagnosticLaw::PrequentialKt => {
+            if e_alt >= e_ref {
+                return false;
+            }
+            facts_code_bits(width, window_len as u64, e_alt as u64) + min_site_opcode_bits()
+                < facts_code_bits(width, window_len as u64, e_ref as u64)
+        }
+    }
+}
+
+/// Returns the largest integer `e_alt` (or `-1` if none exists) satisfying [`alt_errors_beat_ref`].
+pub(super) fn max_admissible_alt_errors(
+    width: Width,
+    window_len: usize,
+    e_ref: usize,
+    growth: &GrowthConfig,
+) -> isize {
+    match growth.diagnostic_law {
+        DiagnosticLaw::LegacyFixedScaffolding => {
+            (e_ref as isize) - (growth.min_match_gain as isize)
+        }
+        DiagnosticLaw::PrequentialKt => {
+            if e_ref == 0 || window_len == 0 {
+                return -1;
+            }
+            let target =
+                facts_code_bits(width, window_len as u64, e_ref as u64) - min_site_opcode_bits();
+            if target <= 0.0 || facts_code_bits(width, window_len as u64, 0) >= target {
+                return -1;
+            }
+            let mut lo = 0usize;
+            let mut hi = (e_ref - 1).min(window_len);
+            if facts_code_bits(width, window_len as u64, hi as u64) < target {
+                return hi as isize;
+            }
+            while lo < hi {
+                let mid = lo + (hi - lo).div_ceil(2);
+                if facts_code_bits(width, window_len as u64, mid as u64) < target {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            lo as isize
+        }
+    }
+}
+
 /// Numerical tolerance for deterministic candidate $\Delta J$ tie-breaking.
 pub const MDL_TIE_BREAK_EPS: f64 = 1e-9;
 
@@ -173,6 +245,56 @@ pub const SMALL_CONST_CANDIDATE_CAP: u64 = 3;
 #[must_use]
 pub const fn observation_horizon(economy: &EconomyConfig, growth: &GrowthConfig) -> usize {
     (economy.juvenile_ticks as usize).saturating_add(growth.diagnostic_window.saturating_mul(2))
+}
+
+/// Width-scaled diagnostic horizon $W_{\text{diag}}(k)$ (`DR #66`, `UMQ-2`).
+///
+/// Relative to the $k_0 = 2$ graded ring baseline ($W_{\text{diag},0} = \text{diagnostic\_window}$),
+/// scales proportionally to $\max(1, \lceil k / 2 \rceil)$ under [`DiagnosticLaw::PrequentialKt`]
+/// and reduces identically to `growth.diagnostic_window` at $k \in \{1, 2\}$ or under
+/// [`DiagnosticLaw::LegacyFixedScaffolding`].
+#[must_use]
+pub const fn effective_diagnostic_window(width: Width, growth: &GrowthConfig) -> usize {
+    match growth.diagnostic_law {
+        DiagnosticLaw::LegacyFixedScaffolding => growth.diagnostic_window,
+        DiagnosticLaw::PrequentialKt => {
+            let scale = (width.bits() as usize).div_ceil(2);
+            let scale = if scale == 0 { 1 } else { scale };
+            growth.diagnostic_window.saturating_mul(scale)
+        }
+    }
+}
+
+/// Width-scaled unified observation horizon $W_{\text{obs}}(k) = t_{\text{juv}} + 2 W_{\text{diag}}(k)$ (`DR #66`).
+#[must_use]
+pub const fn observation_horizon_for_width(
+    width: Width,
+    economy: &EconomyConfig,
+    growth: &GrowthConfig,
+) -> usize {
+    (economy.juvenile_ticks as usize)
+        .saturating_add(effective_diagnostic_window(width, growth).saturating_mul(2))
+}
+
+/// Epoch-accumulating [`DiagnosticBuffer`] capacity for `width` (`DR #66`).
+///
+/// Under [`DiagnosticLaw::PrequentialKt`], accumulates up to `2 * effective_diagnostic_window(width, growth)`
+/// samples within the current `structure_epoch` (clamped to `observation_horizon_for_width`),
+/// preserving legacy `growth.diagnostic_window` capacity under [`DiagnosticLaw::LegacyFixedScaffolding`].
+#[must_use]
+pub const fn diagnostic_buffer_capacity_for_width(
+    width: Width,
+    economy: &EconomyConfig,
+    growth: &GrowthConfig,
+) -> usize {
+    match growth.diagnostic_law {
+        DiagnosticLaw::LegacyFixedScaffolding => growth.diagnostic_window,
+        DiagnosticLaw::PrequentialKt => {
+            let w_obs = observation_horizon_for_width(width, economy, growth);
+            let target = effective_diagnostic_window(width, growth).saturating_mul(2);
+            if target <= w_obs { target } else { w_obs }
+        }
+    }
 }
 
 /// Derived causal-depth-scaled statistical maturation floor (`d2-A`, §4.3; `M2B-B1`).
@@ -339,6 +461,26 @@ pub enum ExcisionMode {
     BaselineD1b1,
 }
 
+/// Residual diagnostic statistical law (`DR #66`, `UMQ-2`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DiagnosticLaw {
+    /// Width- & noise-consistent prequential KT / Dirichlet mixture test ($\Delta L_{\text{preq}} > 0$).
+    #[default]
+    PrequentialKt,
+    /// Temporary M1 fixed-threshold scaffolding retained solely for Phase 2 before/after comparison.
+    LegacyFixedScaffolding,
+}
+
+/// Residual representation exposed to the diagnostic coder (`G5.3b`, `DR #66`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ResidualFeedbackMode {
+    /// Full $\mathbb{Z}_{2^k}$ ring residual $r_t = (y_t - \hat{y}_t) \bmod 2^k$.
+    #[default]
+    Graded,
+    /// Coarsened binary match/mismatch indicator $\mathbf{1}[r_t \ne 0]$ (`G5.3b` ablation).
+    BinaryMatchMismatch,
+}
+
 /// Growth thresholds and resource bounds used by an online M1 learner.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -347,10 +489,16 @@ pub struct GrowthConfig {
     pub diagnostic_window: usize,
     /// Minimum number of ticks between structural growth attempts.
     pub sprout_interval: u64,
-    /// Bias-corrected mutual-information threshold in bits.
+    /// Bias-corrected mutual-information threshold in bits (superseded under [`DiagnosticLaw::PrequentialKt`]).
     pub mi_threshold_bits: f64,
-    /// Minimum discrete exact-match gain over predicting residual zero.
+    /// Minimum discrete exact-match gain over predicting residual zero (superseded under [`DiagnosticLaw::PrequentialKt`]).
     pub min_match_gain: usize,
+    /// Residual diagnostic statistical law (`PrequentialKt` default).
+    #[serde(default)]
+    pub diagnostic_law: DiagnosticLaw,
+    /// Residual representation exposed to diagnostics (`Graded` default; `BinaryMatchMismatch` for `G5.3b`).
+    #[serde(default)]
+    pub residual_feedback_mode: ResidualFeedbackMode,
     /// Maximum number of live substrate nodes (compute guardrail).
     pub max_nodes: usize,
     /// Pre-registered upper bound on reactive causal input/output lags $\tau_{\max}$.
@@ -399,6 +547,8 @@ impl Default for GrowthConfig {
             sprout_interval: 32,
             mi_threshold_bits: 0.05,
             min_match_gain: 4,
+            diagnostic_law: DiagnosticLaw::PrequentialKt,
+            residual_feedback_mode: ResidualFeedbackMode::Graded,
             max_nodes: 32,
             max_reactive_lag: 3,
             deepening_max_lag: 12,
@@ -421,11 +571,13 @@ impl GrowthConfig {
     /// Returns whether all growth limits and search bounds are usable.
     #[must_use]
     pub fn is_valid(self) -> bool {
+        let legacy_thresholds_ok = self.diagnostic_law == DiagnosticLaw::PrequentialKt
+            || (self.mi_threshold_bits.is_finite()
+                && self.mi_threshold_bits >= 0.0
+                && self.min_match_gain > 0);
         self.diagnostic_window >= 2
             && self.sprout_interval > 0
-            && self.mi_threshold_bits.is_finite()
-            && self.mi_threshold_bits >= 0.0
-            && self.min_match_gain > 0
+            && legacy_thresholds_ok
             && self.max_nodes > 0
             && self.max_reactive_lag >= 1
             && self.deepening_max_lag >= self.max_reactive_lag

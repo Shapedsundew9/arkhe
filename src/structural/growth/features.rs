@@ -239,10 +239,11 @@ impl DiagnosticBuffer {
         self.inputs.len() >= self.capacity
     }
 
-    /// Returns mature nodes with zero counterfactual sensitivity across all frames (D1b.1).
-    pub fn idle_mature_nodes(&self, economy: &EconomyState) -> BTreeSet<NodeId> {
+    /// Returns mature nodes with zero counterfactual sensitivity across all buffered frames once
+    /// at least `min_frames` frames are present (D1b.1).
+    pub fn idle_mature_nodes(&self, economy: &EconomyState, min_frames: usize) -> BTreeSet<NodeId> {
         let mut idle = BTreeSet::new();
-        if !self.is_full() {
+        if self.is_empty() || self.len() < min_frames {
             return idle;
         }
         for (node_idx, node_econ) in economy.nodes().iter().enumerate() {
@@ -260,17 +261,19 @@ impl DiagnosticBuffer {
         idle
     }
 
-    /// Returns mature nodes eligible for `M3-E1` idle/ring-identity pruning, including any
-    /// mature nodes emitting constant ring-identity values (`0` for `Add`/`Sub.in(1)`/`Mul` or
-    /// `1` for `Mul`) across all `W_diag` frames together with their exclusive upstream cones.
+    /// Returns mature nodes eligible for `M3-E1` idle/ring-identity pruning once at least
+    /// `min_frames` frames are present, including any mature nodes emitting constant
+    /// ring-identity values (`0` for `Add`/`Sub.in(1)`/`Mul` or `1` for `Mul`) across all
+    /// buffered frames together with their exclusive upstream cones.
     #[must_use]
     pub fn idle_mature_nodes_for_circuit(
         &self,
         circuit: &Circuit,
         economy: &EconomyState,
+        min_frames: usize,
     ) -> BTreeSet<NodeId> {
-        let mut seed_idle = self.idle_mature_nodes(economy);
-        if !self.is_full() {
+        let mut seed_idle = self.idle_mature_nodes(economy, min_frames);
+        if self.is_empty() || self.len() < min_frames {
             return seed_idle;
         }
         let node_count = circuit.node_count();

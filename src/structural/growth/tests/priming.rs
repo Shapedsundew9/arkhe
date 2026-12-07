@@ -108,6 +108,7 @@ fn r1_repro_surviving_delay_feeds_new_delay_with_and_without_snapshot() {
     let growth = GrowthConfig {
         diagnostic_window: 2,
         min_match_gain: 1,
+        diagnostic_law: DiagnosticLaw::LegacyFixedScaffolding,
         ..GrowthConfig::default()
     };
     let mut editable = EditableCircuit::new(old.clone(), econ).unwrap();
@@ -302,6 +303,7 @@ fn r1_priming_surviving_cyclic_ring_feeds_new_delay() {
         start_idx: 6,
         eval_start_idx: 6,
         eval_offset: 0,
+        w_diag: 2,
         w_replay: 2,
         num_inputs: 2,
         can_fast_comb: false,
@@ -757,6 +759,7 @@ fn r1_residual_stage2_and_stage3_reject_cyclic_source_without_matching_snapshot(
     let growth = GrowthConfig {
         diagnostic_window: 2,
         min_match_gain: 1,
+        diagnostic_law: DiagnosticLaw::LegacyFixedScaffolding,
         ..GrowthConfig::default()
     };
 

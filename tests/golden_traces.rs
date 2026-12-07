@@ -10,7 +10,7 @@ use arkhe::baselines::{PredictorBaseline, TickBudget};
 use arkhe::env::{GeneratorConfig, NoiseModel, NoisyEnvironment};
 use arkhe::rng::SeedBank;
 use arkhe::structural::economy::EconomyConfig;
-use arkhe::structural::growth::GrowthConfig;
+use arkhe::structural::growth::{DiagnosticLaw, GrowthConfig};
 use arkhe::structural::learner::ArkheLearner;
 use arkhe::substrate::{Width, WireDelayMode};
 use serde::{Deserialize, Serialize};
@@ -98,6 +98,13 @@ struct RunConfig {
 type TraceHistory = Vec<(u64, Vec<u64>, u64, Vec<u64>)>;
 
 fn execute_trace(cfg: &RunConfig) -> (GoldenTraceFixture, TraceHistory) {
+    execute_trace_with_growth(cfg, GrowthConfig::default())
+}
+
+fn execute_trace_with_growth(
+    cfg: &RunConfig,
+    growth_config: GrowthConfig,
+) -> (GoldenTraceFixture, TraceHistory) {
     assert_not_holdout(cfg.seed);
     let seed_bank = SeedBank::new(cfg.seed);
     let generator = cfg.gen_cfg.build(cfg.width).expect("build generator");
@@ -108,7 +115,7 @@ fn execute_trace(cfg: &RunConfig) -> (GoldenTraceFixture, TraceHistory) {
         1,
         cfg.wire_delay,
         EconomyConfig::default(),
-        GrowthConfig::default(),
+        growth_config,
         seed_bank,
     )
     .expect("build learner");
@@ -349,5 +356,62 @@ fn golden_traces_are_bit_identical() {
             "Structural event sequence mismatch on case '{}'",
             cfg.name
         );
+    }
+}
+
+#[test]
+fn legacy_fixed_scaffolding_golden_traces_are_bit_identical() {
+    let legacy_growth = GrowthConfig {
+        diagnostic_law: DiagnosticLaw::LegacyFixedScaffolding,
+        ..GrowthConfig::default()
+    };
+    for cfg in &test_cases() {
+        let (actual_fixture, _) = execute_trace_with_growth(cfg, legacy_growth);
+        if cfg.name == "motif013_k2_comb_s22" {
+            assert_eq!(
+                actual_fixture.trajectory_digest_fnv1a, "594d8816b9ceffc91cba04108dff8867",
+                "LegacyFixedScaffolding must match pre-Phase-1 golden digest on {}",
+                cfg.name
+            );
+            assert_eq!(
+                actual_fixture.events,
+                vec![
+                    TraceEvent {
+                        tick: 63,
+                        kind: "Sprout".to_owned(),
+                        node_count: 1,
+                        details: "sprout_events=1".to_owned(),
+                    },
+                    TraceEvent {
+                        tick: 254,
+                        kind: "Sprout".to_owned(),
+                        node_count: 5,
+                        details: "sprout_events=2".to_owned(),
+                    },
+                ],
+                "LegacyFixedScaffolding events must match pre-Phase-1 golden on {}",
+                cfg.name
+            );
+        } else {
+            let path = fixture_path(cfg.name);
+            let golden_json = fs::read_to_string(&path).expect("read golden fixture");
+            let expected_fixture: GoldenTraceFixture =
+                serde_json::from_str(&golden_json).expect("deserialize fixture");
+            assert_eq!(
+                actual_fixture.trajectory_digest_fnv1a, expected_fixture.trajectory_digest_fnv1a,
+                "LegacyFixedScaffolding digest mismatch on '{}'",
+                cfg.name
+            );
+            assert_eq!(
+                actual_fixture.final_circuit_edges, expected_fixture.final_circuit_edges,
+                "LegacyFixedScaffolding final circuit edges mismatch on '{}'",
+                cfg.name
+            );
+            assert_eq!(
+                actual_fixture.events, expected_fixture.events,
+                "LegacyFixedScaffolding event sequence mismatch on '{}'",
+                cfg.name
+            );
+        }
     }
 }

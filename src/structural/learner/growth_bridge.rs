@@ -260,10 +260,7 @@ impl ArkheLearner {
             sub_node: proposal.sub_node,
             eqz_node: proposal.eqz_node,
         });
-        let priming_steps = self
-            .obs_window
-            .len()
-            .min(2 * self.growth_config.diagnostic_window) as u64;
+        let priming_steps = self.obs_window.len().min(2 * self.effective_diag_window()) as u64;
         let est_priming_evals = priming_steps.saturating_mul(proposal.circuit.node_count() as u64);
         if !self.can_afford_circuit_edit(
             pending_evals,
@@ -390,11 +387,8 @@ impl ArkheLearner {
                     })
                     .max()
                     .unwrap_or(0);
-                let max_juv = u32::try_from(
-                    observation_horizon(&self.economy_config, &self.growth_config)
-                        .saturating_mul(2),
-                )
-                .unwrap_or(u32::MAX);
+                let max_juv =
+                    u32::try_from(self.obs_horizon().saturating_mul(2)).unwrap_or(u32::MAX);
                 let eff_juv =
                     effective_juvenile_ticks(max_depth, &self.economy_config, &self.growth_config)
                         .min(max_juv);
@@ -817,8 +811,7 @@ impl ArkheLearner {
     }
 
     pub(super) fn sync_comparator_windows(&mut self) {
-        let diag_cap = observation_horizon(&self.economy_config, &self.growth_config)
-            .max(self.growth_config.diagnostic_window);
+        let diag_cap = self.obs_horizon().max(self.effective_diag_window());
         let comps = self.editable.economy().comparators();
         let existing = std::mem::take(&mut self.comparator_windows);
         let mut synced = Vec::with_capacity(comps.len());
@@ -1102,10 +1095,7 @@ impl ArkheLearner {
             if is_surviving_reg.iter().any(|&s| !s) {
                 let compiled = self.editable.compiled();
                 let mut shadow = crate::substrate::ScalarState::new(compiled);
-                let w_replay = self
-                    .obs_window
-                    .len()
-                    .min(2 * self.growth_config.diagnostic_window);
+                let w_replay = self.obs_window.len().min(2 * self.effective_diag_window());
                 let start_idx = self.obs_window.len() - w_replay;
                 if let Some((snap_epoch, snap_regs)) = self.obs_window.state_snapshot_at(start_idx)
                     && snap_epoch == pre_epoch

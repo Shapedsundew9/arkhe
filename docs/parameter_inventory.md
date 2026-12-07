@@ -31,9 +31,9 @@ Change a value only with the reasoned governance required by
     `evaluate_ring_period`; marks case `Excluded`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-003).
 
-- **`obs_capacity` ($W_{\text{obs}}$)**
-  - Value: `juvenile_ticks + 2 * diagnostic_window` (`256` at defaults)
-  - Class: Derived
+- **`obs_capacity` ($W_{\text{obs}}(k)$, `observation_horizon_for_width`)**
+  - Value: $t_{\text{juv}} + 2 W_{\text{diag}}(k)$ (`256` at $k \in \{1, 2\}$, `384` at $k = 4$, `640` at $k = 8$ under `PrequentialKt`; `256` under `LegacyFixedScaffolding`)
+  - Class: Derived (`DR #66`, `UMQ-2`)
   - Telemetry: `CandidateUndecidable` (`candidate_undecidable`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-004).
 
@@ -70,8 +70,13 @@ Change a value only with the reasoned governance required by
 - **`EXACT_SENSITIVITY_MAX_BITS`**
   - Value: `4`
   - Class: Search / compute bound
-  - Telemetry: Deterministic sampled trace when $k > 4$
+  - Telemetry: Exact $2^k - 1$ enumeration for $k \le 4$; $k > 4$ uses `SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8` (`DR #66`, `UMQ-4`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-010).
+
+- **`EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS` & algebraic tree fast-path (`DR #66`, `UMQ-4`)**
+  - Value: `8` (`SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8`, default; `SampledAboveMaxBitsOverride` audit-only)
+  - Class: Derived (`1`-pass algebraic tree fast-path over `{Add, Sub, Split}*[Mul | Eqz]?` for $5 \le k \le 64$; exact $2^k - 1$ fallback up to $k = 8$; deterministic `sample_count = 8` for reconvergent/chained cones at $k > 8$)
+  - Telemetry: Audited `sensitivity_node_evals` matching `exact_wake_sensitivity_node_evals_with_mode` (`src/structural/sensitivity.rs`, `sensitivity_tree.rs`)
 
 - **`RING_SIM_SENSITIVITY_SAMPLES`**
   - Value: `4`
@@ -91,9 +96,14 @@ Change a value only with the reasoned governance required by
   - Telemetry: N/A (per-node countdown floor)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-013).
 
-- **`diagnostic_window` ($W_{\text{diag}}$)**
-  - Value: `64`
-  - Class: Milestone-scoped scaffolding (M1)
+- **`DiagnosticLaw` & `ResidualFeedbackMode` (`DR #66`, `UMQ-2`)**
+  - Value: `DiagnosticLaw::PrequentialKt` (default; `LegacyFixedScaffolding` Phase 2-only, deleted Phase 7a); `ResidualFeedbackMode::Graded` (default; `BinaryMatchMismatch` for `G5.3b` ablation)
+  - Class: Derived (`ln_1p` sequential KT over $1 \le k \le 64$, shattering-proof hierarchical conditional KT martingale, uniform Bayesian mixture + universal pool-index code $\Delta L_{\text{index}}(X)$ with zero-threshold acceptance $\Delta L_{\text{preq}} > 0$; `facts_code_bits` + `min_site_opcode_bits() = 2 log2 PALETTE_SIZE` for constant/site MDL guards)
+  - Telemetry: `ResidualDiagnostics` (`src/structural/growth/diagnostics.rs`, `src/structural/growth/mod.rs`)
+
+- **`diagnostic_window` ($W_{\text{diag}}(k)$, `effective_diagnostic_window`) & `DiagnosticBuffer` capacity**
+  - Value: `diagnostic_window = 64` baseline at $k \in \{1, 2\}$; $W_{\text{diag}}(k) = 64 \cdot \max(1, \lceil k / 2 \rceil)$ (`128` at $k = 4$, `256` at $k = 8$); epoch-accumulating `DiagnosticBuffer` capacity `diagnostic_buffer_capacity_for_width` $= \min(W_{\text{obs}}(k), 2 W_{\text{diag}}(k))$ (`128`/`256`/`512`) under `PrequentialKt` (readiness remains `>= 64`)
+  - Class: Derived scaling law (`DR #66`, `UMQ-2`; reduces to `64` under `LegacyFixedScaffolding`)
   - Telemetry: Per-port `DiagnosticBuffer`
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-014).
 
@@ -104,9 +114,9 @@ Change a value only with the reasoned governance required by
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-015).
 
 - **`mi_threshold_bits`, `min_match_gain`**
-  - Value: `0.05`, `4`
-  - Class: Milestone-scoped scaffolding (M1)
-  - Telemetry: `CandidateUndecidable` / below-threshold rejections
+  - Value: `0.05`, `4` (**Superseded by `DiagnosticLaw::PrequentialKt` (`DR #66`)**; never consulted under `PrequentialKt`, retained solely for `LegacyFixedScaffolding` in Phase 2 and deleted in Phase 7a)
+  - Class: Retired scaffolding under `PrequentialKt` (`DR #66`)
+  - Telemetry: `CandidateUndecidable` / below-threshold rejections (legacy mode only)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-016).
 
 - **`initial_energy`**
@@ -122,8 +132,8 @@ Change a value only with the reasoned governance required by
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-018).
 
 - **Miller–Madow alphabet support**
-  - Value: Empirical support
-  - Class: Derived
+  - Value: Empirical support (**Superseded by `DiagnosticLaw::PrequentialKt` (`DR #66`)**; replaced by exact sequential conditional KT + mixture + $\Delta L_{\text{index}}(X)$)
+  - Class: Retired under `PrequentialKt` (legacy mode only)
   - Telemetry: None (analytic bias subtraction)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-019).
 

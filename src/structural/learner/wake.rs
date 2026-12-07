@@ -402,7 +402,7 @@ impl ArkheLearner {
             } else {
                 self.editable.prune_starved_nodes_with_mode_audited(
                     self.growth_config.excision_mode,
-                    self.growth_config.diagnostic_window,
+                    self.effective_diag_window(),
                     &mut surgery_audit,
                 )
             };
@@ -620,14 +620,18 @@ impl ArkheLearner {
                     .then(|| regs.to_vec())
                 });
             let idle_nodes = match self.growth_config.excision_mode {
-                ExcisionMode::BaselineD1b1 => self.port_states[p]
-                    .diagnostic_buffer
-                    .idle_mature_nodes(self.editable.economy()),
+                ExcisionMode::BaselineD1b1 => {
+                    self.port_states[p].diagnostic_buffer.idle_mature_nodes(
+                        self.editable.economy(),
+                        self.growth_config.diagnostic_window,
+                    )
+                }
                 ExcisionMode::VerifiedLocalExcision => self.port_states[p]
                     .diagnostic_buffer
                     .idle_mature_nodes_for_circuit(
                         self.editable.circuit(),
                         self.editable.economy(),
+                        self.growth_config.diagnostic_window,
                     ),
             };
             let worst_case_diag_evals = ((self.port_states[p].diagnostic_buffer.len() as u64) + 2)
@@ -669,7 +673,7 @@ impl ArkheLearner {
                         &diag_buf.predictions,
                         self.economy_config.split_code_tax,
                         self.growth_config.excision_mode,
-                        self.growth_config.diagnostic_window,
+                        self.effective_diag_window(),
                         Some(&diag_buf.node_outputs),
                         replay_initial_regs.as_deref(),
                         &mut surgery_audit,
@@ -822,8 +826,8 @@ impl ArkheLearner {
                     }
                 }
 
-                let obs_full = self.obs_window.len()
-                    >= observation_horizon(&self.economy_config, &self.growth_config);
+                let w_obs = self.obs_horizon();
+                let obs_full = self.obs_window.len() >= w_obs;
                 let stage2_eval_cap = self.remaining_candidate_node_eval_budget();
                 if stage2_eval_cap == Some(0) {
                     self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
@@ -842,8 +846,7 @@ impl ArkheLearner {
                     self.editable.axiom_library().len(),
                     obs_full,
                 );
-                let w_obs_u64 =
-                    observation_horizon(&self.economy_config, &self.growth_config) as u64;
+                let w_obs_u64 = self.obs_horizon() as u64;
                 let screen_interval = if obs_full {
                     w_obs_u64
                 } else {
@@ -1232,8 +1235,7 @@ impl ArkheLearner {
                 {
                     self.port_states[p].ticks_since_last_check = prev_ticks_since_check;
                 } else if stage3_eligible {
-                    let obs_full = self.obs_window.len()
-                        >= observation_horizon(&self.economy_config, &self.growth_config);
+                    let obs_full = self.obs_window.len() >= self.obs_horizon();
                     let stage3_eval_cap = self.remaining_candidate_node_eval_budget();
                     if stage3_eval_cap == Some(0) {
                         self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);

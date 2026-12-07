@@ -705,6 +705,7 @@ fn verify_stage2_debt_amortization_and_survival_with_palette(
         d_cone,
         base_eff_juv,
         z_tot,
+        staged.width(),
         economy_config,
         growth_config,
         telemetry,
@@ -844,7 +845,7 @@ fn evaluate_sprout_motif_inner(
     mut telemetry: Option<&mut SproutTelemetry>,
     audit: &mut GrowthEvalAudit,
 ) -> SproutMotifOutcome {
-    let w_diag = growth_config.diagnostic_window;
+    let w_diag = baseline.w_diag.max(1);
     let width = editable.circuit().width();
     let max_nodes = effective_max_nodes(editable.circuit().num_inputs(), growth_config);
     let is_epoch1_non_const = is_epoch_1 && !matches!(motif, CandidateMotif::ConstLoop(_));
@@ -852,12 +853,12 @@ fn evaluate_sprout_motif_inner(
         && width == Width::BITS_1
         && matches!(motif, CandidateMotif::Eqz(SourceFeature::BoundaryIn(c)) if *c == out_port);
     let e_cand_upper: isize = {
-        let base = (baseline.e_curr as isize) - (growth_config.min_match_gain as isize);
+        let base = max_admissible_alt_errors(width, w_diag, baseline.e_curr, growth_config);
         if is_epoch1_non_const {
             let const_lim = if is_binary_eqz_scaffold {
                 baseline.e_const_mode.saturating_add(1) as isize
             } else {
-                (baseline.e_const_mode as isize) - (growth_config.min_match_gain as isize)
+                max_admissible_alt_errors(width, w_diag, baseline.e_const_mode, growth_config)
             };
             base.min(const_lim)
         } else {
@@ -1181,7 +1182,11 @@ fn evaluate_sprout_motif_inner(
         let projected_survival = endowment + scaled_flux;
         let horizon_limit = obs_window
             .capacity()
-            .max(observation_horizon(economy_config, growth_config))
+            .max(observation_horizon_for_width(
+                width,
+                economy_config,
+                growth_config,
+            ))
             .max((eff_juv_base as usize).saturating_add(2 * w_diag));
         if projected_survival <= delta_l_sprout {
             let delta_i_hat = pos_flux_cand / (w_diag as f64);
@@ -1198,6 +1203,8 @@ fn evaluate_sprout_motif_inner(
     }
 
     let allow_eqz_scaffold_zero_flux = is_1_op
+        && (growth_config.diagnostic_law == DiagnosticLaw::LegacyFixedScaffolding
+            || allow_epoch1_1op_bypass)
         && staged.width() == Width::BITS_1
         && matches!(motif, CandidateMotif::Eqz(SourceFeature::BoundaryIn(c)) if *c == out_port)
         && pos_flux_cand > delta_l_sprout;

@@ -1,19 +1,39 @@
 //! Counterfactual causal sensitivity and modular-identity input gating.
 
-use std::collections::BTreeSet;
 use std::fmt;
 
-use rand::Rng;
+#[path = "sensitivity_tree.rs"]
+mod sensitivity_tree;
 
 use crate::rng::{SeedBank, StreamDomain};
 use crate::substrate::eval::CombOp;
 use crate::substrate::{
     Circuit, CompiledCircuit, NodeId, Primitive, ScalarState, SignalSource, Width,
 };
+use sensitivity_tree::{
+    build_sensitivity_wiring, candidate_values, collect_node_cone, eval_algebraic_tree_cone,
+    eval_comb_op, fill_exact_candidate_values, fill_exact_candidate_values_vec,
+};
 
 /// Maximum bit-width $k$ for which counterfactual sensitivity enumerates all $2^k - 1$
 /// alternative symbols exhaustively instead of drawing `sample_count` random alternatives.
 pub const EXACT_SENSITIVITY_MAX_BITS: u8 = 4;
+
+/// Maximum bit-width $k$ for which reconvergent or chained non-bijective cones fall back to
+/// exhaustive $2^k - 1$ counterfactual enumeration instead of deterministic sampling (`DR #66`, `UMQ-4`).
+pub const EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS: u8 = 8;
+
+/// Evaluation policy for counterfactual sensitivity when $k > \text{EXACT\_SENSITIVITY\_MAX\_BITS}$ (`DR #66`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SensitivityEvaluationMode {
+    /// Production M5 exact mode: 1-pass algebraic tree fast-path for $k > 4$, plus exact
+    /// $2^k - 1$ enumeration on reconvergent/chained cones up to `EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS` ($k = 8$).
+    #[default]
+    ExactAlgebraicAndReconvergentK8,
+    /// Legacy sampled override (`sample_count` probes for all $k > 4$), exposed strictly for
+    /// Phase 2's `exact` vs `sampled(8)` variance/runtime audit on `4_000..=4_099`.
+    SampledAboveMaxBitsOverride,
+}
 
 /// Sensitivity of each circuit node to output ports and synchronous-register latches.
 #[derive(Clone, Debug, PartialEq)]
@@ -223,6 +243,35 @@ pub fn counterfactual_sensitivity_with_comparators_audited(
         sample_count,
         comparators,
         None,
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+        node_evals,
+    )
+}
+
+/// Computes node-by-target counterfactual sensitivity under an explicit [`SensitivityEvaluationMode`]
+/// (`DR #66`, `UMQ-4`), enabling Phase 2's `exact` vs `sampled(8)` audit without altering production defaults.
+#[allow(clippy::too_many_arguments)]
+pub fn counterfactual_sensitivity_with_mode_audited(
+    circuit: &Circuit,
+    compiled: &CompiledCircuit,
+    state: &ScalarState,
+    seed_bank: SeedBank,
+    tick_block: u64,
+    sample_count: usize,
+    comparators: &[ComparatorTarget],
+    mode: SensitivityEvaluationMode,
+    node_evals: &mut u64,
+) -> Result<ComparatorSensitivitySnapshot, SensitivityError> {
+    counterfactual_sensitivity_core(
+        circuit,
+        compiled,
+        state,
+        seed_bank,
+        tick_block,
+        sample_count,
+        comparators,
+        None,
+        mode,
         node_evals,
     )
 }
@@ -250,6 +299,7 @@ pub fn counterfactual_sensitivity_sleep_masked_audited(
         sample_count,
         comparators,
         Some(mask),
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
         node_evals,
     )
 }
@@ -263,6 +313,24 @@ pub fn exact_wake_sensitivity_node_evals(
     sample_count: usize,
     comparators: &[ComparatorTarget],
 ) -> u64 {
+    exact_wake_sensitivity_node_evals_with_mode(
+        circuit,
+        compiled,
+        sample_count,
+        comparators,
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+    )
+}
+
+/// Mode-parameterized counterpart of [`exact_wake_sensitivity_node_evals`] (`DR #66`, `UMQ-4`).
+#[must_use]
+pub fn exact_wake_sensitivity_node_evals_with_mode(
+    circuit: &Circuit,
+    compiled: &CompiledCircuit,
+    sample_count: usize,
+    comparators: &[ComparatorTarget],
+    mode: SensitivityEvaluationMode,
+) -> u64 {
     let dummy_state = ScalarState::new(compiled);
     let mut node_evals = 0u64;
     let Ok((wire_op_offsets, wire_op_list, node_out_base, comp_wires, latch_sources)) =
@@ -275,17 +343,17 @@ pub fn exact_wake_sensitivity_node_evals(
     let wire_count = wires.len();
     let ops = compiled.comb_ops();
     let width = compiled.width();
-    let cand_len = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
+    let max_distinct = if width.bits() == 64 {
+        usize::MAX
+    } else {
+        ((1u64 << width.bits()) - 1) as usize
+    };
+    let cand_len_legacy = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
         ((1u64 << width.bits()) - 1) as usize
     } else {
-        let max_distinct = if width.bits() == 64 {
-            usize::MAX
-        } else {
-            ((1u64 << width.bits()) - 1) as usize
-        };
         sample_count.min(max_distinct)
     };
-    if cand_len == 0 {
+    if width.bits() <= EXACT_SENSITIVITY_MAX_BITS && cand_len_legacy == 0 {
         return 0;
     }
 
@@ -293,57 +361,26 @@ pub fn exact_wake_sensitivity_node_evals(
     let mut visited_op = vec![0u32; ops.len()];
     let mut vis_epoch = 0u32;
     let mut dirty_wires = Vec::with_capacity(wire_count);
+    let mut active_ops = Vec::with_capacity(ops.len());
+    let mut wire_sens = vec![0.0f64; wire_count];
+    let mut wire_uniform = vec![false; wire_count];
 
     for (node_index, primitive) in nodes.iter().copied().enumerate() {
         let out_base = node_out_base[node_index];
         let out_count = usize::from(primitive.output_arity());
         vis_epoch += 1;
-        dirty_wires.clear();
-        let mut active_ops_len = 0u64;
-        for port in 0..out_count {
-            let w = out_base + port;
-            visited_wire[w] = vis_epoch;
-            dirty_wires.push(w);
-        }
-        let mut qi = 0usize;
-        while qi < dirty_wires.len() {
-            let w = dirty_wires[qi];
-            qi += 1;
-            let start = wire_op_offsets[w];
-            let end = wire_op_offsets[w + 1];
-            for &op_idx in &wire_op_list[start..end] {
-                if visited_op[op_idx] == vis_epoch {
-                    continue;
-                }
-                let op = ops[op_idx];
-                if comb_op_output_base(op) == out_base {
-                    continue;
-                }
-                visited_op[op_idx] = vis_epoch;
-                active_ops_len += 1;
-                match op {
-                    CombOp::Add { out, .. }
-                    | CombOp::Sub { out, .. }
-                    | CombOp::Mul { out, .. }
-                    | CombOp::Eqz { out, .. } => {
-                        if visited_wire[out] != vis_epoch {
-                            visited_wire[out] = vis_epoch;
-                            dirty_wires.push(out);
-                        }
-                    }
-                    CombOp::Split { out0, out1, .. } => {
-                        if visited_wire[out0] != vis_epoch {
-                            visited_wire[out0] = vis_epoch;
-                            dirty_wires.push(out0);
-                        }
-                        if visited_wire[out1] != vis_epoch {
-                            visited_wire[out1] = vis_epoch;
-                            dirty_wires.push(out1);
-                        }
-                    }
-                }
-            }
-        }
+        collect_node_cone(
+            out_base,
+            out_count,
+            ops,
+            &wire_op_offsets,
+            &wire_op_list,
+            &mut visited_wire,
+            &mut visited_op,
+            vis_epoch,
+            &mut dirty_wires,
+            &mut active_ops,
+        );
         let reaches_target = compiled
             .output_drivers()
             .iter()
@@ -354,129 +391,47 @@ pub fn exact_wake_sensitivity_node_evals(
             || comp_wires
                 .iter()
                 .any(|&(sw, ew)| visited_wire[sw] == vis_epoch || visited_wire[ew] == vis_epoch);
-        if reaches_target {
-            node_evals = node_evals
-                .saturating_add((cand_len as u64).saturating_mul(active_ops_len.saturating_add(1)));
+        if !reaches_target {
+            continue;
+        }
+        let active_ops_len = active_ops.len() as u64;
+        if width.bits() <= EXACT_SENSITIVITY_MAX_BITS
+            || mode == SensitivityEvaluationMode::SampledAboveMaxBitsOverride
+        {
+            if cand_len_legacy > 0 {
+                node_evals = node_evals.saturating_add(
+                    (cand_len_legacy as u64).saturating_mul(active_ops_len.saturating_add(1)),
+                );
+            }
+            continue;
+        }
+        if eval_algebraic_tree_cone(
+            out_base,
+            out_count,
+            width,
+            ops,
+            &active_ops,
+            &visited_wire,
+            vis_epoch,
+            None,
+            &mut wire_sens,
+            &mut wire_uniform,
+        ) {
+            node_evals = node_evals.saturating_add(active_ops_len);
+        } else {
+            let fallback_cands = if width.bits() <= EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS {
+                (1u64 << width.bits()) - 1
+            } else {
+                sample_count.min(max_distinct) as u64
+            };
+            if fallback_cands > 0 {
+                node_evals = node_evals.saturating_add(
+                    fallback_cands.saturating_mul(active_ops_len.saturating_add(1)),
+                );
+            }
         }
     }
     node_evals
-}
-
-#[allow(clippy::type_complexity)]
-fn build_sensitivity_wiring(
-    circuit: &Circuit,
-    compiled: &CompiledCircuit,
-    state: &ScalarState,
-    comparators: &[ComparatorTarget],
-) -> Result<
-    (
-        Vec<usize>,
-        Vec<usize>,
-        Vec<usize>,
-        Vec<(usize, usize)>,
-        Vec<Option<usize>>,
-    ),
-    SensitivityError,
-> {
-    let nodes = circuit.nodes();
-    let wires = state.wire_values();
-    if circuit.width() != compiled.width()
-        || state.registers().len() != compiled.total_registers()
-        || compiled.num_outputs() as usize != compiled.output_drivers().len()
-    {
-        return Err(SensitivityError::DimensionMismatch);
-    }
-    if wires.is_empty() && (!nodes.is_empty() || compiled.num_outputs() > 0) {
-        return Err(SensitivityError::DimensionMismatch);
-    }
-
-    let mut node_out_base = Vec::with_capacity(nodes.len());
-    let mut next_wire = usize::from(compiled.num_inputs());
-    for primitive in nodes {
-        node_out_base.push(next_wire);
-        next_wire += usize::from(primitive.output_arity());
-    }
-    if next_wire > wires.len() {
-        return Err(SensitivityError::DimensionMismatch);
-    }
-
-    let mut comp_wires = Vec::with_capacity(comparators.len());
-    for comp in comparators {
-        let sub_idx = comp.sub_node.index();
-        let eqz_idx = comp.eqz_node.index();
-        if sub_idx >= nodes.len()
-            || eqz_idx >= nodes.len()
-            || !matches!(nodes[sub_idx], Primitive::Sub)
-            || !matches!(nodes[eqz_idx], Primitive::Eqz)
-        {
-            return Err(SensitivityError::DimensionMismatch);
-        }
-        comp_wires.push((node_out_base[sub_idx], node_out_base[eqz_idx]));
-    }
-
-    let latch_count = compiled.total_registers();
-    let mut latch_sources = vec![None; latch_count];
-    for &(register, input_wire) in compiled.delay_latches() {
-        latch_sources[register] = Some(input_wire);
-    }
-    for chain in compiled.shift_chains() {
-        latch_sources[chain.base_reg] = Some(chain.src_wire);
-    }
-
-    let wire_count = wires.len();
-    let ops = compiled.comb_ops();
-    let mut op_count_per_wire = vec![0usize; wire_count];
-    for op in ops {
-        match *op {
-            CombOp::Add { lhs, rhs, .. }
-            | CombOp::Sub { lhs, rhs, .. }
-            | CombOp::Mul { lhs, rhs, .. } => {
-                op_count_per_wire[lhs] += 1;
-                if rhs != lhs {
-                    op_count_per_wire[rhs] += 1;
-                }
-            }
-            CombOp::Eqz { arg, .. } | CombOp::Split { arg, .. } => {
-                op_count_per_wire[arg] += 1;
-            }
-        }
-    }
-    let mut wire_op_offsets = Vec::with_capacity(wire_count + 1);
-    let mut running = 0usize;
-    for &cnt in &op_count_per_wire {
-        wire_op_offsets.push(running);
-        running += cnt;
-    }
-    wire_op_offsets.push(running);
-    let mut wire_op_cursor = wire_op_offsets[..wire_count].to_vec();
-    let mut wire_op_list = vec![0usize; running];
-    for (op_idx, op) in ops.iter().enumerate() {
-        let push_wire = |w: usize, cursor: &mut [usize], list: &mut [usize]| {
-            let pos = cursor[w];
-            list[pos] = op_idx;
-            cursor[w] = pos + 1;
-        };
-        match *op {
-            CombOp::Add { lhs, rhs, .. }
-            | CombOp::Sub { lhs, rhs, .. }
-            | CombOp::Mul { lhs, rhs, .. } => {
-                push_wire(lhs, &mut wire_op_cursor, &mut wire_op_list);
-                if rhs != lhs {
-                    push_wire(rhs, &mut wire_op_cursor, &mut wire_op_list);
-                }
-            }
-            CombOp::Eqz { arg, .. } | CombOp::Split { arg, .. } => {
-                push_wire(arg, &mut wire_op_cursor, &mut wire_op_list);
-            }
-        }
-    }
-    Ok((
-        wire_op_offsets,
-        wire_op_list,
-        node_out_base,
-        comp_wires,
-        latch_sources,
-    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -489,13 +444,20 @@ fn counterfactual_sensitivity_core(
     sample_count: usize,
     comparators: &[ComparatorTarget],
     sleep_mask: Option<SleepSensitivityMask<'_>>,
+    mode: SensitivityEvaluationMode,
     node_evals: &mut u64,
 ) -> Result<ComparatorSensitivitySnapshot, SensitivityError> {
     let (wire_op_offsets, wire_op_list, node_out_base, comp_wires, latch_sources) =
         build_sensitivity_wiring(circuit, compiled, state, comparators)?;
     let nodes = circuit.nodes();
     let wires = state.wire_values();
-    if compiled.width().bits() > EXACT_SENSITIVITY_MAX_BITS && sample_count == 0 {
+    let sampling_threshold = match mode {
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8 => {
+            EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS
+        }
+        SensitivityEvaluationMode::SampledAboveMaxBitsOverride => EXACT_SENSITIVITY_MAX_BITS,
+    };
+    if compiled.width().bits() > sampling_threshold && sample_count == 0 {
         return Err(SensitivityError::EmptySample);
     }
 
@@ -532,6 +494,8 @@ fn counterfactual_sensitivity_core(
     let mut affected_latches: Vec<(usize, usize)> = Vec::with_capacity(latch_count);
     let mut affected_comp_subs: Vec<(usize, usize)> = Vec::with_capacity(comparators.len());
     let mut affected_comp_eqzs: Vec<(usize, usize)> = Vec::with_capacity(comparators.len());
+    let mut wire_sens = vec![0.0f64; wire_count];
+    let mut wire_uniform = vec![false; wire_count];
     let mut stack_cands = [0u64; 16];
     let mut heap_cands = Vec::new();
 
@@ -539,69 +503,30 @@ fn counterfactual_sensitivity_core(
         let out_base = node_out_base[node_index];
         let out_count = usize::from(primitive.output_arity());
         let actual = wires[out_base];
-        let cand_len = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
+        let use_legacy_branch = width.bits() <= EXACT_SENSITIVITY_MAX_BITS
+            || mode == SensitivityEvaluationMode::SampledAboveMaxBitsOverride;
+        let legacy_cand_len = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
             fill_exact_candidate_values(width, actual, &mut stack_cands)
-        } else {
+        } else if mode == SensitivityEvaluationMode::SampledAboveMaxBitsOverride {
             heap_cands = candidate_values(width, actual, sample_count, &mut rng)?;
             heap_cands.len()
-        };
-        let candidates: &[u64] = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
-            &stack_cands[..cand_len]
         } else {
-            &heap_cands
+            0
         };
 
         vis_epoch += 1;
-        dirty_wires.clear();
-        active_ops.clear();
-        for port in 0..out_count {
-            let w = out_base + port;
-            visited_wire[w] = vis_epoch;
-            dirty_wires.push(w);
-        }
-        let mut qi = 0usize;
-        while qi < dirty_wires.len() {
-            let w = dirty_wires[qi];
-            qi += 1;
-            let start = wire_op_offsets[w];
-            let end = wire_op_offsets[w + 1];
-            for &op_idx in &wire_op_list[start..end] {
-                if visited_op[op_idx] == vis_epoch {
-                    continue;
-                }
-                let op = ops[op_idx];
-                let op_out_base = comb_op_output_base(op);
-                if op_out_base == out_base {
-                    continue;
-                }
-                visited_op[op_idx] = vis_epoch;
-                active_ops.push(op_idx);
-                match op {
-                    CombOp::Add { out, .. }
-                    | CombOp::Sub { out, .. }
-                    | CombOp::Mul { out, .. }
-                    | CombOp::Eqz { out, .. } => {
-                        if visited_wire[out] != vis_epoch {
-                            visited_wire[out] = vis_epoch;
-                            dirty_wires.push(out);
-                        }
-                    }
-                    CombOp::Split { out0, out1, .. } => {
-                        if visited_wire[out0] != vis_epoch {
-                            visited_wire[out0] = vis_epoch;
-                            dirty_wires.push(out0);
-                        }
-                        if visited_wire[out1] != vis_epoch {
-                            visited_wire[out1] = vis_epoch;
-                            dirty_wires.push(out1);
-                        }
-                    }
-                }
-            }
-        }
-        if active_ops.len() > 1 {
-            active_ops.sort_unstable();
-        }
+        collect_node_cone(
+            out_base,
+            out_count,
+            ops,
+            &wire_op_offsets,
+            &wire_op_list,
+            &mut visited_wire,
+            &mut visited_op,
+            vis_epoch,
+            &mut dirty_wires,
+            &mut active_ops,
+        );
 
         affected_ports.clear();
         for (port, driver) in compiled.output_drivers().iter().enumerate() {
@@ -649,6 +574,47 @@ fn counterfactual_sensitivity_core(
         {
             continue;
         }
+
+        if !use_legacy_branch {
+            if eval_algebraic_tree_cone(
+                out_base,
+                out_count,
+                width,
+                ops,
+                &active_ops,
+                &visited_wire,
+                vis_epoch,
+                Some(wires),
+                &mut wire_sens,
+                &mut wire_uniform,
+            ) {
+                *node_evals = node_evals.saturating_add(active_ops.len() as u64);
+                for &(port, wire) in &affected_ports {
+                    output_by_node[node_index][port] = wire_sens[wire];
+                }
+                for &(register, wire) in &affected_latches {
+                    latch_by_node[node_index][register] = wire_sens[wire];
+                }
+                for &(m, sub_wire) in &affected_comp_subs {
+                    comparator_sub_by_node[node_index][m] = wire_sens[sub_wire];
+                }
+                for &(m, eqz_wire) in &affected_comp_eqzs {
+                    comparator_eqz_by_node[node_index][m] = wire_sens[eqz_wire];
+                }
+                continue;
+            }
+            if width.bits() <= EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS {
+                fill_exact_candidate_values_vec(width, actual, &mut heap_cands);
+            } else {
+                heap_cands = candidate_values(width, actual, sample_count, &mut rng)?;
+            }
+        }
+
+        let candidates: &[u64] = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
+            &stack_cands[..legacy_cand_len]
+        } else {
+            &heap_cands
+        };
 
         *node_evals = node_evals.saturating_add(
             (candidates.len() as u64).saturating_mul((active_ops.len() as u64).saturating_add(1)),
@@ -1510,45 +1476,6 @@ fn borrow_two_wire_slices_mut(
     }
 }
 
-#[inline]
-fn fill_exact_candidate_values(width: Width, actual: u64, out: &mut [u64; 16]) -> usize {
-    let actual = width.normalize(actual);
-    let cardinality = 1u64 << width.bits();
-    let mut len = 0usize;
-    for value in 0..cardinality {
-        if value != actual {
-            out[len] = value;
-            len += 1;
-        }
-    }
-    len
-}
-
-#[inline]
-const fn comb_op_output_base(op: CombOp) -> usize {
-    match op {
-        CombOp::Add { out, .. }
-        | CombOp::Sub { out, .. }
-        | CombOp::Mul { out, .. }
-        | CombOp::Eqz { out, .. } => out,
-        CombOp::Split { out0, .. } => out0,
-    }
-}
-
-#[inline]
-fn eval_comb_op(op: CombOp, wires: &mut [u64], width: Width) {
-    match op {
-        CombOp::Add { lhs, rhs, out } => wires[out] = width.add(wires[lhs], wires[rhs]),
-        CombOp::Sub { lhs, rhs, out } => wires[out] = width.sub(wires[lhs], wires[rhs]),
-        CombOp::Mul { lhs, rhs, out } => wires[out] = width.mul(wires[lhs], wires[rhs]),
-        CombOp::Eqz { arg, out } => wires[out] = width.eqz(wires[arg]),
-        CombOp::Split { arg, out0, out1 } => {
-            wires[out0] = wires[arg];
-            wires[out1] = wires[arg];
-        }
-    }
-}
-
 fn target_sensitivity(
     sensitivity: SensitivityView<'_>,
     comparators: &[ComparatorTarget],
@@ -1587,37 +1514,6 @@ fn target_sensitivity(
             .copied(),
     }
     .ok_or(SensitivityError::DimensionMismatch)
-}
-
-fn candidate_values(
-    width: Width,
-    actual: u64,
-    sample_count: usize,
-    rng: &mut impl Rng,
-) -> Result<Vec<u64>, SensitivityError> {
-    let actual = width.normalize(actual);
-    if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
-        let cardinality = 1u64 << width.bits();
-        return Ok((0..cardinality).filter(|&value| value != actual).collect());
-    }
-    if sample_count == 0 {
-        return Err(SensitivityError::EmptySample);
-    }
-
-    let max_distinct = if width.bits() == 64 {
-        usize::MAX
-    } else {
-        ((1u64 << width.bits()) - 1) as usize
-    };
-    let target = sample_count.min(max_distinct);
-    let mut selected = BTreeSet::new();
-    while selected.len() < target {
-        let candidate = width.normalize(rng.next_u64());
-        if candidate != actual {
-            selected.insert(candidate);
-        }
-    }
-    Ok(selected.into_iter().collect())
 }
 
 fn ring_identity_input_weights_pair(

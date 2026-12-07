@@ -261,7 +261,7 @@ impl FiniteStateGenerator for WitnessParityTargetGen {
 
     fn next_clean_frame(&mut self, out: &mut [u64]) {
         let y = self.ch0_hist[3] ^ u64::from(self.lfsr1 & 1);
-        let d0 = step_lfsr(&mut self.lfsr0, 7, 0b010_0001);
+        let d0 = step_lfsr(&mut self.lfsr0, 7, 0b000_0001);
         let d1 = step_lfsr(&mut self.lfsr1, 5, 0b00100);
         out[0] = d0;
         out[1] = d1;

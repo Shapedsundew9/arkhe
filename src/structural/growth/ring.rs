@@ -393,7 +393,7 @@ fn evaluate_ring_period(
         return RingPeriodOutcome::OutOfBudget;
     }
 
-    let e_ring_upper = (e_curr as isize) - (growth_config.min_match_gain as isize);
+    let e_ring_upper = max_admissible_alt_errors(width, w_replay, e_curr, growth_config);
     if exact_fast_counts && pre.reattach_subs.is_empty() {
         let e_ring_est = w_replay - matched;
         if (e_ring_est as isize) > e_ring_upper {
@@ -491,7 +491,9 @@ fn evaluate_ring_period(
 
     let mut e_ring = 0usize;
     let mut e_ring_diag = 0usize;
-    let w_diag = growth_config.diagnostic_window.max(1);
+    let w_diag = effective_diagnostic_window(width, growth_config)
+        .min(w_replay)
+        .max(1);
     let diag_start = w_replay.saturating_sub(w_diag);
 
     let num_outputs = usize::from(staged_compiled.num_outputs());
@@ -672,8 +674,10 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
     if has_port_driver && !port_uses_boundary_in(editable.circuit(), out_port) {
         return None;
     }
-    let w_diag = growth_config.diagnostic_window;
-    if obs_window.len() < 2 * w_diag {
+    let w_diag = effective_diagnostic_window(editable.circuit().width(), growth_config)
+        .min(obs_window.len())
+        .max(1);
+    if obs_window.len() < 2 * growth_config.diagnostic_window {
         return None;
     }
 

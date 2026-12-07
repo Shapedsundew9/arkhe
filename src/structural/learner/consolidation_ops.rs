@@ -46,8 +46,7 @@ impl ArkheLearner {
             let now_tick = self.compute_ledger.total_substrate_ticks().max(self.tick);
             self.editable.set_current_tick(now_tick);
             self.editable.record_axiom_usage(now_tick);
-            let w_obs = u64::from(self.economy_config.juvenile_ticks)
-                .saturating_add((self.growth_config.diagnostic_window as u64).saturating_mul(2));
+            let w_obs = self.obs_horizon() as u64;
             let (retired, _) = self.retire_unused_axioms(w_obs);
             if retired > 0 {
                 self.ledger.last_committed_code_bits = self

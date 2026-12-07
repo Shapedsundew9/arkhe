@@ -537,11 +537,15 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
         let e_ref = if req.baseline.e_curr > 0 {
             req.baseline.e_curr as u64
         } else {
-            (req.e_cand_upper as u64).saturating_add(req.growth_config.min_match_gain as u64)
+            match req.growth_config.diagnostic_law {
+                DiagnosticLaw::PrequentialKt => return -1,
+                DiagnosticLaw::LegacyFixedScaffolding => (req.e_cand_upper as u64)
+                    .saturating_add(req.growth_config.min_match_gain as u64),
+            }
         };
         let facts_ref = crate::metrics::facts_code_bits(width, w_diag as u64, e_ref);
-        let juv_ticks = req.obs_window.capacity().saturating_sub(2 * w_diag);
-        let amort_scale = (juv_ticks as f64 / w_diag as f64).max(1.0);
+        let juv_ticks = f64::from(req.editable.economy().config().juvenile_ticks);
+        let amort_scale = (juv_ticks / w_diag as f64).max(1.0);
         let node_bits = ((Primitive::PALETTE_SIZE + library.len()) as f64).log2();
         let edge_bits = ((usize::from(num_channels) + circuit.node_count()).max(2) as f64).log2();
         let min_delta_l = (added_nodes as f64) * node_bits + (added_edges as f64) * edge_bits;

@@ -81,7 +81,9 @@ fn stage3_measure_z_alt_and_survive_with_palette(
     let d_alt = source_register_depth(staged, alt_src) + usize::from(is_tph);
     let num_outputs = usize::from(staged.num_outputs());
     let w_replay = obs_window.len();
-    let w_diag = growth_config.diagnostic_window.max(1);
+    let w_diag = effective_diagnostic_window(staged.width(), growth_config)
+        .min(w_replay)
+        .max(1);
     let eval_start = w_replay.saturating_sub(w_diag);
 
     let l_curr = editable.active_code_bits_with_tax(economy_config.split_code_tax);
@@ -251,6 +253,7 @@ fn stage3_measure_z_alt_and_survive_with_palette(
             d_alt,
             base_eff_juv,
             (z_alt + COMPARATOR_PRIMITIVE_COUNT as f64).max(1.0),
+            staged.width(),
             economy_config,
             growth_config,
             Some(telemetry),
@@ -398,7 +401,9 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
         return None;
     }
 
-    let w_diag = growth_config.diagnostic_window.max(1);
+    let w_diag = effective_diagnostic_window(circuit.width(), growth_config)
+        .min(obs_window.len())
+        .max(1);
     let epoch = editable.structure_epoch();
     let start_idx = (0..obs_window.len()).find(|&idx| {
         obs_window
@@ -406,9 +411,10 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
             .is_some_and(|(snap_epoch, _)| snap_epoch == epoch)
     })?;
     let w_replay = obs_window.len().saturating_sub(start_idx);
-    if w_replay < w_diag {
+    if w_replay < growth_config.diagnostic_window {
         return None;
     }
+    let w_diag = w_diag.min(w_replay).max(1);
     let (_, snap_regs) = obs_window.state_snapshot_at(start_idx)?;
     let eval_diag_start = obs_window.len() - w_diag;
 
@@ -625,7 +631,10 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
         if !ok || e_cand >= e_curr || flux_cand <= flux_curr {
             continue;
         }
-        if swapped.node_count() > pre_n && e_cand + growth_config.min_match_gain > e_curr {
+        if swapped.node_count() > pre_n
+            && growth_config.diagnostic_law == DiagnosticLaw::LegacyFixedScaffolding
+            && e_cand + growth_config.min_match_gain > e_curr
+        {
             continue;
         }
         let l_cand = circuit_code_bits_with_tax(&swapped, 0, economy_config.split_code_tax);
@@ -749,13 +758,14 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
     let excl = derivation_cone_info(circuit, &root_sinks);
     let primary_channel_mask = cone_channel_mask(circuit, prim_edge.src);
 
-    let baseline = replay_current_baseline(
+    let baseline = replay_current_baseline_with_diag_len(
         editable,
         obs_window,
         growth_config,
         economy_config,
         out_port,
         false,
+        Some(diag.len()),
         audit,
     );
     if audit.budget_cap_hit {
@@ -800,7 +810,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
     // 1. Autonomous delay-ring backup iff `!HasAutonomousCycle(p)` (Tier 1 vs reactive primary).
     if !excl.has_autonomous_cycle && circuit.wire_delay() == WireDelayMode::Combinational {
         let w_replay = obs_window.len();
-        let w_diag = growth_config.diagnostic_window.max(1);
+        let w_diag = baseline.w_diag.max(1);
         let eval_start = w_replay.saturating_sub(w_diag);
         let start_tick = obs_window.start_tick() as usize;
         for p in growth_config.min_ring_period..=growth_config.max_ring_period {
@@ -826,7 +836,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                     ring_e += 1;
                 }
             }
-            if ring_e + growth_config.min_match_gain > e_null_diag {
+            if !alt_errors_beat_ref(circuit.width(), w_diag, ring_e, e_null_diag, growth_config) {
                 continue;
             }
             let mut staged = circuit.clone();
@@ -1044,7 +1054,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                         max_tau,
                     )
                 {
-                    let w_diag = growth_config.diagnostic_window.max(1);
+                    let w_diag = baseline.w_diag.max(1);
                     let width = circuit.width();
                     let off = truth_slice.len().saturating_sub(w_diag);
                     let target_eval: Vec<u64> = truth_slice[off..]
@@ -1052,7 +1062,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                         .map(|&v| width.normalize(v))
                         .collect();
                     let e_cand_upper =
-                        (e_null_diag as isize) - (growth_config.min_match_gain as isize);
+                        max_admissible_alt_errors(width, w_diag, e_null_diag, growth_config);
                     let macro_candidates = screen_macro_candidates_cached(
                         &MacroScreenRequest {
                             editable,

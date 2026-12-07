@@ -29,3 +29,19 @@ impl PredictorBaseline for ArkheLearner {
 fn telemetry_ref(learner: &ArkheLearner) -> ArkheM1Telemetry {
     learner.telemetry()
 }
+
+impl ArkheLearner {
+    #[inline]
+    pub(super) fn effective_diag_window(&self) -> usize {
+        effective_diagnostic_window(self.editable.circuit().width(), &self.growth_config)
+    }
+
+    #[inline]
+    pub(super) fn obs_horizon(&self) -> usize {
+        observation_horizon_for_width(
+            self.editable.circuit().width(),
+            &self.economy_config,
+            &self.growth_config,
+        )
+    }
+}

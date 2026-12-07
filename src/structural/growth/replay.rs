@@ -14,6 +14,7 @@ pub(super) struct BaselineReplayMetrics {
     pub(super) start_idx: usize,
     pub(super) eval_start_idx: usize,
     pub(super) eval_offset: usize,
+    pub(super) w_diag: usize,
     pub(super) w_replay: usize,
     pub(super) num_inputs: usize,
     pub(super) can_fast_comb: bool,
@@ -60,6 +61,7 @@ fn comparator_cone_edges(circuit: &Circuit, comparators: &[ComparatorSite]) -> V
     cone_edges
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn replay_current_baseline(
     editable: &EditableCircuit,
@@ -70,8 +72,41 @@ pub(super) fn replay_current_baseline(
     is_epoch_1: bool,
     audit: &mut GrowthEvalAudit,
 ) -> BaselineReplayMetrics {
-    let w_diag = growth_config.diagnostic_window;
-    let max_w_replay = obs_window.len().min(2 * w_diag);
+    replay_current_baseline_with_diag_len(
+        editable,
+        obs_window,
+        growth_config,
+        economy_config,
+        out_port,
+        is_epoch_1,
+        None,
+        audit,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn replay_current_baseline_with_diag_len(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    out_port: u16,
+    is_epoch_1: bool,
+    diag_len: Option<usize>,
+    audit: &mut GrowthEvalAudit,
+) -> BaselineReplayMetrics {
+    let w_diag = match growth_config.diagnostic_law {
+        DiagnosticLaw::LegacyFixedScaffolding => {
+            growth_config.diagnostic_window.min(obs_window.len())
+        }
+        DiagnosticLaw::PrequentialKt => diag_len
+            .unwrap_or_else(|| {
+                effective_diagnostic_window(editable.circuit().width(), growth_config)
+            })
+            .max(growth_config.diagnostic_window)
+            .min(obs_window.len()),
+    };
+    let max_w_replay = obs_window.len().min(w_diag.saturating_mul(2));
     let raw_start_idx = obs_window.len() - max_w_replay;
     let eval_start_idx = obs_window.len() - w_diag;
     let cur_epoch = editable.structure_epoch();
@@ -227,6 +262,7 @@ pub(super) fn replay_current_baseline(
         start_idx,
         eval_start_idx,
         eval_offset: eval_start_idx - start_idx,
+        w_diag,
         w_replay,
         num_inputs,
         can_fast_comb,
@@ -434,6 +470,7 @@ pub(super) fn compute_debt_amortization_juvenile_ticks(
     d_cone: usize,
     base_eff_juv: u32,
     z_tot: f64,
+    width: Width,
     economy_config: &EconomyConfig,
     growth_config: &GrowthConfig,
     telemetry: Option<&mut SproutTelemetry>,
@@ -441,7 +478,7 @@ pub(super) fn compute_debt_amortization_juvenile_ticks(
     if eval_ticks == 0 {
         return None;
     }
-    let w_obs = observation_horizon(economy_config, growth_config);
+    let w_obs = observation_horizon_for_width(width, economy_config, growth_config);
     let ceiling = w_obs.saturating_mul(2);
     let eval_ticks_f64 = eval_ticks as f64;
     let mut max_amort_ticks = 0usize;
@@ -637,6 +674,7 @@ pub(super) fn verify_stage2_debt_amortization_and_survival(
         d_cone,
         base_eff_juv,
         z_tot,
+        staged.width(),
         economy_config,
         growth_config,
         telemetry,

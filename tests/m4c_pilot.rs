@@ -2,9 +2,10 @@ use arkhe::env::{GeneratorConfig, MultiChannelProductGenerator, NoiseModel, Nois
 use arkhe::metrics::MacroDef;
 use arkhe::metrics::mdl::AxiomLibrary;
 use arkhe::rng::SeedBank;
-use arkhe::structural::growth::GrowthConfig;
+use arkhe::structural::growth::{GrowthConfig, observation_horizon_for_width};
 use arkhe::structural::sleep::{
-    SleepSchedule, run_wake_sleep_episode, verify_epistemic_mdl_conservation,
+    SleepSchedule, derived_wake_sleep_windows, run_wake_sleep_episode,
+    verify_epistemic_mdl_conservation,
 };
 use arkhe::structural::{ArkheLearner, EconomyConfig};
 use arkhe::substrate::{Circuit, Primitive, SignalSink, SignalSource, Width, WireDelayMode};
@@ -118,7 +119,10 @@ fn m4c_pilot_w_obs_usage_retirement_control() {
     .unwrap();
     target.enable_epistemic_audit();
 
-    let horizon = 1_024u64;
+    let w_obs = observation_horizon_for_width(width, &econ, target.growth_config()) as u64;
+    let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ, target.growth_config());
+    let cycle = w_wake + w_sleep;
+    let horizon = (2 + w_obs.div_ceil(cycle) + 1) * cycle;
     let report = run_wake_sleep_episode(&mut target, &mut env, horizon, 0, u64::MAX);
     assert!(report.sleep_telemetry.sleep_segments_executed >= 1);
 

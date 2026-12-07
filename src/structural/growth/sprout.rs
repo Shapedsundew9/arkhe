@@ -78,13 +78,17 @@ fn has_admissible_deeper_lag(
     }
     let width = editable.circuit().width();
     let norm_residuals: Vec<u64> = residuals.iter().map(|&v| width.normalize(v)).collect();
-    let res_ctx = ResidualContext::new(&norm_residuals, width, growth_config.min_match_gain);
+    let res_ctx = ResidualContext::new_with_config(&norm_residuals, width, *growth_config);
     let mut val_buf = Vec::with_capacity(norm_residuals.len());
-    let mut scratch_1: Vec<(u64, u64)> = Vec::new();
+    let mut scratch = DiagnosticScratch::default();
     let len = norm_residuals.len();
     let start_in_window = obs_window.len().saturating_sub(len);
     let num_channels = editable.circuit().num_inputs();
     let cross_only = max_tau > growth_config.max_reactive_lag;
+    let tau_count = probe_max.saturating_sub(start_tau) + 1;
+    let chan_count = usize::from(num_channels)
+        .saturating_sub(usize::from(cross_only && out_port < num_channels));
+    let delta_l_index = pool_index_code_bits(tau_count * chan_count, 0).0;
     for tau in start_tau..=probe_max {
         if audit.budget_cap_hit {
             return false;
@@ -100,11 +104,15 @@ fn has_admissible_deeper_lag(
             for slot in &mut val_buf {
                 *slot = width.normalize(*slot);
             }
-            let score =
-                score_singleton_normalized(&res_ctx, &norm_residuals, 0, &val_buf, &mut scratch_1);
-            if score.corrected_mutual_information_bits > growth_config.mi_threshold_bits
-                && score.match_gain >= growth_config.min_match_gain
-            {
+            let score = score_singleton_with_context(
+                &res_ctx,
+                &norm_residuals,
+                0,
+                &val_buf,
+                delta_l_index,
+                &mut scratch,
+            );
+            if candidate_passes_diagnostic(&score, *growth_config) {
                 let u1 = SourceFeature::LagIn {
                     channel: c as u16,
                     tau: tau as u8,
@@ -365,13 +373,14 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         return Ok((None, false));
     }
 
-    let baseline = replay_current_baseline(
+    let baseline = replay_current_baseline_with_diag_len(
         editable,
         obs_window,
         growth_config,
         economy_config,
         out_port,
         is_epoch_1,
+        Some(len),
         audit,
     );
     if audit.budget_cap_hit {
@@ -439,10 +448,17 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             }
         }
 
-        let boundary_in_diagnosed = feature_pairs.iter().any(|(u1, u2)| {
-            *u1 == SourceFeature::BoundaryIn(out_port)
-                || u2.as_ref() == Some(&SourceFeature::BoundaryIn(out_port))
-        });
+        let boundary_in_diagnosed = match growth_config.diagnostic_law {
+            DiagnosticLaw::PrequentialKt => diagnostics.candidate_features.iter().any(|feat| {
+                feat.feature_indices.len() == 1
+                    && SourceFeature::parse(&features[feat.feature_indices[0]].name)
+                        == Some(SourceFeature::BoundaryIn(out_port))
+            }),
+            DiagnosticLaw::LegacyFixedScaffolding => feature_pairs.iter().any(|(u1, u2)| {
+                *u1 == SourceFeature::BoundaryIn(out_port)
+                    || u2.as_ref() == Some(&SourceFeature::BoundaryIn(out_port))
+            }),
+        };
         allow_epoch1_1op_bypass = num_channels == 1 || boundary_in_diagnosed;
         if feature_pairs.is_empty() {
             if min_tau <= 1
@@ -738,7 +754,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         && !audit.budget_cap_hit
         && budget.remaining() > 0
     {
-        let w_diag = growth_config.diagnostic_window.max(1);
+        let w_diag = baseline.w_diag.max(1);
         let width = editable.circuit().width();
         let off = residuals.len().saturating_sub(w_diag);
         let target_eval: Vec<u64> = residuals[off..]
@@ -746,10 +762,10 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             .map(|&v| width.normalize(v))
             .collect();
         let e_cand_upper = {
-            let base = (baseline.e_curr as isize) - (growth_config.min_match_gain as isize);
+            let base = max_admissible_alt_errors(width, w_diag, baseline.e_curr, growth_config);
             if is_epoch_1 {
                 let const_lim =
-                    (baseline.e_const_mode as isize) - (growth_config.min_match_gain as isize);
+                    max_admissible_alt_errors(width, w_diag, baseline.e_const_mode, growth_config);
                 base.min(const_lim)
             } else {
                 base
@@ -879,13 +895,14 @@ pub(crate) fn check_deeper_lag_for_port_audited(
         .edges()
         .iter()
         .any(|edge| edge.dst == SignalSink::BoundaryOut(out_port));
-    let baseline = replay_current_baseline(
+    let baseline = replay_current_baseline_with_diag_len(
         editable,
         obs_window,
         growth_config,
         economy_config,
         out_port,
         is_epoch_1,
+        Some(residuals.len()),
         audit,
     );
     if audit.budget_cap_hit {

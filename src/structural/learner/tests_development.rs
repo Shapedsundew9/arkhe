@@ -694,7 +694,7 @@ fn redundancy_sprouting_disabled_is_bit_identical_to_all_golden_fixtures() {
             WireDelayMode::Combinational,
             22u64,
             500u64,
-            Some("d2268bc3dd78fc545a533ac2522e9850"),
+            Some("9f5f36700c870eb5826ab0843f701618"),
         ),
         (
             "affine_k2_comb_s23",

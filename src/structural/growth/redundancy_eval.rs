@@ -121,7 +121,7 @@ pub(super) fn diagnose_stage3_values(
     }
     let truth_norm: Vec<u64> = truth.iter().map(|&v| width.normalize(v)).collect();
     let zero_error = truth_norm.iter().all(|&v| v == 0);
-    let res_ctx = ResidualContext::new(&truth_norm, width, config.min_match_gain);
+    let res_ctx = ResidualContext::new_with_config(&truth_norm, width, config);
     let len = truth_norm.len();
 
     let filter_band = min_tau > 1;
@@ -141,36 +141,15 @@ pub(super) fn diagnose_stage3_values(
         }
     }
 
-    let mut scratch_1: Vec<(u64, u64)> = Vec::new();
-    let mut scratch_2: Vec<(u64, u64, u64)> = Vec::new();
-    let mut scores = Vec::with_capacity(features.len() * (features.len() + 1) / 2);
-    for first in 0..features.len() {
-        let first_slice = &norm_pool[first * len..(first + 1) * len];
-        let first_in_band = in_band_flags[first];
-        if !filter_band || first_in_band {
-            scores.push(score_singleton_normalized(
-                &res_ctx,
-                &truth_norm,
-                first,
-                first_slice,
-                &mut scratch_1,
-            ));
-        }
-        for second in (first + 1)..features.len() {
-            if !filter_band || first_in_band || in_band_flags[second] {
-                let second_slice = &norm_pool[second * len..(second + 1) * len];
-                scores.push(score_pair_normalized(
-                    &res_ctx,
-                    &truth_norm,
-                    first,
-                    second,
-                    first_slice,
-                    second_slice,
-                    &mut scratch_2,
-                ));
-            }
-        }
-    }
+    let mut scratch = DiagnosticScratch::default();
+    let mut scores = score_feature_pool(
+        &res_ctx,
+        &truth_norm,
+        features.len(),
+        &norm_pool,
+        filter_band.then_some(in_band_flags.as_slice()),
+        &mut scratch,
+    );
     scores.sort_by(|left, right| {
         right
             .corrected_mutual_information_bits
@@ -181,19 +160,13 @@ pub(super) fn diagnose_stage3_values(
 
     let passing_count = scores
         .iter()
-        .filter(|s| {
-            s.corrected_mutual_information_bits > config.mi_threshold_bits
-                && s.match_gain >= config.min_match_gain
-        })
+        .filter(|s| candidate_passes_diagnostic(s, config))
         .count();
     let cap = config.candidate_feature_cap.max(1);
     let candidate_list_truncated = passing_count > cap;
     let candidate_features: Vec<FeatureScore> = scores
         .into_iter()
-        .filter(|s| {
-            s.corrected_mutual_information_bits > config.mi_threshold_bits
-                && s.match_gain >= config.min_match_gain
-        })
+        .filter(|s| candidate_passes_diagnostic(s, config))
         .take(cap)
         .collect();
     let best_feature = candidate_features.first().cloned();
@@ -267,7 +240,9 @@ pub(super) fn stage3_measure_z_alt_and_survive(
     let d_alt = source_register_depth(staged, pre.alt_src) + usize::from(is_tph);
     let num_outputs = usize::from(staged.num_outputs());
     let w_replay = obs_window.len();
-    let w_diag = growth_config.diagnostic_window.max(1);
+    let w_diag = effective_diagnostic_window(staged.width(), growth_config)
+        .min(w_replay)
+        .max(1);
     let eval_start = w_replay.saturating_sub(w_diag);
 
     let mut sim = editable.clone();
@@ -425,6 +400,7 @@ pub(super) fn stage3_measure_z_alt_and_survive(
             d_alt,
             base_eff_juv,
             (z_alt + COMPARATOR_PRIMITIVE_COUNT as f64).max(1.0),
+            staged.width(),
             economy_config,
             growth_config,
             Some(telemetry),
@@ -799,14 +775,22 @@ pub(super) fn evaluate_stage3_candidate_pre(
     if baseline.e_curr_by_port[out_idx] == 0 && e_alt_diag > 0 {
         return None;
     }
-    if flux_alt <= 0.0 || e_alt_diag + growth_config.min_match_gain > e_null_diag {
+    let eval_len_usize = baseline
+        .w_replay
+        .saturating_sub(baseline.eval_start_idx.saturating_sub(baseline.start_idx));
+    if flux_alt <= 0.0
+        || !alt_errors_beat_ref(
+            staged.width(),
+            eval_len_usize,
+            e_alt_diag,
+            e_null_diag,
+            growth_config,
+        )
+    {
         return None;
     }
 
     let l_cand = circuit_code_bits_with_tax(&staged, 0, economy_config.split_code_tax);
-    let eval_len_usize = baseline
-        .w_replay
-        .saturating_sub(baseline.eval_start_idx.saturating_sub(baseline.start_idx));
     if e_alt_diag > baseline.e_curr_by_port[out_idx]
         && disagree_diag.saturating_mul(2) >= eval_len_usize
     {
