@@ -19,7 +19,8 @@ the instruction system itself, follow the [authoring guide](../README.md).
 | :--- | :--- | :--- | :--- |
 | Implementation Worker | Executes one phase brief; 2-strike bounded | all | [implementation-worker.md](implementation-worker.md) |
 | Verifier | Independent per-phase audit; no decisions | all | [verifier.md](verifier.md) |
-| Coordinator (Senior Scientist) | **Level 1** — intra-phase & intra-milestone execution | all | [coordinator.md](coordinator.md) |
+| Coordinator (Mechanical Dispatcher) | Operational — spawn/kill, merges, preflight, quota; no science | all | [coordinator.md](coordinator.md) |
+| Senior Scientist | **Level 1** — respawnable technical lead; phase briefs & intra-milestone triage | all | [senior-scientist.md](senior-scientist.md) |
 | Chief Scientist | **Level 2** — Charter §§2–3, parameters, gates, holdouts, milestone structure | all | [chief-scientist.md](chief-scientist.md) |
 | Operational Watchdog | Sidecar; no scientific decisions | Antigravity only | [watchdog.md](watchdog.md) |
 | Swarm Auditor | Post-run efficiency audit (user-invoked workflow) | Antigravity only | [swarm-audit.md](swarm-audit.md) |
@@ -29,18 +30,21 @@ and unresolvable Charter risk ([repo-common.md](../repo-common.md) Rule 7).
 
 ## Model selection
 
-Each role names a capability **tier** (`frontier-reasoning`, `implementer`, `sidecar`) and a default
-**effort** (`high`; some roles allow an `xhigh` opt-in). Each harness maps tiers to its own model IDs.
-Never hard-code a model ID in a role document, script, or brief: resolve it with
-`python3 scripts/agent_roles.py model <role> [--harness <h>] [--effort <e>]`. Effort tiering:
+Each role names a capability **tier** (`frontier-reasoning`, `senior-reasoning`, `implementer`,
+`sidecar`) and a default **effort** (`high`, `medium`, or `low`; some roles allow an opt-in). Each
+harness maps tiers to its own model IDs. Never hard-code a model ID in a role document, script, or
+brief: resolve it with `python3 scripts/agent_roles.py model <role> [--harness <h>] [--effort <e>]`.
+Effort tiering:
 
-- **Implementation Worker / Verifier:** `high` by default (harness wiring, already-specified `DR #`
-  implementations, documentation, closeout and holdout sealing, mechanical refactors, verification).
-  `xhigh` is reserved for novel, mathematically/algorithmically complex core-engine phases (e.g. a
-  first-pass structural learner, e-graph, or theorem compilation) or after a `high` worker escalates a
-  subtle algorithmic failure.
-- **Coordinator:** `high` for routine orchestration; `xhigh` only when the User selects it.
-- **Chief Scientist:** always the frontier tier at `high`, always a fresh agent.
+- **Coordinator (Mechanical Dispatcher):** `sidecar` tier at `medium` (opt-in `low`) — purely mechanical
+  spawning, merges, ledger, and quota timers with minimal context growth over 15–20 hour runs.
+- **Senior Scientist (Level 1):** `senior-reasoning` tier at `medium` by default (opt-in `high` for
+  complex algorithmic phases), respawned fresh per phase, at `>= 150K` context, and before quota pauses.
+- **Implementation Worker / Verifier:** `implementer` tier — workers at `high` by default (opt-in `xhigh`
+  reserved for novel, mathematically/algorithmically complex core-engine phases or after a `high` worker
+  escalates a subtle algorithmic failure); verifiers at `medium` (opt-in `high`).
+- **Chief Scientist (Level 2):** always `frontier-reasoning` at `high`, always started fresh on demand,
+  respawned at `>= 150K` context and before quota pauses.
 
 ## Harness primitives
 

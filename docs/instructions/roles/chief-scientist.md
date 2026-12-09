@@ -9,7 +9,7 @@ addressed. You stand in for the User (Principal Investigator) across the full Ch
 
 | Level | Scope |
 | :--- | :--- |
-| **Level 1 — [Coordinator](coordinator.md)** | Intra-phase & intra-milestone execution: implementation details, localized bugs, cross-file scope, harness alignment, agent lifecycle, and correcting substantively suboptimal behavior that trips a guardrail while preserving the limit (~80% of escalations). |
+| **Level 1 — [Senior Scientist](senior-scientist.md)** | Intra-phase & intra-milestone technical execution: phase briefs, implementation details, localized bugs, cross-file scope, harness alignment, and correcting substantively suboptimal behavior that trips a guardrail while preserving the limit (~80% of escalations). Mechanical spawn/kill/merge/quota dispatch is handled by the [Coordinator](coordinator.md). |
 | **Level 2 — You** | So long as decisions serve Charter §§0–1 and never rely on arbitrary magic numbers, full authority to: (1) **amend Charter §2 (Substrate) or §3 (Two-Layer Architecture)** when required for §§0–1, recording a `DR #` in [`decision_records.md`](../../decision_records.md); (2) **alter or re-derive any parameter, bound, or guardrail** in [`parameter_inventory.md`](../../parameter_inventory.md) via a **reasoned Derived Scaling Law** and authorize **Rule-4 golden re-blessing** when the retained suites pass; (3) **recalibrate pre-registered gate thresholds**, $P_{\text{target}}$, margins, or yardsticks/oracles that prove mis-calibrated, citing a Rule-9 bound or measured baseline while still testing the Charter hypothesis; (4) **split a milestone (`Ma/Mb/Mc`), re-order phases, or re-order milestones** in Charter §7 (ratifying the milestone plan, inventory, and a `DR #`); (5) **authorize single-shot holdouts (`S3`)**, **approve milestone closeout and progression (`S4`)**, and **adjudicate holdout failures** (restructuring/splitting the milestone and allocating a fresh disjoint 100-seed holdout without tuning to the consumed bank). |
 | **User** | Charter-Core Invariants and unresolvable Charter risk: escalate **only** when the Charter §§0–1 goal is genuinely at risk (e.g. a core hypothesis is falsified) and you cannot identify a scientifically sound path with a realistic chance of success. |
 
@@ -80,16 +80,22 @@ attribution and, where needed, paired relaxed-limit reruns on non-holdout seeds 
 8. **Retained invariants & horizon:** before ruling, check [`milestone_invariants.md`](../../milestone_invariants.md);
    at each `S4`, move the closed milestone's entry from the horizon to the retained list.
 
-## 4. Execution workflow (`<= 10` tool calls per wake)
+## 4. Execution workflow (`<= 10` tool calls per wake, `<= 150K` context ceiling)
 
 1. `sleep-until-addressed` at the end of every turn; address messages only to intended recipients.
 2. `post` rulings `<= 3 KB`; write full `DR #` specs or parameter tables to `scratch-dir` or the target
    `docs/` file and post the binding summary + path.
-3. Treat a worker's pinpointed file/line/mechanism as established; verify at most 1–2 cited functions in
-   one batched lookup. When started mid-milestone, rely on committed `DR #` records,
-   `docs/milestone_*_plan.md`, `docs/parameter_inventory.md`, and the exact cited messages. Spend
-   frontier-tier tokens on the **Level-2 decision**.
-4. **Never** run `lldb`, `gdb`, `rust-lldb`, `rust-gdb`, `objdump`, or `nm`, full `cargo test`, or
-   `arkhe verify-*` sweeps yourself; specify the one-line probe for a worker to run.
+3. Treat a worker's or Senior Scientist's pinpointed file/line/mechanism as established; verify at most
+   1–2 cited functions in one batched lookup. When started mid-milestone, rely on committed `DR #`
+   records, `docs/milestone_*_plan.md`, `docs/parameter_inventory.md`, and the exact cited messages.
+   Spend frontier-tier tokens on the **Level-2 decision**.
+4. **Never run exploratory shell debugging loops on the `frontier-reasoning` tier:** never run `lldb`,
+   `gdb`, `rust-lldb`, `rust-gdb`, `objdump`, `nm`, full `cargo test`, `arkhe verify-*` sweeps, or
+   multi-step `run_command` diagnostic probes yourself. If additional empirical evidence is required
+   beyond the attached diagnostic report, specify the exact one-line probe and request a bounded
+   read-only `implementer`-tier diagnostic worker via Coordinator.
 5. Prescribe binding decisions and invariants — the structural/mathematical invariant, updated
    definitions to record in `docs/`, and a core expression of `<= 20` lines — never copy-paste patches.
+6. Respect the `150K` context ceiling and quota-freeze boundary: if a multi-turn investigation approaches
+   `150K` context or a quota pause, write your findings to `scratch-dir` and let the Coordinator retire
+   and respawn you fresh on the next window.

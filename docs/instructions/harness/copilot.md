@@ -15,7 +15,7 @@ not apply here.
 
 | Primitive | Copilot mechanism |
 | :--- | :--- |
-| `spawn-fresh(role)` | Invoke the role's custom agent (`arkhe-worker`, `arkhe-verifier`, `arkhe-chief-scientist`) as a subagent (VS Code `agent`/`runSubagent` tool; Copilot CLI/SDK `task` tool). Subagent contexts are always fresh; pass a self-contained brief (`<= 3 KB`, pointing at a `scratch-dir` file for longer specs). Do not override the agent's model unless the user asks. |
+| `spawn-fresh(role)` | Invoke the role's custom agent (`arkhe-senior-scientist`, `arkhe-worker`, `arkhe-verifier`, `arkhe-chief-scientist`) as a subagent (VS Code `agent`/`runSubagent` tool; Copilot CLI/SDK `task` tool). Subagent contexts are always fresh; pass a self-contained brief (`<= 3 KB`, pointing at a `scratch-dir` file for longer specs). Do not override the agent's model unless the user asks. |
 | `retire(agent)` | Subagents end when they return. Stop any background or multi-turn agent once its result is consumed. |
 | `post(recipient, tag, body)` | A subagent's final response **is** its post to the caller: return early with the tagged report (`[escalation]`, `[done]`, `[binding]`) instead of continuing. The coordinator reaches the Chief Scientist by invoking it with a `<= 3 KB` brief; the ruling is its response. Escalations to the User go through the coordinator's reply (or `ask_user` when available). |
 | `sleep-until-addressed` | Not applicable — subagents run to completion. A coordinator waiting on a background subagent ends its turn and waits for the completion notification; never poll. |
@@ -34,7 +34,7 @@ not apply here.
 Without the Antigravity sidecar, the coordinator checks on every subagent return:
 
 - **2-strike / guardrail stop:** the worker's report states its strike count and any binding counters;
-  re-brief or escalate per the [coordinator triage](../roles/coordinator.md#2-escalation-triage).
+  route escalations to `arkhe-senior-scientist` per [senior-scientist triage](../roles/senior-scientist.md#2-escalation-triage).
 - **Integrity (`W3`/`W4`):** `git diff --stat <base>..HEAD` shows no edits to test assertions, golden
   fixtures, holdout guards (`allow_with_flag`), or binding-counter plumbing outside the brief's scope.
 - **Runaway sweeps (`W6`):** any sweep with `seeds > 20` reported its `t_20` extrapolation first.

@@ -1,0 +1,552 @@
+"""Incremental transcript scanning (W2, W8 passive harvest, W9, W10, W11)."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from swarm_common import load_json_file, swarm_state_dir
+
+from .config import (
+    EXIT_CODE_RE,
+    QUOTA_POOL_PREFIX,
+    QUOTA_RE,
+    REREAD_EXEMPT_PREFIXES,
+    RG_GREP_PREFIX_RE,
+    TEST_FAIL_RE,
+    WORKTREE_PREFIX_RE,
+    CheckResult,
+    WatchdogConfig,
+    is_chief_scientist,
+    is_coordinator,
+    is_implementation_worker,
+    is_monitor,
+    is_readonly_worker,
+    is_scientific_role,
+    is_senior_scientist,
+    is_verifier,
+    model_quota_weight,
+    parse_iso_utc,
+)
+from .quota_and_env_checks import parse_models_quota
+from .w2_grind import (
+    ensure_worker_strike_state,
+    flush_pending_w2_alerts,
+    record_test_failures,
+    record_test_pass,
+    reset_worker_strikes,
+)
+
+
+def tool_arguments(tool_call: dict[str, Any]) -> dict[str, Any]:
+    arguments = tool_call.get("arguments") or tool_call.get("args") or {}
+    if isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+        except json.JSONDecodeError:
+            return {"raw": arguments}
+        return parsed if isinstance(parsed, dict) else {"raw": arguments}
+    return arguments if isinstance(arguments, dict) else {"raw": str(arguments)}
+
+
+def normalize_read_path(raw: str, repo_dir: Path) -> str:
+    path = raw.strip().strip('"').strip("'")
+    if not path:
+        return "<unknown>"
+    repo_prefix = str(repo_dir).rstrip("/") + "/"
+    if path.startswith(repo_prefix):
+        path = path[len(repo_prefix) :]
+    return WORKTREE_PREFIX_RE.sub("", path)
+
+
+def read_slice(args: dict[str, Any]) -> tuple[int, int]:
+    try:
+        start = int(args.get("StartLine") or args.get("start_line") or 0)
+    except (TypeError, ValueError):
+        start = 0
+    try:
+        end = int(args.get("EndLine") or args.get("end_line") or 10**9)
+    except (TypeError, ValueError):
+        end = 10**9
+    return (start, max(start, end))
+
+
+def record_agent_reread(
+    state: dict[str, Any], phase_id: str, agent: str, path: str, start: int, end: int
+) -> int:
+    key = f"{phase_id}:{agent}"
+    slices_map = state["read_slices_by_agent"].setdefault(key, {})
+    counts_map = state["read_counts_by_agent"].setdefault(key, {})
+    prior: list[list[int]] = slices_map.setdefault(path, [])
+    overlaps = any(not (end < s or start > e) for s, e in prior)
+    if not prior:
+        prior.append([start, end])
+        counts_map[path] = 1
+    elif overlaps:
+        counts_map[path] = int(counts_map.get(path, 1)) + 1
+    else:
+        prior.append([start, end])
+    return int(counts_map.get(path, 1))
+
+
+def load_full_row_content(tpath: Path, step_idx: Any) -> str | None:
+    """Lazily read untruncated `content` for a single step from transcript_full.jsonl."""
+    full_path = tpath.with_name("transcript_full.jsonl")
+    if not full_path.exists():
+        return None
+    try:
+        with full_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if f'"step_index": {step_idx},' not in line and f'"step_index":{step_idx},' not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if obj.get("step_index") == step_idx:
+                    return str(obj.get("content") or "")
+    except OSError:
+        return None
+    return None
+
+
+def _is_test_or_verify_cmd(cmd_lower: str) -> bool:
+    return any(tok in cmd_lower for tok in ("cargo test", "verify-", "check_retained_baselines"))
+
+
+def _evaluate_w10_progress(
+    *,
+    name: str,
+    peak_ctx: int,
+    has_active_compute: bool,
+    cfg: WatchdogConfig,
+    state: dict[str, Any],
+    res: CheckResult,
+) -> None:
+    """Role-aware W10 progress guard: exempt read-only/monitor; soft warn at 120K, halt at 180K for impl workers."""
+    if is_monitor(name) or is_readonly_worker(name):
+        return
+    ctx_at_progress = int(state["ctx_at_progress"].get(name, 0))
+    progress_delta = max(0, peak_ctx - ctx_at_progress)
+
+    if is_coordinator(name):
+        limit = cfg.coordinator_progress_ctx_warn
+        label = str(state["last_progress_event"].get(name, "spawn/kill/merge"))
+        if progress_delta >= limit:
+            pkey = f"w10_progress:{name}:{ctx_at_progress}:{limit}"
+            if not state["alerted_keys"].get(pkey):
+                state["alerted_keys"][pkey] = True
+                res.alerts.append(
+                    f"[W10_PROGRESS_WARN] {name} +{progress_delta:,} tok since last {label} (limit {limit:,})."
+                )
+        return
+
+    if is_chief_scientist(name) or is_senior_scientist(name):
+        limit = cfg.chief_progress_ctx_warn if is_chief_scientist(name) else cfg.senior_progress_ctx_warn
+        label = str(state["last_progress_event"].get(name, "ruling/brief"))
+        if progress_delta >= limit:
+            pkey = f"w10_progress:{name}:{ctx_at_progress}:{limit}"
+            if not state["alerted_keys"].get(pkey):
+                state["alerted_keys"][pkey] = True
+                res.alerts.append(
+                    f"[W10_PROGRESS_WARN] {name} +{progress_delta:,} tok since last {label} (limit {limit:,})."
+                )
+        return
+
+    if has_active_compute:
+        return
+
+    if not state["progress_seen"].get(name, False):
+        # Two-tier pre-first-edit guard: soft WARN at 120K, hard HALT at 180K.
+        if progress_delta >= cfg.worker_pre_edit_ctx_halt:
+            pkey = f"w10_progress_halt:{name}:{ctx_at_progress}:{cfg.worker_pre_edit_ctx_halt}"
+            if not state["alerted_keys"].get(pkey):
+                state["alerted_keys"][pkey] = True
+                res.alerts.append(
+                    f"[W10_PROGRESS] {name} +{progress_delta:,} tok before first edit (halt limit {cfg.worker_pre_edit_ctx_halt:,})."
+                )
+        elif progress_delta >= cfg.worker_pre_edit_ctx_warn:
+            pkey = f"w10_progress_warn:{name}:{ctx_at_progress}:{cfg.worker_pre_edit_ctx_warn}"
+            if not state["alerted_keys"].get(pkey):
+                state["alerted_keys"][pkey] = True
+                res.alerts.append(
+                    f"[W10_PROGRESS_WARN] {name} +{progress_delta:,} tok before first edit (soft limit {cfg.worker_pre_edit_ctx_warn:,}); start editing or use CodeGraph."
+                )
+        return
+
+    limit = cfg.worker_progress_ctx_warn
+    label = str(state["last_progress_event"].get(name, "progress"))
+    if progress_delta >= limit:
+        pkey = f"w10_progress:{name}:{ctx_at_progress}:{limit}"
+        if not state["alerted_keys"].get(pkey):
+            state["alerted_keys"][pkey] = True
+            res.alerts.append(
+                f"[W10_PROGRESS] {name} +{progress_delta:,} tok since last {label} (limit {limit:,})."
+            )
+
+
+def _evaluate_w9_context(
+    *,
+    name: str,
+    cid: str,
+    peak_ctx: int,
+    cfg: WatchdogConfig,
+    state: dict[str, Any],
+    res: CheckResult,
+) -> None:
+    if peak_ctx <= 0:
+        return
+    if is_monitor(name):
+        if peak_ctx >= cfg.monitor_ctx_warn:
+            mkey = f"w9_mon_reset:{cid}:{cfg.monitor_ctx_warn}"
+            if not state["alerted_keys"].get(mkey):
+                state["alerted_keys"][mkey] = True
+                res.alerts.append(
+                    f"[W9_MONITOR_RESET] {name} reached {peak_ctx:,} tokens (limit {cfg.monitor_ctx_warn:,}); post to coordinator for fresh monitor respawn (state persists on disk)."
+                )
+        return
+
+    if is_coordinator(name):
+        if peak_ctx >= cfg.coordinator_ctx_warn:
+            ckey = f"w9_coordinator_ctx:{cid}:{cfg.coordinator_ctx_warn}"
+            if not state["alerted_keys"].get(ckey):
+                state["alerted_keys"][ckey] = True
+                res.alerts.append(
+                    f"[W9_CTX] coordinator reached {peak_ctx:,} tokens (limit {cfg.coordinator_ctx_warn:,}); delegate science to senior-scientist and minimize tool dumps."
+                )
+        return
+
+    if is_senior_scientist(name):
+        threshold = cfg.senior_ctx_warn
+        action_hint = "write status to scratch & respawn fresh senior-scientist"
+    elif is_chief_scientist(name):
+        threshold = cfg.chief_ctx_warn
+        action_hint = "write findings to scratch & respawn fresh chief-scientist"
+    elif is_verifier(name):
+        threshold = cfg.verifier_ctx_warn
+        action_hint = "finish verdict & retire verifier"
+    else:
+        threshold = cfg.worker_ctx_warn
+        action_hint = "land checkpoint commit + scratch/handoff & respawn fresh"
+
+    if peak_ctx >= threshold:
+        ckey = f"w9_ctx:{cid}:{threshold}"
+        if not state["alerted_keys"].get(ckey):
+            state["alerted_keys"][ckey] = True
+            res.alerts.append(
+                f"[W9_CTX] {name} reached {peak_ctx:,} tokens (limit {threshold:,}); {action_hint}."
+            )
+
+
+def scan_member_transcripts(
+    *,
+    live_members: dict[str, dict[str, Any]],
+    has_active_compute: bool,
+    now_dt: datetime,
+    cfg: WatchdogConfig,
+    state: dict[str, Any],
+    res: CheckResult,
+    init_only: bool,
+    state_dir_fn: Any = swarm_state_dir,
+) -> dict[str, Any] | None:
+    """Incrementally scan every live member's transcript.jsonl for W2, W8, W9, W10, W11."""
+    now_ts = now_dt.timestamp()
+    latest_quota: dict[str, Any] | None = state.get("last_quota")
+
+    for name, info in sorted(live_members.items()):
+        cid = str(info.get("conversation_id") or "")
+        if not cid:
+            continue
+        tpath = cfg.brain_dir / cid / ".system_generated" / "logs" / "transcript.jsonl"
+        if not tpath.exists():
+            continue
+        raw_lines = tpath.read_text(encoding="utf-8", errors="replace").splitlines()
+        old_n = int(state["lines"].get(cid, 0))
+        if init_only:
+            state["lines"][cid] = len(raw_lines)
+            slice_rows = raw_lines[-10:]
+        else:
+            if len(raw_lines) <= old_n:
+                continue
+            res.deltas += 1
+            if not is_monitor(name):
+                state["active_since_hb"] = True
+            slice_rows = raw_lines[old_n:]
+            state["lines"][cid] = len(raw_lines)
+
+        ws = ensure_worker_strike_state(state["worker_strikes"].setdefault(name, {}))
+        cum = state["agent_cum_tokens"].setdefault(name, {"unc": 0, "out": 0})
+        member_model = str(info.get("applied_model") or info.get("model") or "")
+        last_cmd_str = ""
+        peak_ctx = int(state["agent_peak_ctx"].get(name, 0))
+        pending_w2: dict[str, list[tuple[str, str]]] = {}
+
+        for idx_offset, raw_row in enumerate(slice_rows):
+            try:
+                obj = json.loads(raw_row)
+            except json.JSONDecodeError:
+                continue
+            rtype = str(obj.get("type") or "")
+            content = str(obj.get("content") or "")
+            created_at = str(obj.get("created_at") or "")
+            step_idx = obj.get("step_index", old_n + idx_offset)
+
+            if rtype == "SYSTEM_MESSAGE" and "[quota]" in content:
+                qm = QUOTA_RE.search(content)
+                if qm:
+                    pct = int(qm.group("pct"))
+                    resets_iso = qm.group("resets")
+                    reset_dt = parse_iso_utc(resets_iso)
+                    if reset_dt and reset_dt > now_dt:
+                        cand = {
+                            "pct": pct,
+                            "resets": resets_iso,
+                            "ts": created_at or now_dt.isoformat(),
+                            "source": name,
+                            "model": qm.group("model"),
+                        }
+                        if (
+                            latest_quota is None
+                            or cand["resets"] > str(latest_quota.get("resets") or "")
+                            or (
+                                cand["resets"] == latest_quota.get("resets")
+                                and cand["ts"] >= str(latest_quota.get("ts") or "")
+                            )
+                        ):
+                            latest_quota = cand
+
+            if rtype == "GENERIC" and ('"models"' in content or "quota_remaining" in content) and QUOTA_POOL_PREFIX in content:
+                models_scan = content
+                if "quota_remaining" not in models_scan or "content" in (obj.get("truncated_fields") or []):
+                    full_m = load_full_row_content(tpath, step_idx)
+                    if full_m:
+                        models_scan = full_m
+                parsed_mq = parse_models_quota(models_scan)
+                if parsed_mq:
+                    mpct, mresets, mmodel = parsed_mq
+                    mreset_dt = parse_iso_utc(mresets)
+                    if mreset_dt and mreset_dt > now_dt:
+                        cand = {
+                            "pct": mpct,
+                            "resets": mresets,
+                            "ts": created_at or now_dt.isoformat(),
+                            "source": f"{name}:models",
+                            "model": mmodel,
+                        }
+                        if (
+                            latest_quota is None
+                            or cand["resets"] > str(latest_quota.get("resets") or "")
+                            or (
+                                cand["resets"] == latest_quota.get("resets")
+                                and cand["ts"] >= str(latest_quota.get("ts") or "")
+                            )
+                        ):
+                            latest_quota = cand
+                            row_dt = parse_iso_utc(created_at)
+                            row_ts = row_dt.timestamp() if row_dt else now_ts
+                            if row_ts >= float(state.get("last_heartbeat_ts", 0.0)):
+                                state["last_heartbeat_ts"] = row_ts
+                                state["window_uncached_since_hb"] = 0
+                                state["window_weighted_since_hb"] = 0
+                                state["active_since_hb"] = False
+                                state["carbon_cold_burst"] = False
+                            if mpct >= 90:
+                                state["quota_paused_reset"] = None
+
+            if init_only:
+                continue
+
+            if rtype == "PLANNER_RESPONSE":
+                unc = int(obj.get("input_tokens") or 0)
+                cr = int(obj.get("cache_read_tokens") or 0)
+                out = int(obj.get("output_tokens") or 0)
+                row_model = str(obj.get("model") or member_model)
+                tot_ctx = unc + cr
+                peak_ctx = max(peak_ctx, tot_ctx)
+                state["agent_peak_ctx"][name] = peak_ctx
+                cum["unc"] = int(cum.get("unc", 0)) + unc
+                cum["out"] = int(cum.get("out", 0)) + out
+
+                _evaluate_w10_progress(
+                    name=name,
+                    peak_ctx=peak_ctx,
+                    has_active_compute=has_active_compute,
+                    cfg=cfg,
+                    state=state,
+                    res=res,
+                )
+
+                if not is_monitor(name):
+                    p_dt = parse_iso_utc(created_at)
+                    if p_dt is None or p_dt.timestamp() >= float(state.get("last_heartbeat_ts", 0.0)):
+                        state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + unc
+                        q_weight = model_quota_weight(row_model)
+                        weighted = int(round((unc + int(0.05 * cr) + (3 * out)) * q_weight))
+                        state["window_weighted_since_hb"] = int(state.get("window_weighted_since_hb", 0)) + weighted
+                        if "carbon" in row_model.lower() and cr == 0 and unc >= cfg.carbon_cold_wake_unc:
+                            state["carbon_cold_burst"] = True
+
+                for tc in obj.get("tool_calls") or []:
+                    tname = str(tc.get("name") or "")
+                    args = tool_arguments(tc)
+                    if tname in ("read_file", "edit_file", "write_file") and (
+                        is_implementation_worker(name) or is_verifier(name)
+                    ):
+                        state["worker_io_seen"][name] = True
+
+                    if tname == "read_file":
+                        raw_path = str(args.get("Path") or args.get("path") or args.get("file_path") or "")
+                        normalized_path = normalize_read_path(raw_path, cfg.repo_dir)
+                        phase_counts = state["read_counts_by_phase"].setdefault(cfg.phase_id, {})
+                        phase_counts[normalized_path] = int(phase_counts.get(normalized_path, 0)) + 1
+                        if not normalized_path.startswith(REREAD_EXEMPT_PREFIXES):
+                            start_line, end_line = read_slice(args)
+                            agent_read_count = record_agent_reread(
+                                state, cfg.phase_id, name, normalized_path, start_line, end_line
+                            )
+                            if agent_read_count == cfg.reread_warn_count:
+                                rkey = f"w10_reread:{cfg.phase_id}:{name}:{normalized_path}"
+                                if not state["alerted_keys"].get(rkey):
+                                    state["alerted_keys"][rkey] = True
+                                    res.alerts.append(
+                                        f"[W10_REREAD] {name} read {normalized_path} {agent_read_count} times this phase."
+                                    )
+
+                    progress_event: str | None = None
+                    if tname in ("edit_file", "write_file"):
+                        ws["saw_edit"] = True
+                        if is_scientific_role(name):
+                            edit_path = normalize_read_path(
+                                str(args.get("Path") or args.get("path") or ""), cfg.repo_dir
+                            )
+                            if edit_path.startswith("docs/") or "/scratch/" in str(args.get("Path") or ""):
+                                progress_event = "doc/brief write"
+                        elif is_implementation_worker(name):
+                            progress_event = tname.removesuffix("_file")
+                    elif tname == "run_command":
+                        last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
+                        command_lower = last_cmd_str.lower()
+                        if is_coordinator(name) and "swarm_merge.py" in command_lower:
+                            progress_event = "swarm merge"
+                        elif is_implementation_worker(name) and "git commit" in command_lower:
+                            progress_event = "commit"
+                        elif is_implementation_worker(name) and state["progress_seen"].get(name) and _is_test_or_verify_cmd(command_lower):
+                            progress_event = "test/verify"
+                    elif tname == "swarm" and is_coordinator(name):
+                        action = str(args.get("action") or "").lower()
+                        if action in ("add", "spawn", "kill"):
+                            progress_event = f"swarm {action}"
+                    elif tname == "post_message":
+                        message_text = json.dumps(args, sort_keys=True).lower()
+                        if "[escalation]" in message_text or "[done]" in message_text:
+                            reset_worker_strikes(ws)
+                            pending_w2.clear()
+                        if is_verifier(name) or is_senior_scientist(name):
+                            progress_event = "post"
+                        elif is_chief_scientist(name) and (
+                            re.search(r"\bdr\s*#\s*\d+", message_text) or "[decision]" in message_text
+                        ):
+                            progress_event = "DR post"
+                    if progress_event:
+                        state["ctx_at_progress"][name] = peak_ctx
+                        state["progress_seen"][name] = True
+                        state["last_progress_event"][name] = progress_event
+
+            elif rtype == "CHECKPOINT":
+                ws["compactions"] = int(ws.get("compactions", 0)) + 1
+                cp_unc = int(obj.get("input_tokens") or 0)
+                cp_cr = int(obj.get("cache_read_tokens") or 0)
+                cp_out = int(obj.get("output_tokens") or 0)
+                if not is_monitor(name):
+                    q_weight = model_quota_weight(member_model)
+                    state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + cp_unc
+                    state["window_weighted_since_hb"] = int(state.get("window_weighted_since_hb", 0)) + int(
+                        round((cp_unc + int(0.05 * cp_cr) + (3 * cp_out)) * q_weight)
+                    )
+                if is_implementation_worker(name) or is_verifier(name):
+                    ckey = f"w9_cp:{cid}:{ws['compactions']}"
+                    if ws["compactions"] >= cfg.max_compactions and not state["alerted_keys"].get(ckey):
+                        state["alerted_keys"][ckey] = True
+                        res.alerts.append(
+                            f"[W9_COMPACT] {name} hit compaction #{ws['compactions']} (step {step_idx}); land checkpoint commit & respawn fresh."
+                        )
+
+            elif rtype in ("GENERIC", "SYSTEM_MESSAGE") and is_implementation_worker(name):
+                if (
+                    rtype == "SYSTEM_MESSAGE"
+                    and "finished with result:" not in content
+                    and "Command exited with code" not in content
+                ):
+                    continue
+                exit_m = EXIT_CODE_RE.search(content)
+                exit_code = int(exit_m.group("code")) if exit_m else 0
+                is_rg = bool(RG_GREP_PREFIX_RE.match(last_cmd_str))
+
+                scan_content = content
+                if exit_code == 101 and "content" in (obj.get("truncated_fields") or []):
+                    full_c = load_full_row_content(tpath, step_idx)
+                    if full_c:
+                        scan_content = full_c
+
+                failed_tests = TEST_FAIL_RE.findall(scan_content)
+                if failed_tests:
+                    record_test_failures(
+                        ws=ws,
+                        name=name,
+                        cid=cid,
+                        step_idx=step_idx,
+                        failed_tests=failed_tests,
+                        scan_content=scan_content,
+                        cum_unc=int(cum.get("unc", 0)),
+                        cum_out=int(cum.get("out", 0)),
+                        cfg=cfg,
+                        state=state,
+                        pending_alerts=pending_w2,
+                    )
+                elif exit_code == 0 and "test result: ok." in scan_content and "0 failed" in scan_content and "FAILED" not in scan_content:
+                    record_test_pass(ws, pending_w2)
+                elif exit_code == 101 and ("error[E" in scan_content or "could not compile" in scan_content) and not is_rg:
+                    if ws.get("saw_edit"):
+                        ws["compile_streak"] = int(ws.get("compile_streak", 0)) + 1
+                        ws["saw_edit"] = False
+                        if ws["compile_streak"] >= 3:
+                            akey = f"w2_compile:{cid}:{ws['compile_streak']}"
+                            if not state["alerted_keys"].get(akey):
+                                state["alerted_keys"][akey] = True
+                                res.alerts.append(
+                                    f"[W2_COMPILE] {name} hit {ws['compile_streak']} consecutive compile-fail edit cycles (step {step_idx}); halt & escalate."
+                                )
+                elif exit_code == 0 and "Command exited with code 0" in scan_content:
+                    ws["compile_streak"] = 0
+
+        if not init_only:
+            flush_pending_w2_alerts(pending_w2, state, res.alerts)
+            _evaluate_w9_context(name=name, cid=cid, peak_ctx=peak_ctx, cfg=cfg, state=state, res=res)
+            if is_implementation_worker(name):
+                if any(v >= 1 for v in (ws.get("test_streaks") or {}).values()) or int(ws.get("compile_streak", 0)) >= 2:
+                    res.has_near_strike = True
+
+    if not init_only:
+        preflight_dir = state_dir_fn(cfg.swarm_id) / "preflight"
+        for name in sorted(live_members):
+            if not (is_implementation_worker(name) or is_verifier(name)):
+                continue
+            record = load_json_file(preflight_dir / f"worker_{name}.json", None)
+            has_activity = bool(state["worker_io_seen"].get(name))
+            failed_record = isinstance(record, dict) and record.get("result") == "FAIL"
+            missing_record = has_activity and (
+                not isinstance(record, dict) or record.get("result") != "OK"
+            )
+            if failed_record or missing_record:
+                status = str(record.get("result")) if isinstance(record, dict) else "MISSING"
+                akey = f"w11_preflight:{name}:{status}"
+                if not state["alerted_keys"].get(akey):
+                    state["alerted_keys"][akey] = True
+                    res.alerts.append(
+                        f"[W11_PREFLIGHT] {name} has worker preflight status {status} after workspace I/O; stop the worker."
+                    )
+
+    return latest_quota

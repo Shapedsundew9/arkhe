@@ -158,7 +158,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         res_rg = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertFalse(any("[W2_" in a for a in res_rg.alerts))
 
-        # Two consecutive edit -> test FAILED cycles on same Rust test MUST trigger W2_GRIND
+        # Baseline failure + 2 failed fix attempts on identical Rust test signature MUST trigger W2_GRIND
         self._append_transcript(
             "w-0001",
             [
@@ -166,6 +166,8 @@ class SwarmWatchdogTests(unittest.TestCase):
                 {"step_index": 5, "type": "GENERIC", "content": "test i4_mdl_conservation ... FAILED\nCommand exited with code 101."},
                 {"step_index": 6, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "arguments": {}}]},
                 {"step_index": 7, "type": "GENERIC", "content": "test i4_mdl_conservation ... FAILED\nCommand exited with code 101."},
+                {"step_index": 8, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 9, "type": "GENERIC", "content": "test i4_mdl_conservation ... FAILED\nCommand exited with code 101."},
             ],
         )
         res_fail = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
@@ -207,6 +209,12 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 13,
                     "type": "SYSTEM_MESSAGE",
                     "content": "Task id 'w-0001/task-12' finished with result:\nCommand exited with code 101.\ntest async_sleep_check ... FAILED",
+                },
+                {"step_index": 14, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {
+                    "step_index": 15,
+                    "type": "SYSTEM_MESSAGE",
+                    "content": "Task id 'w-0001/task-14' finished with result:\nCommand exited with code 101.\ntest async_sleep_check ... FAILED",
                 },
             ],
         )
@@ -283,7 +291,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         res = sw.inspect_once(
             self._cfg(),
             state,
-            procs_override=[(9999, 1200, 99.0, "./target/release/arkhe explore-m4a")],
+            procs_override=[(9999, 1900, 99.0, "./target/release/arkhe explore-m4a")],
             diff_files_override=["tests/golden_traces.rs"],
             diff_text_override="+allow_with_flag: true\n-SproutBlockedMaxNodes\n",
         )
@@ -407,7 +415,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         self.assertIn("--record-quota", buf.getvalue())
         self.assertIn("--monitor-ctx-warn", buf.getvalue())
 
-    def test_w8_passive_models_scraping_updates_quota_and_triggers_18pct_pause(self) -> None:
+    def test_w8_passive_models_scraping_updates_quota_and_triggers_22pct_pause(self) -> None:
         state = sw.init_state_dict({})
         sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
         # Coordinator runs swarm{action:'models'} whose truncated JSON lives in transcript_full.jsonl
@@ -418,11 +426,11 @@ class SwarmWatchdogTests(unittest.TestCase):
                 "models": ["gemini-4-hydrogen-high", "gemini-4-carbon-high"],
                 "quotas": {
                     "gemini-4-hydrogen-high": {
-                        "quota_remaining": "21%",
+                        "quota_remaining": "26%",
                         "quota_resets": "2026-11-26T02:14:58Z",
                     },
                     "gemini-4-carbon-high": {
-                        "quota_remaining": "21%",
+                        "quota_remaining": "26%",
                         "quota_resets": "2026-11-26T02:14:58Z",
                     },
                 },
@@ -454,12 +462,14 @@ class SwarmWatchdogTests(unittest.TestCase):
         )
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertFalse(res.quota_pause_triggered)
-        self.assertEqual(state["last_quota"]["pct"], 21)
+        self.assertEqual(state["last_quota"]["pct"], 26)
         self.assertEqual(state["last_quota"]["source"], "coordinator:models")
         self.assertEqual(state["window_weighted_since_hb"], 0)
+        # At 26% (<=30% carbon freeze) with live chief-scientist, emits W8_CARBON_FREEZE
+        self.assertTrue(any("[W8_CARBON_FREEZE]" in a for a in res.alerts))
 
-        # Now quota drops to 18% via another passive models check -> triggers W8_PAUSE at default 18%
-        models_18 = models_payload.replace("21%", "18%")
+        # Now quota drops to 22% via another passive models check -> triggers W8_PAUSE at default 22%
+        models_22 = models_payload.replace("26%", "22%")
         self._append_transcript(
             self.swarm_id,
             [
@@ -467,26 +477,26 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 55,
                     "type": "GENERIC",
                     "created_at": "2026-11-25T22:39:55Z",
-                    "content": models_18,
+                    "content": models_22,
                 }
             ],
         )
         res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertTrue(res2.quota_pause_triggered)
-        self.assertTrue(any("[W8_PAUSE]" in a and "18%" in a for a in res2.alerts))
+        self.assertTrue(any("[W8_PAUSE]" in a and "22%" in a for a in res2.alerts))
 
     def test_w8_adaptive_heartbeat_and_weighted_token_trigger_on_low_quota_burst(self) -> None:
         state = sw.init_state_dict({})
         sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
         state["last_quota"] = {
-            "pct": 21,
+            "pct": 26,
             "resets": "2026-11-26T02:14:58Z",
             "ts": "2026-11-25T22:38:00Z",
             "source": "coordinator:models",
             "model": "gemini-4-carbon-high",
         }
         state["last_heartbeat_ts"] = datetime(2026, 11, 25, 22, 38, 0, tzinfo=timezone.utc).timestamp()
-        # Only 2 min elapsed and 150K uncached, BUT 12M cached + 40K thinking output -> 150K + 600K + 120K = 870K wtok >= 800K!
+        # Carbon-high call gets 4x quota weight -> quickly exceeds 400K weighted-token burst threshold at <=40%!
         self._append_transcript(
             "cs-0001",
             [
@@ -501,7 +511,7 @@ class SwarmWatchdogTests(unittest.TestCase):
             ],
         )
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
-        self.assertTrue(any("[W8_HEARTBEAT]" in a and "last_q=21%" in a for a in res.alerts))
+        self.assertTrue(any("[W8_HEARTBEAT]" in a and "last_q=26%" in a for a in res.alerts))
 
     def test_w9_monitor_self_reset_and_near_strike_fast_poll(self) -> None:
         state = sw.init_state_dict({})
@@ -519,12 +529,14 @@ class SwarmWatchdogTests(unittest.TestCase):
                 }
             ],
         )
-        # Worker hits strike #1 (near-strike) -> res.has_near_strike must be True
+        # Worker hits baseline fail + 1st failed fix attempt (near-strike) -> res.has_near_strike must be True
         self._append_transcript(
             "w-0001",
             [
                 {"step_index": 20, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "arguments": {}}]},
                 {"step_index": 21, "type": "GENERIC", "content": "test tricky_gate ... FAILED\nCommand exited with code 101."},
+                {"step_index": 22, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 23, "type": "GENERIC", "content": "test tricky_gate ... FAILED\nCommand exited with code 101."},
             ],
         )
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
@@ -743,6 +755,97 @@ class SwarmWatchdogTests(unittest.TestCase):
             diff_files_override=[],
         )
         self.assertFalse(any("[W10_PROGRESS]" in a for a in res.alerts), res.alerts)
+
+    def test_w2_signature_change_and_pass_suppression_prevent_false_positives(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        # 3 sequential DIFFERENT panic assertions while authoring a new test -> 0 W2 alerts!
+        self._append_transcript(
+            "w-0001",
+            [
+                {"step_index": 10, "type": "PLANNER_RESPONSE", "input_tokens": 10_000, "output_tokens": 2_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 11, "type": "GENERIC", "content": "test k8_diamond ... FAILED\n---- k8_diamond stdout ----\nthread 'k8_diamond' (11111) panicked at src/t.rs:10:\nIllegalFanOut { count: 2 }\nCommand exited with code 101."},
+                {"step_index": 12, "type": "PLANNER_RESPONSE", "input_tokens": 12_000, "output_tokens": 3_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 13, "type": "GENERIC", "content": "test k8_diamond ... FAILED\n---- k8_diamond stdout ----\nthread 'k8_diamond' (22222) panicked at src/t.rs:25:\ngot 0.996078431372549, exp 0.9960784313725459\nCommand exited with code 101."},
+                {"step_index": 14, "type": "PLANNER_RESPONSE", "input_tokens": 14_000, "output_tokens": 3_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 15, "type": "GENERIC", "content": "test k8_diamond ... FAILED\n---- k8_diamond stdout ----\nthread 'k8_diamond' (33333) panicked at src/t.rs:40:\ndiamond share sum=3.97\nCommand exited with code 101."},
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("[W2_" in a for a in res.alerts), res.alerts)
+
+        # Expensive single-attempt same-signature stuck failure (>=45K unc) DOES fire W2_GRIND
+        self._append_transcript(
+            "w-0001",
+            [
+                {"step_index": 20, "type": "PLANNER_RESPONSE", "input_tokens": 10_000, "output_tokens": 2_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 21, "type": "GENERIC", "content": "test g35a_vle ... FAILED\n---- g35a_vle stdout ----\nthread 'g35a_vle' (44444) panicked at tests/m3.rs:420:\nassertion `left == right` failed\n  left: 6\n right: 0\nCommand exited with code 101."},
+                {"step_index": 22, "type": "PLANNER_RESPONSE", "input_tokens": 60_000, "output_tokens": 20_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 23, "type": "GENERIC", "content": "test g35a_vle ... FAILED\n---- g35a_vle stdout ----\nthread 'g35a_vle' (55555) panicked at tests/m3.rs:420:\nassertion `left == right` failed\n  left: 6\n right: 0\nCommand exited with code 101."},
+            ],
+        )
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W2_GRIND]" in a and "g35a_vle" in a for a in res2.alerts), res2.alerts)
+
+        # Stale alert suppressed if test passes later in the same poll batch
+        self._append_transcript(
+            "w-0001",
+            [
+                {"step_index": 30, "type": "PLANNER_RESPONSE", "input_tokens": 5_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 31, "type": "GENERIC", "content": "test stale_test ... FAILED\nCommand exited with code 101."},
+                {"step_index": 32, "type": "PLANNER_RESPONSE", "input_tokens": 5_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 33, "type": "GENERIC", "content": "test stale_test ... FAILED\nCommand exited with code 101."},
+                {"step_index": 34, "type": "PLANNER_RESPONSE", "input_tokens": 5_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 35, "type": "GENERIC", "content": "test stale_test ... FAILED\nCommand exited with code 101."},
+                {"step_index": 36, "type": "PLANNER_RESPONSE", "input_tokens": 5_000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 37, "type": "GENERIC", "content": "test result: ok. 1 passed; 0 failed;\nCommand exited with code 0."},
+            ],
+        )
+        res3 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("stale_test" in a for a in res3.alerts), res3.alerts)
+
+    def test_role_aware_monitor3_chief_underscore_diag_and_senior_scientist(self) -> None:
+        members_path = self.brain / self.swarm_id / ".system_generated" / "swarm" / "members.json"
+        doc = json.loads(members_path.read_text(encoding="utf-8"))
+        doc["members"]["monitor-3"] = {
+            "conversation_id": "mon-0003",
+            "applied_model": "gemini-4-hydrogen-medium",
+            "wake_mode": "mentions",
+            "killed": False,
+        }
+        doc["members"]["chief_scientist"] = {
+            "conversation_id": "cs-0002",
+            "applied_model": "gemini-4-carbon-high",
+            "wake_mode": "mentions",
+            "killed": False,
+        }
+        doc["members"]["phase1-diag-worker"] = {
+            "conversation_id": "diag-0001",
+            "applied_model": "gemini-4-hydrogen-high",
+            "wake_mode": "working",
+            "killed": False,
+        }
+        doc["members"]["senior-scientist-p2"] = {
+            "conversation_id": "ss-0001",
+            "applied_model": "gemini-4-neon-medium",
+            "wake_mode": "mentions",
+            "killed": False,
+        }
+        members_path.write_text(json.dumps(doc), encoding="utf-8")
+
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        self._append_transcript("mon-0003", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 43_000, "cache_read_tokens": 0}])
+        self._append_transcript("cs-0002", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 110_000, "cache_read_tokens": 0}])
+        self._append_transcript("diag-0001", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 165_000, "cache_read_tokens": 0}])
+        self._append_transcript("ss-0001", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 155_000, "cache_read_tokens": 0}])
+
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W9_MONITOR_RESET]" in a and "monitor-3" in a for a in res.alerts), res.alerts)
+        self.assertTrue(any("[W9_CTX]" in a and "senior-scientist-p2" in a for a in res.alerts), res.alerts)
+        self.assertTrue(any("[W8_HEARTBEAT]" in a and "carbon_cold_burst" in a for a in res.alerts), res.alerts)
+        self.assertFalse(any("[W10_PROGRESS]" in a and "chief_scientist" in a for a in res.alerts), res.alerts)
+        self.assertFalse(any("[W10_PROGRESS]" in a and "phase1-diag-worker" in a for a in res.alerts), res.alerts)
 
 
 if __name__ == "__main__":

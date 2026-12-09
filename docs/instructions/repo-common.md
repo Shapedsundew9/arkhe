@@ -80,13 +80,15 @@ runs). Harness-specific mechanics live in the [harness documents](harness/).
 
 ## Roles & Harnesses
 
-Multi-agent work uses vendor-neutral **roles** — [coordinator](roles/coordinator.md),
-[chief-scientist](roles/chief-scientist.md), [implementation-worker](roles/implementation-worker.md),
-[verifier](roles/verifier.md), and the Antigravity-only [watchdog](roles/watchdog.md) and
-[swarm-audit](roles/swarm-audit.md) — described in [roles/README.md](roles/README.md). Each role names a
-model **tier** and default effort in [`agent_roles.json`](agent_roles.json), which maps tiers to concrete
-models per harness (`python3 scripts/agent_roles.py model <role> --harness <h>`). Role documents use
-abstract primitives (`spawn-fresh`, `post`, `sleep-until-addressed`, `scratch-dir`, …) that each
+Multi-agent work uses vendor-neutral **roles** — [coordinator](roles/coordinator.md) (mechanical
+dispatcher), [senior-scientist](roles/senior-scientist.md) (Level 1, respawnable),
+[chief-scientist](roles/chief-scientist.md) (Level 2, respawnable),
+[implementation-worker](roles/implementation-worker.md), [verifier](roles/verifier.md), and the
+Antigravity-only [watchdog](roles/watchdog.md) and [swarm-audit](roles/swarm-audit.md) — described in
+[roles/README.md](roles/README.md). Each role names a model **tier** and default effort in
+[`agent_roles.json`](agent_roles.json), which maps tiers to concrete models per harness
+(`python3 scripts/agent_roles.py model <role> --harness <h>`). Role documents use abstract primitives
+(`spawn-fresh`, `post`, `sleep-until-addressed`, `scratch-dir`, …) that each
 [harness document](harness/) maps to concrete tools: [Antigravity CLI](harness/antigravity.md) and
 [VS Code GitHub Copilot](harness/copilot.md). A solo agent working directly with the User follows this
 file and, when it takes on a role, that role's document. Contributors changing the instruction system
@@ -168,12 +170,13 @@ follow the [authoring guide](README.md).
 
      | Level | Role | Decides |
      | :--- | :--- | :--- |
-     | Execution | [Implementation Worker](roles/implementation-worker.md) / [Verifier](roles/verifier.md) | Nothing outside the brief: bound by the [Worker Contract](roles/implementation-worker.md#worker-contract) (2 fix attempts, stop on compute guardrail, never weaken assertions or mask counters, structured escalation). |
-     | Level 1 | [Coordinator](roles/coordinator.md) | Intra-phase/intra-milestone execution, localized bugs, file scope, harness alignment, correcting suboptimal behavior while keeping limits (~80% of escalations). |
+     | Execution | [Implementation Worker](roles/implementation-worker.md) / [Verifier](roles/verifier.md) | Nothing outside the brief: bound by the [Worker Contract](roles/implementation-worker.md#worker-contract) (2 failed fix attempts for the same failure, stop on compute guardrail, never weaken assertions or mask counters, structured escalation). |
+     | Operational | [Coordinator](roles/coordinator.md) / [Watchdog](roles/watchdog.md) | Purely mechanical lifecycle, merges, preflight, hygiene, and quota timers; zero scientific decisions. |
+     | Level 1 | [Senior Scientist](roles/senior-scientist.md) | Respawnable technical lead: phase briefs, intra-phase/intra-milestone execution, localized bugs, file scope, harness alignment, correcting suboptimal behavior while keeping limits (~80% of escalations). |
      | Level 2 | [Chief Scientist](roles/chief-scientist.md) | Charter §§2–3 amendments, parameter/Derived Scaling Law changes, Rule-4 re-blessing, gate recalibration, milestone split/re-order, `S3` holdout authorization, `S4` closeout, holdout-failure adjudication. |
      | User | Principal Investigator | Charter-Core Invariants; unresolvable risk to the Charter §§0–1 goal. |
 
-     Without a coordinator (a solo session), the agent applies the Worker Contract and escalates
+     Without a Senior Scientist (a solo session), the agent applies the Worker Contract and escalates
      Level-1 and Level-2 decisions to the User.
 8. **Exploratory vs. confirmatory.** Before a threshold is pre-registered, runs are exploratory:
    they measure and report and never gate. Confirmatory runs use thresholds signed off in the

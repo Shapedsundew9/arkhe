@@ -17,11 +17,23 @@
   },
   "tiers": {
     "frontier-reasoning": {
-      "purpose": "Highest-capability reasoning for Level-1/Level-2 scientific decisions.",
+      "purpose": "Highest-capability reasoning for Level-2 foundational scientific decisions.",
       "models": {
         "antigravity": [
           "gemini-4-carbon",
           "gemini-4-neon"
+        ],
+        "copilot": [
+          "gpt-6.1-terra"
+        ]
+      }
+    },
+    "senior-reasoning": {
+      "purpose": "Level-1 scientific and engineering reasoning for phase briefs and intra-milestone triage.",
+      "models": {
+        "antigravity": [
+          "gemini-4-neon",
+          "gemini-4-carbon"
         ],
         "copilot": [
           "gpt-6.1-terra"
@@ -53,11 +65,11 @@
   },
   "roles": {
     "coordinator": {
-      "title": "Senior Scientist & Orchestrator (Level 1)",
+      "title": "Mechanical Swarm Coordinator & Dispatcher",
       "doc": "docs/instructions/roles/coordinator.md",
-      "tier": "frontier-reasoning",
-      "effort": "high",
-      "effort_opt_in": "xhigh",
+      "tier": "sidecar",
+      "effort": "medium",
+      "effort_opt_in": "low",
       "model_check": "none",
       "member_names": [
         "coordinator"
@@ -66,7 +78,7 @@
         "antigravity",
         "copilot"
       ],
-      "description": "Level 1 Senior Scientist & Orchestrator for Arkhe milestone runs. Owns intra-phase and intra-milestone execution, worker/verifier lifecycle, context ceilings, effort tiering, and CodeGraph-first execution; escalates Charter §§2–3 amendments, parameter/gate changes, Derived Scaling Laws, milestone splitting/re-ordering, and holdout authorization (S3/S4) to the Chief Scientist.",
+      "description": "Purely mechanical swarm coordinator and dispatcher for Arkhe milestone runs. Owns agent lifecycle (spawn/kill/preflight), git merges (--ff-only via swarm_merge.py), phase ledger/hygiene, and W8 quota pause/resume timers at minimal context growth; performs zero scientific reasoning and delegates Level-1 technical decisions and phase briefs to the respawnable Senior Scientist.",
       "skill": {
         "name": "arkhe-orchestrator",
         "frontmatter": {
@@ -87,6 +99,45 @@
         "user_invocable": true
       }
     },
+    "senior-scientist": {
+      "title": "Senior Scientist (Level 1 — Respawnable Technical Lead)",
+      "doc": "docs/instructions/roles/senior-scientist.md",
+      "tier": "senior-reasoning",
+      "effort": "medium",
+      "effort_opt_in": "high",
+      "model_check": "tier",
+      "member_names": [
+        "senior-scientist",
+        "senior_scientist"
+      ],
+      "member_prefixes": [
+        "senior-scientist",
+        "senior_scientist",
+        "senior-"
+      ],
+      "harnesses": [
+        "antigravity",
+        "copilot"
+      ],
+      "description": "Level 1 Senior Scientist for Arkhe milestone runs (respawnable per phase, at 150K context, or before quota pauses). Authors phase briefs with CodeGraph anchors, resolves ~80% of worker escalations (L1-A/B/C) directly with workers without waking the mechanical coordinator, and prepares concise Level-2 escalations and S3/S4 packages for the Chief Scientist.",
+      "skill": {
+        "name": "arkhe-senior-scientist",
+        "frontmatter": {
+          "disable-slash-command": true
+        }
+      },
+      "copilot_agent": {
+        "name": "arkhe-senior-scientist",
+        "tools": [
+          "read",
+          "edit",
+          "search",
+          "execute",
+          "codegraph/*"
+        ],
+        "user_invocable": true
+      }
+    },
     "chief-scientist": {
       "title": "Chief Scientist (Level 2, Foundational Stand-In for the User)",
       "doc": "docs/instructions/roles/chief-scientist.md",
@@ -94,6 +145,10 @@
       "effort": "high",
       "model_check": "exact",
       "member_names": [
+        "chief-scientist",
+        "chief_scientist"
+      ],
+      "member_prefixes": [
         "chief-scientist",
         "chief_scientist"
       ],
@@ -184,6 +239,9 @@
       "effort": "medium",
       "model_check": "none",
       "member_names": [
+        "monitor"
+      ],
+      "member_prefixes": [
         "monitor"
       ],
       "harnesses": [

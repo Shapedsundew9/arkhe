@@ -23,6 +23,16 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(agent_roles.role_for_member("verifier-p2"), "verifier")
         self.assertFalse(agent_roles.check_model("verifier-p2", "gemini-4-neon-high")[0])
 
+    def test_senior_scientist_mechanical_coordinator_and_monitor_prefixes(self) -> None:
+        self.assertEqual(agent_roles.resolve_model("coordinator", "antigravity"), "gemini-4-hydrogen-medium")
+        self.assertEqual(agent_roles.resolve_model("senior-scientist", "antigravity"), "gemini-4-neon-medium")
+        self.assertEqual(agent_roles.resolve_model("senior-scientist", "antigravity", "high"), "gemini-4-neon-high")
+        self.assertEqual(agent_roles.role_for_member("senior-scientist-p2"), "senior-scientist")
+        self.assertEqual(agent_roles.role_for_member("monitor-3"), "watchdog")
+        self.assertEqual(agent_roles.role_for_member("chief_scientist"), "chief-scientist")
+        self.assertTrue(agent_roles.check_model("senior-scientist-p2", "gemini-4-neon-high")[0])
+        self.assertFalse(agent_roles.check_model("senior-scientist-p2", "gemini-4-hydrogen-high")[0])
+
     def test_non_strict_check_accepts_any_effort_of_tier(self) -> None:
         ok, _ = agent_roles.check_model("chief-scientist", "gemini-4-carbon-xhigh", strict=False)
         self.assertTrue(ok)

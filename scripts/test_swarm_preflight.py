@@ -168,6 +168,32 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertEqual(result, 0, output.getvalue())
         self.assertIn("PREFLIGHT_OK worker wp2-verifier", output.getvalue())
 
+    def test_inherit_defaults_and_carbon_30pct_quota_freeze(self) -> None:
+        for name in ("senior-scientist-p1", "chief_scientist", "monitor-2", "phase1-diag-worker", "investigator-1"):
+            self.assertEqual(preflight._default_workspace(name), "inherit")
+        self.assertEqual(preflight._default_workspace("phase2-worker"), "share")
+
+        # Worker blocked at 25%, allowed at 26%; Chief Scientist blocked at 30%, allowed at 31%
+        self.watchdog.write_text(json.dumps({"last_quota": {"pct": 25}, "quota_paused_reset": None}), encoding="utf-8")
+        self.assertEqual(self._spawn("worker-q25")[0], 1)
+        self.watchdog.write_text(json.dumps({"last_quota": {"pct": 30}, "quota_paused_reset": None}), encoding="utf-8")
+        out_cs = io.StringIO()
+        with contextlib.redirect_stdout(out_cs):
+            code = preflight.spawn_preflight(
+                name="chief-scientist",
+                subphase="L2",
+                model="gemini-4-carbon-high",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("quota:", out_cs.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

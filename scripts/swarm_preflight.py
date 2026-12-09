@@ -80,10 +80,16 @@ def _spawn_model_check(name: str, model: str) -> tuple[bool, str]:
     return agent_roles.check_model(name, model, harness="antigravity", strict=True)
 
 
+READONLY_WORKER_RE = re.compile(r"^(?:investigator|diag[-_]|.*[-_]diag(?:[-_]|$))", re.IGNORECASE)
+INHERIT_ROLES = {"verifier", "watchdog", "senior-scientist", "chief-scientist"}
+
+
 def _default_workspace(name: str, explicit: str | None = None) -> str:
     if explicit:
         return explicit
-    return "inherit" if agent_roles.role_for_member(name) == "verifier" else "share"
+    if agent_roles.role_for_member(name) in INHERIT_ROLES or READONLY_WORKER_RE.search(name):
+        return "inherit"
+    return "share"
 
 
 def spawn_preflight(
@@ -223,13 +229,15 @@ def spawn_preflight(
     except (TypeError, ValueError):
         quota_pct = -1
     paused_reset = quota.get("quota_paused_reset")
-    quota_ok = quota_pct > 22 and paused_reset is None
+    is_chief = agent_roles.role_for_member(name) == "chief-scientist"
+    min_quota_pct = 30 if is_chief else 25
+    quota_ok = quota_pct > min_quota_pct and paused_reset is None
     checks.append(
         (
             "quota",
             quota_ok,
-            f"last_quota.pct={quota_pct}; quota_paused_reset={paused_reset}",
-            "refresh quota state; do not spawn at or below 22%",
+            f"last_quota.pct={quota_pct}; min_pct={min_quota_pct}; quota_paused_reset={paused_reset}",
+            f"refresh quota state; do not spawn {'chief-scientist ' if is_chief else ''}at or below {min_quota_pct}%",
         )
     )
 

@@ -123,7 +123,9 @@ class AnalyzeSwarmTests(unittest.TestCase):
                 {"step_index": 2, "type": "GENERIC", "created_at": "2026-11-25T01:06:00Z", "content": "test my_rust_test ... FAILED\nCommand exited with code 101."},
                 {"step_index": 3, "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:07:00Z", "model": "gemini-4-hydrogen-high", "input_tokens": 5000, "cache_read_tokens": 20000, "output_tokens": 1000, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
                 {"step_index": 4, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-25T01:08:00Z", "content": "finished with result:\ntest my_rust_test ... FAILED\nCommand exited with code 101."},
-                {"step_index": 5, "type": "CHECKPOINT", "created_at": "2026-11-25T01:09:00Z", "input_tokens": 1000, "cache_read_tokens": 25000, "output_tokens": 500},
+                {"step_index": 5, "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:08:30Z", "model": "gemini-4-hydrogen-high", "input_tokens": 1000, "cache_read_tokens": 25000, "output_tokens": 500, "tool_calls": [{"name": "edit_file", "arguments": {}}]},
+                {"step_index": 6, "type": "SYSTEM_MESSAGE", "created_at": "2026-11-25T01:08:45Z", "content": "finished with result:\ntest my_rust_test ... FAILED\nCommand exited with code 101."},
+                {"step_index": 7, "type": "CHECKPOINT", "created_at": "2026-11-25T01:09:00Z", "input_tokens": 1000, "cache_read_tokens": 25000, "output_tokens": 500},
             ],
         )
 

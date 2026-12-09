@@ -382,9 +382,15 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         wakes: list[dict[str, Any]] = []
         cur_wake: dict[str, Any] = {"calls": 0, "unc": 0, "cache": 0, "out": 0, "tools": [], "watchdog_cmd": False}
 
-        # 2-strike Rust failure tracking
+        # Signature-aware Rust failure tracking
         saw_edit = False
+        test_failures: dict[str, dict[str, Any]] = {}
         test_streaks: dict[str, int] = {}
+        is_mon_agent = name == "monitor" or name.startswith("monitor-")
+        is_cs_agent = name in ("chief-scientist", "chief_scientist") or name.startswith(("chief-scientist", "chief_scientist"))
+        is_senior_agent = name in ("senior-scientist", "senior_scientist") or name.startswith(("senior-scientist", "senior_scientist", "senior-"))
+        is_readonly_agent = name.startswith(("verifier", "investigator", "diag-")) or "-diag" in name or "_diag" in name
+        is_impl_worker = name != "coordinator" and not (is_mon_agent or is_cs_agent or is_senior_agent or is_readonly_agent)
         last_cmd_str = ""
 
         timestamps: list[datetime] = []
@@ -508,6 +514,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                         if "[escalation]" in str(args).lower() or "[done]" in str(args).lower():
                             saw_edit = False
                             test_streaks = {}
+                            test_failures = {}
 
                 if "swarm_wait" in [str(tc.get("name") or "") for tc in tcs]:
                     wakes.append(cur_wake)
@@ -530,7 +537,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             elif rtype in ("GENERIC", "SYSTEM_MESSAGE"):
                 if r.get("status") == "ERROR" and "target content not found" in content:
                     edit_errs += 1
-                if name not in ("coordinator", "monitor", "chief-scientist"):
+                if is_impl_worker:
                     if rtype == "SYSTEM_MESSAGE" and "finished with result:" not in content and "Command exited with code" not in content:
                         continue
                     exit_m = EXIT_CODE_RE.search(content)
@@ -542,25 +549,58 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                             scan_c = full_c
                     failed_tests = TEST_FAIL_RE.findall(scan_c)
                     if failed_tests:
+                        hdr_matches = list(re.finditer(r"^----\s+(\S+)\s+stdout\s+----\s*$", scan_c, re.MULTILINE))
+                        blocks: dict[str, str] = {}
+                        for idx_m, hm in enumerate(hdr_matches):
+                            b_end = hdr_matches[idx_m + 1].start() if idx_m + 1 < len(hdr_matches) else len(scan_c)
+                            blocks[hm.group(1)] = scan_c[hm.end() : b_end]
+                        for tn in failed_tests[:5]:
+                            blk_lines = blocks.get(tn, "").splitlines()
+                            p_idx = next((idx_l for idx_l, ln in enumerate(blk_lines) if "panicked at" in ln), None)
+                            if p_idx is not None:
+                                blk_lines = blk_lines[p_idx:]
+                            sig_lines = [
+                                re.sub(r"\(\d{4,}\)", "(<tid>)", ln.strip())
+                                for ln in blk_lines
+                                if ln.strip() and not ln.strip().startswith("note: run with")
+                            ][:4]
+                            sig = "\n".join(sig_lines) if sig_lines else "default"
+                            entry = test_failures.get(tn)
+                            if entry is None:
+                                test_failures[tn] = {
+                                    "sig": sig,
+                                    "same_sig": 0,
+                                    "total": 1,
+                                    "sig_unc": unc_in,
+                                    "sig_out": out,
+                                }
+                                test_streaks[tn] = 0
+                            elif saw_edit:
+                                entry["total"] += 1
+                                if sig == entry["sig"]:
+                                    entry["same_sig"] += 1
+                                    test_streaks[tn] = entry["same_sig"]
+                                    d_unc = unc_in - entry["sig_unc"]
+                                    d_out = out - entry["sig_out"]
+                                    if entry["same_sig"] >= 2 or (entry["same_sig"] >= 1 and (d_unc >= 45_000 or d_out >= 15_000)):
+                                        existing = next((g for g in reversed(grind_events) if g["agent"] == name and g["test"] == tn), None)
+                                        if existing:
+                                            existing["streak"] = max(existing["streak"], entry["same_sig"])
+                                        else:
+                                            grind_events.append(
+                                                {"agent": name, "test": tn, "step": step_idx, "ts": ts_str, "streak": entry["same_sig"], "delta_unc": d_unc}
+                                            )
+                                else:
+                                    entry["sig"] = sig
+                                    entry["same_sig"] = 0
+                                    entry["sig_unc"] = unc_in
+                                    entry["sig_out"] = out
+                                    test_streaks[tn] = 0
                         if saw_edit:
-                            for tn in failed_tests[:5]:
-                                test_streaks[tn] = test_streaks.get(tn, 0) + 1
-                                if test_streaks[tn] == 2:
-                                    grind_events.append(
-                                        {"agent": name, "test": tn, "step": step_idx, "ts": ts_str, "streak": 2}
-                                    )
-                                elif test_streaks[tn] > 2:
-                                    # update highest streak for this test
-                                    for ge in reversed(grind_events):
-                                        if ge["agent"] == name and ge["test"] == tn:
-                                            ge["streak"] = max(ge["streak"], test_streaks[tn])
-                                            break
                             saw_edit = False
-                        else:
-                            for tn in failed_tests[:5]:
-                                test_streaks.setdefault(tn, 0)
                     elif exit_code == 0 and "test result: ok." in scan_c and "0 failed" in scan_c and "FAILED" not in scan_c:
                         test_streaks = {}
+                        test_failures = {}
 
         if cur_wake["calls"]:
             wakes.append(cur_wake)
@@ -573,10 +613,10 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             and "edit_file" not in w["tools"]
             and "write_file" not in w["tools"]
             and (not name.startswith("verifier") or "run_command" not in w["tools"])
-            and (name != "monitor" or not w.get("watchdog_cmd"))
+            and (not is_mon_agent or not w.get("watchdog_cmd"))
         ]
         # Exclude single-turn implementation workers that didn't use swarm_wait repeatedly
-        is_sleep_role = name in ("monitor", "chief-scientist") or name.startswith("verifier")
+        is_sleep_role = is_mon_agent or is_cs_agent or is_senior_agent or name.startswith("verifier")
         noop_unc = sum(w["unc"] for w in noop_wakes) if is_sleep_role else 0
         noop_cnt = len(noop_wakes) if is_sleep_role else 0
 
@@ -630,7 +670,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     # 4. Wall-clock segmentation (Active Windows vs Stalls vs Post-Reset Wait)
     # ------------------------------------------------------------------
     all_planner_events.sort(key=lambda e: e[0])
-    non_mon_events = [e for e in all_planner_events if e[1] != "monitor"]
+    non_mon_events = [e for e in all_planner_events if e[1] != "monitor" and not e[1].startswith("monitor-")]
     stalls: list[dict[str, Any]] = []
     windows: list[dict[str, Any]] = []
 
@@ -1056,8 +1096,10 @@ def render_markdown(rep: dict[str, Any]) -> str:
 
     pre_over = [
         a for a in rep["agents"]
-        if a["name"] not in ("coordinator", "monitor", "chief-scientist")
-        and not a["name"].startswith("verifier")
+        if a["name"] != "coordinator"
+        and not a["name"].startswith(("monitor", "chief-scientist", "chief_scientist", "senior-scientist", "senior_scientist", "senior-", "verifier", "investigator", "diag-"))
+        and "-diag" not in a["name"]
+        and "_diag" not in a["name"]
         and a.get("pre_first_edit_ctx", a.get("pre_code_ctx", 0)) > 120_000
     ]
     if pre_over:
