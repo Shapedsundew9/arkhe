@@ -99,12 +99,14 @@ pub(super) fn replay_current_baseline_with_diag_len(
         DiagnosticLaw::LegacyFixedScaffolding => {
             growth_config.diagnostic_window.min(obs_window.len())
         }
-        DiagnosticLaw::PrequentialKt => diag_len
-            .unwrap_or_else(|| {
-                effective_diagnostic_window(editable.circuit().width(), growth_config)
-            })
-            .max(growth_config.diagnostic_window)
-            .min(obs_window.len()),
+        DiagnosticLaw::PrequentialKt => {
+            let w_diag_cap = effective_diagnostic_window(editable.circuit().width(), growth_config);
+            diag_len
+                .unwrap_or(w_diag_cap)
+                .min(w_diag_cap)
+                .max(growth_config.diagnostic_window)
+                .min(obs_window.len())
+        }
     };
     let max_w_replay = obs_window.len().min(w_diag.saturating_mul(2));
     let raw_start_idx = obs_window.len() - max_w_replay;

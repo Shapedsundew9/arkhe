@@ -88,7 +88,7 @@ fn has_admissible_deeper_lag(
     let tau_count = probe_max.saturating_sub(start_tau) + 1;
     let chan_count = usize::from(num_channels)
         .saturating_sub(usize::from(cross_only && out_port < num_channels));
-    let delta_l_index = pool_index_code_bits(tau_count * chan_count, 0).0;
+    let delta_l_index = 0.5 * pool_index_code_bits(tau_count * chan_count, 0).0;
     for tau in start_tau..=probe_max {
         if audit.budget_cap_hit {
             return false;
@@ -448,17 +448,10 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             }
         }
 
-        let boundary_in_diagnosed = match growth_config.diagnostic_law {
-            DiagnosticLaw::PrequentialKt => diagnostics.candidate_features.iter().any(|feat| {
-                feat.feature_indices.len() == 1
-                    && SourceFeature::parse(&features[feat.feature_indices[0]].name)
-                        == Some(SourceFeature::BoundaryIn(out_port))
-            }),
-            DiagnosticLaw::LegacyFixedScaffolding => feature_pairs.iter().any(|(u1, u2)| {
-                *u1 == SourceFeature::BoundaryIn(out_port)
-                    || u2.as_ref() == Some(&SourceFeature::BoundaryIn(out_port))
-            }),
-        };
+        let boundary_in_diagnosed = feature_pairs.iter().any(|(u1, u2)| {
+            *u1 == SourceFeature::BoundaryIn(out_port)
+                || u2.as_ref() == Some(&SourceFeature::BoundaryIn(out_port))
+        });
         allow_epoch1_1op_bypass = num_channels == 1 || boundary_in_diagnosed;
         if feature_pairs.is_empty() {
             if min_tau <= 1

@@ -631,10 +631,11 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
         if !ok || e_cand >= e_curr || flux_cand <= flux_curr {
             continue;
         }
-        if swapped.node_count() > pre_n
-            && growth_config.diagnostic_law == DiagnosticLaw::LegacyFixedScaffolding
-            && e_cand + growth_config.min_match_gain > e_curr
-        {
+        let min_gain = match growth_config.diagnostic_law {
+            DiagnosticLaw::LegacyFixedScaffolding => growth_config.min_match_gain,
+            DiagnosticLaw::PrequentialKt => derived_min_match_gain(width, w_diag),
+        };
+        if swapped.node_count() > pre_n && e_cand.saturating_add(min_gain) > e_curr {
             continue;
         }
         let l_cand = circuit_code_bits_with_tax(&swapped, 0, economy_config.split_code_tax);

@@ -176,7 +176,6 @@ pub(super) struct DiagnosticScratch {
     kt_2: Vec<((u64, u64), u64, usize)>,
     z_buf: Vec<u64>,
     z_work: Vec<u64>,
-    counts: Vec<usize>,
 }
 
 struct PrequentialKtContext {
@@ -186,6 +185,7 @@ struct PrequentialKtContext {
     kt_denom_prefix: Vec<f64>,
     marg_surprisal: Vec<f64>,
     l_base: f64,
+    shift_penalty: f64,
 }
 
 impl PrequentialKtContext {
@@ -218,7 +218,7 @@ impl PrequentialKtContext {
         }
 
         let mut marg_surprisal = vec![0.0; len];
-        let mut nz_counts = Vec::new();
+        let mut sum_rising = 0.0f64;
         if k_eff <= 4 {
             let card = 1usize << k_eff;
             let mut counts = [0usize; 16];
@@ -230,7 +230,7 @@ impl PrequentialKtContext {
             }
             for &c in counts.iter().take(card) {
                 if c > 0 {
-                    nz_counts.push(c);
+                    sum_rising += log2_rising_half[c];
                 }
             }
         } else {
@@ -248,14 +248,11 @@ impl PrequentialKtContext {
                     marg_surprisal[t] = step_denom - (j as f64 + 0.5).log2();
                     i += 1;
                 }
-                nz_counts.push(i - start);
+                sum_rising += log2_rising_half[i - start];
             }
         }
-        if nz_counts.len() > 1 {
-            nz_counts.sort_unstable();
-        }
-        let l_base =
-            kt_denom_prefix[len] - nz_counts.iter().map(|&c| log2_rising_half[c]).sum::<f64>();
+        let l_base = kt_denom_prefix[len] - sum_rising;
+        let shift_penalty = (l_base - (len as f64) * f64::from(k_eff)).max(0.0);
 
         Self {
             k_eff,
@@ -264,57 +261,109 @@ impl PrequentialKtContext {
             kt_denom_prefix,
             marg_surprisal,
             l_base,
+            shift_penalty,
         }
     }
 
-    fn l_kt_stream(
-        &self,
-        values: &[u64],
-        z_scratch: &mut Vec<u64>,
-        counts: &mut Vec<usize>,
-    ) -> f64 {
+    #[inline]
+    fn l_kt_from_small_hist(&self, hist: &[u16]) -> f64 {
+        let len = self.r_tilde.len();
+        let mut sum_rising = 0.0f64;
+        for &c_u16 in hist {
+            let c = usize::from(c_u16);
+            if c > 0 {
+                sum_rising += self.log2_rising_half[c];
+            }
+        }
+        self.kt_denom_prefix[len] - sum_rising
+    }
+
+    fn l_kt_stream_sorted(&self, values: &[u64], z_scratch: &mut Vec<u64>) -> f64 {
         let len = values.len();
-        counts.clear();
-        if self.k_eff <= 4 {
-            let card = 1usize << self.k_eff;
-            let mut small = [0usize; 16];
-            for &v in values {
-                small[v as usize] += 1;
+        z_scratch.clear();
+        z_scratch.extend_from_slice(values);
+        z_scratch.sort_unstable();
+        let mut i = 0;
+        let mut sum_rising = 0.0f64;
+        while i < len {
+            let sym = z_scratch[i];
+            let start = i;
+            while i < len && z_scratch[i] == sym {
+                i += 1;
             }
-            for &c in small.iter().take(card) {
-                if c > 0 {
-                    counts.push(c);
-                }
-            }
-        } else {
-            z_scratch.clear();
-            z_scratch.extend_from_slice(values);
-            z_scratch.sort_unstable();
-            let mut i = 0;
-            while i < len {
-                let sym = z_scratch[i];
-                let start = i;
-                while i < len && z_scratch[i] == sym {
-                    i += 1;
-                }
-                counts.push(i - start);
-            }
+            sum_rising += self.log2_rising_half[i - start];
         }
-        if counts.len() > 1 {
-            counts.sort_unstable();
-        }
-        self.kt_denom_prefix[len]
-            - counts
-                .iter()
-                .map(|&c| self.log2_rising_half[c])
-                .sum::<f64>()
+        self.kt_denom_prefix[len] - sum_rising
     }
 
-    fn l_cond_from_sorted<K: Eq + Copy>(
+    fn l_kt_stream(&self, values: &[u64], z_scratch: &mut Vec<u64>) -> f64 {
+        let len = values.len();
+        if len == self.r_tilde.len() && len <= u16::MAX as usize {
+            if self.k_eff <= 4 {
+                let card = 1usize << self.k_eff;
+                let mut small = [0u16; 16];
+                for &v in values {
+                    small[v as usize] += 1;
+                }
+                return self.l_kt_from_small_hist(&small[..card]);
+            }
+            if self.k_eff <= 8 {
+                let card = 1usize << self.k_eff;
+                let mut small = [0u16; 256];
+                for &v in values {
+                    small[v as usize] += 1;
+                }
+                return self.l_kt_from_small_hist(&small[..card]);
+            }
+        }
+        self.l_kt_stream_sorted(values, z_scratch)
+    }
+
+    fn eval_small_cond_cells(
         &self,
-        entries: &[(K, u64, usize)],
-        counts: &mut Vec<usize>,
+        ctx_n: &[u16],
+        first_t: &[u16],
+        joint: &[u16],
+        stride: usize,
+        r_card: usize,
     ) -> f64 {
+        if self.r_tilde.is_empty() {
+            return 0.0;
+        }
+        let mut any_multi = false;
+        let mut run_count = 0usize;
+        let mut total = 0.0f64;
+        let k_eff_f64 = f64::from(self.k_eff);
+        for (xi, (&n_x_u16, &t_1_u16)) in ctx_n.iter().zip(first_t).enumerate() {
+            let n_x = usize::from(n_x_u16);
+            if n_x == 0 {
+                continue;
+            }
+            run_count += 1;
+            let t_1 = usize::from(t_1_u16);
+            if n_x == 1 {
+                total += self.marg_surprisal[t_1];
+            } else {
+                any_multi = true;
+                let base = xi * stride;
+                let mut sum_rising = 0.0f64;
+                for &c_u16 in &joint[base..base + r_card] {
+                    let c = usize::from(c_u16);
+                    if c > 0 {
+                        sum_rising += self.log2_rising_half[c];
+                    }
+                }
+                let cell_kt = self.kt_denom_prefix[n_x] - sum_rising;
+                total += self.marg_surprisal[t_1] + (cell_kt - k_eff_f64);
+            }
+        }
+        if !any_multi || run_count <= 1 {
+            return self.l_base;
+        }
+        total
+    }
+
+    fn l_cond_from_sorted<K: Eq + Copy>(&self, entries: &[(K, u64, usize)]) -> f64 {
         let len = entries.len();
         if len == 0 {
             return 0.0;
@@ -337,7 +386,7 @@ impl PrequentialKtContext {
             } else {
                 any_multi = true;
                 let mut t_1 = entries[i].2;
-                counts.clear();
+                let mut sum_rising = 0.0f64;
                 let mut j = i;
                 while j < end {
                     let r_sym = entries[j].1;
@@ -346,16 +395,9 @@ impl PrequentialKtContext {
                         t_1 = t_1.min(entries[j].2);
                         j += 1;
                     }
-                    counts.push(j - r_start);
+                    sum_rising += self.log2_rising_half[j - r_start];
                 }
-                if counts.len() > 1 {
-                    counts.sort_unstable();
-                }
-                let cell_kt = self.kt_denom_prefix[n_x]
-                    - counts
-                        .iter()
-                        .map(|&c| self.log2_rising_half[c])
-                        .sum::<f64>();
+                let cell_kt = self.kt_denom_prefix[n_x] - sum_rising;
                 total += self.marg_surprisal[t_1] + (cell_kt - k_eff_f64);
             }
             i = end;
@@ -366,27 +408,72 @@ impl PrequentialKtContext {
         total
     }
 
-    fn l_cond_1d(
-        &self,
-        x: &[u64],
-        kt_1: &mut Vec<(u64, u64, usize)>,
-        counts: &mut Vec<usize>,
-    ) -> f64 {
+    fn l_cond_1d_sorted(&self, x: &[u64], kt_1: &mut Vec<(u64, u64, usize)>) -> f64 {
         kt_1.clear();
         kt_1.reserve(self.r_tilde.len().saturating_sub(kt_1.capacity()));
         for (t, (&xv, &rt)) in x.iter().zip(&self.r_tilde).enumerate() {
             kt_1.push((xv, rt, t));
         }
         kt_1.sort_unstable();
-        self.l_cond_from_sorted(kt_1, counts)
+        self.l_cond_from_sorted(kt_1)
     }
 
-    fn l_cond_2d(
+    fn l_cond_1d_with_bits(&self, x: &[u64], x_bits: u8, kt_1: &mut Vec<(u64, u64, usize)>) -> f64 {
+        fn fill_cells(
+            x: &[u64],
+            r_tilde: &[u64],
+            shift: u32,
+            ctx_n: &mut [u16],
+            first_t: &mut [u16],
+            joint: &mut [u16],
+        ) {
+            for (t, (&xv, &rt)) in x.iter().zip(r_tilde).enumerate() {
+                let xi = xv as usize;
+                if ctx_n[xi] == 0 {
+                    first_t[xi] = t as u16;
+                }
+                ctx_n[xi] += 1;
+                joint[(xi << shift) | (rt as usize)] += 1;
+            }
+        }
+        let len = self.r_tilde.len();
+        if len <= u16::MAX as usize {
+            if x_bits <= 4 && self.k_eff <= 4 {
+                let x_card = 1usize << x_bits;
+                let mut ctx_n = [0u16; 16];
+                let mut first_t = [u16::MAX; 16];
+                let mut joint = [0u16; 256];
+                fill_cells(x, &self.r_tilde, 4, &mut ctx_n, &mut first_t, &mut joint);
+                return self.eval_small_cond_cells(
+                    &ctx_n[..x_card],
+                    &first_t[..x_card],
+                    &joint,
+                    16,
+                    1usize << self.k_eff,
+                );
+            }
+            if x_bits == 1 && self.k_eff <= 8 {
+                let mut ctx_n = [0u16; 2];
+                let mut first_t = [u16::MAX; 2];
+                let mut joint = [0u16; 512];
+                fill_cells(x, &self.r_tilde, 8, &mut ctx_n, &mut first_t, &mut joint);
+                return self.eval_small_cond_cells(
+                    &ctx_n,
+                    &first_t,
+                    &joint,
+                    256,
+                    1usize << self.k_eff,
+                );
+            }
+        }
+        self.l_cond_1d_sorted(x, kt_1)
+    }
+
+    fn l_cond_2d_sorted(
         &self,
         x0: &[u64],
         x1: &[u64],
         kt_2: &mut Vec<((u64, u64), u64, usize)>,
-        counts: &mut Vec<usize>,
     ) -> f64 {
         kt_2.clear();
         kt_2.reserve(self.r_tilde.len().saturating_sub(kt_2.capacity()));
@@ -394,7 +481,7 @@ impl PrequentialKtContext {
             kt_2.push(((v0, v1), rt, t));
         }
         kt_2.sort_unstable();
-        self.l_cond_from_sorted(kt_2, counts)
+        self.l_cond_from_sorted(kt_2)
     }
 }
 
@@ -405,11 +492,15 @@ fn log_sum_exp_mixture(channels: &[f64]) -> f64 {
         return channels[0];
     }
     let l_min = channels.iter().copied().fold(f64::INFINITY, f64::min);
+    let ln2 = std::f64::consts::LN_2;
     let sum_exp: f64 = channels
         .iter()
-        .map(|&l_c| 2.0f64.powf(-(l_c - l_min)))
+        .map(|&l_c| {
+            let d = l_c - l_min;
+            if d > 55.0 { 0.0 } else { (-d * ln2).exp() }
+        })
         .sum();
-    l_min + (c as f64).log2() - sum_exp.log2()
+    l_min + (c as f64).log2() - sum_exp.ln() * std::f64::consts::LOG2_E
 }
 
 pub(super) fn pool_index_code_bits(f1: usize, f2: usize) -> (f64, f64) {
@@ -457,7 +548,8 @@ pub(super) fn score_feature_pool(
             num_features.saturating_mul(num_features.saturating_sub(1)) / 2,
         ),
     };
-    let (delta_l_single, delta_l_pair) = pool_index_code_bits(f1_count, f2_count);
+    let (raw_single, raw_pair) = pool_index_code_bits(f1_count, f2_count);
+    let (delta_l_single, delta_l_pair) = (0.5 * raw_single, 0.5 * raw_pair);
 
     let mut scores = Vec::with_capacity(f1_count + f2_count);
     for first in 0..num_features {
@@ -576,8 +668,11 @@ impl ResidualContext {
                 } else {
                     best_const.and_then(|(symbol, count)| {
                         let gain = count.saturating_sub(zero_count);
-                        if gain == 0 {
+                        if gain < derived_min_match_gain(width, len) {
                             return None;
+                        }
+                        if width.bits() == 1 {
+                            return Some((symbol, gain));
                         }
                         let const_cost = f64::from(width.bits())
                             + (crate::substrate::Primitive::PALETTE_SIZE as f64).log2();
@@ -644,16 +739,15 @@ pub(super) fn score_singleton_with_context(
 ) -> FeatureScore {
     if let Some(kt) = res_ctx.kt.as_ref() {
         let direct_matches = f0.iter().zip(residuals).filter(|&(v0, r)| v0 == r).count();
-        let l_cond = kt.l_cond_1d(f0, &mut scratch.kt_1, &mut scratch.counts);
         let bits = res_ctx.width.bits();
+        let l_cond = kt.l_cond_1d_with_bits(f0, bits, &mut scratch.kt_1);
         let l_mix = if res_ctx.mode == ResidualFeedbackMode::Graded || bits == 1 {
             if bits == 1 {
                 scratch.z_buf.clear();
                 scratch
                     .z_buf
                     .extend(kt.r_tilde.iter().zip(f0).map(|(&rt, &fv)| rt ^ fv));
-                let l_xor =
-                    kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
+                let l_xor = kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work);
                 log_sum_exp_mixture(&[l_cond, l_xor])
             } else {
                 let w = res_ctx.width;
@@ -661,21 +755,20 @@ pub(super) fn score_singleton_with_context(
                 scratch
                     .z_buf
                     .extend(kt.r_tilde.iter().zip(f0).map(|(&rt, &fv)| w.sub(rt, fv)));
-                let l_sub =
-                    kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
+                let l_sub = kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work);
                 scratch.z_buf.clear();
                 scratch
                     .z_buf
                     .extend(kt.r_tilde.iter().zip(f0).map(|(&rt, &fv)| w.add(rt, fv)));
-                let l_add =
-                    kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
+                let l_add = kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work);
                 log_sum_exp_mixture(&[l_cond, l_sub, l_add])
             }
         } else {
             l_cond
         };
-        let raw_gain_bits = (kt.l_base - l_mix).max(0.0);
-        let net_gain_bits = (kt.l_base - l_mix) - delta_l_index;
+        let l_eff_base = kt.l_base - kt.shift_penalty;
+        let raw_gain_bits = (l_eff_base - l_mix).max(0.0);
+        let net_gain_bits = (l_eff_base - l_mix) - delta_l_index;
         return FeatureScore {
             feature_indices: vec![feature_idx],
             mutual_information_bits: raw_gain_bits / res_ctx.n_f64,
@@ -788,6 +881,265 @@ fn score_singleton_legacy(
     )
 }
 
+#[inline]
+fn proj_add_eqz0(w: Width, a: u64, b: u64) -> u64 {
+    w.add(a, u64::from(b == 0))
+}
+
+#[inline]
+fn proj_add_eqz1(w: Width, a: u64, b: u64) -> u64 {
+    w.add(b, u64::from(a == 0))
+}
+
+#[inline]
+fn proj_mul_eqz0(_w: Width, a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { 0 }
+}
+
+#[inline]
+fn proj_mul_eqz1(_w: Width, a: u64, b: u64) -> u64 {
+    if a == 0 { b } else { 0 }
+}
+
+const PAIR_PROJECTIONS: [fn(Width, u64, u64) -> u64; 7] = [
+    Width::add,
+    Width::sub,
+    Width::mul,
+    proj_add_eqz0,
+    proj_add_eqz1,
+    proj_mul_eqz0,
+    proj_mul_eqz1,
+];
+
+fn score_pair_kt_k1(kt: &PrequentialKtContext, f0: &[u64], f1: &[u64]) -> f64 {
+    let mut ctx_n = [0u16; 4];
+    let mut first_t = [u16::MAX; 4];
+    let mut joint = [0u16; 8];
+    for (t, ((&v0, &v1), &rt)) in f0.iter().zip(f1).zip(&kt.r_tilde).enumerate() {
+        let fk = ((v0 as usize) << 1) | (v1 as usize);
+        if ctx_n[fk] == 0 {
+            first_t[fk] = t as u16;
+        }
+        ctx_n[fk] += 1;
+        joint[(fk << 1) | (rt as usize)] += 1;
+    }
+    let l_cond_pair = kt.eval_small_cond_cells(&ctx_n, &first_t, &joint, 2, 2);
+    let mut hist_add = [0u16; 2];
+    let mut hist_mul = [0u16; 2];
+    for (fk, &n_cell) in ctx_n.iter().enumerate() {
+        if n_cell == 0 {
+            continue;
+        }
+        let v0 = fk >> 1;
+        let v1 = fk & 1;
+        let add_bit = v0 ^ v1;
+        let mul_bit = v0 & v1;
+        let base = fk << 1;
+        for rt in 0..2usize {
+            let c = joint[base | rt];
+            if c > 0 {
+                hist_add[rt ^ add_bit] += c;
+                hist_mul[rt ^ mul_bit] += c;
+            }
+        }
+    }
+    let l_add = kt.l_kt_from_small_hist(&hist_add);
+    let l_mul = kt.l_kt_from_small_hist(&hist_mul);
+    log_sum_exp_mixture(&[l_cond_pair, l_add, l_mul])
+}
+
+#[inline]
+fn k2_projs(v0: usize, v1: usize) -> [usize; 7] {
+    [
+        (v0 + v1) & 3,
+        (v0 + 4 - v1) & 3,
+        (v0 * v1) & 3,
+        (v0 + usize::from(v1 == 0)) & 3,
+        (v1 + usize::from(v0 == 0)) & 3,
+        if v1 == 0 { v0 } else { 0 },
+        if v0 == 0 { v1 } else { 0 },
+    ]
+}
+
+fn score_pair_kt_k2(
+    kt: &PrequentialKtContext,
+    mode: ResidualFeedbackMode,
+    f0: &[u64],
+    f1: &[u64],
+) -> f64 {
+    let mut ctx_n = [0u16; 16];
+    let mut first_t = [u16::MAX; 16];
+    let mut joint = [0u16; 64];
+    for (t, ((&v0, &v1), &rt)) in f0.iter().zip(f1).zip(&kt.r_tilde).enumerate() {
+        let fk = ((v0 as usize) << 2) | (v1 as usize);
+        if ctx_n[fk] == 0 {
+            first_t[fk] = t as u16;
+        }
+        ctx_n[fk] += 1;
+        joint[(fk << 2) | (rt as usize)] += 1;
+    }
+    let r_card = 1usize << kt.k_eff;
+    let l_cond_pair = kt.eval_small_cond_cells(&ctx_n, &first_t, &joint, 4, r_card);
+    let mut eq_n = [0u16; 2];
+    let mut eq_first = [u16::MAX; 2];
+    let mut eq_joint = [0u16; 8];
+
+    if mode == ResidualFeedbackMode::Graded {
+        let mut hist_minus = [[0u16; 4]; 7];
+        let mut hist_plus = [[0u16; 4]; 7];
+        for (fk, &n_cell) in ctx_n.iter().enumerate() {
+            if n_cell == 0 {
+                continue;
+            }
+            let (v0, v1) = (fk >> 2, fk & 3);
+            let zi = usize::from(v0 == v1);
+            eq_n[zi] += n_cell;
+            eq_first[zi] = eq_first[zi].min(first_t[fk]);
+            let projs = k2_projs(v0, v1);
+            let base = fk << 2;
+            for rt in 0..4usize {
+                let c = joint[base | rt];
+                if c > 0 {
+                    eq_joint[(zi << 2) | rt] += c;
+                    for (p_idx, &p) in projs.iter().enumerate() {
+                        hist_minus[p_idx][(rt + 4 - p) & 3] += c;
+                        hist_plus[p_idx][(rt + p) & 3] += c;
+                    }
+                }
+            }
+        }
+        let mut channels = [0.0f64; 16];
+        channels[0] = l_cond_pair;
+        for p_idx in 0..7 {
+            channels[1 + 2 * p_idx] = kt.l_kt_from_small_hist(&hist_minus[p_idx]);
+            channels[2 + 2 * p_idx] = kt.l_kt_from_small_hist(&hist_plus[p_idx]);
+        }
+        channels[15] = kt.eval_small_cond_cells(&eq_n, &eq_first, &eq_joint, 4, 4);
+        log_sum_exp_mixture(&channels)
+    } else {
+        let mut proj_n = [[0u16; 4]; 7];
+        let mut proj_first = [[u16::MAX; 4]; 7];
+        let mut proj_joint = [[0u16; 8]; 7];
+        for (fk, &n_cell) in ctx_n.iter().enumerate() {
+            if n_cell == 0 {
+                continue;
+            }
+            let (v0, v1) = (fk >> 2, fk & 3);
+            let zi = usize::from(v0 == v1);
+            eq_n[zi] += n_cell;
+            eq_first[zi] = eq_first[zi].min(first_t[fk]);
+            let base = fk << 2;
+            let (c0, c1) = (joint[base], joint[base | 1]);
+            eq_joint[zi << 2] += c0;
+            eq_joint[(zi << 2) | 1] += c1;
+            for (p_idx, &p) in k2_projs(v0, v1).iter().enumerate() {
+                proj_n[p_idx][p] += n_cell;
+                proj_first[p_idx][p] = proj_first[p_idx][p].min(first_t[fk]);
+                proj_joint[p_idx][p << 1] += c0;
+                proj_joint[p_idx][(p << 1) | 1] += c1;
+            }
+        }
+        let mut channels = [0.0f64; 9];
+        channels[0] = l_cond_pair;
+        for p_idx in 0..7 {
+            channels[1 + p_idx] = kt.eval_small_cond_cells(
+                &proj_n[p_idx],
+                &proj_first[p_idx],
+                &proj_joint[p_idx],
+                2,
+                2,
+            );
+        }
+        channels[8] = kt.eval_small_cond_cells(&eq_n, &eq_first, &eq_joint, 4, 2);
+        log_sum_exp_mixture(&channels)
+    }
+}
+
+fn score_pair_kt_general(
+    kt: &PrequentialKtContext,
+    w: Width,
+    mode: ResidualFeedbackMode,
+    f0: &[u64],
+    f1: &[u64],
+    scratch: &mut DiagnosticScratch,
+    sorted_only: bool,
+) -> f64 {
+    let bits = w.bits();
+    let l_cond_pair = kt.l_cond_2d_sorted(f0, f1, &mut scratch.kt_2);
+    let eval_stream =
+        |buf: &mut Vec<u64>, work: &mut Vec<u64>, it: &mut dyn Iterator<Item = u64>| {
+            buf.clear();
+            buf.extend(it);
+            if sorted_only {
+                kt.l_kt_stream_sorted(buf, work)
+            } else {
+                kt.l_kt_stream(buf, work)
+            }
+        };
+    let eval_cond1d = |buf: &mut Vec<u64>,
+                       x_bits: u8,
+                       kt_1: &mut Vec<(u64, u64, usize)>,
+                       it: &mut dyn Iterator<Item = u64>| {
+        buf.clear();
+        buf.extend(it);
+        if sorted_only {
+            kt.l_cond_1d_sorted(buf, kt_1)
+        } else {
+            kt.l_cond_1d_with_bits(buf, x_bits, kt_1)
+        }
+    };
+
+    if bits == 1 {
+        let mut add_it = kt
+            .r_tilde
+            .iter()
+            .zip(f0.iter().zip(f1))
+            .map(|(&rt, (&a, &b))| rt ^ w.add(a, b));
+        let l_add = eval_stream(&mut scratch.z_buf, &mut scratch.z_work, &mut add_it);
+        let mut mul_it = kt
+            .r_tilde
+            .iter()
+            .zip(f0.iter().zip(f1))
+            .map(|(&rt, (&a, &b))| rt ^ w.mul(a, b));
+        let l_mul = eval_stream(&mut scratch.z_buf, &mut scratch.z_work, &mut mul_it);
+        return log_sum_exp_mixture(&[l_cond_pair, l_add, l_mul]);
+    }
+
+    let mut eq_it = f0.iter().zip(f1).map(|(&a, &b)| u64::from(a == b));
+    let l_cond_eq = eval_cond1d(&mut scratch.z_buf, 1, &mut scratch.kt_1, &mut eq_it);
+    if mode == ResidualFeedbackMode::Graded {
+        let mut channels = [0.0f64; 16];
+        channels[0] = l_cond_pair;
+        for (idx, &proj) in PAIR_PROJECTIONS.iter().enumerate() {
+            let mut sub_it = kt
+                .r_tilde
+                .iter()
+                .zip(f0.iter().zip(f1))
+                .map(|(&rt, (&a, &b))| w.sub(rt, proj(w, a, b)));
+            channels[1 + 2 * idx] =
+                eval_stream(&mut scratch.z_buf, &mut scratch.z_work, &mut sub_it);
+            let mut add_it = kt
+                .r_tilde
+                .iter()
+                .zip(f0.iter().zip(f1))
+                .map(|(&rt, (&a, &b))| w.add(rt, proj(w, a, b)));
+            channels[2 + 2 * idx] =
+                eval_stream(&mut scratch.z_buf, &mut scratch.z_work, &mut add_it);
+        }
+        channels[15] = l_cond_eq;
+        log_sum_exp_mixture(&channels)
+    } else {
+        let mut channels = [0.0f64; 9];
+        channels[0] = l_cond_pair;
+        for (idx, &proj) in PAIR_PROJECTIONS.iter().enumerate() {
+            let mut p_it = f0.iter().zip(f1).map(|(&a, &b)| proj(w, a, b));
+            channels[1 + idx] = eval_cond1d(&mut scratch.z_buf, bits, &mut scratch.kt_1, &mut p_it);
+        }
+        channels[8] = l_cond_eq;
+        log_sum_exp_mixture(&channels)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn score_pair_with_context(
     res_ctx: &ResidualContext,
@@ -800,92 +1152,19 @@ fn score_pair_with_context(
     scratch: &mut DiagnosticScratch,
 ) -> FeatureScore {
     if let Some(kt) = res_ctx.kt.as_ref() {
-        let l_cond_pair = kt.l_cond_2d(f0, f1, &mut scratch.kt_2, &mut scratch.counts);
         let w = res_ctx.width;
         let bits = w.bits();
-        let l_mix = if res_ctx.mode == ResidualFeedbackMode::Graded || bits == 1 {
-            if bits == 1 {
-                scratch.z_buf.clear();
-                scratch.z_buf.extend(
-                    kt.r_tilde
-                        .iter()
-                        .zip(f0.iter().zip(f1))
-                        .map(|(&rt, (&a, &b))| rt ^ w.add(a, b)),
-                );
-                let l_add =
-                    kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
-                scratch.z_buf.clear();
-                scratch.z_buf.extend(
-                    kt.r_tilde
-                        .iter()
-                        .zip(f0.iter().zip(f1))
-                        .map(|(&rt, (&a, &b))| rt ^ w.mul(a, b)),
-                );
-                let l_mul =
-                    kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
-                log_sum_exp_mixture(&[l_cond_pair, l_add, l_mul])
-            } else {
-                let mut score_proj = |proj: fn(Width, u64, u64) -> u64| -> (f64, f64) {
-                    scratch.z_buf.clear();
-                    scratch.z_buf.extend(
-                        kt.r_tilde
-                            .iter()
-                            .zip(f0.iter().zip(f1))
-                            .map(|(&rt, (&a, &b))| w.sub(rt, proj(w, a, b))),
-                    );
-                    let l_minus =
-                        kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
-                    scratch.z_buf.clear();
-                    scratch.z_buf.extend(
-                        kt.r_tilde
-                            .iter()
-                            .zip(f0.iter().zip(f1))
-                            .map(|(&rt, (&a, &b))| w.add(rt, proj(w, a, b))),
-                    );
-                    let l_plus =
-                        kt.l_kt_stream(&scratch.z_buf, &mut scratch.z_work, &mut scratch.counts);
-                    (l_minus, l_plus)
-                };
-                let (l_sub_add, l_add_add) = score_proj(Width::add);
-                let (l_sub_sub, l_add_sub) = score_proj(Width::sub);
-                let (l_sub_mul, l_add_mul) = score_proj(Width::mul);
-                scratch.z_buf.clear();
-                scratch
-                    .z_buf
-                    .extend(f0.iter().zip(f1).map(|(&a, &b)| u64::from(a == b)));
-                let l_cond_eq =
-                    kt.l_cond_1d(&scratch.z_buf, &mut scratch.kt_1, &mut scratch.counts);
-                log_sum_exp_mixture(&[
-                    l_cond_pair,
-                    l_sub_add,
-                    l_add_add,
-                    l_sub_sub,
-                    l_add_sub,
-                    l_sub_mul,
-                    l_add_mul,
-                    l_cond_eq,
-                ])
-            }
+        let len = kt.r_tilde.len();
+        let l_mix = if bits == 1 && len <= u16::MAX as usize {
+            score_pair_kt_k1(kt, f0, f1)
+        } else if bits == 2 && len <= u16::MAX as usize {
+            score_pair_kt_k2(kt, res_ctx.mode, f0, f1)
         } else {
-            let mut cond_proj = |proj: fn(Width, u64, u64) -> u64| -> f64 {
-                scratch.z_buf.clear();
-                scratch
-                    .z_buf
-                    .extend(f0.iter().zip(f1).map(|(&a, &b)| proj(w, a, b)));
-                kt.l_cond_1d(&scratch.z_buf, &mut scratch.kt_1, &mut scratch.counts)
-            };
-            let l_cond_add = cond_proj(Width::add);
-            let l_cond_sub = cond_proj(Width::sub);
-            let l_cond_mul = cond_proj(Width::mul);
-            scratch.z_buf.clear();
-            scratch
-                .z_buf
-                .extend(f0.iter().zip(f1).map(|(&a, &b)| u64::from(a == b)));
-            let l_cond_eq = kt.l_cond_1d(&scratch.z_buf, &mut scratch.kt_1, &mut scratch.counts);
-            log_sum_exp_mixture(&[l_cond_pair, l_cond_add, l_cond_sub, l_cond_mul, l_cond_eq])
+            score_pair_kt_general(kt, w, res_ctx.mode, f0, f1, scratch, false)
         };
-        let raw_gain_bits = (kt.l_base - l_mix).max(0.0);
-        let net_gain_bits = (kt.l_base - l_mix) - delta_l_index;
+        let l_eff_base = kt.l_base - kt.shift_penalty;
+        let raw_gain_bits = (l_eff_base - l_mix).max(0.0);
+        let net_gain_bits = (l_eff_base - l_mix) - delta_l_index;
         return FeatureScore {
             feature_indices: vec![first, second],
             mutual_information_bits: raw_gain_bits / res_ctx.n_f64,
@@ -1064,16 +1343,54 @@ impl ResidualContext {
     pub(super) fn kt_base_and_cond_1d(&self, x: &[u64]) -> (f64, f64) {
         let kt = self.kt.as_ref().expect("PrequentialKt context required");
         let mut kt_1 = Vec::new();
-        let mut counts = Vec::new();
-        let l_cond = kt.l_cond_1d(x, &mut kt_1, &mut counts);
+        let l_cond = kt.l_cond_1d_with_bits(x, self.width.bits(), &mut kt_1);
         (kt.l_base, l_cond)
     }
 
     pub(super) fn kt_base_and_cond_2d(&self, x0: &[u64], x1: &[u64]) -> (f64, f64) {
         let kt = self.kt.as_ref().expect("PrequentialKt context required");
         let mut kt_2 = Vec::new();
-        let mut counts = Vec::new();
-        let l_cond = kt.l_cond_2d(x0, x1, &mut kt_2, &mut counts);
+        let l_cond = kt.l_cond_2d_sorted(x0, x1, &mut kt_2);
         (kt.l_base, l_cond)
+    }
+
+    pub(super) fn kt_shift_penalty(&self) -> f64 {
+        self.kt
+            .as_ref()
+            .expect("PrequentialKt context required")
+            .shift_penalty
+    }
+
+    pub(super) fn kt_stream_fast_vs_sorted(&self, values: &[u64]) -> (f64, f64) {
+        let kt = self.kt.as_ref().expect("PrequentialKt context required");
+        let mut z0 = Vec::new();
+        let mut z1 = Vec::new();
+        (
+            kt.l_kt_stream(values, &mut z0),
+            kt.l_kt_stream_sorted(values, &mut z1),
+        )
+    }
+
+    pub(super) fn kt_cond_1d_fast_vs_sorted(&self, x: &[u64], x_bits: u8) -> (f64, f64) {
+        let kt = self.kt.as_ref().expect("PrequentialKt context required");
+        let mut kt_a = Vec::new();
+        let mut kt_b = Vec::new();
+        (
+            kt.l_cond_1d_with_bits(x, x_bits, &mut kt_a),
+            kt.l_cond_1d_sorted(x, &mut kt_b),
+        )
+    }
+
+    pub(super) fn kt_pair_fast_vs_sorted(&self, f0: &[u64], f1: &[u64]) -> (f64, f64) {
+        let kt = self.kt.as_ref().expect("PrequentialKt context required");
+        let mut s_fast = DiagnosticScratch::default();
+        let mut s_ref = DiagnosticScratch::default();
+        let fast = match self.width.bits() {
+            1 => score_pair_kt_k1(kt, f0, f1),
+            2 => score_pair_kt_k2(kt, self.mode, f0, f1),
+            _ => score_pair_kt_general(kt, self.width, self.mode, f0, f1, &mut s_fast, false),
+        };
+        let reference = score_pair_kt_general(kt, self.width, self.mode, f0, f1, &mut s_ref, true);
+        (fast, reference)
     }
 }

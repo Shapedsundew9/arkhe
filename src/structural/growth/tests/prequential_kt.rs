@@ -220,10 +220,10 @@ fn prequential_kt_width_horizon_scaling_law_matches_dr66() {
     };
 
     for (width, exp_diag, exp_obs, exp_buf) in [
-        (Width::BITS_1, 64, 256, 128),
-        (Width::BITS_2, 64, 256, 128),
-        (Width::new(4).unwrap(), 128, 384, 256),
-        (Width::new(8).unwrap(), 256, 640, 512),
+        (Width::BITS_1, 64, 256, 64),
+        (Width::BITS_2, 64, 256, 64),
+        (Width::new(4).unwrap(), 128, 384, 128),
+        (Width::new(8).unwrap(), 256, 640, 256),
     ] {
         assert_eq!(effective_diagnostic_window(width, &preq), exp_diag);
         assert_eq!(observation_horizon_for_width(width, &econ, &preq), exp_obs);
@@ -237,5 +237,213 @@ fn prequential_kt_width_horizon_scaling_law_matches_dr66() {
             diagnostic_buffer_capacity_for_width(width, &econ, &legacy),
             64
         );
+    }
+}
+
+#[test]
+fn derived_min_match_gain_matches_dr66b_scaling_law() {
+    assert_eq!(derived_min_match_gain(Width::BITS_1, 64), 4);
+    assert_eq!(derived_min_match_gain(Width::BITS_2, 64), 4);
+    assert_eq!(derived_min_match_gain(Width::new(4).unwrap(), 128), 3);
+    assert_eq!(derived_min_match_gain(Width::new(8).unwrap(), 256), 1);
+    assert_eq!(derived_min_match_gain(Width::BITS_1, 0), 1);
+    assert_eq!(derived_min_match_gain(Width::new(64).unwrap(), 256), 1);
+}
+
+#[test]
+fn prequential_kt_shift_penalty_supermartingale_rejects_equidistributed_periodic_residuals() {
+    let cfg = GrowthConfig::default();
+
+    // k = 2, N = 64: equidistributed periodic residual r_t = t % 4 has l_base > N * k = 128.
+    let res_k2: Vec<u64> = (0..64).map(|t| (t % 4) as u64).collect();
+    let ctx_k2 = ResidualContext::new_with_config(&res_k2, Width::BITS_2, cfg);
+    assert!(
+        ctx_k2.kt_shift_penalty() > 0.0,
+        "equidistributed periodic k=2 stream must carry positive shift_penalty"
+    );
+    let feat_k2: Vec<u64> = (0..64).map(|t| (((t * 3 + 1) % 5) & 3) as u64).collect();
+    let diag_k2 = diagnose_residual(
+        Width::BITS_2,
+        &res_k2,
+        &[ResidualFeature {
+            name: "in(0)".to_owned(),
+            values: feat_k2,
+        }],
+        cfg,
+    )
+    .unwrap();
+    assert!(
+        !diag_k2.growth_criterion_met,
+        "shift_penalty must prevent false positives on equidistributed periodic k=2 residuals, got {:?}",
+        diag_k2.best_feature
+    );
+
+    // k = 8, N = 256: equidistributed periodic cycle r_t = t % 256 has l_base > N * k = 2048.
+    let w8 = Width::new(8).unwrap();
+    let res_k8: Vec<u64> = {
+        use crate::rng::{SeedBank, StreamDomain};
+        use rand::Rng;
+        let mut rng = SeedBank::new(777).stream(StreamDomain::ChannelNoise { channel: 0 });
+        let mut perm: Vec<u64> = (0..256).collect();
+        for i in (1..256).rev() {
+            let j = (rng.next_u64() as usize) % (i + 1);
+            perm.swap(i, j);
+        }
+        perm
+    };
+    let ctx_k8 = ResidualContext::new_with_config(&res_k8, w8, cfg);
+    assert!(
+        ctx_k8.kt_shift_penalty() > 100.0,
+        "k=8 equidistributed 256-cycle must carry substantial shift_penalty, got {}",
+        ctx_k8.kt_shift_penalty()
+    );
+    let uniform_shift: Vec<u64> = (0..256).map(|t| (t % 17) as u64).collect();
+    let (l_base_k8, _) = ctx_k8.kt_base_and_cond_1d(&uniform_shift);
+    let l_eff_base_k8 = l_base_k8 - ctx_k8.kt_shift_penalty();
+    let (l_shift_k8, _) = ctx_k8.kt_stream_fast_vs_sorted(&res_k8);
+    assert!(
+        (l_eff_base_k8 - 2048.0).abs() <= 1e-12,
+        "equidistributed k=8 effective baseline must equal N * k = 2048, got {l_eff_base_k8}"
+    );
+    assert!(
+        l_shift_k8 >= l_eff_base_k8 - 1e-12,
+        "equidistributed shifted stream must not undercut l_eff_base: l_shift={l_shift_k8}, l_eff_base={l_eff_base_k8}"
+    );
+    let diag_k8 = diagnose_residual(
+        w8,
+        &res_k8,
+        &[ResidualFeature {
+            name: "in(0)".to_owned(),
+            values: uniform_shift,
+        }],
+        cfg,
+    )
+    .unwrap();
+    assert!(
+        !diag_k8.growth_criterion_met,
+        "shift_penalty must prevent false positives on k=8 periodic residuals, got {:?}",
+        diag_k8.best_feature
+    );
+}
+
+#[test]
+fn prequential_kt_detects_eqz_coupled_pairs_at_k2() {
+    use crate::rng::{SeedBank, StreamDomain};
+    use rand::Rng;
+
+    let mut rng = SeedBank::new(1337).stream(StreamDomain::ChannelNoise { channel: 0 });
+    let n = 64usize;
+    let f0: Vec<u64> = (0..n).map(|_| rng.next_u64() & 3).collect();
+    let f1: Vec<u64> = (0..n).map(|_| rng.next_u64() & 3).collect();
+
+    let add_eqz: Vec<u64> = f0
+        .iter()
+        .zip(&f1)
+        .map(|(&a, &b)| (a + u64::from(b == 0)) & 3)
+        .collect();
+    let mul_eqz: Vec<u64> = f0
+        .iter()
+        .zip(&f1)
+        .map(|(&a, &b)| if b == 0 { a } else { 0 })
+        .collect();
+    let feats = vec![
+        ResidualFeature {
+            name: "in(0)".to_owned(),
+            values: f0,
+        },
+        ResidualFeature {
+            name: "in(1)".to_owned(),
+            values: f1,
+        },
+    ];
+
+    for mode in [
+        ResidualFeedbackMode::Graded,
+        ResidualFeedbackMode::BinaryMatchMismatch,
+    ] {
+        let cfg = GrowthConfig {
+            residual_feedback_mode: mode,
+            ..GrowthConfig::default()
+        };
+        for (label, res) in [("AddEqz", &add_eqz), ("MulEqz", &mul_eqz)] {
+            let diag = diagnose_residual(Width::BITS_2, res, &feats, cfg).unwrap();
+            assert!(
+                diag.growth_criterion_met,
+                "{label} in {mode:?} must trigger PrequentialKt pair detection"
+            );
+            let best = diag.best_feature.expect("best feature present");
+            assert_eq!(
+                best.feature_indices,
+                vec![0, 1],
+                "{label} in {mode:?} must rank pair [0, 1] best, got {:?}",
+                best.feature_indices
+            );
+        }
+    }
+}
+
+#[test]
+fn prequential_kt_fast_paths_match_sorted_reference_across_widths() {
+    use crate::rng::{SeedBank, StreamDomain};
+    use rand::Rng;
+
+    let mut rng = SeedBank::new(4242).stream(StreamDomain::ChannelNoise { channel: 0 });
+    for (width, n) in [
+        (Width::BITS_1, 64usize),
+        (Width::BITS_2, 64),
+        (Width::new(4).unwrap(), 128),
+        (Width::new(8).unwrap(), 256),
+    ] {
+        let mask = (1u64 << width.bits()) - 1;
+        let res: Vec<u64> = (0..n).map(|_| rng.next_u64() & mask).collect();
+        let f0: Vec<u64> = (0..n).map(|_| rng.next_u64() & mask).collect();
+        let f1: Vec<u64> = (0..n).map(|_| rng.next_u64() & mask).collect();
+        let f_bin: Vec<u64> = f0.iter().zip(&f1).map(|(&a, &b)| u64::from(a == b)).collect();
+        let f_const = vec![1u64 & mask; n];
+
+        for mode in [
+            ResidualFeedbackMode::Graded,
+            ResidualFeedbackMode::BinaryMatchMismatch,
+        ] {
+            let cfg = GrowthConfig {
+                residual_feedback_mode: mode,
+                ..GrowthConfig::default()
+            };
+            let ctx = ResidualContext::new_with_config(&res, width, cfg);
+
+            let stream_vals: Vec<u64> = if mode == ResidualFeedbackMode::BinaryMatchMismatch
+                && width.bits() > 1
+            {
+                res.iter().map(|&r| u64::from(r != 0)).collect()
+            } else {
+                res.iter().zip(&f0).map(|(&r, &a)| width.sub(r, a)).collect()
+            };
+            let (s_fast, s_ref) = ctx.kt_stream_fast_vs_sorted(&stream_vals);
+            assert!(
+                (s_fast - s_ref).abs() <= 1e-12,
+                "k={} {mode:?} l_kt_stream drift: fast={s_fast}, ref={s_ref}",
+                width.bits()
+            );
+
+            for (x_label, x, x_bits) in [
+                ("full", &f0, width.bits()),
+                ("binary", &f_bin, 1u8),
+                ("const", &f_const, width.bits()),
+            ] {
+                let (c_fast, c_ref) = ctx.kt_cond_1d_fast_vs_sorted(x, x_bits);
+                assert!(
+                    (c_fast - c_ref).abs() <= 1e-12,
+                    "k={} {mode:?} l_cond_1d({x_label}) drift: fast={c_fast}, ref={c_ref}",
+                    width.bits()
+                );
+            }
+
+            let (p_fast, p_ref) = ctx.kt_pair_fast_vs_sorted(&f0, &f1);
+            assert!(
+                (p_fast - p_ref).abs() <= 1e-12,
+                "k={} {mode:?} pair score drift: fast={p_fast}, ref={p_ref}",
+                width.bits()
+            );
+        }
     }
 }

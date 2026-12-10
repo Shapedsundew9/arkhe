@@ -288,6 +288,8 @@ fn g32_and_g33_excise_all_detours_preserving_comparators_and_primary_cones() {
         for &class in &DetourClass::ALL {
             let (mut learner, mut env) =
                 build_settled_multiview_comparator_learner(Width::BITS_2, econ, growth, 7);
+            let pre_comps = learner.active_comparator_count();
+            assert!(pre_comps >= 1);
             let pre_pri = primary_cone_nodes(
                 learner.editable().circuit(),
                 learner.editable().economy(),
@@ -340,7 +342,7 @@ fn g32_and_g33_excise_all_detours_preserving_comparators_and_primary_cones() {
                 post_bits <= pre_bits + 1e-9,
                 "post_bits > pre_bits ({mode:?}, {class}): post_bits={post_bits}, pre_bits={pre_bits}"
             );
-            assert_eq!(learner.active_comparator_count(), 1);
+            assert_eq!(learner.active_comparator_count(), pre_comps);
             assert_eq!(learner.disagreement_prune_events(), 0);
             if mode == InjectionMode::Juvenile {
                 let max_mis = if class == DetourClass::D2OneFire {

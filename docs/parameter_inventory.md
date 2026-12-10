@@ -96,14 +96,14 @@ Change a value only with the reasoned governance required by
   - Telemetry: N/A (per-node countdown floor)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-013).
 
-- **`DiagnosticLaw` & `ResidualFeedbackMode` (`DR #66`, `UMQ-2`)**
-  - Value: `DiagnosticLaw::PrequentialKt` (default; `LegacyFixedScaffolding` Phase 2-only, deleted Phase 7a); `ResidualFeedbackMode::Graded` (default; `BinaryMatchMismatch` for `G5.3b` ablation)
-  - Class: Derived (`ln_1p` sequential KT over $1 \le k \le 64$, shattering-proof hierarchical conditional KT martingale, uniform Bayesian mixture + universal pool-index code $\Delta L_{\text{index}}(X)$ with zero-threshold acceptance $\Delta L_{\text{preq}} > 0$; `facts_code_bits` + `min_site_opcode_bits() = 2 log2 PALETTE_SIZE` for constant/site MDL guards)
+- **`DiagnosticLaw`, `ResidualFeedbackMode`, & `derived_min_match_gain` (`DR #66`/`#66b`, `UMQ-2`)**
+  - Value: `DiagnosticLaw::PrequentialKt` (default; `LegacyFixedScaffolding` Phase 2-only, deleted Phase 7a); `ResidualFeedbackMode::Graded` (default; `BinaryMatchMismatch` for `G5.3b` ablation); `derived_min_match_gain(W, k)` $= \max(\lceil \log_2 |\mathcal{P}| / k \rceil, \lceil \sqrt{W \cdot 2^{-k}(1 - 2^{-k})} \rceil, 1)$ (`4` at $k\in\{1,2\}, W=64$; `3` at $k=4, W=128$; `1` at $k=8, W=256$, plus `const_facts + k + log2|P|` guard on `constant_offset` at $k>1$); uniform baseline $L_{\text{eff,base}} = L_{\text{base}} - \text{shift\_penalty} = \min(L_{\text{base}}, N k_{\text{eff}})$; `0.5 *` horizon-amortized `delta_l_index` across $W_{\text{obs}} - t_{\text{juv}} = 2 W_{\text{diag}}(k)$
+  - Class: Derived (`ln_1p` sequential KT over $1 \le k \le 64$, shattering-proof hierarchical conditional KT martingale, uniform Bayesian mixture + `Eqz`-coupled pair projections + `0.5×` $\Delta L_{\text{index}}(X)$ with $\Delta L_{\text{preq}} > 0$)
   - Telemetry: `ResidualDiagnostics` (`src/structural/growth/diagnostics.rs`, `src/structural/growth/mod.rs`)
 
 - **`diagnostic_window` ($W_{\text{diag}}(k)$, `effective_diagnostic_window`) & `DiagnosticBuffer` capacity**
-  - Value: `diagnostic_window = 64` baseline at $k \in \{1, 2\}$; $W_{\text{diag}}(k) = 64 \cdot \max(1, \lceil k / 2 \rceil)$ (`128` at $k = 4$, `256` at $k = 8$); epoch-accumulating `DiagnosticBuffer` capacity `diagnostic_buffer_capacity_for_width` $= \min(W_{\text{obs}}(k), 2 W_{\text{diag}}(k))$ (`128`/`256`/`512`) under `PrequentialKt` (readiness remains `>= 64`)
-  - Class: Derived scaling law (`DR #66`, `UMQ-2`; reduces to `64` under `LegacyFixedScaffolding`)
+  - Value: `diagnostic_window = 64` baseline at $k \in \{1, 2\}$; $W_{\text{diag}}(k) = 64 \cdot \max(1, \lceil k / 2 \rceil)$ (`128` at $k = 4$, `256` at $k = 8$); `DiagnosticBuffer` capacity `diagnostic_buffer_capacity_for_width` $= W_{\text{diag}}(k)$ (`64`/`64`/`128`/`256`, exact `1 × W_diag(k)`) under `PrequentialKt`
+  - Class: Derived scaling law (`DR #66`/`#66b`, `UMQ-2`; reduces to `64` under `LegacyFixedScaffolding`)
   - Telemetry: Per-port `DiagnosticBuffer`
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-014).
 
