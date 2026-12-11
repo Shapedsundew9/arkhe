@@ -333,6 +333,111 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertGreater(st["cooldown_s"], 9000)
         self.assertLess(st["post_reset_wait_s"], 300)
 
+    def test_models_quota_timeline_weekly_cap_and_cross_swarm_budget(self) -> None:
+        self._write_t(
+            self.swarm_id,
+            [
+                {
+                    "step_index": 1,
+                    "type": "GENERIC",
+                    "created_at": "2026-12-10T02:00:00Z",
+                    "content": json.dumps(
+                        {
+                            "models": ["gemini-4-hydrogen-medium"],
+                            "quotas": {
+                                "gemini-4-hydrogen-medium": {
+                                    "quota_remaining": "100%",
+                                    "quota_resets": "2026-12-10T07:00:00Z",
+                                }
+                            },
+                        }
+                    ),
+                },
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-10T02:10:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 1_000_000,
+                    "cache_read_tokens": 20_000_000,
+                    "output_tokens": 100_000,
+                    "tool_calls": [],
+                },
+                {
+                    "step_index": 3,
+                    "type": "GENERIC",
+                    "created_at": "2026-12-10T02:20:00Z",
+                    "content": json.dumps(
+                        {
+                            "models": ["gemini-4-hydrogen-medium"],
+                            "quotas": {
+                                "gemini-4-hydrogen-medium": {
+                                    "quota_remaining": "89%",
+                                    "quota_resets": "2026-12-10T07:00:00Z",
+                                }
+                            },
+                        }
+                    ),
+                },
+                {
+                    "step_index": 4,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-10T02:25:00Z",
+                    "model": "gemini-4-carbon-high",
+                    "input_tokens": 200_000,
+                    "cache_read_tokens": 4_000_000,
+                    "output_tokens": 100_000,
+                    "tool_calls": [],
+                },
+                {
+                    "step_index": 5,
+                    "type": "GENERIC",
+                    "created_at": "2026-12-10T02:35:00Z",
+                    "content": json.dumps(
+                        {
+                            "models": ["gemini-4-carbon-high"],
+                            "quotas": {
+                                "gemini-4-carbon-high": {
+                                    "quota_remaining": "53%",
+                                    "quota_resets": "2026-12-10T07:00:00Z",
+                                }
+                            },
+                        }
+                    ),
+                },
+                {
+                    "step_index": 6,
+                    "type": "GENERIC",
+                    "created_at": "2026-12-10T07:02:00Z",
+                    "content": json.dumps(
+                        {
+                            "models": ["gemini-4-hydrogen-medium"],
+                            "quotas": {
+                                "gemini-4-hydrogen-medium": {
+                                    "quota_remaining": "9%",
+                                    "quota_resets": "2026-12-13T16:41:07Z",
+                                }
+                            },
+                        }
+                    ),
+                },
+            ],
+        )
+        rep = az.analyze_swarm(self.brain, self.swarm_id, repo_dir=self.repo)
+        self.assertEqual(len(rep["quota"]["models_samples"]), 4)
+        self.assertEqual(len(rep["quota"]["weekly_caps"]), 1)
+        self.assertEqual(rep["quota"]["weekly_caps"][0]["pct"], 9)
+        cfit = rep["quota"]["calibration_fit"]
+        self.assertIsNotNone(cfit)
+        self.assertGreater(cfit["carbon_to_hydrogen_ratio"], 8.0)
+        md = az.render_markdown(rep)
+        self.assertIn("WEEKLY_CAP detected", md)
+        self.assertIn("Empirical fit", md)
+
+        wk = az.compute_weekly_budget(self.brain, "2026-12-10T00:00:00Z", repo_dir=self.repo)
+        self.assertEqual(len(wk["swarms"]), 1)
+        self.assertGreater(wk["total_pts"], 40.0)
+
 
 if __name__ == "__main__":
     unittest.main()

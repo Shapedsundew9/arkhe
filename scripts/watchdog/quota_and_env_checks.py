@@ -192,41 +192,68 @@ def evaluate_quota_and_heartbeat(
     res: CheckResult,
     init_only: bool,
 ) -> None:
-    """W8: pre-emptive pause (<=22%), carbon-high freeze (<=30%), and model-weighted burst heartbeat."""
+    """W8: calibrated est_q pause (<=22%), weekly-cap halt (>6h reset), carbon freeze (<=30%), and pts heartbeat."""
     now_ts = now_dt.timestamp()
     active_quota_pct: int | None = None
+    eff_quota_pct: float | None = None
     if latest_quota:
         q_pct = int(latest_quota.get("pct", 100))
         q_resets = str(latest_quota.get("resets") or "")
         q_reset_dt = parse_iso_utc(q_resets)
         if q_reset_dt and q_reset_dt > now_dt:
             active_quota_pct = q_pct
-            if q_pct <= cfg.quota_pause_pct:
+            spent_pts = float(state.get("est_pts_spent_since_quota", 0.0))
+            est_pct = max(0.0, float(q_pct) - spent_pts)
+            eff_quota_pct = min(float(q_pct), est_pct)
+            state["est_quota_pct"] = round(est_pct, 1)
+            reset_delta_secs = (q_reset_dt - now_dt).total_seconds()
+            is_weekly_cap = reset_delta_secs > (cfg.weekly_cap_reset_hours * 3600.0)
+            if eff_quota_pct <= cfg.quota_pause_pct:
                 paused_info = state.get("quota_paused_reset")
+                eff_int = int(eff_quota_pct)
                 should_alert = (
                     paused_info is None
                     or paused_info.get("resets") != q_resets
-                    or q_pct <= int(paused_info.get("pct", 100)) - 4
+                    or eff_int <= int(paused_info.get("pct", 100)) - 4
                 )
                 if should_alert:
-                    wait_secs = max(60, int((q_reset_dt - now_dt).total_seconds()) + 180)
-                    state["quota_paused_reset"] = {"resets": q_resets, "pct": q_pct}
+                    state["quota_paused_reset"] = {
+                        "resets": q_resets,
+                        "pct": eff_int,
+                        "weekly_cap": is_weekly_cap,
+                    }
                     res.quota_pause_triggered = True
-                    res.alerts.insert(
-                        0,
-                        f"[W8_PAUSE] Gemini quota at {q_pct}% (src={latest_quota.get('source')}, resets {q_resets}, wait={wait_secs}s). Verify swarm models, post [quota-pause], STOP watcher, arm coordinator resume timer.",
-                    )
-            elif not init_only and q_pct <= cfg.carbon_freeze_pct:
-                live_cs = [n for n in live_members if is_chief_scientist(n)]
-                if live_cs:
-                    fkey = f"w8_carbon_freeze:{q_resets}:{live_cs[0]}"
+                    if is_weekly_cap:
+                        hrs = reset_delta_secs / 3600.0
+                        res.alerts.insert(
+                            0,
+                            f"[W8_WEEKLY_CAP] Gemini weekly quota cap at {q_pct}% (est={est_pct:.1f}%, resets {q_resets}, +{hrs:.1f}h). Do NOT arm resume timer; update phase_ledger, retire all members, and notify user.",
+                        )
+                    else:
+                        wait_secs = max(60, int(reset_delta_secs) + 180)
+                        est_tag = f"/est={est_pct:.1f}%" if spent_pts >= 0.5 else ""
+                        res.alerts.insert(
+                            0,
+                            f"[W8_PAUSE] Gemini quota at {q_pct}%{est_tag} (src={latest_quota.get('source')}, resets {q_resets}, wait={wait_secs}s). Verify swarm models, post [quota-pause], STOP watcher, arm coordinator resume timer.",
+                        )
+            elif not init_only and eff_quota_pct <= cfg.carbon_freeze_pct:
+                live_carbon = [
+                    n
+                    for n, info in live_members.items()
+                    if "carbon" in str(info.get("applied_model") or info.get("model") or "").lower()
+                ]
+                if live_carbon:
+                    fkey = f"w8_carbon_freeze:{q_resets}:{live_carbon[0]}"
                     if not state["alerted_keys"].get(fkey):
                         state["alerted_keys"][fkey] = True
+                        est_tag = f"/est={est_pct:.1f}%" if spent_pts >= 0.5 else ""
                         res.alerts.append(
-                            f"[W8_CARBON_FREEZE] Gemini quota at {q_pct}% (<= {cfg.carbon_freeze_pct}% carbon freeze) with live {live_cs[0]}; checkpoint & retire Chief Scientist before 429 cliff."
+                            f"[W8_CARBON_FREEZE] Gemini quota at {q_pct}%{est_tag} (<= {cfg.carbon_freeze_pct}% carbon freeze) with live {live_carbon[0]}; checkpoint & retire carbon member before 429 cliff."
                         )
         elif q_reset_dt and q_reset_dt <= now_dt:
             state["last_quota"] = None
+            state["est_quota_pct"] = None
+            state["est_pts_spent_since_quota"] = 0.0
             state["quota_paused_reset"] = None
 
     if not init_only and not res.quota_pause_triggered and not res.swarm_done:
@@ -238,30 +265,41 @@ def evaluate_quota_and_heartbeat(
             elapsed_mins = ((now_ts - last_hb) / 60.0) if last_hb > 0.0 else 0.0
             unc_since_hb = int(state.get("window_uncached_since_hb", 0))
             weighted_since_hb = int(state.get("window_weighted_since_hb", 0))
+            pts_since_hb = float(state.get("est_pts_spent_since_hb", 0.0))
             eff_mins = cfg.heartbeat_active_mins
             eff_weighted = cfg.heartbeat_weighted_tokens
-            if active_quota_pct is not None:
-                if active_quota_pct <= 25:
+            eff_hb_pts = cfg.heartbeat_est_pts
+            if eff_quota_pct is not None:
+                if eff_quota_pct <= 25:
                     eff_mins = min(eff_mins, 5)
                     eff_weighted = min(eff_weighted, 400_000)
-                elif active_quota_pct <= 40:
+                    eff_hb_pts = min(eff_hb_pts, 4.0)
+                elif eff_quota_pct <= 40:
                     eff_mins = min(eff_mins, 10)
                     eff_weighted = min(eff_weighted, 400_000)
+                    eff_hb_pts = min(eff_hb_pts, 4.0)
             if (
                 carbon_cold_burst
                 or elapsed_mins >= eff_mins
+                or pts_since_hb >= eff_hb_pts
                 or unc_since_hb >= cfg.heartbeat_uncached_tokens
                 or weighted_since_hb >= eff_weighted
             ):
                 state["last_heartbeat_ts"] = now_ts
                 state["window_uncached_since_hb"] = 0
                 state["window_weighted_since_hb"] = 0
+                state["est_pts_spent_since_hb"] = 0.0
                 state["active_since_hb"] = False
                 state["carbon_cold_burst"] = False
                 q_tag = f", last_q={active_quota_pct}%" if active_quota_pct is not None else ""
+                est_tag = (
+                    f", est_q={eff_quota_pct:.0f}%"
+                    if eff_quota_pct is not None and active_quota_pct is not None and eff_quota_pct < active_quota_pct - 0.5
+                    else ""
+                )
                 burst_tag = ", carbon_cold_burst" if carbon_cold_burst else ""
                 res.alerts.append(
-                    f"[W8_HEARTBEAT] Active work ({elapsed_mins:.0f}m/{eff_mins}m, +{unc_since_hb:,} unc, +{weighted_since_hb:,} wtok{q_tag}{burst_tag}). Run swarm{{action:'models'}} and --record-quota."
+                    f"[W8_HEARTBEAT] Active work ({elapsed_mins:.0f}m/{eff_mins}m, +{pts_since_hb:.1f}pts, +{unc_since_hb:,} unc, +{weighted_since_hb:,} wtok{q_tag}{est_tag}{burst_tag}). Run swarm{{action:'models'}} and --record-quota."
                 )
 
 

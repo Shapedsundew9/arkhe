@@ -55,6 +55,25 @@ def _model_line(role_name: str, harness: str) -> str:
     role = agent_roles.role(role_name)
     if role.get("tier") is None:
         return f"- **{harness}:** no model pinned (runs in the invoking session's model)."
+    stage_models = role.get("stage_models")
+    if isinstance(stage_models, dict) and agent_roles.load_registry()["harnesses"][harness]["effort_style"] != "none":
+        grouped: list[tuple[list[str], str, str | None]] = []
+        for st_name, st_spec in stage_models.items():
+            d_val = (st_spec.get("default") or {}).get(harness)
+            o_val = (st_spec.get("opt_in") or {}).get(harness)
+            if not d_val:
+                continue
+            label = st_name.upper()
+            if grouped and grouped[-1][1] == d_val and grouped[-1][2] == o_val:
+                grouped[-1][0].append(label)
+            else:
+                grouped.append(([label], str(d_val), str(o_val) if o_val and o_val != d_val else None))
+        if grouped:
+            parts = []
+            for labels, d_val, o_val in grouped:
+                opt_str = f" (opt-in: `{o_val}`)" if o_val else ""
+                parts.append(f"{'/'.join(labels)}: `{d_val}`{opt_str}")
+            return f"- **{harness}:** {'; '.join(parts)}"
     effort = role.get("effort")
     preferred = agent_roles.resolve_model(role_name, harness, effort)
     opt_in = role.get("effort_opt_in")

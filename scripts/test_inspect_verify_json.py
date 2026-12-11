@@ -295,6 +295,68 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("M4C_CENSUS: seeds=0+20 wall=14.50s proj200=2.42m blocked_max_nodes=0 zero_yield=0", out_cen)
             self.assertIn("ROW T4_SpatialCA:k1:clean: yield=20", out_cen)
 
+    def test_failed_gates_and_generic_task_filter_across_m3_m4b_m4c(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m4b_path = Path(td) / "probe_m4b.json"
+            m4b_path.write_text(
+                json.dumps(
+                    {
+                        "overall_passed": False,
+                        "excluded_cases": 0,
+                        "cliff_counters": {"sprout_blocked_max_nodes": 0, "sprout_budget_exhausted": 0},
+                        "gates": [
+                            {
+                                "gate": "G4B.3",
+                                "passed": False,
+                                "excluded_cases": 0,
+                                "passed_cases": 22,
+                                "total_cases": 60,
+                                "failures": [
+                                    "G4B.3 specificity violation on SP:Period6_LagRedundancy:k2:clean: installed_macros=20",
+                                    "G4B.3 failed on SP:MV_Periodic:k2:noisy: qual_h7=false",
+                                ],
+                            }
+                        ],
+                        "tasks": [
+                            {
+                                "task_id": "SP:Period6_LagRedundancy:k2:clean",
+                                "seeds_total": 20,
+                                "g4b1": {"raw_parity_pass_episodes": 20},
+                                "g4b2": {"installed_macros_total": 20, "total_certificate_failures": 0},
+                                "g4b3": {"qualifying_h7_pass_episodes": 20},
+                                "g4b4": {
+                                    "delta_ac_total_bits": {"mean": -476.7},
+                                    "delta_bc_total_bits": {"mean": 12.5},
+                                    "target_kt_regret_ca_bits": {"mean": 0.0},
+                                },
+                            },
+                            {
+                                "task_id": "SP:MV_Periodic:k2:noisy",
+                                "seeds_total": 20,
+                                "g4b1": {"raw_parity_pass_episodes": 20},
+                                "g4b2": {"installed_macros_total": 0, "total_certificate_failures": 0},
+                                "g4b3": {"qualifying_h7_pass_episodes": 0},
+                                "g4b4": {
+                                    "delta_ac_total_bits": {"mean": 93.0},
+                                    "delta_bc_total_bits": {"mean": 0.0},
+                                    "target_kt_regret_ca_bits": {"mean": 1.65},
+                                },
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out_fg = ivj.summarize_artifact(m4b_path, failed_gates=True)
+            self.assertIn("FAILURES G4B.3 (2 matched / 2 total):", out_fg)
+            self.assertIn("TASK SP:Period6_LagRedundancy:k2:clean: G4B1=20/20 Inst=20", out_fg)
+            self.assertIn("dAC=-476.70", out_fg)
+            self.assertIn("TASK SP:MV_Periodic:k2:noisy: G4B1=20/20 Inst=0", out_fg)
+
+            out_tf = ivj.summarize_artifact(m4b_path, task_filter="Period6")
+            self.assertIn("SP:Period6_LagRedundancy:k2:clean", out_tf)
+            self.assertNotIn("SP:MV_Periodic:k2:noisy", out_tf)
+
 
 if __name__ == "__main__":
     unittest.main()

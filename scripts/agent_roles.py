@@ -2,7 +2,7 @@
 """Resolve Arkhe agent roles and per-harness model IDs from docs/instructions/agent_roles.json.
 
 CLI:
-  python3 scripts/agent_roles.py model <role> [--harness antigravity] [--effort xhigh]
+  python3 scripts/agent_roles.py model <role> [--harness antigravity] [--effort xhigh] [--stage s2|s3|s4] [--opt-in]
   python3 scripts/agent_roles.py role-of <member-name>
   python3 scripts/agent_roles.py list [--harness copilot]
 """
@@ -36,6 +36,15 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
     harnesses = doc.get("harnesses") or {}
     tiers = doc.get("tiers") or {}
     roles = doc.get("roles") or {}
+    for hname, hspec in harnesses.items():
+        for map_key in ("quota_pts_per_mwtok", "projected_session_pts"):
+            if map_key in hspec and hspec[map_key] is not None:
+                if not isinstance(hspec[map_key], dict):
+                    errors.append(f"harness {hname} {map_key} must be an object")
+                else:
+                    for fam, val in hspec[map_key].items():
+                        if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
+                            errors.append(f"harness {hname} {map_key}.{fam} must be positive number")
     for tier_name, tier in tiers.items():
         for harness in harnesses:
             models = (tier.get("models") or {}).get(harness)
@@ -52,6 +61,25 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                 errors.append(f"role {role_name} references unknown harness {harness}")
         if not (REPO_ROOT / str(role.get("doc", ""))).is_file():
             errors.append(f"role {role_name} doc {role.get('doc')} does not exist")
+        stage_models = role.get("stage_models")
+        if stage_models is not None:
+            if not isinstance(stage_models, dict):
+                errors.append(f"role {role_name} stage_models must be an object")
+            else:
+                for st_name, st_spec in stage_models.items():
+                    if not isinstance(st_spec, dict) or "default" not in st_spec:
+                        errors.append(f"role {role_name} stage_models.{st_name} requires default mapping")
+                        continue
+                    for slot in ("default", "opt_in"):
+                        slot_map = st_spec.get(slot)
+                        if slot_map is None:
+                            continue
+                        if not isinstance(slot_map, dict):
+                            errors.append(f"role {role_name} stage_models.{st_name}.{slot} must be an object")
+                            continue
+                        for h in slot_map:
+                            if h not in harnesses:
+                                errors.append(f"role {role_name} stage_models.{st_name}.{slot} unknown harness {h}")
     return errors
 
 
@@ -76,21 +104,62 @@ def apply_effort(model: str, effort: str | None, harness: str) -> str:
     return model
 
 
-def resolve_model(role_name: str, harness: str = DEFAULT_HARNESS, effort: str | None = None) -> str:
-    """Return the preferred model ID for ``role_name`` on ``harness`` (effort applied when encoded in the ID)."""
+def resolve_model(
+    role_name: str,
+    harness: str = DEFAULT_HARNESS,
+    effort: str | None = None,
+    stage: str | None = None,
+    opt_in: bool = False,
+) -> str:
+    """Return the preferred model ID for ``role_name`` on ``harness`` (effort/stage applied when configured)."""
+    spec = role(role_name)
+    stage_models = spec.get("stage_models")
+    if isinstance(stage_models, dict) and (stage is not None or opt_in):
+        st_key = (stage or "s2").lower()
+        if st_key not in stage_models:
+            raise KeyError(f"role {role_name!r} has no stage {st_key!r}; known: {', '.join(sorted(stage_models))}")
+        st_spec = stage_models[st_key]
+        slot = "opt_in" if opt_in and st_spec.get("opt_in") else "default"
+        chosen = st_spec[slot].get(harness)
+        if not chosen:
+            raise KeyError(f"role {role_name!r} stage {st_key!r} has no {slot} model for harness {harness!r}")
+        return str(chosen)
     models = tier_models(role_name, harness)
     if not models:
         raise KeyError(f"role {role_name!r} has no model tier")
-    return apply_effort(models[0], effort or role(role_name).get("effort"), harness)
+    if effort is None and isinstance(stage_models, dict) and "s2" in stage_models:
+        default_s2 = stage_models["s2"].get("default", {}).get(harness)
+        if default_s2:
+            return str(default_s2)
+    return apply_effort(models[0], effort or spec.get("effort"), harness)
 
 
-def tier_prefixes(role_name: str, harness: str = DEFAULT_HARNESS) -> list[str]:
-    """Model-ID prefixes accepted for any effort of the role's tier (first tier model only)."""
+def allowed_stage_models(role_name: str, harness: str = DEFAULT_HARNESS, stage: str | None = None) -> list[str]:
+    """Return ordered unique exact model IDs configured in ``stage_models`` (all stages or one stage)."""
+    stage_models = role(role_name).get("stage_models")
+    if not isinstance(stage_models, dict):
+        return []
+    keys = [stage.lower()] if stage else list(stage_models.keys())
+    found: list[str] = []
+    for st_key in keys:
+        st_spec = stage_models.get(st_key)
+        if not isinstance(st_spec, dict):
+            continue
+        for slot in ("default", "opt_in"):
+            val = (st_spec.get(slot) or {}).get(harness)
+            if val and val not in found:
+                found.append(str(val))
+    return found
+
+
+def tier_prefixes(role_name: str, harness: str = DEFAULT_HARNESS, *, all_tier_models: bool = False) -> list[str]:
+    """Model-ID prefixes accepted for any effort of the role's tier."""
     models = tier_models(role_name, harness)
     if not models:
         return []
     style = load_registry()["harnesses"][harness]["effort_style"]
-    return [f"{models[0]}-"] if style == "model-suffix" else [models[0]]
+    selected = models if all_tier_models else [models[0]]
+    return [f"{m}-" for m in selected] if style == "model-suffix" else list(selected)
 
 
 def role_for_member(member_name: str) -> str:
@@ -107,20 +176,34 @@ def role_for_member(member_name: str) -> str:
     return "implementation-worker"
 
 
-def check_model(member_name: str, model: str, harness: str = DEFAULT_HARNESS, strict: bool = True) -> tuple[bool, str]:
+def check_model(
+    member_name: str,
+    model: str,
+    harness: str = DEFAULT_HARNESS,
+    strict: bool = True,
+    stage: str | None = None,
+) -> tuple[bool, str]:
     """Check ``model`` against the role inferred from ``member_name``.
 
-    ``strict`` applies the role's ``model_check`` (``exact`` pins the resolved default-effort ID);
-    non-strict mode only requires the role's tier family at any effort.
+    ``strict`` applies the role's ``model_check`` (``exact`` pins the resolved default-effort ID or
+    configured ``stage_models`` set); non-strict mode accepts any effort of the role's tier family.
     """
     role_name = role_for_member(member_name)
-    check = role(role_name).get("model_check")
+    spec = role(role_name)
+    check = spec.get("model_check")
     if check == "none":
         return True, f"role {role_name} is exempt from model checks"
+    stage_allowed = allowed_stage_models(role_name, harness, stage=stage)
     if strict and check == "exact":
+        if stage_allowed:
+            if model in stage_allowed:
+                return True, "ok"
+            return False, f"expected one of {', '.join(stage_allowed)}, got {model}"
         expected = resolve_model(role_name, harness)
         return model == expected, f"expected {expected}, got {model}"
-    prefixes = tier_prefixes(role_name, harness)
+    if stage_allowed and model in stage_allowed:
+        return True, "ok"
+    prefixes = tier_prefixes(role_name, harness, all_tier_models=bool(stage_allowed))
     if any(model.startswith(p) for p in prefixes):
         return True, "ok"
     return False, f"{role_name} model must start with {' or '.join(prefixes)}, got {model}"
@@ -130,6 +213,32 @@ def quota_pool_prefix(harness: str = DEFAULT_HARNESS) -> str | None:
     return load_registry()["harnesses"][harness].get("quota_pool_prefix")
 
 
+def model_family(model: str) -> str:
+    low = model.lower()
+    for fam in ("carbon", "neon", "hydrogen"):
+        if fam in low:
+            return fam
+    return "hydrogen"
+
+
+def quota_pts_per_mwtok(model: str, harness: str = DEFAULT_HARNESS) -> float:
+    """Calibrated quota percentage points burned per 1M weighted tokens (unc + 0.05*cache + 3*out)."""
+    table = load_registry()["harnesses"].get(harness, {}).get("quota_pts_per_mwtok") or {}
+    defaults = {"hydrogen": 4.9, "neon": 9.7, "carbon": 51.3}
+    fam = model_family(model)
+    val = table.get(fam, defaults.get(fam, 4.9))
+    return float(val)
+
+
+def projected_session_pts(model: str, harness: str = DEFAULT_HARNESS) -> int:
+    """Estimated quota percentage points required for a single bounded session on ``model``."""
+    table = load_registry()["harnesses"].get(harness, {}).get("projected_session_pts") or {}
+    defaults = {"hydrogen": 6, "neon": 10, "carbon": 30}
+    fam = model_family(model)
+    val = table.get(fam, defaults.get(fam, 6))
+    return int(val)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -137,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
     p_model.add_argument("role")
     p_model.add_argument("--harness", default=DEFAULT_HARNESS)
     p_model.add_argument("--effort")
+    p_model.add_argument("--stage", help="optional milestone stage profile (e.g. s2, s3, s4)")
+    p_model.add_argument("--opt-in", action="store_true", help="select the stage opt-in model when configured")
     p_role = sub.add_parser("role-of", help="print the role inferred from a swarm member name")
     p_role.add_argument("member")
     p_list = sub.add_parser("list", help="list roles with their tier and resolved model")
@@ -145,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "model":
-            print(resolve_model(args.role, args.harness, args.effort))
+            print(resolve_model(args.role, args.harness, args.effort, stage=args.stage, opt_in=args.opt_in))
         elif args.cmd == "role-of":
             print(role_for_member(args.member))
         else:

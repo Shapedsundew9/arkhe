@@ -173,10 +173,10 @@ class SwarmPreflightTests(unittest.TestCase):
             self.assertEqual(preflight._default_workspace(name), "inherit")
         self.assertEqual(preflight._default_workspace("phase2-worker"), "share")
 
-        # Worker blocked at 25%, allowed at 26%; Chief Scientist blocked at 30%, allowed at 31%
+        # Worker blocked at 25%, allowed at 26%; Chief Scientist on carbon-high blocked below 52% (projected 30+22)
         self.watchdog.write_text(json.dumps({"last_quota": {"pct": 25}, "quota_paused_reset": None}), encoding="utf-8")
         self.assertEqual(self._spawn("worker-q25")[0], 1)
-        self.watchdog.write_text(json.dumps({"last_quota": {"pct": 30}, "quota_paused_reset": None}), encoding="utf-8")
+        self.watchdog.write_text(json.dumps({"last_quota": {"pct": 47}, "quota_paused_reset": None}), encoding="utf-8")
         out_cs = io.StringIO()
         with contextlib.redirect_stdout(out_cs):
             code = preflight.spawn_preflight(
@@ -193,6 +193,129 @@ class SwarmPreflightTests(unittest.TestCase):
             )
         self.assertEqual(code, 1)
         self.assertIn("quota:", out_cs.getvalue())
+        self.assertIn("min_pct=52", out_cs.getvalue())
+
+        # Chief Scientist on S2 neon-high (projected 10+22=32) IS allowed at 47%, blocked at 31%
+        out_cs_neon = io.StringIO()
+        with contextlib.redirect_stdout(out_cs_neon):
+            code_neon = preflight.spawn_preflight(
+                name="chief-scientist-s2",
+                subphase="l2-s2",
+                model="gemini-4-neon-high",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                stage="s2",
+                now=self.now,
+            )
+        self.assertEqual(code_neon, 0, out_cs_neon.getvalue())
+
+    def test_exempt_roles_w9_lifecycle_senior_subphase_and_brief_mention_lint(self) -> None:
+        # Senior scientist must use senior-* or l1-* subphase (cannot share implementation subphase)
+        out_ss = io.StringIO()
+        with contextlib.redirect_stdout(out_ss):
+            code = preflight.spawn_preflight(
+                name="senior-scientist-p1",
+                subphase="p1-dr66b",
+                model="gemini-4-neon-medium",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("subphase:", out_ss.getvalue())
+
+        # W9 lifecycle continuation does NOT consume the 3-attempt subphase fix budget
+        for i in range(1, 3):
+            self.assertEqual(self._spawn(f"impl-{i}")[0], 0)
+        out_w9 = io.StringIO()
+        with contextlib.redirect_stdout(out_w9):
+            code_w9 = preflight.spawn_preflight(
+                name="impl-w9-cont",
+                subphase="R1",
+                model="gemini-4-hydrogen-high",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                lifecycle="w9",
+                now=self.now,
+            )
+        self.assertEqual(code_w9, 0, out_w9.getvalue())
+        # Still only 2 counted attempts, so 3rd real attempt passes
+        self.assertEqual(self._spawn("impl-3")[0], 0)
+        # 4th real attempt fails without override, passes with DR #66c override
+        self.assertEqual(self._spawn("impl-4")[0], 1)
+        out_ov = io.StringIO()
+        with contextlib.redirect_stdout(out_ov):
+            code_ov = preflight.spawn_preflight(
+                name="impl-4-ov",
+                subphase="R1",
+                model="gemini-4-hydrogen-high",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                budget_override="DR #66c",
+                now=self.now,
+            )
+        self.assertEqual(code_ov, 0, out_ov.getvalue())
+
+        # Brief lint rejects mid-body @mentions (even backticked) while allowing in:0@t-1
+        bad_brief = self.base / "bad_brief.md"
+        bad_brief.write_text("Line 1 brief\nEscalate to `@senior-scientist-p1` on failure.\n", encoding="utf-8")
+        out_bm = io.StringIO()
+        with contextlib.redirect_stdout(out_bm):
+            code_bm = preflight.spawn_preflight(
+                name="impl-bad-brief",
+                subphase="R2",
+                model="gemini-4-hydrogen-high",
+                brief=bad_brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(code_bm, 1)
+        self.assertIn("brief_mentions:", out_bm.getvalue())
+
+        clean_brief = self.base / "clean_brief.md"
+        clean_brief.write_text("Line 1 brief\nCheck port in:0@t-1 and report to senior-scientist-p1.\n", encoding="utf-8")
+        out_ok = io.StringIO()
+        with contextlib.redirect_stdout(out_ok):
+            code_ok = preflight.spawn_preflight(
+                name="impl-clean-brief",
+                subphase="R2",
+                model="gemini-4-hydrogen-high",
+                brief=clean_brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(code_ok, 0, out_ok.getvalue())
+
+    def test_startup_preflight_checks_worktree_support(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = preflight.startup_preflight(root=self.repo, repo_path=self.repo, runner=self._runner)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("PREFLIGHT_OK startup", out.getvalue())
 
 
 if __name__ == "__main__":

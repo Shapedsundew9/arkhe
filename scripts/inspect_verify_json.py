@@ -160,7 +160,95 @@ def _fmt_regime(reg: dict[str, Any] | None) -> str:
     return " ".join(parts) if parts else "-"
 
 
-def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str | None = None) -> str:
+def _fmt_m4b_task(t: dict[str, Any]) -> str:
+    tid = str(t.get("task_id") or "?")
+    n = t.get("seeds_total", "?")
+    g1 = t.get("g4b1") if isinstance(t.get("g4b1"), dict) else {}
+    g2 = t.get("g4b2") if isinstance(t.get("g4b2"), dict) else {}
+    g3 = t.get("g4b3") if isinstance(t.get("g4b3"), dict) else {}
+    g4 = t.get("g4b4") if isinstance(t.get("g4b4"), dict) else {}
+    dac = (g4.get("delta_ac_total_bits") or {}).get("mean") if isinstance(g4.get("delta_ac_total_bits"), dict) else None
+    dbc = (g4.get("delta_bc_total_bits") or {}).get("mean") if isinstance(g4.get("delta_bc_total_bits"), dict) else None
+    reg_ca = (g4.get("target_kt_regret_ca_bits") or {}).get("mean") if isinstance(g4.get("target_kt_regret_ca_bits"), dict) else None
+    dac_s = f"{dac:.2f}" if isinstance(dac, (int, float)) else "?"
+    dbc_s = f"{dbc:.2f}" if isinstance(dbc, (int, float)) else "?"
+    reg_s = f"{reg_ca:.2f}" if isinstance(reg_ca, (int, float)) else "?"
+    return (
+        f"  TASK {tid}: G4B1={g1.get('raw_parity_pass_episodes', '?')}/{n} "
+        f"Inst={g2.get('installed_macros_total', '?')} CertFail={g2.get('total_certificate_failures', '?')} "
+        f"QualH7={g3.get('qualifying_h7_pass_episodes', '?')}/{n} "
+        f"dAC={dac_s} dBC={dbc_s} regCA={reg_s}"
+    )
+
+
+def _fmt_m4c_task(s: dict[str, Any]) -> str:
+    n = s.get("seeds", "?")
+    dr58 = s.get("dr58_totals") if isinstance(s.get("dr58_totals"), dict) else {}
+    blk = _counter(dr58, "sprout_blocked_max_nodes")
+    bex = _counter(dr58, "sprout_budget_exhausted")
+    cons = _counter(s, "total_consolidation_budget_exhausted")
+    tm = s.get("tail_metrics") if isinstance(s.get("tail_metrics"), dict) else {}
+    cf = tm.get("g4c2_max_cert_failures")
+    cf_s = f" cert_fail_max={int(cf)}" if isinstance(cf, (int, float)) and cf > 0 else ""
+    return (
+        f"  TASK {s.get('task_id', '?')}: G4C1={s.get('g4c1_pass_count', '?')}/{n} "
+        f"G4C2={s.get('g4c2_pass_count', '?')}/{n} SrcProm={s.get('source_promoted_episodes', '?')} "
+        f"WakeCall={s.get('target_wake_macro_calls_episodes', '?')} "
+        f"Lock(A/B/C)={s.get('arm_a_locked_count', '?')}/{s.get('arm_b_locked_count', '?')}/{s.get('arm_c_locked_count', '?')} "
+        f"BeatAB={s.get('strict_beat_ab_count', '?')}/{n} L2={s.get('level2_promoted_episodes', '?')} "
+        f"Ret(B/C)={s.get('arm_b_unrelated_retired_count', '?')}/{s.get('arm_c_unrelated_retired_count', '?')} "
+        f"excl={s.get('excluded_cases', '?')} blk={blk} bex={bex} cons={cons}{cf_s}"
+    )
+
+
+def _append_gate_failures(
+    lines: list[str],
+    g: dict[str, Any],
+    *,
+    task_filter: str | None,
+    max_failures: int,
+) -> None:
+    gname = str(g.get("gate") or "?")
+    strat = g.get("stratified") if isinstance(g.get("stratified"), dict) else {}
+    for reg_name, reg_val in strat.items():
+        if not isinstance(reg_val, dict):
+            continue
+        for t in reg_val.get("tasks") or []:
+            if not isinstance(t, dict):
+                continue
+            tlbl = str(t.get("task_label") or t.get("task_id") or "")
+            if task_filter and task_filter.lower() not in tlbl.lower():
+                continue
+            if not t.get("passed", True) or task_filter:
+                t_succ = t.get("total_successes", t.get("passed_cases", "?"))
+                t_tr = t.get("total_trials", t.get("total_cases", "?"))
+                t_st = "PASS" if t.get("passed", True) else "FAIL"
+                lines.append(f"    STRAT {gname}.{reg_name} {tlbl}: {t_st} ({t_succ}/{t_tr})")
+    raw_fails = g.get("failures") or []
+    if not isinstance(raw_fails, list) or not raw_fails:
+        return
+    matched = [
+        str(f)
+        for f in raw_fails
+        if not task_filter or task_filter.lower() in str(f).lower()
+    ]
+    if not matched:
+        return
+    lines.append(f"    FAILURES {gname} ({len(matched)} matched / {len(raw_fails)} total):")
+    for item in matched[:max_failures]:
+        lines.append(f"      - {item[:260]}")
+    if len(matched) > max_failures:
+        lines.append(f"      ... (+{len(matched) - max_failures} more)")
+
+
+def summarize_artifact(
+    path: Path,
+    *,
+    show_tails: bool = False,
+    task_filter: str | None = None,
+    failed_gates: bool = False,
+    max_failures: int = 5,
+) -> str:
     raw = path.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     doc = json.loads(raw.decode("utf-8"))
@@ -202,6 +290,11 @@ def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str
                 f"blocked_max_nodes={blk} budget_exhausted={bex} gates={g_pass}/{len(gates)} "
                 f"{_fmt_bound_counters(cc)}"
             )
+            if failed_gates:
+                for g in gates:
+                    if isinstance(g, dict) and not g.get("passed"):
+                        lines.append(f"    FAIL_GATE {sname}.{g.get('gate', '?')}: excl={_counter(g, 'excluded_cases')}")
+                        _append_gate_failures(lines, g, task_filter=task_filter, max_failures=max_failures)
         if totals:
             lines.append(
                 "  TOTALS: " + " ".join(f"{key}={_sum_counters(vals)}" for key, vals in totals.items())
@@ -226,20 +319,7 @@ def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str
             and (not task_filter or task_filter.lower() in str(s.get("task_id") or "").lower())
         ]
         for s in matched:
-            n = s.get("seeds", "?")
-            dr58 = s.get("dr58_totals") if isinstance(s.get("dr58_totals"), dict) else {}
-            blk = _counter(dr58, "sprout_blocked_max_nodes")
-            bex = _counter(dr58, "sprout_budget_exhausted")
-            cons = _counter(s, "total_consolidation_budget_exhausted")
-            lines.append(
-                f"  TASK {s.get('task_id', '?')}: G4C1={s.get('g4c1_pass_count', '?')}/{n} "
-                f"G4C2={s.get('g4c2_pass_count', '?')}/{n} SrcProm={s.get('source_promoted_episodes', '?')} "
-                f"WakeCall={s.get('target_wake_macro_calls_episodes', '?')} "
-                f"Lock(A/B/C)={s.get('arm_a_locked_count', '?')}/{s.get('arm_b_locked_count', '?')}/{s.get('arm_c_locked_count', '?')} "
-                f"BeatAB={s.get('strict_beat_ab_count', '?')}/{n} L2={s.get('level2_promoted_episodes', '?')} "
-                f"Ret(B/C)={s.get('arm_b_unrelated_retired_count', '?')}/{s.get('arm_c_unrelated_retired_count', '?')} "
-                f"excl={s.get('excluded_cases', '?')} blk={blk} bex={bex} cons={cons}"
-            )
+            lines.append(_fmt_m4c_task(s))
     elif isinstance(doc.get("rows"), list) and ("source_zero_yield_tasks" in doc or "total_sprout_blocked_max_nodes" in doc):
         # Case 2c: M4c source/Arm-A census JSON report (`rows` list)
         wall = doc.get("wall_clock_seconds")
@@ -309,6 +389,53 @@ def summarize_artifact(path: Path, *, show_tails: bool = False, task_filter: str
                 n_s = _fmt_regime(strat.get("noisy"))
                 strat_s = f" | Clean[{c_s}] Noisy[{n_s}]"
             lines.append(f"  GATE {gname}: {st} ({cnt}, excl={gexcl}){strat_s}")
+            if (failed_gates and not g.get("passed")) or task_filter:
+                _append_gate_failures(lines, g, task_filter=task_filter, max_failures=max_failures)
+
+        if task_filter or failed_gates:
+            if isinstance(doc.get("task_summaries"), list):
+                matched_ts = [
+                    s
+                    for s in doc["task_summaries"]
+                    if isinstance(s, dict)
+                    and (
+                        (task_filter and task_filter.lower() in str(s.get("task_id") or "").lower())
+                        or (
+                            not task_filter
+                            and failed_gates
+                            and (
+                                s.get("g4c1_pass_count", s.get("seeds")) != s.get("seeds")
+                                or s.get("g4c2_pass_count", s.get("seeds")) != s.get("seeds")
+                                or s.get("arm_c_locked_count", s.get("seeds")) == 0
+                            )
+                        )
+                    )
+                ]
+                for s in matched_ts:
+                    lines.append(_fmt_m4c_task(s))
+            if isinstance(doc.get("tasks"), list):
+                matched_t = [
+                    t
+                    for t in doc["tasks"]
+                    if isinstance(t, dict)
+                    and (
+                        (task_filter and task_filter.lower() in str(t.get("task_id") or "").lower())
+                        or (
+                            not task_filter
+                            and failed_gates
+                            and (
+                                (isinstance(t.get("g4b3"), dict) and t["g4b3"].get("qualifying_h7_pass_episodes") == 0)
+                                or (
+                                    isinstance(t.get("g4b4"), dict)
+                                    and isinstance(t["g4b4"].get("delta_ac_total_bits"), dict)
+                                    and float(t["g4b4"]["delta_ac_total_bits"].get("mean", 0.0)) < 0.0
+                                )
+                            )
+                        )
+                    )
+                ]
+                for t in matched_t:
+                    lines.append(_fmt_m4b_task(t))
 
     # Tail-metrics finiteness check across all discovered tail_metrics maps
     tail_maps = _collect_tail_maps(doc)
@@ -346,7 +473,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("paths", nargs="+", help="One or more JSON artifact files to summarize.")
     parser.add_argument("--tails", action="store_true", help="Print preview of Option D tail_metrics entries.")
-    parser.add_argument("--task", help="Optional substring filter for per-task rows in M4c transfer/census reports.")
+    parser.add_argument("--failed-gates", action="store_true", help="Print detailed failure lists & failing task rows for failed gates.")
+    parser.add_argument("--max-failures", type=int, default=5, help="Maximum sample failure lines per gate (default 5).")
+    parser.add_argument("--task", help="Optional substring filter for per-task rows and gate failures across m3/m4b/m4c/transfer reports.")
     args = parser.parse_args(argv)
 
     exit_code = 0
@@ -359,7 +488,15 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 2
             continue
         try:
-            print(summarize_artifact(p, show_tails=args.tails, task_filter=args.task))
+            print(
+                summarize_artifact(
+                    p,
+                    show_tails=args.tails,
+                    task_filter=args.task,
+                    failed_gates=args.failed_gates,
+                    max_failures=max(1, int(args.max_failures)),
+                )
+            )
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"ERROR: failed to parse {p}: {exc}", file=sys.stderr)
             exit_code = 2

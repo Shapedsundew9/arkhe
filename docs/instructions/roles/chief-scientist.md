@@ -80,7 +80,7 @@ attribution and, where needed, paired relaxed-limit reruns on non-holdout seeds 
 8. **Retained invariants & horizon:** before ruling, check [`milestone_invariants.md`](../../milestone_invariants.md);
    at each `S4`, move the closed milestone's entry from the horizon to the retained list.
 
-## 4. Execution workflow (`<= 10` tool calls per wake, `<= 150K` context ceiling)
+## 4. Execution workflow (`<= 10` calls per wake, `<= 12` `src/` reads per session, `150K` soft wrap / `220K` hard cap)
 
 1. `sleep-until-addressed` at the end of every turn; address messages only to intended recipients.
 2. `post` rulings `<= 3 KB`; write full `DR #` specs or parameter tables to `scratch-dir` or the target
@@ -96,6 +96,8 @@ attribution and, where needed, paired relaxed-limit reruns on non-holdout seeds 
    read-only `implementer`-tier diagnostic worker via Coordinator.
 5. Prescribe binding decisions and invariants — the structural/mathematical invariant, updated
    definitions to record in `docs/`, and a core expression of `<= 20` lines — never copy-paste patches.
-6. Respect the `150K` context ceiling and quota-freeze boundary: if a multi-turn investigation approaches
-   `150K` context or a quota pause, write your findings to `scratch-dir` and let the Coordinator retire
-   and respawn you fresh on the next window.
+6. Respect the `150K` soft-wrap ceiling, `<= 10` calls/wake & `<= 12` `src/`/`tests/` reads/session guard
+   (`W10_CHIEF_CALLS` / `W10_CHIEF_READS`), and quota-freeze boundary: at `150K` (`[W9_CHIEF_WRAP]` /
+   `[finish-ruling]`), stop new reads and post your binding ruling immediately (do **not** trigger a
+   mid-ruling respawn unless entering a quota cooldown or hitting the `220K` hard cap). Always write
+   findings to `scratch-dir` and retire cleanly before a quota pause.

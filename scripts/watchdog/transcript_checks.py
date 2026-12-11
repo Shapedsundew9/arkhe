@@ -20,6 +20,7 @@ from .config import (
     WORKTREE_PREFIX_RE,
     CheckResult,
     WatchdogConfig,
+    estimate_quota_pts,
     is_chief_scientist,
     is_coordinator,
     is_implementation_worker,
@@ -223,11 +224,27 @@ def _evaluate_w9_context(
         threshold = cfg.senior_ctx_warn
         action_hint = "write status to scratch & respawn fresh senior-scientist"
     elif is_chief_scientist(name):
-        threshold = cfg.chief_ctx_warn
-        action_hint = "write findings to scratch & respawn fresh chief-scientist"
+        if peak_ctx >= cfg.chief_ctx_hard:
+            ckey = f"w9_ctx:{cid}:{cfg.chief_ctx_hard}"
+            if not state["alerted_keys"].get(ckey):
+                state["alerted_keys"][ckey] = True
+                res.alerts.append(
+                    f"[W9_CTX] {name} reached {peak_ctx:,} tokens (hard limit {cfg.chief_ctx_hard:,}); write findings to scratch & respawn fresh chief-scientist."
+                )
+        elif peak_ctx >= cfg.chief_ctx_warn:
+            wkey = f"w9_chief_wrap:{cid}:{cfg.chief_ctx_warn}"
+            if not state["alerted_keys"].get(wkey):
+                state["alerted_keys"][wkey] = True
+                res.alerts.append(
+                    f"[W9_CHIEF_WRAP] {name} reached {peak_ctx:,} tokens (soft wrap {cfg.chief_ctx_warn:,}, hard cap {cfg.chief_ctx_hard:,}); post [finish-ruling] now—do NOT respawn mid-ruling unless entering cooldown."
+                )
+        return
     elif is_verifier(name):
         threshold = cfg.verifier_ctx_warn
         action_hint = "finish verdict & retire verifier"
+    elif is_readonly_worker(name):
+        threshold = cfg.diag_ctx_warn
+        action_hint = "write diagnostic findings to scratch & retire diag worker"
     else:
         threshold = cfg.worker_ctx_warn
         action_hint = "land checkpoint commit + scratch/handoff & respawn fresh"
@@ -317,6 +334,11 @@ def scan_member_transcripts(
                             )
                         ):
                             latest_quota = cand
+                            row_dt = parse_iso_utc(created_at)
+                            row_ts = row_dt.timestamp() if row_dt else now_ts
+                            if row_ts >= float(state.get("last_quota_ts", 0.0)):
+                                state["last_quota_ts"] = row_ts
+                                state["est_pts_spent_since_quota"] = 0.0
 
             if rtype == "GENERIC" and ('"models"' in content or "quota_remaining" in content) and QUOTA_POOL_PREFIX in content:
                 models_scan = content
@@ -347,10 +369,14 @@ def scan_member_transcripts(
                             latest_quota = cand
                             row_dt = parse_iso_utc(created_at)
                             row_ts = row_dt.timestamp() if row_dt else now_ts
+                            if row_ts >= float(state.get("last_quota_ts", 0.0)):
+                                state["last_quota_ts"] = row_ts
+                                state["est_pts_spent_since_quota"] = 0.0
                             if row_ts >= float(state.get("last_heartbeat_ts", 0.0)):
                                 state["last_heartbeat_ts"] = row_ts
                                 state["window_uncached_since_hb"] = 0
                                 state["window_weighted_since_hb"] = 0
+                                state["est_pts_spent_since_hb"] = 0.0
                                 state["active_since_hb"] = False
                                 state["carbon_cold_burst"] = False
                             if mpct >= 90:
@@ -379,19 +405,37 @@ def scan_member_transcripts(
                     res=res,
                 )
 
+                p_dt = parse_iso_utc(created_at)
+                pts = estimate_quota_pts(unc, cr, out, row_model)
+                if p_dt is None or p_dt.timestamp() >= float(state.get("last_quota_ts", 0.0)):
+                    state["est_pts_spent_since_quota"] = float(state.get("est_pts_spent_since_quota", 0.0)) + pts
                 if not is_monitor(name):
-                    p_dt = parse_iso_utc(created_at)
                     if p_dt is None or p_dt.timestamp() >= float(state.get("last_heartbeat_ts", 0.0)):
                         state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + unc
                         q_weight = model_quota_weight(row_model)
                         weighted = int(round((unc + int(0.05 * cr) + (3 * out)) * q_weight))
                         state["window_weighted_since_hb"] = int(state.get("window_weighted_since_hb", 0)) + weighted
+                        state["est_pts_spent_since_hb"] = float(state.get("est_pts_spent_since_hb", 0.0)) + pts
                         if "carbon" in row_model.lower() and cr == 0 and unc >= cfg.carbon_cold_wake_unc:
                             state["carbon_cold_burst"] = True
+
+                ended_chief_wake = False
+                if is_chief_scientist(name):
+                    wcalls = int(state["chief_wake_calls"].get(cid, 0)) + 1
+                    state["chief_wake_calls"][cid] = wcalls
+                    if wcalls > cfg.chief_max_calls_per_wake:
+                        ckey = f"w10_chief_calls:{cid}:{cfg.chief_max_calls_per_wake}"
+                        if not state["alerted_keys"].get(ckey):
+                            state["alerted_keys"][ckey] = True
+                            res.alerts.append(
+                                f"[W10_CHIEF_CALLS] {name} reached {wcalls} calls in one wake (limit {cfg.chief_max_calls_per_wake}); synthesize ruling now or delegate probes to a read-only diag worker."
+                            )
 
                 for tc in obj.get("tool_calls") or []:
                     tname = str(tc.get("name") or "")
                     args = tool_arguments(tc)
+                    if is_chief_scientist(name) and tname in ("swarm_wait", "post_message"):
+                        ended_chief_wake = True
                     if tname in ("read_file", "edit_file", "write_file") and (
                         is_implementation_worker(name) or is_verifier(name)
                     ):
@@ -402,6 +446,18 @@ def scan_member_transcripts(
                         normalized_path = normalize_read_path(raw_path, cfg.repo_dir)
                         phase_counts = state["read_counts_by_phase"].setdefault(cfg.phase_id, {})
                         phase_counts[normalized_path] = int(phase_counts.get(normalized_path, 0)) + 1
+                        if is_chief_scientist(name) and (
+                            normalized_path.startswith("src/") or normalized_path.startswith("tests/")
+                        ):
+                            sreads = int(state["chief_src_reads"].get(cid, 0)) + 1
+                            state["chief_src_reads"][cid] = sreads
+                            if sreads > cfg.chief_max_src_reads_per_session:
+                                srkey = f"w10_chief_reads:{cid}:{cfg.chief_max_src_reads_per_session}"
+                                if not state["alerted_keys"].get(srkey):
+                                    state["alerted_keys"][srkey] = True
+                                    res.alerts.append(
+                                        f"[W10_CHIEF_READS] {name} read {sreads} src/tests slices this session (limit {cfg.chief_max_src_reads_per_session}); rely on the L2 packet & diag findings."
+                                    )
                         if not normalized_path.startswith(REREAD_EXEMPT_PREFIXES):
                             start_line, end_line = read_slice(args)
                             agent_read_count = record_agent_reread(
@@ -433,7 +489,7 @@ def scan_member_transcripts(
                             progress_event = "swarm merge"
                         elif is_implementation_worker(name) and "git commit" in command_lower:
                             progress_event = "commit"
-                        elif is_implementation_worker(name) and state["progress_seen"].get(name) and _is_test_or_verify_cmd(command_lower):
+                        elif is_implementation_worker(name) and _is_test_or_verify_cmd(command_lower):
                             progress_event = "test/verify"
                     elif tname == "swarm" and is_coordinator(name):
                         action = str(args.get("action") or "").lower()
@@ -454,18 +510,23 @@ def scan_member_transcripts(
                         state["ctx_at_progress"][name] = peak_ctx
                         state["progress_seen"][name] = True
                         state["last_progress_event"][name] = progress_event
+                if ended_chief_wake:
+                    state["chief_wake_calls"][cid] = 0
 
             elif rtype == "CHECKPOINT":
                 ws["compactions"] = int(ws.get("compactions", 0)) + 1
                 cp_unc = int(obj.get("input_tokens") or 0)
                 cp_cr = int(obj.get("cache_read_tokens") or 0)
                 cp_out = int(obj.get("output_tokens") or 0)
+                cp_pts = estimate_quota_pts(cp_unc, cp_cr, cp_out, member_model)
+                state["est_pts_spent_since_quota"] = float(state.get("est_pts_spent_since_quota", 0.0)) + cp_pts
                 if not is_monitor(name):
                     q_weight = model_quota_weight(member_model)
                     state["window_uncached_since_hb"] = int(state.get("window_uncached_since_hb", 0)) + cp_unc
                     state["window_weighted_since_hb"] = int(state.get("window_weighted_since_hb", 0)) + int(
                         round((cp_unc + int(0.05 * cp_cr) + (3 * cp_out)) * q_weight)
                     )
+                    state["est_pts_spent_since_hb"] = float(state.get("est_pts_spent_since_hb", 0.0)) + cp_pts
                 if is_implementation_worker(name) or is_verifier(name):
                     ckey = f"w9_cp:{cid}:{ws['compactions']}"
                     if ws["compactions"] >= cfg.max_compactions and not state["alerted_keys"].get(ckey):

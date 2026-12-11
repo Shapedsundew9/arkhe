@@ -10,7 +10,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import agent_roles
 from swarm_common import (
@@ -25,7 +25,10 @@ from swarm_common import (
 
 
 Runner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
-DR_RE = re.compile(r"^DR #\d+$")
+DR_RE = re.compile(r"^DR #\d+[a-z]?$")
+MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
+EXEMPT_BUDGET_ROLES = {"senior-scientist", "chief-scientist", "watchdog", "verifier"}
+WEEKLY_CAP_RESET_HOURS = 6.0
 
 
 def run_command(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -76,8 +79,73 @@ def _probe_codegraph(runner: Runner, cwd: Path, repo_path: Path) -> tuple[bool, 
     return True, "ok"
 
 
-def _spawn_model_check(name: str, model: str) -> tuple[bool, str]:
-    return agent_roles.check_model(name, model, harness="antigravity", strict=True)
+def _spawn_model_check(name: str, model: str, *, stage: str | None = None) -> tuple[bool, str]:
+    return agent_roles.check_model(name, model, harness="antigravity", strict=True, stage=stage)
+
+
+def _find_midbody_mentions(text: str) -> list[str]:
+    """Return any @token outside line-1 leading address prefix."""
+    lines = text.splitlines()
+    if not lines:
+        return []
+    line1 = lines[0].lstrip()
+    idx = 0
+    while idx < len(line1):
+        m = re.match(r"^@[a-z0-9][a-z0-9_-]{0,23}\b\s*", line1[idx:])
+        if not m:
+            break
+        idx += m.end()
+    remainder = line1[idx:] + ("\n" + "\n".join(lines[1:]) if len(lines) > 1 else "")
+    found: list[str] = []
+    for match in MENTION_RE.finditer(remainder):
+        tok = match.group(0)
+        if tok not in found:
+            found.append(tok)
+    return found
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _row_counts_toward_budget(row: dict[str, Any]) -> bool:
+    if row.get("result") != "OK":
+        return False
+    if row.get("counts_toward_budget") is False:
+        return False
+    if row.get("lifecycle") == "w9":
+        return False
+    row_name = str(row.get("name") or "")
+    if row_name and agent_roles.role_for_member(row_name) in EXEMPT_BUDGET_ROLES:
+        return False
+    return True
+
+
+def startup_preflight(*, root: Path, repo_path: Path, runner: Runner) -> int:
+    """Verify repository cleanliness, CodeGraph health, and git worktree support at swarm startup."""
+    branch = _git(root, "branch", "--show-current", runner=runner)
+    if branch.returncode != 0 or branch.stdout.strip() != "main":
+        print(f"PREFLIGHT_FAIL startup repo branch: {branch.stdout.strip() or branch.stderr.strip()} hint=run startup from main")
+        return 1
+    status = _git(root, "status", "--porcelain", "--untracked-files=normal", runner=runner)
+    if status.returncode != 0 or status.stdout.strip():
+        print(f"PREFLIGHT_FAIL startup repo clean: {status.stdout.strip() or status.stderr.strip()} hint=commit or stash dirty files")
+        return 1
+    wt = _git(root, "worktree", "list", "--porcelain", runner=runner)
+    if wt.returncode != 0 or not wt.stdout.strip():
+        print(f"PREFLIGHT_FAIL startup repo worktree: {wt.stderr.strip() or 'git worktree list failed'} hint=ensure git repo supports linked worktrees")
+        return 1
+    probe_ok, probe_detail = _probe_codegraph(runner, root, repo_path)
+    if not probe_ok:
+        print(f"PREFLIGHT_FAIL startup repo codegraph: {probe_detail} hint=run codegraph index /workspaces/arkhe")
+        return 1
+    print(f"PREFLIGHT_OK startup repo={root} worktree_support=ok")
+    return 0
 
 
 READONLY_WORKER_RE = re.compile(r"^(?:investigator|diag[-_]|.*[-_]diag(?:[-_]|$))", re.IGNORECASE)
@@ -105,19 +173,38 @@ def spawn_preflight(
     runner: Runner,
     budget_override: str | None = None,
     workspace: str | None = None,
+    lifecycle: str | None = None,
+    stage: str | None = None,
     now: datetime | None = None,
 ) -> int:
     now = now or datetime.now(timezone.utc)
+    role_name = agent_roles.role_for_member(name)
     resolved_workspace = _default_workspace(name, workspace)
+    is_exempt_spawn = (role_name in EXEMPT_BUDGET_ROLES) or (lifecycle == "w9")
     record_path = _result_path(state_dir, "spawn", name)
     record: dict[str, object] = {
         "name": name,
+        "role": role_name,
         "main_head": None,
         "subphase": subphase,
         "model": model,
         "workspace": resolved_workspace,
+        "lifecycle": lifecycle or "initial",
+        "counts_toward_budget": not is_exempt_spawn,
         "ts": now.isoformat().replace("+00:00", "Z"),
     }
+    if role_name == "senior-scientist" and not (
+        subphase.lower().startswith("senior") or subphase.lower().startswith("l1")
+    ):
+        return _fail(
+            stage="spawn",
+            name=name,
+            check="subphase",
+            detail=f"senior-scientist must use a senior-* or l1-* subphase (got {subphase}), not an implementation subphase",
+            hint="use --subphase senior-<phase> so senior-scientist does not share an implementation subphase",
+            record_path=record_path,
+            record=record,
+        )
     history_path = state_dir / "preflight" / "spawn_history.json"
     history = load_json_file(history_path, [])
     if not isinstance(history, list):
@@ -135,7 +222,7 @@ def spawn_preflight(
         for row in history
         if isinstance(row, dict)
         and row.get("subphase") == subphase
-        and row.get("result") == "OK"
+        and _row_counts_toward_budget(row)
     ]
     legacy: list[Path] = []
     for path in (state_dir / "preflight").glob("spawn_*.json"):
@@ -146,12 +233,16 @@ def spawn_preflight(
             continue
         if (
             saved.get("subphase") == subphase
-            and saved.get("result") == "OK"
+            and _row_counts_toward_budget(saved)
             and not any(row.get("name") == saved.get("name") for row in prior)
         ):
             legacy.append(path)
     spawn_count = len(prior) + len(legacy)
-    if spawn_count >= 3 and not (budget_override and DR_RE.fullmatch(budget_override)):
+    if (
+        not is_exempt_spawn
+        and spawn_count >= 3
+        and not (budget_override and DR_RE.fullmatch(budget_override))
+    ):
         record["attempt"] = spawn_count + 1
         history.append(record.copy())
         save_json_atomic(history_path, history)
@@ -159,7 +250,7 @@ def spawn_preflight(
             stage="spawn",
             name=name,
             check="respawn_budget",
-            detail=f"subphase {subphase} has {spawn_count} prior spawn attempts (maximum 3)",
+            detail=f"subphase {subphase} has {spawn_count} prior counted spawn attempts (maximum 3)",
             hint='escalate and park the subphase, or supply --budget-override "DR #<n>"',
             record_path=record_path,
             record=record,
@@ -169,7 +260,7 @@ def spawn_preflight(
             stage="spawn",
             name=name,
             check="budget_override",
-            detail="override must be a DR #<number> reference",
+            detail="override must be a DR #<number>[letter] reference",
             hint='use --budget-override "DR #<n>"',
             record_path=record_path,
             record=record,
@@ -228,29 +319,61 @@ def spawn_preflight(
         quota_pct = int(last_quota["pct"]) if isinstance(last_quota, dict) else -1
     except (TypeError, ValueError):
         quota_pct = -1
+    est_raw = quota.get("est_quota_pct")
+    if isinstance(est_raw, (int, float)) and not isinstance(est_raw, bool) and quota_pct >= 0:
+        eff_quota = min(float(quota_pct), float(est_raw))
+    else:
+        eff_quota = float(quota_pct)
+    resets_raw = str(last_quota.get("resets") or "") if isinstance(last_quota, dict) else ""
+    reset_dt = _parse_iso_utc(resets_raw)
+    weekly_cap = bool(
+        reset_dt
+        and (reset_dt - now).total_seconds() > (WEEKLY_CAP_RESET_HOURS * 3600.0)
+        and eff_quota <= 22.0
+    )
     paused_reset = quota.get("quota_paused_reset")
-    is_chief = agent_roles.role_for_member(name) == "chief-scientist"
-    min_quota_pct = 30 if is_chief else 25
-    quota_ok = quota_pct > min_quota_pct and paused_reset is None
+    is_chief = role_name == "chief-scientist"
+    if is_chief:
+        projected_pts = agent_roles.projected_session_pts(model, "antigravity")
+        min_quota_pct = max(30, 22 + projected_pts)
+        quota_ok = (eff_quota >= float(min_quota_pct)) and paused_reset is None and not weekly_cap
+    else:
+        min_quota_pct = 25
+        quota_ok = (eff_quota > float(min_quota_pct)) and paused_reset is None and not weekly_cap
     checks.append(
         (
             "quota",
             quota_ok,
-            f"last_quota.pct={quota_pct}; min_pct={min_quota_pct}; quota_paused_reset={paused_reset}",
-            f"refresh quota state; do not spawn {'chief-scientist ' if is_chief else ''}at or below {min_quota_pct}%",
+            f"last_quota.pct={quota_pct}; est_quota={eff_quota:.1f}; min_pct={min_quota_pct}; weekly_cap={weekly_cap}; quota_paused_reset={paused_reset}",
+            (
+                f"weekly quota cap active until {resets_raw}; park swarm and notify user"
+                if weekly_cap
+                else f"refresh quota state; do not spawn {'chief-scientist ' if is_chief else ''}below projected quota gate ({min_quota_pct}%)"
+            ),
         )
     )
 
-    model_ok, model_detail = _spawn_model_check(name, model)
+    model_ok, model_detail = _spawn_model_check(name, model, stage=stage)
     checks.append(("model", model_ok, model_detail, "use the model assigned to this role"))
+    brief_mentions: list[str] = []
     try:
         brief_size = brief.stat().st_size
         brief_ok = brief.is_file() and brief_size <= 16 * 1024
         brief_detail = f"bytes={brief_size}"
+        if brief_ok:
+            brief_mentions = _find_midbody_mentions(brief.read_text(encoding="utf-8", errors="replace"))
     except OSError as exc:
         brief_ok = False
         brief_detail = str(exc)
     checks.append(("brief", brief_ok, brief_detail, "provide an existing brief no larger than 16 KB"))
+    checks.append(
+        (
+            "brief_mentions",
+            not brief_mentions,
+            f"mid-body @tokens found: {', '.join(brief_mentions)}" if brief_mentions else "clean",
+            "remove @ tokens outside line 1 of the brief; use plain role names",
+        )
+    )
 
     if budget_override:
         record["budget_override"] = budget_override
@@ -393,18 +516,24 @@ def worker_preflight(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("spawn", "worker"), required=True)
-    parser.add_argument("--name", required=True)
+    parser.add_argument("--stage", choices=("startup", "spawn", "worker"), required=True)
+    parser.add_argument("--name")
     parser.add_argument("--subphase")
     parser.add_argument("--model")
     parser.add_argument("--brief", type=Path)
     parser.add_argument("--budget-override")
+    parser.add_argument("--lifecycle", choices=("initial", "fix", "w9", "quota"), default="initial")
+    parser.add_argument("--milestone-stage", choices=("s2", "s3", "s4"), help="optional milestone stage for chief-scientist model validation")
     parser.add_argument("--workspace", choices=("share", "inherit", "branch"))
     parser.add_argument("--swarm-id")
     parser.add_argument("--brain-dir", type=Path, default=DEFAULT_BRAIN_DIR)
     parser.add_argument("--repo-dir", type=Path, default=DEFAULT_REPO_DIR)
     parser.add_argument("--root", type=Path, default=Path.cwd(), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.stage == "startup":
+        return startup_preflight(root=args.root.resolve(), repo_path=args.repo_dir, runner=run_command)
+    if not args.name:
+        parser.error(f"--stage {args.stage} requires --name")
     if args.stage == "spawn" and (not args.subphase or not args.model or args.brief is None):
         parser.error("--stage spawn requires --subphase, --model, and --brief")
     swarm_id = args.swarm_id or discover_latest_swarm_id(args.brain_dir)
@@ -425,6 +554,8 @@ def main(argv: list[str] | None = None) -> int:
             runner=run_command,
             budget_override=args.budget_override,
             workspace=args.workspace,
+            lifecycle=args.lifecycle,
+            stage=args.milestone_stage,
         )
     return worker_preflight(
         name=args.name,

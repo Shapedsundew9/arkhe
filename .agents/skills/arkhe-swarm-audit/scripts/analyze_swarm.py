@@ -29,6 +29,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from quota_telemetry import (
+    classify_weekly_caps,
+    compute_weekly_budget,
+    estimate_quota_pts,
+    fit_quota_calibration,
+    load_calibrated_pts,
+    parse_models_quota_sample,
+    render_weekly_markdown,
+)
+
 DEFAULT_BRAIN_DIR = "/home/vscode/.gemini/antigravity-cli/brain"
 DEFAULT_REPO_DIR = "/workspaces/arkhe"
 
@@ -326,6 +336,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     compaction_totals = {"count": 0, "unc_in": 0, "cache": 0, "out": 0}
     all_planner_events: list[tuple[datetime, str, str, int, int, int]] = []
     quota_warnings: list[dict[str, Any]] = []
+    models_samples: list[dict[str, Any]] = []
+    calibrated_rates = load_calibrated_pts(repo_dir)
     grind_events: list[dict[str, Any]] = []
     global_file_reads: Counter[str] = Counter()
     global_file_agents: dict[str, set[str]] = defaultdict(set)
@@ -431,6 +443,27 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                         )
             else:
                 cur_sys_run = 0
+
+            if rtype == "GENERIC" and ('"models"' in content or "quota_remaining" in content):
+                scan_m = content
+                if "quota_remaining" not in scan_m or "content" in (r.get("truncated_fields") or []):
+                    full_m = load_full_row_content(tpath, step_idx)
+                    if full_m:
+                        scan_m = full_m
+                parsed_m = parse_models_quota_sample(scan_m)
+                if parsed_m and ts_dt:
+                    mpct, mresets, mmodel = parsed_m
+                    models_samples.append(
+                        {
+                            "ts": ts_str,
+                            "agent": name,
+                            "step": step_idx,
+                            "model": mmodel,
+                            "pct": mpct,
+                            "resets": mresets,
+                            "source": f"{name}:models",
+                        }
+                    )
 
             if rtype == "PLANNER_RESPONSE":
                 calls += 1
@@ -643,6 +676,10 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 "cache": cache,
                 "hit_pct": round(hit_pct, 1),
                 "out": out,
+                "est_quota_pts": round(
+                    estimate_quota_pts(unc_in + cp_unc_in, cache + cp_cache, out + cp_out, primary_model, calibrated_rates),
+                    1,
+                ),
                 "avg_out": round(out / max(1, calls)),
                 "wall_s": round(wall_s),
                 "start": timestamps[0].isoformat().replace("+00:00", "Z") if timestamps else None,
@@ -794,6 +831,10 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     tot_out = sum(a["out"] for a in agent_stats) + compaction_totals["out"]
     tot_calls = sum(a["calls"] for a in agent_stats) + compaction_totals["count"]
     total_noop_unc = sum(a["noop_unc"] for a in agent_stats)
+    tot_est_quota_pts = round(sum(a.get("est_quota_pts", 0.0) for a in agent_stats), 1)
+    models_samples.sort(key=lambda s: str(s.get("ts") or ""))
+    weekly_caps = classify_weekly_caps(models_samples)
+    calibration_fit = fit_quota_calibration(models_samples, all_planner_events)
 
     return {
         "swarm_id": swarm_id,
@@ -817,6 +858,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             "compactions": compaction_totals,
             "noop_unc_waste": total_noop_unc,
             "noop_unc_pct": round(100.0 * total_noop_unc / max(1, tot_unc), 1),
+            "est_quota_pts": tot_est_quota_pts,
         },
         "models": dict(sorted(model_totals.items())),
         "agents": agent_stats,
@@ -824,6 +866,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             "warnings_count": len(quota_warnings),
             "err_429_events": err_429_events,
             "burn_rates": burn_rates,
+            "models_samples": models_samples,
+            "weekly_caps": weekly_caps,
+            "calibration_fit": calibration_fit,
             "user_restarts": user_restarts,
         },
         "board": {
@@ -1034,6 +1079,27 @@ def render_markdown(rep: dict[str, Any]) -> str:
                 f"- Reset `{br['reset_utc']}`: `{br['start_pct']}%` -> `{br['end_pct']}%` in `{br['mins']}m` (**{br['pct_per_min']}%/min**)"
             )
 
+    if rep["quota"].get("models_samples") or rep["quota"].get("weekly_caps"):
+        lines.append("")
+        lines.append("### Quota Timeline, Calibration & Weekly Cap")
+        lines.append("")
+        lines.append(f"- **Calibrated quota estimate:** `{tot.get('est_quota_pts', 0.0):.1f}` pts across swarm")
+        for wc_ev in rep["quota"].get("weekly_caps") or []:
+            lines.append(
+                f"- **WEEKLY_CAP detected:** `{wc_ev['ts']}` at `{wc_ev['pct']}%` remaining, resets `{wc_ev['resets']}` (`+{wc_ev['hours_until_reset']}h`)"
+            )
+        for ms in (rep["quota"].get("models_samples") or [])[:12]:
+            lines.append(
+                f"  - `{ms['ts']}` (`{ms['source']}`): `{ms['pct']}%` remaining (resets `{ms['resets']}`)"
+            )
+        cfit = rep["quota"].get("calibration_fit")
+        if isinstance(cfit, dict) and cfit.get("carbon_to_hydrogen_ratio"):
+            lines.append(
+                f"- **Empirical fit (neon=2x hydrogen):** hydrogen=`{cfit['hydrogen_pts_per_mwtok']}` pts/Mwtok, "
+                f"carbon=`{cfit['carbon_pts_per_mwtok']}` pts/Mwtok (**{cfit['carbon_to_hydrogen_ratio']}x**); "
+                f"fit `{cfit['fitted_drops']}` vs obs `{cfit['observed_drops']}`"
+            )
+
     lines.append("")
     lines.append("## 2. Per-Agent Token, Context & Waste Table")
     lines.append("")
@@ -1170,10 +1236,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list", action="store_true", help="List recent swarm sessions and exit.")
     parser.add_argument("--latest", action="store_true", help="Analyze the most recently modified swarm.")
     parser.add_argument("--swarm-id", help="Explicit coordinator conversation ID to analyze.")
+    parser.add_argument("--weekly-since", help="Compute cross-swarm calibrated quota budget since ISO-8601 UTC timestamp.")
     parser.add_argument("--json", action="store_true", help="Output raw JSON instead of Markdown.")
     args = parser.parse_args(argv)
 
     brain_dir = Path(args.brain_dir)
+    repo_dir = Path(args.repo) if args.repo else None
+    if args.weekly_since:
+        wk = compute_weekly_budget(brain_dir, args.weekly_since, repo_dir=repo_dir)
+        print(json.dumps(wk, indent=2, sort_keys=True) if args.json else render_weekly_markdown(wk))
+        return 0
     if args.list:
         swarms = list_swarms(brain_dir)
         if not swarms:

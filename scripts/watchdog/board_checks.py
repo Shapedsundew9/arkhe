@@ -117,16 +117,18 @@ def scan_board_messages(
                 n for n in live_names if is_chief_scientist(n) or is_senior_scientist(n) or is_verifier(n)
             }
             casual = find_midbody_mentions(text, wake_sensitive, author)
-            if casual and seq - int(state.get("hygiene_last_seq", 0)) >= 5:
+            last_hyg = int(state.get("hygiene_last_seq", 0))
+            if casual and (last_hyg == 0 or seq - last_hyg >= 5):
                 state["hygiene_last_seq"] = seq
                 res.alerts.append(
                     f"[W1_MENTION] #{seq} ({author}) mid-body @{',@'.join(casual)} wakes sleeping agent; use plain role names outside line 1."
                 )
 
+            last_size = int(state.get("size_last_seq", 0))
             if (
                 not is_monitor(author)
                 and blen > cfg.board_post_warn_bytes
-                and seq - int(state.get("size_last_seq", 0)) >= 5
+                and (last_size == 0 or seq - last_size >= 5)
             ):
                 state["size_last_seq"] = seq
                 res.alerts.append(

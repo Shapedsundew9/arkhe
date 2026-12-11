@@ -43,8 +43,11 @@ Effort tiering:
 - **Implementation Worker / Verifier:** `implementer` tier — workers at `high` by default (opt-in `xhigh`
   reserved for novel, mathematically/algorithmically complex core-engine phases or after a `high` worker
   escalates a subtle algorithmic failure); verifiers at `medium` (opt-in `high`).
-- **Chief Scientist (Level 2):** always `frontier-reasoning` at `high`, always started fresh on demand,
-  respawned at `>= 150K` context and before quota pauses.
+- **Chief Scientist (Level 2):** started fresh on demand from the `frontier-reasoning` stage profiles
+  (`agent_roles.py model chief-scientist --stage s2|s3|s4 [--opt-in]`): `S2` routine Level-2 rulings use
+  the lower-cost `S2` default (with an `S2` opt-in), while `S3`/`S4` holdout/closeout gates use the
+  `S3`/`S4` default (with an `S3`/`S4` opt-in). Soft wrap at `150K` context (`[finish-ruling]`), hard cap
+  `220K`, and always retired before quota pauses.
 
 ## Harness primitives
 

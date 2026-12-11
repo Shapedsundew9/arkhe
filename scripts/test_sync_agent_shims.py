@@ -11,11 +11,40 @@ import sync_agent_shims
 
 
 class AgentRolesTest(unittest.TestCase):
-    def test_strict_check_pins_chief_scientist_and_exempts_coordinator_and_monitor(self) -> None:
+    def test_strict_check_pins_chief_scientist_stages_and_exempts_coordinator_and_monitor(self) -> None:
+        self.assertEqual(agent_roles.resolve_model("chief-scientist", "antigravity"), "gemini-4-neon-high")
+        self.assertEqual(agent_roles.resolve_model("chief-scientist", "antigravity", stage="s2"), "gemini-4-neon-high")
+        self.assertEqual(
+            agent_roles.resolve_model("chief-scientist", "antigravity", stage="s2", opt_in=True),
+            "gemini-4-neon-xhigh",
+        )
+        self.assertEqual(agent_roles.resolve_model("chief-scientist", "antigravity", stage="s3"), "gemini-4-neon-xhigh")
+        self.assertEqual(
+            agent_roles.resolve_model("chief-scientist", "antigravity", stage="s3", opt_in=True),
+            "gemini-4-carbon-high",
+        )
+        self.assertEqual(agent_roles.resolve_model("chief-scientist", "antigravity", stage="s4"), "gemini-4-neon-xhigh")
+        self.assertEqual(
+            agent_roles.resolve_model("chief-scientist", "antigravity", stage="s4", opt_in=True),
+            "gemini-4-carbon-high",
+        )
+        self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-neon-high")[0])
+        self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-neon-xhigh")[0])
         self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high")[0])
         self.assertFalse(agent_roles.check_model("chief_scientist", "gemini-4-carbon-xhigh")[0])
+        self.assertFalse(agent_roles.check_model("chief_scientist", "gemini-4-hydrogen-high")[0])
+        self.assertFalse(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high", stage="s2")[0])
+        self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high", stage="s3")[0])
         self.assertTrue(agent_roles.check_model("coordinator", "anything")[0])
         self.assertTrue(agent_roles.check_model("monitor", "anything")[0])
+
+    def test_quota_calibration_helpers(self) -> None:
+        self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-4-hydrogen-xhigh"), 4.9)
+        self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-4-neon-high"), 9.7)
+        self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-4-carbon-high"), 51.3)
+        self.assertEqual(agent_roles.projected_session_pts("gemini-4-carbon-high"), 30)
+        self.assertEqual(agent_roles.projected_session_pts("gemini-4-neon-high"), 10)
+        self.assertEqual(agent_roles.projected_session_pts("gemini-4-hydrogen-high"), 6)
 
     def test_workers_and_verifiers_need_implementer_tier(self) -> None:
         self.assertTrue(agent_roles.check_model("phase1", "gemini-4-hydrogen-xhigh")[0])

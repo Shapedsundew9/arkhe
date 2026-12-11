@@ -24,5 +24,5 @@ Read, in order, and follow:
 
 Model tier `frontier-reasoning` ([registry](../../../docs/instructions/agent_roles.json)):
 
-- **antigravity:** `gemini-4-carbon-high`
+- **antigravity:** S2: `gemini-4-neon-high` (opt-in: `gemini-4-neon-xhigh`); S3/S4: `gemini-4-neon-xhigh` (opt-in: `gemini-4-carbon-high`)
 - **copilot:** `gpt-6.1-terra`

@@ -19,27 +19,30 @@ gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
 
 ## 1. Pre-flight
 
-1. **Clean tree:** run `git status --short`; resolve, commit, or stash pre-existing edits (or ask the
-   User) — never carry dirty files across phases.
+1. **Clean tree & worktree readiness:** run `git status --short` and `python3 scripts/swarm_preflight.py --stage startup`; resolve, commit, or stash pre-existing edits (or ask the User) — never carry dirty files across phases and never improvise `git checkout -b` on the main worktree if `parallel-track` linked worktrees are unavailable.
 2. **Harness startup:** perform your harness document's startup steps (e.g. refreshing `.codegraph/`,
    recording initial quota, and starting the `watchdog` where one exists).
-3. **Spawn Senior Scientist for Phase 0/1:** `spawn-fresh` a [Senior Scientist](senior-scientist.md) to
-   confirm any pre-milestone cleanup plan (`docs/pre_m*_refactoring_plan.md`) and write the first
-   `scratch-dir/brief_<phase>.md`.
+3. **Spawn Senior Scientist for Phase 0/1:** `spawn-fresh` a [Senior Scientist](senior-scientist.md)
+   (using `--subphase senior-<phase>`, never an implementation subphase) to confirm any pre-milestone
+   cleanup plan (`docs/pre_m*_refactoring_plan.md`) and write the first `scratch-dir/brief_<phase>.md`.
 
 ## 2. Mechanical dispatch & merge loop
 
 1. **Spawning (`[request-spawn]` / `[request-l2]`):** when the Senior Scientist requests an
    [Implementation Worker](implementation-worker.md), diagnostic worker, or
-   [Chief Scientist](chief-scientist.md) (or a `W9_CTX` respawn), run the harness preflight check,
-   `spawn-fresh` the requested agent pointing at its `scratch-dir` brief/handoff file, and immediately
-   `sleep-until-addressed`.
+   [Chief Scientist](chief-scientist.md) (or a `W9_CTX` respawn using `--lifecycle w9`), resolve the model
+   (passing `--stage s2|s3|s4 [--opt-in]` for Chief Scientist), run the harness preflight check, and
+   `spawn-fresh` the requested agent pointing at its `scratch-dir` brief/handoff file. **Always call
+   `sleep-until-addressed` in its own turn after observing the return status of mutating tool calls**
+   (never batch `sleep-until-addressed` in parallel with `spawn-fresh`, `retire`, or `post`, so errors are
+   never swallowed while asleep).
 2. **Worker completion & merging (`[done]` / `[checkpoint]`):**
    - On a clean phase `[done]` from an implementation worker, merge its branch via the harness
      `parallel-track` merge command (`--ff-only`), refresh `.codegraph/` when `src/` or `tests/` changed,
      `retire` the worker, and `spawn-fresh` one [Verifier](verifier.md) on the merged commit.
    - On a `[checkpoint]` (from `W9_CTX` or sub-phase split), merge or record the checkpoint branch/patch
-     pointer, `retire` the old worker, and `spawn-fresh` the successor pointing at its
+     pointer, `retire` the old worker, and `spawn-fresh` the successor (`--lifecycle w9` for `W9_CTX`
+     continuations, exempt from the 3-attempt fix budget) pointing at its
      `scratch-dir/handoff_<phase>.md`.
 3. **Verifier verdicts:**
    - On verifier `[done]` PASS: `retire` the verifier, run phase hygiene / ledger updates, **retire the
@@ -49,17 +52,23 @@ gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
 4. **Watchdog alerts (`HALT_WORKER`, `KILL_WORKER`, `PAUSE_SWARM`, `NOTIFY_COORDINATOR`):**
    - `KILL_WORKER` (`W11_PREFLIGHT`, `W1_MODEL`): `retire` the offending worker immediately and respawn
      only after correcting preflight/model.
+   - `W9_CHIEF_WRAP` (`150K` soft wrap): post `[finish-ruling]` to Chief Scientist — do **not** kill or
+     respawn mid-ruling unless entering a quota pause or hitting the `220K` hard cap (`W9_CTX`).
    - `W9_CTX` / `W9_COMPACT` / `W9_MONITOR_RESET`: direct the worker to land a clean checkpoint (with a
-     `<= 2 KB` `scratch-dir/handoff_<phase>.md`), `retire` it, and `spawn-fresh` a replacement. For
-     `W9_MONITOR_RESET`, `retire` and respawn `monitor` immediately. For Senior Scientist or Chief
-     Scientist `>= 150K`, `retire` and respawn fresh on the next turn/phase.
+     `<= 2 KB` `scratch-dir/handoff_<phase>.md`), `retire` it, and `spawn-fresh` a replacement (using
+     `--lifecycle w9`). For `W9_MONITOR_RESET`, `retire` and respawn `monitor` immediately. For Senior
+     Scientist `>= 150K`, diagnostic worker `>= 150K`, or Chief Scientist `>= 220K`, `retire` and respawn
+     fresh on demand.
    - `W2_GRIND` / `W2_THRASH` / `W2_COMPILE` / `W10_PROGRESS` (`HALT_WORKER`): if the Senior Scientist
      was not already addressed, forward a 1-line pointer to the Senior Scientist to triage; spawn a
-     short-lived read-only investigator (`<= 60K` cap) **only** on a second `HALT_WORKER` in the same
+     short-lived read-only investigator (`<= 150K` cap) **only** on a second `HALT_WORKER` in the same
      sub-phase when the Senior Scientist requests one.
-   - `PAUSE_SWARM` (`W8_PAUSE`, `W8_429`): execute the harness quota-pause state machine immediately.
-   - `WARN_ONLY` (`W10_REREAD`, `W1_SIZE`, `W1_MENTION`, `W10_PROGRESS` soft warn): log mentally and do
-     not spawn or interrupt healthy work unless repeated.
+   - `PAUSE_SWARM` (`W8_PAUSE`, `W8_429`, `W8_WEEKLY_CAP`): execute the harness quota-pause state machine
+     immediately; on `W8_WEEKLY_CAP` (reset `> 6h` away), do **not** arm a resume timer — update the
+     ledger, retire all members, and notify the User.
+   - `W1_MENTION`: remove mid-body `@` tokens from your brief/post templates immediately.
+   - `WARN_ONLY` (`W10_REREAD`, `W1_SIZE`, `W10_PROGRESS_WARN`): log mentally and do not spawn or
+     interrupt healthy work unless repeated.
 
 ## 3. Lifecycle & hygiene rules
 
@@ -67,8 +76,9 @@ gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
    on `main` (never concurrently with a merge), and `retire` it immediately after `[done]`.
 2. **Respawnable Senior & Chief Scientists:** always `retire` and respawn the Senior Scientist at every
    phase boundary, at `>= 150K` context, and before every quota pause. Always `spawn-fresh` the Chief
-   Scientist on demand (never before the first Level-2 escalation or `S3` gate) and `retire` it at
-   `>= 150K` context or before every quota pause.
+   Scientist on demand (never before the first Level-2 escalation or `S3` gate); at `150K` soft wrap
+   post `[finish-ruling]` instead of respawning mid-ruling, and `retire` at `>= 220K` hard cap, after
+   the ruling lands, or before every quota pause.
 3. **Parallelism:** use `parallel-track` only for strictly file-disjoint work and within any harness
    quota gate; merge before spawning the phase verifier.
 4. **Quota:** where the harness has a shared quota pool, follow its quota-governance state machine

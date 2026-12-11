@@ -70,10 +70,12 @@ GUARDRAIL_MASK_PATTERNS = (
 # Longer prefixes must precede shorter overlapping prefixes (e.g. W10_PROGRESS_WARN before W10_PROGRESS).
 ACTION_BY_PREFIX = {
     "W10_PROGRESS_WARN": "WARN_ONLY",
+    "W10_CHIEF_": "WARN_CHIEF",
     "W10_PROGRESS": "HALT_WORKER",
     "W2_": "HALT_WORKER",
     "W11_PREFLIGHT": "KILL_WORKER",
     "W1_MODEL": "KILL_WORKER",
+    "W8_WEEKLY_CAP": "PAUSE_SWARM",
     "W8_PAUSE": "PAUSE_SWARM",
     "W8_429": "PAUSE_SWARM",
     "W8_CARBON_FREEZE": "NOTIFY_COORDINATOR",
@@ -81,7 +83,7 @@ ACTION_BY_PREFIX = {
     "W9_": "NOTIFY_COORDINATOR",
     "W10_REREAD": "WARN_ONLY",
     "W1_SIZE": "WARN_ONLY",
-    "W1_MENTION": "WARN_ONLY",
+    "W1_MENTION": "NOTIFY_COORDINATOR",
     "W1_WAKE": "NOTIFY_COORDINATOR",
     "W3_": "NOTIFY_COORDINATOR",
     "W4_": "NOTIFY_COORDINATOR",
@@ -129,13 +131,15 @@ def is_implementation_worker(name: str) -> bool:
 
 
 def model_quota_weight(model: str) -> float:
-    """Relative quota-pool burn multiplier by model family."""
-    low = model.lower()
-    if "carbon" in low:
-        return 4.0
-    if "neon" in low:
-        return 2.0
-    return 1.0
+    """Calibrated relative quota-pool burn multiplier vs hydrogen from agent_roles.json."""
+    base = agent_roles.quota_pts_per_mwtok("gemini-4-hydrogen-medium")
+    return agent_roles.quota_pts_per_mwtok(model) / (base if base > 0 else 4.9)
+
+
+def estimate_quota_pts(unc: int, cr: int, out: int, model: str) -> float:
+    """Estimated 5h quota percentage points burned by one LLM call."""
+    wtok = float(unc) + 0.05 * float(cr) + 3.0 * float(out)
+    return (wtok / 1_000_000.0) * agent_roles.quota_pts_per_mwtok(model)
 
 
 def parse_iso_utc(raw: str | None) -> datetime | None:
@@ -178,13 +182,19 @@ class WatchdogConfig:
     board_post_warn_bytes: int = 4096
     quota_pause_pct: int = 22
     carbon_freeze_pct: int = 30
+    weekly_cap_reset_hours: float = 6.0
     heartbeat_active_mins: int = 30
+    heartbeat_est_pts: float = 8.0
     heartbeat_uncached_tokens: int = 2_500_000
     heartbeat_weighted_tokens: int = 2_500_000
     worker_ctx_warn: int = 300_000
+    diag_ctx_warn: int = 150_000
     verifier_ctx_warn: int = 150_000
     senior_ctx_warn: int = 150_000
     chief_ctx_warn: int = 150_000
+    chief_ctx_hard: int = 220_000
+    chief_max_calls_per_wake: int = 10
+    chief_max_src_reads_per_session: int = 12
     monitor_ctx_warn: int = 40_000
     coordinator_ctx_warn: int = 250_000
     worker_pre_edit_ctx_warn: int = 120_000
@@ -233,12 +243,18 @@ def init_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("last_diff_hash", "")
     state.setdefault("idle_ticks", 0)
     state.setdefault("last_quota", None)
+    state.setdefault("last_quota_ts", 0.0)
+    state.setdefault("est_pts_spent_since_quota", 0.0)
+    state.setdefault("est_quota_pct", None)
     state.setdefault("last_heartbeat_ts", 0.0)
     state.setdefault("window_uncached_since_hb", 0)
     state.setdefault("window_weighted_since_hb", 0)
+    state.setdefault("est_pts_spent_since_hb", 0.0)
     state.setdefault("active_since_hb", False)
     state.setdefault("carbon_cold_burst", False)
     state.setdefault("quota_paused_reset", None)
+    state.setdefault("chief_wake_calls", {})
+    state.setdefault("chief_src_reads", {})
     state.setdefault("authorized_tokens", [])
     state.setdefault("hygiene_last_seq", 0)
     state.setdefault("size_last_seq", 0)

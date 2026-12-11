@@ -267,7 +267,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--monitor-ctx-warn", type=int, default=40000, help="W9_MONITOR_RESET context token ceiling for stateless monitor respawn.")
     parser.add_argument("--coordinator-ctx-warn", type=int, default=250000, help="W9 coordinator context ceiling.")
     parser.add_argument("--senior-ctx-warn", type=int, default=150000, help="W9 Senior Scientist context respawn ceiling.")
-    parser.add_argument("--chief-ctx-warn", type=int, default=150000, help="W9 Chief Scientist context respawn ceiling.")
+    parser.add_argument("--chief-ctx-warn", type=int, default=150000, help="W9_CHIEF_WRAP soft context ceiling for Chief Scientist.")
+    parser.add_argument("--chief-ctx-hard", type=int, default=220000, help="W9_CTX hard context ceiling for Chief Scientist.")
+    parser.add_argument("--diag-ctx-warn", type=int, default=150000, help="W9_CTX context ceiling for read-only diagnostic workers.")
     parser.add_argument("--worker-pre-edit-ctx-warn", type=int, default=120000, help="W10 pre-first-edit soft warning ceiling.")
     parser.add_argument("--worker-pre-edit-ctx-halt", type=int, default=180000, help="W10 pre-first-edit hard halt ceiling.")
     parser.add_argument("--worker-progress-ctx-warn", type=int, default=100000, help="W10 worker context between progress events.")
@@ -303,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
         coordinator_ctx_warn=max(1, int(args.coordinator_ctx_warn)),
         senior_ctx_warn=max(1, int(args.senior_ctx_warn)),
         chief_ctx_warn=max(1, int(args.chief_ctx_warn)),
+        chief_ctx_hard=max(1, int(args.chief_ctx_hard)),
+        diag_ctx_warn=max(1, int(args.diag_ctx_warn)),
         worker_pre_edit_ctx_warn=max(1, int(args.worker_pre_edit_ctx_warn)),
         worker_pre_edit_ctx_halt=max(1, int(args.worker_pre_edit_ctx_halt)),
         worker_progress_ctx_warn=max(1, int(args.worker_progress_ctx_warn)),
@@ -319,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         state["last_heartbeat_ts"] = cfg.now().timestamp()
         state["window_uncached_since_hb"] = 0
         state["window_weighted_since_hb"] = 0
+        state["est_pts_spent_since_hb"] = 0.0
         state["active_since_hb"] = False
         state["carbon_cold_burst"] = False
         save_json_atomic(state_file, state)
@@ -335,9 +340,13 @@ def main(argv: list[str] | None = None) -> int:
             "source": "swarm_models",
             "model": "gemini-pool",
         }
+        state["last_quota_ts"] = now_dt.timestamp()
+        state["est_pts_spent_since_quota"] = 0.0
+        state["est_quota_pct"] = float(args.record_quota)
         state["last_heartbeat_ts"] = now_dt.timestamp()
         state["window_uncached_since_hb"] = 0
         state["window_weighted_since_hb"] = 0
+        state["est_pts_spent_since_hb"] = 0.0
         state["active_since_hb"] = False
         state["carbon_cold_burst"] = False
         if int(args.record_quota) >= 90:

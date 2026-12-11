@@ -35,7 +35,9 @@ decisions: anything outside the brief is escalated.
      (`[quota-checkpoint]`) go to `coordinator` so it can merge, retire, or respawn cleanly. When landing
      a `[checkpoint]` for context handoff, write a `<= 2 KB` `scratch-dir/handoff_<phase>.md` listing
      exact remaining `file:line` targets and failing test output so the replacement worker starts editing
-     within `<= 60K` tokens.
+     within `<= 60K` tokens. If all edits are already committed and only tests, probes, or baseline runs
+     remain, set `verification-only: true (zero src/ reads)` at the top of the handoff so the successor
+     does not re-read source files.
 
    Then `sleep-until-addressed`.
 3. **Runtime extrapolation gate.** Before any sweep with `seeds > 20`, measure the 20-seed wall-clock
@@ -48,8 +50,8 @@ decisions: anything outside the brief is escalated.
    [verifier](verifier.md); never run standalone `golden_traces` in worker loops or right after
    `check_retained_baselines.py --require-clean` (which already runs it).
 5. **Deterministic evidence inspection.** Inspect verification JSON with
-   `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]` (covers `verify-*`,
-   `retained_baselines_*`, and transfer/census JSON), never bespoke inline Python.
+   `python3 scripts/inspect_verify_json.py <path.json> [--failed-gates] [--tails] [--task <substr>]`
+   (covers `verify-*`, `retained_baselines_*`, and transfer/census JSON), never bespoke inline Python.
 6. **CodeGraph-first, bounded exploration (`<= 120K` pre-code) & zero wait-polling.** Use `codegraph-explore` before reading
    large Rust modules (`src/structural/{learner,growth,egraph,surgery}/`, `src/harness/`). Keep
    pre-implementation exploration **`<= 120K` context tokens**; never full-scan multi-thousand-line `.rs`

@@ -225,7 +225,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         members_path = self.brain / self.swarm_id / ".system_generated" / "swarm" / "members.json"
         doc = json.loads(members_path.read_text(encoding="utf-8"))
         doc["members"]["phase1"]["applied_model"] = "gemini-4-carbon-high"
-        doc["members"]["chief-scientist"]["applied_model"] = "gemini-4-neon-xhigh"
+        doc["members"]["chief-scientist"]["applied_model"] = "gemini-4-hydrogen-high"
         doc["members"]["chief-scientist"]["wake_mode"] = "all"
         members_path.write_text(json.dumps(doc), encoding="utf-8")
 
@@ -233,7 +233,7 @@ class SwarmWatchdogTests(unittest.TestCase):
             [
                 {"seq": 1, "agent": "coordinator", "text": "@phase1 Start"},
                 {
-                    "seq": 6,
+                    "seq": 4,
                     "agent": "phase1",
                     "text": "@coordinator Ready after `@verifier`-approved check per `@chief-scientist`.",
                 },
@@ -242,9 +242,10 @@ class SwarmWatchdogTests(unittest.TestCase):
         state = sw.init_state_dict({"last_board_seq": 1})
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertTrue(any("[W1_MODEL]" in a and "phase1" in a for a in res.alerts))
-        self.assertTrue(any("[W1_MODEL]" in a and "chief-scientist" in a and "carbon" in a for a in res.alerts))
+        self.assertTrue(any("[W1_MODEL]" in a and "chief-scientist" in a for a in res.alerts))
         self.assertTrue(any("[W1_WAKE]" in a and "chief-scientist" in a for a in res.alerts))
-        self.assertTrue(any("[W1_MENTION]" in a and "verifier" in a for a in res.alerts))
+        mention_alert = next(a for a in res.alerts if "[W1_MENTION]" in a and "verifier" in a)
+        self.assertTrue(mention_alert.endswith("ACTION=NOTIFY_COORDINATOR"), mention_alert)
 
     def test_w9_detects_compaction_and_verifier_context_ceiling(self) -> None:
         state = sw.init_state_dict({})
@@ -489,14 +490,15 @@ class SwarmWatchdogTests(unittest.TestCase):
         state = sw.init_state_dict({})
         sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
         state["last_quota"] = {
-            "pct": 26,
+            "pct": 35,
             "resets": "2026-11-26T02:14:58Z",
             "ts": "2026-11-25T22:38:00Z",
             "source": "coordinator:models",
             "model": "gemini-4-carbon-high",
         }
-        state["last_heartbeat_ts"] = datetime(2026, 11, 25, 22, 38, 0, tzinfo=timezone.utc).timestamp()
-        # Carbon-high call gets 4x quota weight -> quickly exceeds 400K weighted-token burst threshold at <=40%!
+        state["last_quota_ts"] = datetime(2026, 11, 25, 22, 38, 0, tzinfo=timezone.utc).timestamp()
+        state["last_heartbeat_ts"] = state["last_quota_ts"]
+        # ~5.1 pts burn on carbon-high at <=40% exceeds tightened 4.0-pt heartbeat threshold without hitting <=22% pause
         self._append_transcript(
             "cs-0001",
             [
@@ -504,14 +506,14 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 10,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:39:50Z",
-                    "input_tokens": 150_000,
-                    "cache_read_tokens": 12_000_000,
-                    "output_tokens": 40_000,
+                    "input_tokens": 50_000,
+                    "cache_read_tokens": 400_000,
+                    "output_tokens": 10_000,
                 }
             ],
         )
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
-        self.assertTrue(any("[W8_HEARTBEAT]" in a and "last_q=26%" in a for a in res.alerts))
+        self.assertTrue(any("[W8_HEARTBEAT]" in a and "last_q=35%" in a for a in res.alerts), res.alerts)
 
     def test_w9_monitor_self_reset_and_near_strike_fast_poll(self) -> None:
         state = sw.init_state_dict({})
@@ -843,9 +845,117 @@ class SwarmWatchdogTests(unittest.TestCase):
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertTrue(any("[W9_MONITOR_RESET]" in a and "monitor-3" in a for a in res.alerts), res.alerts)
         self.assertTrue(any("[W9_CTX]" in a and "senior-scientist-p2" in a for a in res.alerts), res.alerts)
+        self.assertTrue(any("[W9_CTX]" in a and "phase1-diag-worker" in a and "150,000" in a for a in res.alerts), res.alerts)
         self.assertTrue(any("[W8_HEARTBEAT]" in a and "carbon_cold_burst" in a for a in res.alerts), res.alerts)
         self.assertFalse(any("[W10_PROGRESS]" in a and "chief_scientist" in a for a in res.alerts), res.alerts)
         self.assertFalse(any("[W10_PROGRESS]" in a and "phase1-diag-worker" in a for a in res.alerts), res.alerts)
+
+    def test_w8_calibrated_est_quota_pause_and_weekly_cap(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        # Authoritative quota at 47%, 5h window reset
+        state["last_quota"] = {
+            "pct": 47,
+            "resets": "2026-11-26T02:40:00Z",
+            "ts": "2026-11-25T22:30:00Z",
+            "source": "coordinator:models",
+            "model": "gemini-4-carbon-high",
+        }
+        state["last_quota_ts"] = datetime(2026, 11, 25, 22, 30, 0, tzinfo=timezone.utc).timestamp()
+        state["last_heartbeat_ts"] = state["last_quota_ts"]
+        # Chief Scientist burns ~26 pts on carbon-high (est_q drops 47 -> 21 <= 22)
+        self._append_transcript(
+            "cs-0001",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:35:00Z",
+                    "model": "gemini-4-carbon-high",
+                    "input_tokens": 200_000,
+                    "cache_read_tokens": 2_000_000,
+                    "output_tokens": 70_000,
+                    "tool_calls": [],
+                }
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(res.quota_pause_triggered, res.alerts)
+        self.assertTrue(any("[W8_PAUSE]" in a and "est=" in a for a in res.alerts), res.alerts)
+
+        # Weekly cap: quota at 9% resetting >6h in future (+80h) emits W8_WEEKLY_CAP
+        state2 = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state2, init_only=True, procs_override=[], diff_files_override=[])
+        state2["last_quota"] = {
+            "pct": 9,
+            "resets": "2026-11-29T06:40:00Z",
+            "ts": "2026-11-25T22:40:00Z",
+            "source": "coordinator:models",
+            "model": "gemini-4-hydrogen-medium",
+        }
+        res_wk = sw.inspect_once(self._cfg(), state2, procs_override=[], diff_files_override=[])
+        self.assertTrue(res_wk.quota_pause_triggered, res_wk.alerts)
+        wk = next(a for a in res_wk.alerts if "[W8_WEEKLY_CAP]" in a)
+        self.assertTrue(wk.endswith("ACTION=PAUSE_SWARM"), wk)
+
+    def test_chief_wrap_calls_reads_and_verify_only_worker_progress(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        # Chief makes 11 calls in one wake with 13 src/ reads and reaches 160K -> W10_CHIEF_CALLS, W10_CHIEF_READS, W9_CHIEF_WRAP (not hard W9_CTX)
+        cs_rows = []
+        for i in range(1, 12):
+            cs_rows.append(
+                {
+                    "step_index": i,
+                    "type": "PLANNER_RESPONSE",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 10_000,
+                    "cache_read_tokens": 150_000 if i == 11 else 50_000,
+                    "output_tokens": 500,
+                    "tool_calls": [
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / f"src/mod_{i}.rs")}},
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / f"src/extra_{i}.rs")}},
+                    ]
+                    if i <= 7
+                    else [],
+                }
+            )
+        self._append_transcript("cs-0001", cs_rows)
+
+        # Verification-only continuation worker runs verify-m4c before any edit at 100K, then reaches 185K -> NO W10_PROGRESS halt
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 100_000,
+                    "tool_calls": [
+                        {"name": "run_command", "arguments": {"CommandLine": "target/release/arkhe verify-m4c --banks 1"}}
+                    ],
+                },
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 185_000,
+                    "tool_calls": [],
+                },
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W10_CHIEF_CALLS]" in a and a.endswith("ACTION=WARN_CHIEF") for a in res.alerts), res.alerts)
+        self.assertTrue(any("[W10_CHIEF_READS]" in a and a.endswith("ACTION=WARN_CHIEF") for a in res.alerts), res.alerts)
+        self.assertTrue(any("[W9_CHIEF_WRAP]" in a for a in res.alerts), res.alerts)
+        self.assertFalse(any("[W9_CTX] chief-scientist" in a for a in res.alerts), res.alerts)
+        self.assertFalse(any("[W10_PROGRESS] phase1" in a for a in res.alerts), res.alerts)
+
+        # Pushing Chief to 225K triggers hard W9_CTX
+        self._append_transcript(
+            "cs-0001",
+            [{"step_index": 12, "type": "PLANNER_RESPONSE", "model": "gemini-4-neon-high", "input_tokens": 225_000, "tool_calls": []}],
+        )
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W9_CTX] chief-scientist" in a and "220,000" in a for a in res2.alerts), res2.alerts)
 
 
 if __name__ == "__main__":

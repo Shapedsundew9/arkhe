@@ -6,7 +6,17 @@
       "label": "Antigravity CLI (Gemini swarm)",
       "doc": "docs/instructions/harness/antigravity.md",
       "effort_style": "model-suffix",
-      "quota_pool_prefix": "gemini-4-"
+      "quota_pool_prefix": "gemini-4-",
+      "quota_pts_per_mwtok": {
+        "hydrogen": 4.9,
+        "neon": 9.7,
+        "carbon": 51.3
+      },
+      "projected_session_pts": {
+        "hydrogen": 6,
+        "neon": 10,
+        "carbon": 30
+      }
     },
     "copilot": {
       "label": "VS Code GitHub Copilot",
@@ -20,8 +30,8 @@
       "purpose": "Highest-capability reasoning for Level-2 foundational scientific decisions.",
       "models": {
         "antigravity": [
-          "gemini-4-carbon",
-          "gemini-4-neon"
+          "gemini-4-neon",
+          "gemini-4-carbon"
         ],
         "copilot": [
           "gpt-6.1-terra"
@@ -143,6 +153,39 @@
       "doc": "docs/instructions/roles/chief-scientist.md",
       "tier": "frontier-reasoning",
       "effort": "high",
+      "effort_opt_in": "xhigh",
+      "stage_models": {
+        "s2": {
+          "default": {
+            "antigravity": "gemini-4-neon-high",
+            "copilot": "gpt-6.1-terra"
+          },
+          "opt_in": {
+            "antigravity": "gemini-4-neon-xhigh",
+            "copilot": "gpt-6.1-terra"
+          }
+        },
+        "s3": {
+          "default": {
+            "antigravity": "gemini-4-neon-xhigh",
+            "copilot": "gpt-6.1-terra"
+          },
+          "opt_in": {
+            "antigravity": "gemini-4-carbon-high",
+            "copilot": "gpt-6.1-terra"
+          }
+        },
+        "s4": {
+          "default": {
+            "antigravity": "gemini-4-neon-xhigh",
+            "copilot": "gpt-6.1-terra"
+          },
+          "opt_in": {
+            "antigravity": "gemini-4-carbon-high",
+            "copilot": "gpt-6.1-terra"
+          }
+        }
+      },
       "model_check": "exact",
       "member_names": [
         "chief-scientist",
