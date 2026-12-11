@@ -21,6 +21,7 @@ from .config import (
     CheckResult,
     WatchdogConfig,
     estimate_quota_pts,
+    is_active_quota_model,
     is_chief_scientist,
     is_coordinator,
     is_implementation_worker,
@@ -112,6 +113,21 @@ def load_full_row_content(tpath: Path, step_idx: Any) -> str | None:
     except OSError:
         return None
     return None
+
+
+def _is_newer_quota(cand: dict[str, Any], latest: dict[str, Any] | None) -> bool:
+    """Select the newest quota reading by timestamp (never letting an old weekly reset shadow a newer 5h reset)."""
+    if latest is None:
+        return True
+    cand_dt = parse_iso_utc(str(cand.get("ts") or ""))
+    lat_dt = parse_iso_utc(str(latest.get("ts") or ""))
+    if cand_dt and lat_dt:
+        if cand_dt > lat_dt:
+            return True
+        if cand_dt < lat_dt:
+            return False
+        return int(cand.get("pct", 100)) <= int(latest.get("pct", 100))
+    return str(cand.get("ts") or "") >= str(latest.get("ts") or "")
 
 
 def _is_test_or_verify_cmd(cmd_lower: str) -> bool:
@@ -313,7 +329,7 @@ def scan_member_transcripts(
 
             if rtype == "SYSTEM_MESSAGE" and "[quota]" in content:
                 qm = QUOTA_RE.search(content)
-                if qm:
+                if qm and is_active_quota_model(qm.group("model")):
                     pct = int(qm.group("pct"))
                     resets_iso = qm.group("resets")
                     reset_dt = parse_iso_utc(resets_iso)
@@ -325,14 +341,7 @@ def scan_member_transcripts(
                             "source": name,
                             "model": qm.group("model"),
                         }
-                        if (
-                            latest_quota is None
-                            or cand["resets"] > str(latest_quota.get("resets") or "")
-                            or (
-                                cand["resets"] == latest_quota.get("resets")
-                                and cand["ts"] >= str(latest_quota.get("ts") or "")
-                            )
-                        ):
+                        if _is_newer_quota(cand, latest_quota):
                             latest_quota = cand
                             row_dt = parse_iso_utc(created_at)
                             row_ts = row_dt.timestamp() if row_dt else now_ts
@@ -358,14 +367,7 @@ def scan_member_transcripts(
                             "source": f"{name}:models",
                             "model": mmodel,
                         }
-                        if (
-                            latest_quota is None
-                            or cand["resets"] > str(latest_quota.get("resets") or "")
-                            or (
-                                cand["resets"] == latest_quota.get("resets")
-                                and cand["ts"] >= str(latest_quota.get("ts") or "")
-                            )
-                        ):
+                        if _is_newer_quota(cand, latest_quota):
                             latest_quota = cand
                             row_dt = parse_iso_utc(created_at)
                             row_ts = row_dt.timestamp() if row_dt else now_ts

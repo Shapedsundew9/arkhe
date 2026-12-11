@@ -957,6 +957,75 @@ class SwarmWatchdogTests(unittest.TestCase):
         res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertTrue(any("[W9_CTX] chief-scientist" in a and "220,000" in a for a in res2.alerts), res2.alerts)
 
+    def test_models_quota_ignores_unrelated_argon_and_weekly_cap_dedups_once(self) -> None:
+        # Unrelated gemini-4-argon-high (50%, weekly reset) must NOT shadow active hydrogen/neon/carbon pool
+        models_payload = json.dumps(
+            {
+                "models": ["gemini-4-argon-high", "gemini-4-hydrogen-high"],
+                "quotas": {
+                    "gemini-4-argon-high": {
+                        "quota_remaining": "50%",
+                        "quota_resets": "2026-12-02T14:00:00Z",
+                    },
+                    "gemini-4-hydrogen-high": {
+                        "quota_remaining": "88%",
+                        "quota_resets": "2026-11-26T02:40:00Z",
+                    },
+                },
+            }
+        )
+        parsed = sw.parse_models_quota(models_payload)
+        self.assertEqual(parsed, (88, "2026-11-26T02:40:00Z", "gemini-4-hydrogen-high"))
+
+        # Newer 5h-window reading MUST override an older weekly-reset reading
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        state["last_quota"] = {
+            "pct": 50,
+            "resets": "2026-12-02T14:00:00Z",
+            "ts": "2026-11-25T22:00:00Z",
+            "source": "old",
+            "model": "gemini-4-hydrogen-high",
+        }
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 2,
+                    "type": "SYSTEM_MESSAGE",
+                    "created_at": "2026-11-25T22:35:00Z",
+                    "content": "[quota] model gemini-4-hydrogen-high is low on quota (18% remaining, resets at 2026-11-26T02:40:00Z)",
+                }
+            ],
+        )
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W8_PAUSE]" in a for a in res.alerts), res.alerts)
+        self.assertFalse(any("[W8_WEEKLY_CAP]" in a for a in res.alerts), res.alerts)
+
+        # True weekly cap fires ONCE per reset timestamp even as pct drops from 9% -> 1%
+        state_wk = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state_wk, init_only=True, procs_override=[], diff_files_override=[])
+        state_wk["last_quota"] = {
+            "pct": 9,
+            "resets": "2026-12-02T14:00:00Z",
+            "ts": "2026-11-25T22:30:00Z",
+            "source": "coordinator:models",
+            "model": "gemini-4-hydrogen-medium",
+        }
+        r1 = sw.inspect_once(self._cfg(), state_wk, procs_override=[], diff_files_override=[])
+        self.assertTrue(any("[W8_WEEKLY_CAP]" in a for a in r1.alerts), r1.alerts)
+        state_wk["last_quota"]["pct"] = 1
+        state_wk["last_quota"]["ts"] = "2026-11-25T22:39:00Z"
+        r2 = sw.inspect_once(self._cfg(), state_wk, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("[W8_WEEKLY_CAP]" in a for a in r2.alerts), r2.alerts)
+
+    def test_replay_watchdog_history_smoke(self) -> None:
+        import replay_watchdog_history as rwh
+
+        out = rwh.replay_swarm(self.brain, self.swarm_id, self.repo)
+        self.assertIsNone(out["error"])
+        self.assertEqual(out["members"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

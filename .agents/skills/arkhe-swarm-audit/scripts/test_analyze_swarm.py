@@ -438,6 +438,21 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertEqual(len(wk["swarms"]), 1)
         self.assertGreater(wk["total_pts"], 40.0)
 
+        # Unrelated gemini-4-argon-high must be ignored in parse_models_quota_sample
+        argon_json = json.dumps(
+            {
+                "models": ["gemini-4-argon-high", "gemini-4-hydrogen-medium"],
+                "quotas": {
+                    "gemini-4-argon-high": {"quota_remaining": "40%", "quota_resets": "2026-12-20T00:00:00Z"},
+                    "gemini-4-hydrogen-medium": {"quota_remaining": "92%", "quota_resets": "2026-12-10T07:00:00Z"},
+                },
+            }
+        )
+        self.assertEqual(
+            az.parse_models_quota_sample(argon_json),
+            (92, "2026-12-10T07:00:00Z", "gemini-4-hydrogen-medium"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

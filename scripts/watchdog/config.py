@@ -24,6 +24,15 @@ QUOTA_RE = re.compile(
     re.IGNORECASE,
 )
 QUOTA_POOL_PREFIX = agent_roles.quota_pool_prefix("antigravity") or ""
+ACTIVE_QUOTA_MODEL_PREFIXES = agent_roles.active_quota_model_prefixes("antigravity")
+
+
+def is_active_quota_model(model: str) -> bool:
+    """Return True iff ``model`` belongs to an active swarm tier family (excludes unrelated pools like argon)."""
+    low = model.lower()
+    if ACTIVE_QUOTA_MODEL_PREFIXES:
+        return any(low == p or low.startswith(p + "-") for p in ACTIVE_QUOTA_MODEL_PREFIXES)
+    return bool(QUOTA_POOL_PREFIX) and low.startswith(QUOTA_POOL_PREFIX.lower())
 MODELS_QUOTA_ENTRY_RE = re.compile(
     r'"(?P<model>'
     + re.escape(QUOTA_POOL_PREFIX)
@@ -183,6 +192,7 @@ class WatchdogConfig:
     quota_pause_pct: int = 22
     carbon_freeze_pct: int = 30
     weekly_cap_reset_hours: float = 6.0
+    weekly_cap_window_ratio: float = 3.4
     heartbeat_active_mins: int = 30
     heartbeat_est_pts: float = 8.0
     heartbeat_uncached_tokens: int = 2_500_000

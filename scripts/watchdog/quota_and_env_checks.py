@@ -18,6 +18,7 @@ from .config import (
     QUOTA_POOL_PREFIX,
     CheckResult,
     WatchdogConfig,
+    is_active_quota_model,
     is_chief_scientist,
     is_monitor,
     parse_iso_utc,
@@ -25,18 +26,20 @@ from .config import (
 
 
 def parse_models_quota(content: str) -> tuple[int, str, str] | None:
-    """Passively extract lowest Gemini pool (pct, resets_iso, model) from a swarm{action:'models'} JSON result."""
+    """Passively extract lowest active-pool (pct, resets_iso, model) from a swarm{action:'models'} JSON result."""
     if "quota_remaining" not in content and "quotas" not in content:
         return None
     best: tuple[int, str, str] | None = None
-    brace = content.find("{")
+    brace = content.find('{"models"')
+    if brace < 0:
+        brace = content.find("{")
     if brace >= 0:
         try:
-            doc = json.loads(content[brace:])
+            doc, _ = json.JSONDecoder().raw_decode(content[brace:])
             quotas = doc.get("quotas") if isinstance(doc, dict) else None
             if isinstance(quotas, dict):
                 for mname, qinfo in quotas.items():
-                    if not str(mname).startswith(QUOTA_POOL_PREFIX) or not isinstance(qinfo, dict):
+                    if not is_active_quota_model(str(mname)) or not isinstance(qinfo, dict):
                         continue
                     raw_pct = str(qinfo.get("quota_remaining") or "").strip()
                     resets = str(qinfo.get("quota_resets") or "").strip()
@@ -51,9 +54,11 @@ def parse_models_quota(content: str) -> tuple[int, str, str] | None:
     if best is not None:
         return best
     for match in MODELS_QUOTA_ENTRY_RE.finditer(content):
+        mname = match.group("model")
+        if not is_active_quota_model(mname):
+            continue
         pct = int(match.group("pct"))
         resets = match.group("resets").strip()
-        mname = match.group("model")
         if best is None or pct < best[0]:
             best = (pct, resets, mname)
     return best
@@ -202,20 +207,24 @@ def evaluate_quota_and_heartbeat(
         q_reset_dt = parse_iso_utc(q_resets)
         if q_reset_dt and q_reset_dt > now_dt:
             active_quota_pct = q_pct
-            spent_pts = float(state.get("est_pts_spent_since_quota", 0.0))
-            est_pct = max(0.0, float(q_pct) - spent_pts)
-            eff_quota_pct = min(float(q_pct), est_pct)
-            state["est_quota_pct"] = round(est_pct, 1)
             reset_delta_secs = (q_reset_dt - now_dt).total_seconds()
             is_weekly_cap = reset_delta_secs > (cfg.weekly_cap_reset_hours * 3600.0)
+            spent_pts = float(state.get("est_pts_spent_since_quota", 0.0))
+            eff_spent = (spent_pts / cfg.weekly_cap_window_ratio) if is_weekly_cap else spent_pts
+            est_pct = max(0.0, float(q_pct) - eff_spent)
+            eff_quota_pct = min(float(q_pct), est_pct)
+            state["est_quota_pct"] = round(est_pct, 1)
             if eff_quota_pct <= cfg.quota_pause_pct:
                 paused_info = state.get("quota_paused_reset")
                 eff_int = int(eff_quota_pct)
-                should_alert = (
-                    paused_info is None
-                    or paused_info.get("resets") != q_resets
-                    or eff_int <= int(paused_info.get("pct", 100)) - 4
-                )
+                if is_weekly_cap:
+                    should_alert = paused_info is None or paused_info.get("resets") != q_resets
+                else:
+                    should_alert = (
+                        paused_info is None
+                        or paused_info.get("resets") != q_resets
+                        or eff_int <= int(paused_info.get("pct", 100)) - 4
+                    )
                 if should_alert:
                     state["quota_paused_reset"] = {
                         "resets": q_resets,

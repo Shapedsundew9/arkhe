@@ -213,6 +213,21 @@ def quota_pool_prefix(harness: str = DEFAULT_HARNESS) -> str | None:
     return load_registry()["harnesses"][harness].get("quota_pool_prefix")
 
 
+def active_quota_model_prefixes(harness: str = DEFAULT_HARNESS) -> tuple[str, ...]:
+    """Return unique model-family prefixes configured across tiers for ``harness``."""
+    reg = load_registry()
+    pool = reg["harnesses"].get(harness, {}).get("quota_pool_prefix") or ""
+    found: list[str] = []
+    for tier in (reg.get("tiers") or {}).values():
+        for m in (tier.get("models") or {}).get(harness) or []:
+            ms = str(m).lower()
+            if pool and not ms.startswith(pool.lower()):
+                continue
+            if ms not in found:
+                found.append(ms)
+    return tuple(found)
+
+
 def model_family(model: str) -> str:
     low = model.lower()
     for fam in ("carbon", "neon", "hydrogen"):

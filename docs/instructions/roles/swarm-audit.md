@@ -90,7 +90,7 @@ Produce **two coordinated outputs** (presenting both for user review before edit
 When the user approves implementing the remediation plan:
 
 1. Implement deterministic script/tooling fixes first with unit tests covering every newly discovered failure mode.
-2. **Historical Replay Proof:** Replay updated watchdog/analyzer logic against the audited swarm's *actual* transcripts to prove mechanically that all real failures are caught with zero false positives.
+2. **All-Swarm Historical Replay Proof:** Replay updated watchdog/analyzer logic across **all** local historical swarms with `python3 scripts/replay_watchdog_history.py --all` (zero LLM tokens, catches cross-session edge cases across both short and long runs) plus targeted assertions on the audited swarm's *actual* transcripts to prove mechanically that all real failures are caught with zero false positives.
 3. Write/update `docs/pre_<next_milestone>_refactoring_plan.md` and align [`repo-common.md`](../repo-common.md) and the [role](README.md)/[harness](../harness/antigravity.md) documents (then `python3 scripts/sync_agent_shims.py`) so zero rule/plan contradictions remain.
 4. Run repository validation checks:
    - Unit tests for all modified/added Python scripts (`python3 -m unittest discover -s scripts -p "test_*.py"` and `.agents/skills/arkhe-swarm-audit/scripts/test_analyze_swarm.py`)

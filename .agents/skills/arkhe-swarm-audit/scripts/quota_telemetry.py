@@ -15,10 +15,16 @@ DEFAULT_PTS_PER_MWTOK: dict[str, float] = {
     "carbon": 51.3,
 }
 QUOTA_POOL_PREFIX = "gemini-4-"
+ACTIVE_MODEL_PREFIXES = ("gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon")
 MODELS_QUOTA_ENTRY_RE = re.compile(
     r'"(?P<model>gemini-4-[^"]+)"\s*:\s*\{[^{}]*"quota_remaining"\s*:\s*"(?P<pct>\d+)%"[^{}]*"quota_resets"\s*:\s*"(?P<resets>[^"]+)"',
     re.IGNORECASE,
 )
+
+
+def is_active_pool_model(model: str) -> bool:
+    low = model.lower()
+    return any(low == p or low.startswith(p + "-") for p in ACTIVE_MODEL_PREFIXES)
 
 
 def parse_iso_utc(raw: str | None) -> datetime | None:
@@ -89,7 +95,7 @@ def parse_models_quota_sample(content: str) -> tuple[int, str, str] | None:
             quotas = doc.get("quotas") if isinstance(doc, dict) else None
             if isinstance(quotas, dict):
                 for mname, qinfo in quotas.items():
-                    if not str(mname).startswith(QUOTA_POOL_PREFIX) or not isinstance(qinfo, dict):
+                    if not is_active_pool_model(str(mname)) or not isinstance(qinfo, dict):
                         continue
                     raw_pct = str(qinfo.get("quota_remaining") or "").strip()
                     resets = str(qinfo.get("quota_resets") or "").strip()
@@ -104,9 +110,11 @@ def parse_models_quota_sample(content: str) -> tuple[int, str, str] | None:
     if best is not None:
         return best
     for match in MODELS_QUOTA_ENTRY_RE.finditer(content):
+        mname = match.group("model")
+        if not is_active_pool_model(mname):
+            continue
         pct = int(match.group("pct"))
         resets = match.group("resets").strip()
-        mname = match.group("model")
         if best is None or pct < best[0]:
             best = (pct, resets, mname)
     return best
