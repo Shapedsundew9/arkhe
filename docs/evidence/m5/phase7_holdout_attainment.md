@@ -14,7 +14,7 @@
 | `/tmp/m5_dev.json` *(not archived)* | `verify-m5 --banks 10 --seed-offset 4200 --seeds 20` on pre-seal `46c6dcf` | `overall_passed = true`, `excluded_cases = 0`, `8917.43s` | `true` | `672f2d6a5b2041e70b75fec856e1d058` | `8b20b8785455718be3bb3a87782e8211159159da0259e7d55e59654cd380e937` |
 | `/tmp/m5_conf.json` *(not archived)* | `verify-m5 --banks 5 --seed-offset 20700 --seeds 20` (untouched, run once) on pre-seal `46c6dcf` | `overall_passed = true`, `excluded_cases = 0`, `4405.73s` | `true` | `672f2d6a5b2041e70b75fec856e1d058` | `ba39e80fffd0de38a20d797342f2f4b12823ccb541f0c65778f9f38e13acc841` |
 | `/tmp/m5_p6_retained_baselines.json` *(not archived)* | `python3 scripts/check_retained_baselines.py --require-clean` on clean `2b8d9eb` | `passed = true`, `golden_traces = pass`, `m2a`–`m4c` (`32/32` gates) pass, `sprout_blocked_max_nodes = 0` | `false` | `4ed54d0f7571ab094736c44e83dd7e17` | `898a9ea46d551363f7b55f3aacfcd0ec1538a098bb9d083f827bfe52d5e8f668` |
-| `docs/evidence/m5/retained_baselines_closeout.json` | `python3 scripts/check_retained_baselines.py --require-clean --rebuild --json-out …` (post-seal `m2a`–`m5`) | *Pending Step 5.3* | — | — | — |
+| [`retained_baselines_closeout.json`](retained_baselines_closeout.json) | `python3 scripts/check_retained_baselines.py --require-clean --rebuild --json-out …` on clean `7e0c78d` (`m2a`–`m5`, post-seal) | `passed = true`, `golden_traces = pass`, `m2a`–`m5` (`38/38` gates) pass, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`, `1h41m32s` | `false` | `bc14f769d62270f09beb2857f442afb3` | `ffa7dfebcfa8d5b2443a53646efb45d9f93f64a4fade1a09b0f6584f4d88b591` |
 
 ## 2. Gate & Stratified FWER Summary (Dev, Confirmation, Holdout)
 
