@@ -76,6 +76,17 @@ Smoke `0..=19` (`t_20 = 768.47s <= 30m`, `blocked_max_nodes = 0`, `budget_exhaus
   - `T3c_LFSR` (`taps=[1,3]`) locked `1.00` at `k=2`, `0.00` Clean / `0.21` coupled-Noisy at `k=4`, `0.00` at `k=8` (lacks 2-tap weighted `x(t-1)+3*x(t-2)` motif; `cand_trunc = 527086`, `lag_bound = 7000`, `ring_bound = 2391` aggregate).
   - **Compute guardrail (`SproutBlockedMaxNodes`):** `0` on `0..=19` smoke; `5 / 29,000` runs on `4_000..=4_099`, all on `W1:T3c_LFSR:k4` noisy `native_k` (`4061, 4070, 4085` coupled_noisy `solved=false`; `4059, 4086` indep_bit_noisy `solved=true` post-lock sprout hitting `max_nodes = 32`), queued for Phase 5 `DR #67` disposition so `verify-m5` maintains `excluded_cases == 0`.
 
+#### Phase 4b Measured Exploratory Summary (`4_100..=4_199`, `5 × 20`, Non-Gating)
+
+Executed via `arkhe explore-m5` on `4_100..=4_199` (`N = 100` across `5` banks; `0..=19` W2 smoke `t_20 = 731.42s <= 30m`) with `0` `typing_errors`, `0` `proof_errors`, `0` `blocked_max_nodes`, `max_tick_diff = 0`, and `common_stream_digest_all_identical = true`:
+
+| Exploratory Sub-Sweep (`4_100..=4_199`) | Timing / Audit | Paired Lock / Transfer Summary | Key Measured Decomposition |
+| :--- | :--- | :--- | :--- |
+| **`trunc-transfer` (`20` cells, `2000` cases)** | `wall = 948.95s`, `t_20 = 189.79s`, `cons_err = 2.73e-15`, `audit = Clear` | `c_vs_a` `214/1714/72` (`both_never = 1698`); `arm_c = 0.115` vs `A/B = 0.149`; `arm_b_retired = 2000/2000` | `1404/1404` `TRUNC` lifts verified (`0` non-ring, `0` resat, `0` cert/atomic err, `0` `C > max(A,B)` parity violations). `RhythmRecombination` `k4->k1`/`k8->k1` Clean lock `1.00` (`100/0/0` C wins); Noisy `k4->k1` `0.15 vs 0.49`, `k8->k1` `0.12 vs 0.49`; `SharedTapLfsr` `k=8` `0/100` lifts; `source_accounting` `Failed` on target `eval/episode` caps (`157860`). |
+| **`w2-heterogeneous` (`24` cells, `2400` pairs)** | Smoke `t_20 = 731.42s`; census `wall = 3647.05s`, `t_20 = 729.41s`, `cons_err = 1.78e-13`, `audit = Clear` | `t_lock` Het vs Hom `383/1780/237` (`2`); MDL W/T/L `793/0/1607` (`Clean` `300/0/900`, `Noisy` `493/0/707`); **`10/24`** net-savings cells | Mean deltas (`Het - Hom`): `L_struct = +219.33`, **`L_data_ext` (`KT` regret) `= -178.31`**, `L_total_ext = +41.02` bits (`T = 2000`). `trunc_coupling` saves in **7/8** cells (`-230.4` to `-490.4` net bits; `2.3x–3.9x` fewer bit-ops at `k_hi=8`), and `k_hi=8` noisy `ext_coupling`/`mixed_bank` save `-149.5` to `-234.1` net bits. |
+
+- **Honest §5.3 Decomposition Flag:** Under `ExternalStreamMdlScorer`, per-node + per-port Elias-gamma width tags and `TRUNC`/`EXT` node costs add `+107..+201` bits (`+219.33` mean `delta_L_struct`) vs `0.0` un-tagged `hom_k_hi`, offsetting the `-178.31`-bit mean `L_data_ext` savings on clean `ext_coupling` (`delta_L_data = 0`) and clean `mixed_bank` (`T = 2000`); see §5.3 for Phase 5 `G5.5` scoping.
+
 ---
 
 ## 3. Cross-Width Comparison Contract (Streams, Compute & Comparable MDL)

@@ -409,21 +409,60 @@ impl ArkheLearner {
         growth_config: GrowthConfig,
         seed_bank: SeedBank,
     ) -> Result<Self, GrowthError> {
+        let circuit = Circuit::new(width, channels, channels, wire_delay);
+        Self::init_from_circuit(circuit, economy_config, growth_config, seed_bank)
+    }
+
+    /// Creates a deterministic heterogeneous-width learner with explicit per-port input and output widths (`W2`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GrowthError::InvalidConfig`] if `input_widths`/`output_widths` are empty, exceed `u16::MAX`,
+    /// or configuration validation / circuit initialization fails.
+    pub fn new_heterogeneous_with_config(
+        input_widths: Vec<Width>,
+        output_widths: Vec<Width>,
+        wire_delay: WireDelayMode,
+        economy_config: EconomyConfig,
+        growth_config: GrowthConfig,
+        seed_bank: SeedBank,
+    ) -> Result<Self, GrowthError> {
+        if input_widths.is_empty()
+            || output_widths.is_empty()
+            || u16::try_from(input_widths.len()).is_err()
+            || u16::try_from(output_widths.len()).is_err()
+        {
+            return Err(GrowthError::InvalidConfig);
+        }
+        let circuit = Circuit::new_heterogeneous(input_widths, output_widths, wire_delay);
+        Self::init_from_circuit(circuit, economy_config, growth_config, seed_bank)
+    }
+
+    fn init_from_circuit(
+        circuit: Circuit,
+        economy_config: EconomyConfig,
+        growth_config: GrowthConfig,
+        seed_bank: SeedBank,
+    ) -> Result<Self, GrowthError> {
         let growth_config = crate::harness::study::apply_growth_overrides(growth_config);
         if !growth_config.is_valid() {
             return Err(GrowthError::InvalidConfig);
         }
-        let circuit = Circuit::new(width, channels, channels, wire_delay);
+        let num_inputs = circuit.num_inputs();
+        let num_outputs = usize::from(circuit.num_outputs());
+        let max_width = circuit.width();
         let editable = EditableCircuit::new_with_growth(circuit, economy_config, &growth_config)
             .map_err(|_| GrowthError::InvalidConfig)?;
 
-        let channels_usize = usize::from(channels);
-        let obs_capacity = observation_horizon_for_width(width, &economy_config, &growth_config);
-        let diag_capacity =
-            diagnostic_buffer_capacity_for_width(width, &economy_config, &growth_config);
-
-        let port_states = (0..channels_usize)
-            .map(|_| PortDevelopmentalState::new(diag_capacity))
+        let obs_capacity =
+            observation_horizon_for_width(max_width, &economy_config, &growth_config);
+        let port_states = (0..num_outputs)
+            .map(|p| {
+                let port_w = editable.circuit().output_width(p as u16);
+                let diag_capacity =
+                    diagnostic_buffer_capacity_for_width(port_w, &economy_config, &growth_config);
+                PortDevelopmentalState::new(diag_capacity)
+            })
             .collect();
         let initial_energy_sum: f64 = editable.economy().nodes().iter().map(|n| n.energy).sum();
         let fact_capacity = (obs_capacity / 2).max(1);
@@ -436,14 +475,14 @@ impl ArkheLearner {
             seed_bank,
             sample_count: growth_config.sensitivity_sample_count,
             tick: 0,
-            prev_observed_frame: vec![0; channels_usize],
+            prev_observed_frame: vec![0; usize::from(num_inputs)],
             pending_prediction: None,
-            obs_window: ObservationWindow::new(channels, obs_capacity),
+            obs_window: ObservationWindow::new(num_inputs, obs_capacity),
             port_states,
             comparator_windows: Vec::new(),
             sprout_events: 0,
             starvation_prune_events: 0,
-            port_starvation_prune_events: vec![0; channels_usize],
+            port_starvation_prune_events: vec![0; num_outputs],
             comparator_starvation_prune_events: 0,
             idle_prune_events: 0,
             local_excision_events: 0,
@@ -471,7 +510,7 @@ impl ArkheLearner {
             total_budget_seen: None,
             injected_detour_nodes: BTreeSet::new(),
             last_wake_predictions: None,
-            fact_buffer: FactBuffer::new(channels, fact_capacity),
+            fact_buffer: FactBuffer::new(num_inputs, fact_capacity),
             sleep_telemetry: SleepTelemetry::default(),
             compute_ledger: ComputeLedger::default(),
             cumulative_energy_endowed: initial_energy_sum,
@@ -483,7 +522,7 @@ impl ArkheLearner {
             max_episode_node_evals: None,
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
-            sleep_port_consensus: vec![(0, 0, 0); channels_usize],
+            sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             m4c_telemetry: M4cTelemetry::default(),
             promotion_archives: Vec::new(),
@@ -546,8 +585,6 @@ impl ArkheLearner {
         let num_inputs = editable.circuit().num_inputs();
         let num_outputs = usize::from(editable.circuit().num_outputs());
         let obs_capacity = observation_horizon_for_width(width, &economy_config, &growth_config);
-        let diag_capacity =
-            diagnostic_buffer_capacity_for_width(width, &economy_config, &growth_config);
         let mut ledger = MarginalDebtLedger::new();
         ledger.ensure_capacity(editable.circuit(), economy_config.split_code_tax);
         ledger.last_committed_code_bits =
@@ -560,6 +597,9 @@ impl ArkheLearner {
         }
         let port_states = (0..num_outputs)
             .map(|p| {
+                let port_w = editable.circuit().output_width(p as u16);
+                let diag_capacity =
+                    diagnostic_buffer_capacity_for_width(port_w, &economy_config, &growth_config);
                 let mut state = PortDevelopmentalState::new(diag_capacity);
                 let (cone, _) = port_upstream_cone_and_edges(editable.circuit(), p as u16);
                 let max_juv = cone
@@ -572,12 +612,16 @@ impl ArkheLearner {
                 state
             })
             .collect();
-        let comp_cap = obs_capacity.max(effective_diagnostic_window(width, &growth_config));
         let comparator_windows = editable
             .economy()
             .comparators()
             .iter()
-            .map(|c| ComparatorWakeWindow::new(c.sub_node, comp_cap))
+            .map(|c| {
+                let comp_w = editable.circuit().output_width(c.target_port);
+                let comp_cap =
+                    obs_capacity.max(effective_diagnostic_window(comp_w, &growth_config));
+                ComparatorWakeWindow::new(c.sub_node, comp_cap)
+            })
             .collect();
         let initial_energy_sum: f64 = editable.economy().nodes().iter().map(|n| n.energy).sum();
         let fact_capacity = (obs_capacity / 2).max(1);
@@ -653,9 +697,8 @@ impl ArkheLearner {
 
     /// Sets the normalized previous observed input frame for closed-loop stepping.
     pub fn set_prev_observed_frame(&mut self, frame: &[u64]) {
-        let width = self.editable.circuit().width();
-        for (slot, &val) in self.prev_observed_frame.iter_mut().zip(frame) {
-            *slot = width.normalize(val);
+        for (c, (slot, &val)) in self.prev_observed_frame.iter_mut().zip(frame).enumerate() {
+            *slot = self.editable.circuit().input_width(c as u16).normalize(val);
         }
     }
 
@@ -938,7 +981,6 @@ impl ArkheLearner {
             .editable
             .active_code_bits_with_tax(self.economy_config.split_code_tax);
         self.epistemic_audit = Some(EpistemicTraceCollector::new_from_snapshot(
-            self.editable.circuit().width(),
             self.economy_config.reward_mode,
             self.economy_config.split_code_tax,
             self.editable.economy().scorers().to_vec(),
@@ -1084,7 +1126,7 @@ impl ArkheLearner {
         if scorer.ticks() == 0 {
             return false;
         }
-        let width = self.editable.circuit().width();
+        let width = self.editable.circuit().output_width(port_u16);
         let (q_hat, p_null) = if let Some(raw_pred) = self
             .last_wake_predictions
             .as_ref()
@@ -1419,30 +1461,29 @@ impl ArkheLearner {
         let diag_buf = &self.port_states[port_idx].diagnostic_buffer;
         let residuals: Vec<u64> = diag_buf.residuals.iter().map(|f| f[port_idx]).collect();
         let port_u16 = port_idx as u16;
-        let features = diag_buf.build_signal_pool(
+        let port_w = self.editable.circuit().output_width(port_u16);
+        let allow_cross_width = self.growth_config.heterogeneous_width_enabled
+            && self.editable.circuit().is_heterogeneous();
+        let features = diag_buf.build_signal_pool_with_width_mode(
             self.editable.circuit(),
             &self.obs_window,
             port_u16,
             self.growth_config.max_reactive_lag,
             Some(self.editable.economy()),
+            allow_cross_width,
         );
-        let Ok(diag_res) = diagnose_residual(
-            self.editable.circuit().width(),
-            &residuals,
-            &features,
-            self.growth_config,
-        ) else {
+        let Ok(diag_res) = diagnose_residual(port_w, &residuals, &features, self.growth_config)
+        else {
             return;
         };
         let mismatches = diag_buf
             .truth
             .iter()
             .zip(&diag_buf.predictions)
-            .filter(|(t, p)| t[port_idx] != p[port_idx])
+            .filter(|(t, p)| port_w.normalize(t[port_idx]) != port_w.normalize(p[port_idx]))
             .count();
         let w = diag_buf.len() as u64;
-        let loss =
-            facts_code_bits(self.editable.circuit().width(), w, mismatches as u64) / (w as f64);
+        let loss = facts_code_bits(port_w, w, mismatches as u64) / (w as f64);
         let best_feature_mi_bits = if include_mi {
             diag_res
                 .best_feature

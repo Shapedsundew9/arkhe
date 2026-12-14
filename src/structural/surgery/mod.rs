@@ -20,7 +20,7 @@ pub use palette::{ActivePaletteRuntime, MacroCallRuntime};
 
 pub(crate) use cones::{
     port_cone_changed, port_is_cone_mature, port_is_primed, port_upstream_cone_and_edges,
-    port_uses_boundary_in,
+    port_uses_boundary_in, tap_source_with_width,
 };
 pub(crate) use editable::register_mapping;
 pub(crate) use rewire::explicit_delay_register_index;

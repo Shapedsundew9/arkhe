@@ -289,7 +289,6 @@ impl DiagnosticBuffer {
         // Never mark registered comparator nodes as idle seeds.
         seed_idle.retain(|n| !protected.contains(n));
 
-        let width = circuit.width();
         let w_diag = self.len();
         let gamma = economy.config().trace_discount;
         let decay_floor = gamma.powi(w_diag as i32) * (1.0 + 1e-9);
@@ -316,15 +315,16 @@ impl DiagnosticBuffer {
             if node_econ.juvenile_ticks > 0 || protected.contains(&node) {
                 continue;
             }
+            let node_w = circuit.node_output_width(node);
             let all_zero = self.node_outputs.iter().all(|frame| {
                 frame
                     .get(node_idx)
-                    .is_some_and(|&v| width.normalize(v) == 0)
+                    .is_some_and(|&v| node_w.normalize(v) == 0)
             });
             let all_one = self.node_outputs.iter().all(|frame| {
                 frame
                     .get(node_idx)
-                    .is_some_and(|&v| width.normalize(v) == 1)
+                    .is_some_and(|&v| node_w.normalize(v) == 1)
             });
             if all_zero && (node_econ.activity.nonzero_weight <= decay_floor || all_zero) {
                 valid_zero.insert(node);
@@ -479,16 +479,43 @@ impl DiagnosticBuffer {
         max_tau: u8,
         economy: Option<&EconomyState>,
     ) -> Vec<ResidualFeature> {
+        self.build_signal_pool_with_width_mode(
+            circuit, obs_window, out_port, max_tau, economy, false,
+        )
+    }
+
+    /// Builds the causal signal pool $\mathcal{U}$ targeting `out_port`, optionally including
+    /// cross-width sources projected to `circuit.output_width(out_port)` when
+    /// `allow_cross_width && circuit.is_heterogeneous()`.
+    pub(crate) fn build_signal_pool_with_width_mode(
+        &self,
+        circuit: &Circuit,
+        obs_window: &ObservationWindow,
+        out_port: u16,
+        max_tau: u8,
+        economy: Option<&EconomyState>,
+        allow_cross_width: bool,
+    ) -> Vec<ResidualFeature> {
         let mut features = Vec::new();
         let len = self.len();
         if len == 0 {
             return features;
         }
+        let out_w = circuit.output_width(out_port);
+        let include_cross = allow_cross_width && circuit.is_heterogeneous();
 
         // 1. Direct boundary inputs: in:c
         let num_channels = self.inputs[0].len();
         for c in 0..num_channels {
-            let values = self.inputs.iter().map(|frame| frame[c]).collect();
+            let src_w = circuit.input_width(c as u16);
+            if src_w != out_w && !include_cross {
+                continue;
+            }
+            let values = self
+                .inputs
+                .iter()
+                .map(|frame| project_signal_to_width(frame[c], src_w, out_w))
+                .collect();
             features.push(ResidualFeature {
                 name: SourceFeature::BoundaryIn(c as u16).name(),
                 values,
@@ -520,10 +547,16 @@ impl DiagnosticBuffer {
                     continue;
                 }
             }
+            let src_w = circuit.node_output_width(node);
+            if src_w != out_w && !include_cross {
+                continue;
+            }
             let values = self
                 .node_outputs
                 .iter()
-                .map(|frame| frame.get(node_idx).copied().unwrap_or(0))
+                .map(|frame| {
+                    project_signal_to_width(frame.get(node_idx).copied().unwrap_or(0), src_w, out_w)
+                })
                 .collect();
             features.push(ResidualFeature {
                 name: SourceFeature::NodeOut { node, port: 0 }.name(),
@@ -537,8 +570,15 @@ impl DiagnosticBuffer {
 
         for tau in 1..=max_tau {
             for c in 0..num_channels {
-                let values =
+                let src_w = circuit.input_width(c as u16);
+                if src_w != out_w && !include_cross {
+                    continue;
+                }
+                let mut values =
                     lagged_boundary_values(obs_window, start_in_window, len, c, usize::from(tau));
+                for v in &mut values {
+                    *v = project_signal_to_width(*v, src_w, out_w);
+                }
                 features.push(ResidualFeature {
                     name: SourceFeature::LagIn {
                         channel: c as u16,

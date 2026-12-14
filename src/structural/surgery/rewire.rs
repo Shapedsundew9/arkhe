@@ -116,7 +116,6 @@ impl EditableCircuit {
         }
 
         let node_count = self.circuit.node_count();
-        let width = self.circuit.width();
         let w_diag = diagnostic_window.max(1);
         let gamma = self.economy.config().trace_discount;
         let decay_floor = gamma.powi(w_diag as i32) * (1.0 + 1e-9);
@@ -164,18 +163,19 @@ impl EditableCircuit {
                 .get(node.index())
                 .map(|n| n.activity)
                 .unwrap_or_default();
+            let node_w = self.circuit.node_output_width(node);
             let act_recorded = act.ever_nonzero() || act.ever_non_one();
             let buf_zero = past_node_outputs.is_some_and(|frames| {
                 !frames.is_empty()
                     && frames
                         .iter()
-                        .all(|f| f.get(node.index()).map(|&v| width.normalize(v)) == Some(0))
+                        .all(|f| f.get(node.index()).map(|&v| node_w.normalize(v)) == Some(0))
             });
             let buf_one = past_node_outputs.is_some_and(|frames| {
                 !frames.is_empty()
                     && frames
                         .iter()
-                        .all(|f| f.get(node.index()).map(|&v| width.normalize(v)) == Some(1))
+                        .all(|f| f.get(node.index()).map(|&v| node_w.normalize(v)) == Some(1))
             });
             let is_zero = buf_zero
                 || (act_recorded && (!act.ever_nonzero() || act.nonzero_weight <= decay_floor))
@@ -383,7 +383,11 @@ impl EditableCircuit {
                     continue;
                 };
                 let outputs = output_sinks(&logical_edges, consumer);
-                if outputs.len() > 1 {
+                if outputs.len() > 1
+                    || outputs.iter().any(|&out| {
+                        self.circuit.source_width(survivor) != self.circuit.sink_width(out)
+                    })
+                {
                     continue;
                 }
                 removed.insert(consumer);
@@ -455,7 +459,9 @@ impl EditableCircuit {
                         outer_changed = true;
                         continue;
                     };
-                    if source_node(input).is_some_and(|src| removed.contains(&src)) {
+                    if source_node(input).is_some_and(|src| removed.contains(&src))
+                        || self.circuit.source_width(input) != self.circuit.sink_width(output)
+                    {
                         continue;
                     }
                     if matches!(
@@ -544,8 +550,10 @@ impl EditableCircuit {
             staged.disconnect(src, dst);
             let wrap_bypass =
                 matches!(dst, SignalSink::BoundaryOut(p) if direct_bypass_ports.contains(&p));
-            if wrap_bypass || !staged.nodes().is_empty() {
-                let split = staged.add_node(Primitive::Split);
+            if (wrap_bypass || !staged.nodes().is_empty())
+                && staged.source_width(src) == staged.sink_width(dst)
+            {
+                let split = staged.add_node_with_width(Primitive::Split, staged.source_width(src));
                 staged.connect(
                     src,
                     SignalSink::NodeIn {
@@ -769,8 +777,8 @@ impl EditableCircuit {
         }
         for (src, dst) in direct_wires {
             staged.disconnect(src, dst);
-            if !staged.nodes().is_empty() {
-                let split = staged.add_node(Primitive::Split);
+            if !staged.nodes().is_empty() && staged.source_width(src) == staged.sink_width(dst) {
+                let split = staged.add_node_with_width(Primitive::Split, staged.source_width(src));
                 staged.connect(
                     src,
                     SignalSink::NodeIn {
@@ -805,7 +813,11 @@ impl EditableCircuit {
             .map(|e| (e.src, e.dst))
             .collect();
         let v_sinks = output_sinks(&logical_edges, v);
-        if v_sinks.is_empty() {
+        if v_sinks.is_empty()
+            || v_sinks
+                .iter()
+                .any(|&sink| self.circuit.source_width(x) != self.circuit.sink_width(sink))
+        {
             return None;
         }
 
@@ -952,7 +964,7 @@ impl EditableCircuit {
                 .iter()
                 .filter_map(|e| (e.src == mapped_x).then_some(e.dst))
                 .collect();
-            let sp = staged.add_node(Primitive::Split);
+            let sp = staged.add_node_with_width(Primitive::Split, staged.source_width(mapped_x));
             for old_dst in existing_sinks {
                 staged.disconnect(mapped_x, old_dst);
                 staged.connect(SignalSource::NodeOut { node: sp, port: 0 }, old_dst);
@@ -993,8 +1005,10 @@ impl EditableCircuit {
             staged.disconnect(src, dst);
             let wrap_bypass =
                 matches!(dst, SignalSink::BoundaryOut(p) if direct_bypass_ports.contains(&p));
-            if wrap_bypass || !staged.nodes().is_empty() {
-                let split = staged.add_node(Primitive::Split);
+            if (wrap_bypass || !staged.nodes().is_empty())
+                && staged.source_width(src) == staged.sink_width(dst)
+            {
+                let split = staged.add_node_with_width(Primitive::Split, staged.source_width(src));
                 staged.connect(
                     src,
                     SignalSink::NodeIn {

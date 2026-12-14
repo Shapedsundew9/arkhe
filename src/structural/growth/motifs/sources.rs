@@ -29,7 +29,7 @@ pub(super) fn macro_spec_any_source(
     spec.input_bindings.iter().any(pred)
 }
 
-pub(super) fn motif_any_source(
+pub(in crate::structural::growth) fn motif_any_source(
     motif: &CandidateMotif,
     mut pred: impl FnMut(&SourceFeature) -> bool,
 ) -> bool {
@@ -249,10 +249,11 @@ pub(super) fn lag_in_delay_count(
 pub(super) fn materialize_source_aligned(
     circuit: &mut Circuit,
     source: &SourceFeature,
-    _out_port: u16,
+    out_port: u16,
     h_arm: usize,
     is_unconnected_identity: bool,
 ) -> SignalSource {
+    let out_w = circuit.output_width(out_port);
     match source {
         SourceFeature::BoundaryIn(c) => SignalSource::BoundaryIn(*c),
         SourceFeature::NodeOut { node, port } => SignalSource::NodeOut {
@@ -262,9 +263,22 @@ pub(super) fn materialize_source_aligned(
         SourceFeature::LagIn { channel, tau } => {
             let n_delay =
                 lag_in_delay_count(circuit.wire_delay(), *tau, h_arm, is_unconnected_identity);
-            let mut curr = tap_source(circuit, SignalSource::BoundaryIn(*channel));
+            let in_w = circuit.input_width(*channel);
+            let (delay_w, mut curr) = if circuit.wire_delay() == WireDelayMode::Combinational
+                && in_w.bits() > out_w.bits()
+            {
+                (
+                    out_w,
+                    tap_source_with_width(circuit, SignalSource::BoundaryIn(*channel), out_w),
+                )
+            } else {
+                (
+                    in_w,
+                    tap_source(circuit, SignalSource::BoundaryIn(*channel)),
+                )
+            };
             for _ in 0..n_delay {
-                let delay = circuit.add_node(Primitive::Delay { init: 0 });
+                let delay = circuit.add_node_with_width(Primitive::Delay { init: 0 }, delay_w);
                 circuit.connect(
                     curr,
                     SignalSink::NodeIn {
@@ -303,9 +317,10 @@ pub(super) fn materialize_source_aligned(
                     driver = in_edge.src;
                 }
             }
+            let delay_w = circuit.source_width(driver);
             let mut curr = tap_source(circuit, driver);
             for _ in 0..*tau {
-                let delay = circuit.add_node(Primitive::Delay { init: 0 });
+                let delay = circuit.add_node_with_width(Primitive::Delay { init: 0 }, delay_w);
                 circuit.connect(
                     curr,
                     SignalSink::NodeIn {
@@ -321,7 +336,8 @@ pub(super) fn materialize_source_aligned(
             curr
         }
         SourceFeature::LagRes { port, tau } => {
-            let s_tap = tap_source(circuit, SignalSource::BoundaryIn(*port));
+            let port_w = circuit.output_width(*port);
+            let s_tap = tap_source_with_width(circuit, SignalSource::BoundaryIn(*port), port_w);
             let old_edge = circuit
                 .edges()
                 .iter()
@@ -345,8 +361,8 @@ pub(super) fn materialize_source_aligned(
                     driver = in_edge.src;
                 }
             }
-            let y_tap = tap_source(circuit, driver);
-            let d_node = circuit.add_node(Primitive::Delay { init: 0 });
+            let y_tap = tap_source_with_width(circuit, driver, port_w);
+            let d_node = circuit.add_node_with_width(Primitive::Delay { init: 0 }, port_w);
             circuit.connect(
                 y_tap,
                 SignalSink::NodeIn {
@@ -359,7 +375,7 @@ pub(super) fn materialize_source_aligned(
                 port: 0,
             };
 
-            let sub_node = circuit.add_node(Primitive::Sub);
+            let sub_node = circuit.add_node_with_width(Primitive::Sub, port_w);
             let s_tap2 = tap_source(circuit, s_tap);
             circuit.connect(
                 s_tap2,
@@ -381,7 +397,7 @@ pub(super) fn materialize_source_aligned(
             };
 
             for _ in 1..*tau {
-                let delay = circuit.add_node(Primitive::Delay { init: 0 });
+                let delay = circuit.add_node_with_width(Primitive::Delay { init: 0 }, port_w);
                 circuit.connect(
                     curr,
                     SignalSink::NodeIn {
@@ -405,9 +421,10 @@ pub(super) fn materialize_eqz_tap(
     out_port: u16,
     h_arm: usize,
 ) -> SignalSource {
-    let eqz = circuit.add_node(Primitive::Eqz);
+    let out_w = circuit.output_width(out_port);
+    let eqz = circuit.add_node_with_width(Primitive::Eqz, out_w);
     let src = materialize_source_aligned(circuit, source, out_port, h_arm, false);
-    let tapped = tap_source(circuit, src);
+    let tapped = tap_source_with_width(circuit, src, out_w);
     circuit.connect(tapped, SignalSink::NodeIn { node: eqz, port: 0 });
     SignalSource::NodeOut { node: eqz, port: 0 }
 }
@@ -419,11 +436,12 @@ pub(super) fn materialize_add_const_with_hops(
     out_port: u16,
     h_arm: usize,
 ) -> SignalSource {
-    let add = circuit.add_node(Primitive::Add);
+    let out_w = circuit.output_width(out_port);
+    let add = circuit.add_node_with_width(Primitive::Add, out_w);
     let u_src = materialize_source_aligned(circuit, source, out_port, h_arm, false);
-    let u_tap = tap_source(circuit, u_src);
+    let u_tap = tap_source_with_width(circuit, u_src, out_w);
     circuit.connect(u_tap, SignalSink::NodeIn { node: add, port: 0 });
-    let c_src = materialize_const_loop(circuit, c);
+    let c_src = materialize_const_loop_with_width(circuit, c, out_w);
     circuit.connect(c_src, SignalSink::NodeIn { node: add, port: 1 });
     SignalSource::NodeOut { node: add, port: 0 }
 }
@@ -434,6 +452,7 @@ pub(in crate::structural::growth) fn materialize_motif_with_stack(
     out_port: u16,
     is_driven: bool,
 ) -> SignalSource {
+    let out_w = circuit.output_width(out_port);
     let stack_offset = usize::from(is_driven);
     let arm_hops = |motif_hops: usize| -> usize { motif_hops + 1 + stack_offset };
     match motif {
@@ -443,14 +462,14 @@ pub(in crate::structural::growth) fn materialize_motif_with_stack(
             } else {
                 materialize_source_aligned(circuit, u, out_port, arm_hops(0), false)
             };
-            tap_source(circuit, src)
+            tap_source_with_width(circuit, src, out_w)
         }
         CandidateMotif::Eqz(u) => materialize_eqz_tap(circuit, u, out_port, arm_hops(1)),
         CandidateMotif::AddSelf(u) => {
-            let add = circuit.add_node(Primitive::Add);
-            let split = circuit.add_node(Primitive::Split);
+            let add = circuit.add_node_with_width(Primitive::Add, out_w);
             let src = materialize_source_aligned(circuit, u, out_port, arm_hops(2), false);
-            let tapped = tap_source(circuit, src);
+            let tapped = tap_source_with_width(circuit, src, out_w);
+            let split = circuit.add_node_with_width(Primitive::Split, circuit.source_width(tapped));
             circuit.connect(
                 tapped,
                 SignalSink::NodeIn {
@@ -483,80 +502,80 @@ pub(in crate::structural::growth) fn materialize_motif_with_stack(
                 CandidateMotif::MulPair(_, _) => Primitive::Mul,
                 _ => unreachable!(),
             };
-            let op = circuit.add_node(prim);
+            let op = circuit.add_node_with_width(prim, out_w);
             let h = arm_hops(1);
             let s1 = materialize_source_aligned(circuit, u1, out_port, h, false);
-            let t1 = tap_source(circuit, s1);
+            let t1 = tap_source_with_width(circuit, s1, out_w);
             circuit.connect(t1, SignalSink::NodeIn { node: op, port: 0 });
             let s2 = materialize_source_aligned(circuit, u2, out_port, h, false);
-            let t2 = tap_source(circuit, s2);
+            let t2 = tap_source_with_width(circuit, s2, out_w);
             circuit.connect(t2, SignalSink::NodeIn { node: op, port: 1 });
             SignalSource::NodeOut { node: op, port: 0 }
         }
-        CandidateMotif::ConstLoop(c) => materialize_const_loop(circuit, *c),
+        CandidateMotif::ConstLoop(c) => materialize_const_loop_with_width(circuit, *c, out_w),
         CandidateMotif::AddConst(u, c) => {
             materialize_add_const_with_hops(circuit, u, *c, out_port, arm_hops(1))
         }
         CandidateMotif::Affine(u, a, b) => {
-            let mul = circuit.add_node(Primitive::Mul);
+            let mul = circuit.add_node_with_width(Primitive::Mul, out_w);
             let h = arm_hops(if *b == 0 { 1 } else { 2 });
             let u_src = materialize_source_aligned(circuit, u, out_port, h, false);
-            let u_tap = tap_source(circuit, u_src);
+            let u_tap = tap_source_with_width(circuit, u_src, out_w);
             circuit.connect(u_tap, SignalSink::NodeIn { node: mul, port: 0 });
-            let a_src = materialize_const_loop(circuit, *a);
+            let a_src = materialize_const_loop_with_width(circuit, *a, out_w);
             circuit.connect(a_src, SignalSink::NodeIn { node: mul, port: 1 });
             let mul_out = SignalSource::NodeOut { node: mul, port: 0 };
             if *b == 0 {
                 mul_out
             } else {
-                let add = circuit.add_node(Primitive::Add);
+                let add = circuit.add_node_with_width(Primitive::Add, out_w);
                 circuit.connect(mul_out, SignalSink::NodeIn { node: add, port: 0 });
-                let b_src = materialize_const_loop(circuit, *b);
+                let b_src = materialize_const_loop_with_width(circuit, *b, out_w);
                 circuit.connect(b_src, SignalSink::NodeIn { node: add, port: 1 });
                 SignalSource::NodeOut { node: add, port: 0 }
             }
         }
         CandidateMotif::EqzAddConst(u, c) => {
-            let eqz = circuit.add_node(Primitive::Eqz);
+            let eqz = circuit.add_node_with_width(Primitive::Eqz, out_w);
             let add_src = materialize_add_const_with_hops(circuit, u, *c, out_port, arm_hops(2));
             circuit.connect(add_src, SignalSink::NodeIn { node: eqz, port: 0 });
             SignalSource::NodeOut { node: eqz, port: 0 }
         }
         CandidateMotif::NegAddConst(u, c) => {
-            let sub = circuit.add_node(Primitive::Sub);
-            let c_src = materialize_const_loop(circuit, *c);
+            let sub = circuit.add_node_with_width(Primitive::Sub, out_w);
+            let c_src = materialize_const_loop_with_width(circuit, *c, out_w);
             circuit.connect(c_src, SignalSink::NodeIn { node: sub, port: 0 });
             let u_src = materialize_source_aligned(circuit, u, out_port, arm_hops(1), false);
-            let u_tap = tap_source(circuit, u_src);
+            let u_tap = tap_source_with_width(circuit, u_src, out_w);
             circuit.connect(u_tap, SignalSink::NodeIn { node: sub, port: 1 });
             SignalSource::NodeOut { node: sub, port: 0 }
         }
         CandidateMotif::Neg(u) => {
             let h = arm_hops(1);
-            if circuit.width().bits() > 1 {
-                let mult = (1u64 << circuit.width().bits()) - 1;
-                let mul = circuit.add_node(Primitive::Mul);
+            if out_w.bits() > 1 {
+                let mult = out_w.mask();
+                let mul = circuit.add_node_with_width(Primitive::Mul, out_w);
                 let u_src = materialize_source_aligned(circuit, u, out_port, h, false);
-                let u_tap = tap_source(circuit, u_src);
+                let u_tap = tap_source_with_width(circuit, u_src, out_w);
                 circuit.connect(u_tap, SignalSink::NodeIn { node: mul, port: 0 });
-                let c_src = materialize_const_loop(circuit, mult);
+                let c_src = materialize_const_loop_with_width(circuit, mult, out_w);
                 circuit.connect(c_src, SignalSink::NodeIn { node: mul, port: 1 });
                 SignalSource::NodeOut { node: mul, port: 0 }
             } else {
-                let sub = circuit.add_node(Primitive::Sub);
+                let sub = circuit.add_node_with_width(Primitive::Sub, out_w);
                 let u_src = materialize_source_aligned(circuit, u, out_port, h, false);
-                let u_tap = tap_source(circuit, u_src);
+                let u_tap = tap_source_with_width(circuit, u_src, out_w);
                 circuit.connect(u_tap, SignalSink::NodeIn { node: sub, port: 1 });
-                let zero_src = materialize_const_loop(circuit, 0);
+                let zero_src = materialize_const_loop_with_width(circuit, 0, out_w);
                 circuit.connect(zero_src, SignalSink::NodeIn { node: sub, port: 0 });
                 SignalSource::NodeOut { node: sub, port: 0 }
             }
         }
         CandidateMotif::ScaleEqz(u, c) => {
-            let mul = circuit.add_node(Primitive::Mul);
+            let mul = circuit.add_node_with_width(Primitive::Mul, out_w);
             let eqz_src = materialize_eqz_tap(circuit, u, out_port, arm_hops(2));
             circuit.connect(eqz_src, SignalSink::NodeIn { node: mul, port: 0 });
-            let c_src = materialize_const_loop(circuit, *c);
+            let c_src = materialize_const_loop_with_width(circuit, *c, out_w);
             circuit.connect(c_src, SignalSink::NodeIn { node: mul, port: 1 });
             SignalSource::NodeOut { node: mul, port: 0 }
         }
@@ -566,16 +585,16 @@ pub(in crate::structural::growth) fn materialize_motif_with_stack(
                 CandidateMotif::MulEqz(_, _) => Primitive::Mul,
                 _ => unreachable!(),
             };
-            let op = circuit.add_node(prim);
+            let op = circuit.add_node_with_width(prim, out_w);
             let s1 = materialize_source_aligned(circuit, u1, out_port, arm_hops(1), false);
-            let t1 = tap_source(circuit, s1);
+            let t1 = tap_source_with_width(circuit, s1, out_w);
             circuit.connect(t1, SignalSink::NodeIn { node: op, port: 0 });
             let eqz_src = materialize_eqz_tap(circuit, u2, out_port, arm_hops(2));
             circuit.connect(eqz_src, SignalSink::NodeIn { node: op, port: 1 });
             SignalSource::NodeOut { node: op, port: 0 }
         }
         CandidateMotif::MulEqzPair(u1, u2) => {
-            let mul = circuit.add_node(Primitive::Mul);
+            let mul = circuit.add_node_with_width(Primitive::Mul, out_w);
             let h = arm_hops(2);
             let eqz1_src = materialize_eqz_tap(circuit, u1, out_port, h);
             circuit.connect(eqz1_src, SignalSink::NodeIn { node: mul, port: 0 });
@@ -599,16 +618,18 @@ pub fn materialize_candidate(
     motif: &CandidateMotif,
     out_port: u16,
 ) -> NodeId {
+    let out_w = circuit.output_width(out_port);
     let is_driven = circuit
         .edges()
         .iter()
         .any(|edge| edge.dst == SignalSink::BoundaryOut(out_port));
     match motif {
         CandidateMotif::Neg(u) if is_driven => {
-            let u_src = materialize_source_aligned(circuit, u, out_port, 2, false);
+            let raw_src = materialize_source_aligned(circuit, u, out_port, 2, false);
+            let u_src = tap_source_with_width(circuit, raw_src, out_w);
             stack_output_binary_op(circuit, Primitive::Sub, out_port, u_src)
         }
-        CandidateMotif::ScaleEqz(u, c) if is_driven && *c == circuit.width().mask() => {
+        CandidateMotif::ScaleEqz(u, c) if is_driven && *c == out_w.mask() => {
             let eqz_src = materialize_eqz_tap(circuit, u, out_port, 3);
             stack_output_binary_op(circuit, Primitive::Sub, out_port, eqz_src)
         }

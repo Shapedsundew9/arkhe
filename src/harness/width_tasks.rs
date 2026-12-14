@@ -48,6 +48,8 @@ pub enum WidthSweepMode {
     K8Audit,
     /// Cross-width ring-fragment `TRUNC` transfer ($k' \in \{4, 8\} \to k \in \{1, 2, 4\}$).
     TruncTransfer,
+    /// M5 Phase 4b heterogeneous mixed-width vs homogeneous $k_{\text{hi}}$-only pilot (`W2`).
+    W2Heterogeneous,
 }
 
 impl WidthSweepMode {
@@ -61,6 +63,7 @@ impl WidthSweepMode {
             Self::G53bAblation => "g53b-ablation",
             Self::K8Audit => "k8-audit",
             Self::TruncTransfer => "trunc-transfer",
+            Self::W2Heterogeneous => "w2-heterogeneous",
         }
     }
 }
@@ -621,6 +624,217 @@ pub fn width_task_registry(mode: WidthSweepMode) -> Vec<WidthTaskSpec> {
         WidthSweepMode::W1Factorial => w1_factorial_tasks(),
         WidthSweepMode::G53bAblation => g53b_ablation_tasks(),
         WidthSweepMode::K8Audit => k8_audit_tasks(),
-        WidthSweepMode::TruncTransfer => Vec::new(),
+        WidthSweepMode::TruncTransfer | WidthSweepMode::W2Heterogeneous => Vec::new(),
     }
+}
+
+/// Phase W2 heterogeneous mixed-width task families (`ext_coupling`, `trunc_coupling`, `mixed_bank`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum W2TaskFamily {
+    /// Narrow `k_lo` + wide `k_hi` feeding wide `k_hi` target via `EXT`.
+    NarrowToWideExt,
+    /// Wide `k_hi` + narrow `k_lo` feeding narrow `k_lo` target via `TRUNC`.
+    WideToNarrowTrunc,
+    /// Four-channel mixed bank with simultaneous `k_lo` (`TRUNC`) and `k_hi` (`EXT`) targets.
+    MultiChannelMixedBank,
+}
+
+impl W2TaskFamily {
+    /// Canonical lowercase family tag for reports and IDs.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NarrowToWideExt => "ext_coupling",
+            Self::WideToNarrowTrunc => "trunc_coupling",
+            Self::MultiChannelMixedBank => "mixed_bank",
+        }
+    }
+}
+
+/// Specification of one mixed-width `(k_lo, k_hi, noise)` W2 pilot task.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct W2TaskSpec {
+    pub id: String,
+    pub family: W2TaskFamily,
+    pub k_lo: Width,
+    pub k_hi: Width,
+    pub channel_widths: Vec<Width>,
+    pub target_ports: Vec<u16>,
+    pub reactive_noisy_inputs: usize,
+    pub noise: W1NoiseSpec,
+    pub horizon: u64,
+    pub regime: GateRegime,
+}
+
+/// Builds the 24 Phase W2 heterogeneous vs homogeneous `k_hi`-only tasks across
+/// `k_lo in {1, 2}`, `k_hi in {4, 8}`, Clean + coupled Noisy (`q = 0.01`).
+#[must_use]
+pub fn w2_heterogeneous_tasks() -> Vec<W2TaskSpec> {
+    let mut tasks = Vec::with_capacity(24);
+    let noise_conditions = [
+        ("clean", W1NoiseSpec::Clean, GateRegime::Clean),
+        (
+            "coupled_noisy",
+            W1NoiseSpec::CoupledWordSubstitution {
+                q_per_bit: DEFAULT_W1_NOISY_Q,
+            },
+            GateRegime::Noisy,
+        ),
+    ];
+    let families = [
+        W2TaskFamily::NarrowToWideExt,
+        W2TaskFamily::WideToNarrowTrunc,
+        W2TaskFamily::MultiChannelMixedBank,
+    ];
+    for &lo_bits in &[1u8, 2] {
+        let k_lo = width_for_bits(lo_bits);
+        for &hi_bits in &[4u8, 8] {
+            let k_hi = width_for_bits(hi_bits);
+            for family in families {
+                let (channel_widths, target_ports) = match family {
+                    W2TaskFamily::NarrowToWideExt => (vec![k_lo, k_hi, k_hi], vec![2]),
+                    W2TaskFamily::WideToNarrowTrunc => (vec![k_hi, k_lo, k_lo], vec![2]),
+                    W2TaskFamily::MultiChannelMixedBank => {
+                        (vec![k_lo, k_hi, k_lo, k_hi], vec![2, 3])
+                    }
+                };
+                for &(noise_tag, noise, regime) in &noise_conditions {
+                    tasks.push(W2TaskSpec {
+                        id: format!("W2:{}:k{lo_bits}_k{hi_bits}:{noise_tag}", family.as_str()),
+                        family,
+                        k_lo,
+                        k_hi,
+                        channel_widths: channel_widths.clone(),
+                        target_ports: target_ports.clone(),
+                        reactive_noisy_inputs: 2,
+                        noise,
+                        horizon: DEFAULT_W1_HORIZON,
+                        regime,
+                    });
+                }
+            }
+        }
+    }
+    tasks
+}
+
+/// Paired mixed-width stream generated once at canonical widths `task.channel_widths`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoupledW2Stream {
+    pub channel_widths: Vec<Width>,
+    pub clean_words: Vec<Vec<u64>>,
+    pub observed_words: Vec<Vec<u64>>,
+    pub epsilon_lo: f64,
+    pub epsilon_hi: f64,
+    pub common_stream_digest_identical: bool,
+}
+
+fn sample_uniform_01(rng: &mut rand_chacha::ChaCha8Rng) -> f64 {
+    use rand_core::Rng as _;
+    ((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+}
+
+fn sample_distinct_at_width(rng: &mut rand_chacha::ChaCha8Rng, width: Width, clean: u64) -> u64 {
+    use rand_core::Rng as _;
+    if width.bits() == 1 {
+        return (clean & 1) ^ 1;
+    }
+    let num_alt = (1u64 << width.bits()) - 1;
+    let threshold = num_alt.wrapping_neg() % num_alt;
+    let delta = loop {
+        let prod = u128::from(rng.next_u64()) * u128::from(num_alt);
+        if (prod as u64) >= threshold {
+            break 1 + ((prod >> 64) as u64);
+        }
+    };
+    width.add(clean, delta)
+}
+
+/// Builds a canonical mixed-width stream for `task` with 128-bit FNV-1a digest verification.
+///
+/// # Errors
+///
+/// Returns an error if noise parameters are invalid.
+pub fn build_coupled_w2_stream(task: &W2TaskSpec, seed: u64) -> Result<CoupledW2Stream, String> {
+    let (w_lo, w_hi, q) = (task.k_lo, task.k_hi, task.noise.q_per_bit());
+    let (eps_lo, eps_hi) = if q == 0.0 {
+        (0.0, 0.0)
+    } else {
+        (
+            crate::env::noise::symbol_epsilon_for_per_bit_q(q, w_lo.bits())?,
+            crate::env::noise::symbol_epsilon_for_per_bit_q(q, w_hi.bits())?,
+        )
+    };
+    let sb = crate::rng::SeedBank::new(seed);
+    let mut rngs: Vec<rand_chacha::ChaCha8Rng> = (0..task.channel_widths.len())
+        .map(|i| sb.stream(crate::rng::StreamDomain::ChannelNoise { channel: i as u16 }))
+        .collect();
+    let h = usize::try_from(task.horizon).unwrap_or(0);
+    let (mut clean_words, mut observed_words, mut rep_clean, mut rep_obs) = (
+        Vec::with_capacity(h),
+        Vec::with_capacity(h),
+        Vec::with_capacity(h),
+        Vec::with_capacity(h),
+    );
+    let lo_motif: [u64; 3] = if w_lo.bits() == 1 {
+        [0, 1, 1]
+    } else {
+        [0, 1, 2]
+    };
+    let (mut x_hi, mut prev_lo, mut prev_hi) = (1u64, 0u64, 0u64);
+
+    for t in 0..h {
+        let x_lo = w_lo.normalize(lo_motif[t % 3]);
+        if t > 0 {
+            x_hi = w_hi.add(w_hi.mul(5, x_hi), 3);
+        }
+        let clean = match task.family {
+            W2TaskFamily::NarrowToWideExt => vec![x_lo, x_hi, w_hi.add(prev_lo, prev_hi)],
+            W2TaskFamily::WideToNarrowTrunc => {
+                vec![x_hi, x_lo, w_lo.add(w_lo.normalize(prev_hi), prev_lo)]
+            }
+            W2TaskFamily::MultiChannelMixedBank => vec![
+                x_lo,
+                x_hi,
+                w_lo.add(w_lo.normalize(prev_hi), prev_lo),
+                w_hi.add(prev_lo, prev_hi),
+            ],
+        };
+        (prev_lo, prev_hi) = (x_lo, x_hi);
+        let mut obs = clean.clone();
+        for (c, slot) in obs.iter_mut().enumerate() {
+            let w = task.channel_widths[c];
+            let eps = if w == w_lo { eps_lo } else { eps_hi };
+            if eps > 0.0 && sample_uniform_01(&mut rngs[c]) < eps {
+                *slot = sample_distinct_at_width(&mut rngs[c], w, *slot);
+            }
+        }
+        rep_clean.push(
+            clean
+                .iter()
+                .zip(&task.channel_widths)
+                .map(|(&v, w)| w.normalize(w_hi.normalize(v)))
+                .collect(),
+        );
+        rep_obs.push(
+            obs.iter()
+                .zip(&task.channel_widths)
+                .map(|(&v, w)| w.normalize(w_hi.normalize(v)))
+                .collect(),
+        );
+        clean_words.push(clean);
+        observed_words.push(obs);
+    }
+    Ok(CoupledW2Stream {
+        channel_widths: task.channel_widths.clone(),
+        common_stream_digest_identical: crate::env::digest_word_stream(
+            &clean_words,
+            &observed_words,
+        ) == crate::env::digest_word_stream(&rep_clean, &rep_obs),
+        clean_words,
+        observed_words,
+        epsilon_lo: eps_lo,
+        epsilon_hi: eps_hi,
+    })
 }

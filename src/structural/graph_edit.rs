@@ -4,9 +4,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::structural::surgery::{port_upstream_cone_and_edges, register_mapping};
+use crate::structural::surgery::{
+    port_upstream_cone_and_edges, register_mapping, tap_source_with_width,
+};
 use crate::substrate::{
-    Circuit, CompiledCircuit, NodeId, Primitive, ScalarState, SignalSink, SignalSource,
+    Circuit, CompiledCircuit, NodeId, Primitive, ScalarState, SignalSink, SignalSource, Width,
     WireDelayMode,
 };
 
@@ -166,8 +168,8 @@ pub fn stack_output_binary_op(
     }
 }
 
-fn materialize_zero_loop_tph(circuit: &mut Circuit) -> SignalSource {
-    let split = circuit.add_node(Primitive::Split);
+fn materialize_zero_loop_tph(circuit: &mut Circuit, width: Width) -> SignalSource {
+    let split = circuit.add_node_with_width(Primitive::Split, width);
     circuit.connect(
         SignalSource::NodeOut {
             node: split,
@@ -184,37 +186,40 @@ fn materialize_zero_loop_tph(circuit: &mut Circuit) -> SignalSource {
     }
 }
 
-fn materialize_one_tph(circuit: &mut Circuit) -> SignalSource {
-    let zero = materialize_zero_loop_tph(circuit);
-    let eqz = circuit.add_node(Primitive::Eqz);
+fn materialize_one_tph(circuit: &mut Circuit, width: Width) -> SignalSource {
+    let zero = materialize_zero_loop_tph(circuit, width);
+    let eqz = circuit.add_node_with_width(Primitive::Eqz, width);
     circuit.connect(zero, SignalSink::NodeIn { node: eqz, port: 0 });
     SignalSource::NodeOut { node: eqz, port: 0 }
 }
 
-/// Materializes a constant generator loop (`Delay` <-> `Split` feedback cycle in
-/// `Combinational` mode, or settled `zero_loop`/`Eqz`/`Sub`/`Add` constant in `TicksPerHop`).
-pub fn materialize_const_loop(circuit: &mut Circuit, c: u64) -> SignalSource {
+/// Materializes a constant generator loop at explicit `width`.
+pub(crate) fn materialize_const_loop_with_width(
+    circuit: &mut Circuit,
+    c: u64,
+    width: Width,
+) -> SignalSource {
     use crate::substrate::WireDelayMode;
 
     if circuit.wire_delay() == WireDelayMode::TicksPerHop {
-        let c_norm = circuit.width().normalize(c);
+        let c_norm = width.normalize(c);
         if c_norm == 0 {
-            return materialize_zero_loop_tph(circuit);
+            return materialize_zero_loop_tph(circuit, width);
         }
         if c_norm == 1 {
-            return materialize_one_tph(circuit);
+            return materialize_one_tph(circuit, width);
         }
-        if c_norm == circuit.width().mask() {
-            let sub = circuit.add_node(Primitive::Sub);
-            let zero = materialize_zero_loop_tph(circuit);
-            let one = materialize_one_tph(circuit);
+        if c_norm == width.mask() {
+            let sub = circuit.add_node_with_width(Primitive::Sub, width);
+            let zero = materialize_zero_loop_tph(circuit, width);
+            let one = materialize_one_tph(circuit, width);
             circuit.connect(zero, SignalSink::NodeIn { node: sub, port: 0 });
             circuit.connect(one, SignalSink::NodeIn { node: sub, port: 1 });
             return SignalSource::NodeOut { node: sub, port: 0 };
         }
-        let add = circuit.add_node(Primitive::Add);
-        let one = materialize_one_tph(circuit);
-        let split = circuit.add_node(Primitive::Split);
+        let add = circuit.add_node_with_width(Primitive::Add, width);
+        let one = materialize_one_tph(circuit, width);
+        let split = circuit.add_node_with_width(Primitive::Split, width);
         circuit.connect(
             one,
             SignalSink::NodeIn {
@@ -238,8 +243,8 @@ pub fn materialize_const_loop(circuit: &mut Circuit, c: u64) -> SignalSource {
         );
         let mut acc = SignalSource::NodeOut { node: add, port: 0 };
         for _ in 2..c_norm {
-            let next_add = circuit.add_node(Primitive::Add);
-            let extra_one = materialize_one_tph(circuit);
+            let next_add = circuit.add_node_with_width(Primitive::Add, width);
+            let extra_one = materialize_one_tph(circuit, width);
             circuit.connect(
                 acc,
                 SignalSink::NodeIn {
@@ -262,8 +267,8 @@ pub fn materialize_const_loop(circuit: &mut Circuit, c: u64) -> SignalSource {
         return acc;
     }
 
-    let split = circuit.add_node(Primitive::Split);
-    let delay = circuit.add_node(Primitive::Delay { init: c });
+    let split = circuit.add_node_with_width(Primitive::Split, width);
+    let delay = circuit.add_node_with_width(Primitive::Delay { init: c }, width);
     circuit.connect(
         SignalSource::NodeOut {
             node: delay,
@@ -290,20 +295,26 @@ pub fn materialize_const_loop(circuit: &mut Circuit, c: u64) -> SignalSource {
     }
 }
 
-/// Builds an autonomous delay ring generator and returns `(delay_nodes, split_node, output_source)`
-/// without connecting `output_source` to any sink.
-pub fn build_autonomous_ring_source(
+/// Materializes a constant generator loop (`Delay` <-> `Split` feedback cycle in
+/// `Combinational` mode, or settled `zero_loop`/`Eqz`/`Sub`/`Add` constant in `TicksPerHop`).
+pub fn materialize_const_loop(circuit: &mut Circuit, c: u64) -> SignalSource {
+    materialize_const_loop_with_width(circuit, c, circuit.width())
+}
+
+/// Builds an autonomous delay ring generator at explicit `width` without connecting `output_source`.
+pub(crate) fn build_autonomous_ring_source_with_width(
     circuit: &mut Circuit,
     period: usize,
     mu: &[u64],
+    width: Width,
 ) -> (Vec<NodeId>, NodeId, SignalSource) {
     let mut delays = Vec::with_capacity(period);
     for j in 0..period {
         let init_val = mu[(period - 1 - j) % period];
-        let d = circuit.add_node(Primitive::Delay { init: init_val });
+        let d = circuit.add_node_with_width(Primitive::Delay { init: init_val }, width);
         delays.push(d);
     }
-    let split = circuit.add_node(Primitive::Split);
+    let split = circuit.add_node_with_width(Primitive::Split, width);
 
     for i in 0..(period - 1) {
         circuit.connect(
@@ -347,6 +358,16 @@ pub fn build_autonomous_ring_source(
     )
 }
 
+/// Builds an autonomous delay ring generator and returns `(delay_nodes, split_node, output_source)`
+/// without connecting `output_source` to any sink.
+pub fn build_autonomous_ring_source(
+    circuit: &mut Circuit,
+    period: usize,
+    mu: &[u64],
+) -> (Vec<NodeId>, NodeId, SignalSource) {
+    build_autonomous_ring_source_with_width(circuit, period, mu, circuit.width())
+}
+
 /// Builds an autonomous delay ring generator driving `out_port`.
 pub fn build_autonomous_ring(
     circuit: &mut Circuit,
@@ -354,7 +375,9 @@ pub fn build_autonomous_ring(
     mu: &[u64],
     out_port: u16,
 ) -> (Vec<NodeId>, NodeId) {
-    let (delays, split, out_src) = build_autonomous_ring_source(circuit, period, mu);
+    let port_w = circuit.output_width(out_port);
+    let (delays, split, out_src) =
+        build_autonomous_ring_source_with_width(circuit, period, mu, port_w);
     circuit.connect(out_src, SignalSink::BoundaryOut(out_port));
     (delays, split)
 }
@@ -657,8 +680,10 @@ pub fn splice_comparator_onto_port(
         && inserted_split.is_some()
         && is_autonomous;
 
-    let sub_node = circuit.add_node(Primitive::Sub);
-    let eqz_node = circuit.add_node(Primitive::Eqz);
+    let port_w = circuit.output_width(target_port);
+    let alt_src = tap_source_with_width(circuit, alt_src, port_w);
+    let sub_node = circuit.add_node_with_width(Primitive::Sub, port_w);
+    let eqz_node = circuit.add_node_with_width(Primitive::Eqz, port_w);
     circuit.connect(
         tapped_primary,
         SignalSink::NodeIn {
@@ -1014,7 +1039,7 @@ pub fn swap_comparator_driver(
             port: 1,
         },
     );
-    let split = circuit.add_node(Primitive::Split);
+    let split = circuit.add_node_with_width(Primitive::Split, circuit.output_width(target_port));
     circuit.connect(
         alt_src,
         SignalSink::NodeIn {

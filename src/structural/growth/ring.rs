@@ -314,7 +314,7 @@ fn evaluate_ring_period(
 ) -> RingPeriodOutcome {
     let w_replay = obs_window.len();
     let out_idx = usize::from(out_port);
-    let width = editable.circuit().width();
+    let width = editable.circuit().output_width(out_port);
     let bits = width.bits();
     let start_tick = obs_window.start_tick();
     let start_mod = (start_tick as usize) % p;
@@ -334,7 +334,7 @@ fn evaluate_ring_period(
         };
         let mut r = start_mod;
         for &sym in pre.obs_out {
-            counts[r * card + (sym as usize)] += 1;
+            counts[r * card + (width.normalize(sym) as usize)] += 1;
             r += 1;
             if r == p {
                 r = 0;
@@ -547,13 +547,14 @@ fn evaluate_ring_period(
         return RingPeriodOutcome::Rejected;
     }
 
-    let mut scorer = PointForecastScorer::new(staged.width(), economy_config.null_model);
+    let out_w = staged.output_width(out_port);
+    let mut scorer = PointForecastScorer::new(out_w, economy_config.null_model);
     let mut flux_ring = 0.0;
     for (i, &p_pred) in p_ring_trace.iter().enumerate() {
         flux_ring += score_with_reward_mode(
             &mut scorer,
             economy_config.reward_mode,
-            staged.width(),
+            out_w,
             p_pred,
             obs_window.frames()[i][out_idx],
         );
@@ -562,7 +563,7 @@ fn evaluate_ring_period(
         return RingPeriodOutcome::Rejected;
     }
     let l_ring = circuit_code_bits_with_tax(&staged, 0, economy_config.split_code_tax);
-    let j_ring = l_ring + facts_code_bits(staged.width(), w_replay as u64, e_ring as u64);
+    let j_ring = l_ring + facts_code_bits(out_w, w_replay as u64, e_ring as u64);
     if j_ring >= j_curr {
         return RingPeriodOutcome::Rejected;
     }
@@ -592,7 +593,7 @@ fn evaluate_ring_period(
     let diag_eval = w_replay.min(w_diag);
     let rank_scale = sprout_rank_scale(staged.num_inputs(), diag_eval, economy_config);
     let j_ring_diag =
-        l_ring + rank_scale * facts_code_bits(staged.width(), diag_eval as u64, e_ring_diag as u64);
+        l_ring + rank_scale * facts_code_bits(out_w, diag_eval as u64, e_ring_diag as u64);
 
     RingPeriodOutcome::Accepted {
         proposal: AutonomousRingProposal {
@@ -674,7 +675,8 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
     if has_port_driver && !port_uses_boundary_in(editable.circuit(), out_port) {
         return None;
     }
-    let w_diag = effective_diagnostic_window(editable.circuit().width(), growth_config)
+    let out_w = editable.circuit().output_width(out_port);
+    let w_diag = effective_diagnostic_window(out_w, growth_config)
         .min(obs_window.len())
         .max(1);
     if obs_window.len() < 2 * growth_config.diagnostic_window {
@@ -692,8 +694,7 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
         let _ = curr_state.set_registers(editable.compiled(), snap_regs);
     }
     let mut curr_pred = vec![0u64; usize::from(editable.compiled().num_outputs())];
-    let mut curr_scorer =
-        PointForecastScorer::new(editable.circuit().width(), economy_config.null_model);
+    let mut curr_scorer = PointForecastScorer::new(out_w, economy_config.null_model);
     let mut e_curr = 0usize;
     let mut e_curr_diag = 0usize;
     let mut flux_curr = 0.0;
@@ -719,8 +720,8 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
         } else {
             0
         };
-        let p_truth = frame[out_idx];
-        if p_curr != p_truth {
+        let p_truth = out_w.normalize(frame[out_idx]);
+        if out_w.normalize(p_curr) != p_truth {
             e_curr += 1;
             if i >= diag_start {
                 e_curr_diag += 1;
@@ -730,7 +731,7 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
             flux_curr += score_with_reward_mode(
                 &mut curr_scorer,
                 economy_config.reward_mode,
-                editable.circuit().width(),
+                out_w,
                 p_curr,
                 p_truth,
             );
@@ -743,8 +744,7 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
     }
 
     let l_curr = circuit_code_bits_with_tax(editable.circuit(), 0, economy_config.split_code_tax);
-    let j_curr =
-        l_curr + facts_code_bits(editable.circuit().width(), w_replay as u64, e_curr as u64);
+    let j_curr = l_curr + facts_code_bits(out_w, w_replay as u64, e_curr as u64);
 
     let (stripped_base, old_to_new_base, reattach_subs) = strip_circuit_for_ring(
         editable.circuit(),
@@ -752,7 +752,11 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
         editable.economy().comparators(),
     );
     let ring_mdl = StrippedRingCodeBase::new(&stripped_base, economy_config.split_code_tax);
-    let obs_out: Vec<u64> = obs_window.frames().iter().map(|f| f[out_idx]).collect();
+    let obs_out: Vec<u64> = obs_window
+        .frames()
+        .iter()
+        .map(|f| out_w.normalize(f[out_idx]))
+        .collect();
     let ring_pre = RingEvalPrecomp {
         stripped: &stripped_base,
         old_to_new: &old_to_new_base,

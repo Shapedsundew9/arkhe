@@ -95,12 +95,13 @@ pub(super) fn replay_current_baseline_with_diag_len(
     diag_len: Option<usize>,
     audit: &mut GrowthEvalAudit,
 ) -> BaselineReplayMetrics {
+    let width = editable.circuit().output_width(out_port);
     let w_diag = match growth_config.diagnostic_law {
         DiagnosticLaw::LegacyFixedScaffolding => {
             growth_config.diagnostic_window.min(obs_window.len())
         }
         DiagnosticLaw::PrequentialKt => {
-            let w_diag_cap = effective_diagnostic_window(editable.circuit().width(), growth_config);
+            let w_diag_cap = effective_diagnostic_window(width, growth_config);
             diag_len
                 .unwrap_or(w_diag_cap)
                 .min(w_diag_cap)
@@ -120,7 +121,6 @@ pub(super) fn replay_current_baseline_with_diag_len(
         })
         .unwrap_or(raw_start_idx);
     let w_replay = obs_window.len() - start_idx;
-    let width = editable.circuit().width();
 
     let max_sym_count = frequencies(
         obs_window.frames()[eval_start_idx..]
@@ -203,8 +203,8 @@ pub(super) fn replay_current_baseline_with_diag_len(
         };
         let p_truth = truth[usize::from(out_port)];
         if can_fast_comb {
-            for &inp in input.iter().take(num_inputs) {
-                norm_inputs.push(width.normalize(inp));
+            for (c, &inp) in input.iter().take(num_inputs).enumerate() {
+                norm_inputs.push(editable.circuit().input_width(c as u16).normalize(inp));
             }
             out_pred_trace.push(p_curr);
             out_truth_trace.push(p_truth);
@@ -223,7 +223,11 @@ pub(super) fn replay_current_baseline_with_diag_len(
         };
         if idx >= eval_start_idx {
             for (q, e_port) in e_curr_by_port.iter_mut().enumerate() {
-                if driven_ports[q] && q < truth.len() && curr_pred[q] != truth[q] {
+                let port_w = editable.circuit().output_width(q as u16);
+                if driven_ports[q]
+                    && q < truth.len()
+                    && port_w.normalize(curr_pred[q]) != port_w.normalize(truth[q])
+                {
                     *e_port += 1;
                 }
             }
@@ -231,14 +235,15 @@ pub(super) fn replay_current_baseline_with_diag_len(
                 let wires = curr_state.wire_values();
                 for (m, comp) in comparators.iter().enumerate() {
                     let sub_in = &editable.compiled().node_input_wires()[comp.sub_node.index()];
+                    let comp_w = editable.circuit().output_width(comp.target_port);
                     if sub_in.len() >= 2
-                        && width.normalize(wires[sub_in[0]]) != width.normalize(wires[sub_in[1]])
+                        && comp_w.normalize(wires[sub_in[0]]) != comp_w.normalize(wires[sub_in[1]])
                     {
                         e_comp_curr[m] += 1;
                     }
                 }
             }
-            if p_curr != p_truth {
+            if width.normalize(p_curr) != width.normalize(p_truth) {
                 e_curr += 1;
             }
             flux_curr += reward_curr;
@@ -676,7 +681,7 @@ pub(super) fn verify_stage2_debt_amortization_and_survival(
         d_cone,
         base_eff_juv,
         z_tot,
-        staged.width(),
+        staged.output_width(out_port),
         economy_config,
         growth_config,
         telemetry,

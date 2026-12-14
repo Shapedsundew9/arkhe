@@ -49,6 +49,7 @@ pub(super) fn feature_channel_mask(sf: &SourceFeature, circuit: &Circuit) -> Opt
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_masked_stage3_pool(
     editable: &EditableCircuit,
     obs_window: &ObservationWindow,
@@ -57,15 +58,17 @@ pub(super) fn build_masked_stage3_pool(
     max_tau: u8,
     excl: &crate::structural::graph_edit::DerivationConeInfo,
     comparator_nodes: &BTreeSet<NodeId>,
+    allow_cross_width: bool,
 ) -> Vec<ResidualFeature> {
     let circuit = editable.circuit();
     let is_tph = circuit.wire_delay() == WireDelayMode::TicksPerHop;
-    let raw = diag.build_signal_pool(
+    let raw = diag.build_signal_pool_with_width_mode(
         circuit,
         obs_window,
         out_port,
         max_tau,
         Some(editable.economy()),
+        allow_cross_width,
     );
     raw.into_iter()
         .filter(|feat| {
@@ -289,7 +292,7 @@ pub(super) fn stage3_simulate_z_alt_and_survive(
     let staged = &pre.staged;
     let num_outputs = usize::from(staged.num_outputs());
     let w_replay = obs_window.len();
-    let w_diag = effective_diagnostic_window(staged.width(), growth_config)
+    let w_diag = effective_diagnostic_window(staged.output_width(out_port), growth_config)
         .min(w_replay)
         .max(1);
     let eval_start = w_replay.saturating_sub(w_diag);
@@ -452,7 +455,7 @@ pub(super) fn stage3_simulate_z_alt_and_survive(
             d_alt,
             base_eff_juv,
             (z_alt + COMPARATOR_PRIMITIVE_COUNT as f64).max(1.0),
-            staged.width(),
+            staged.output_width(out_port),
             economy_config,
             growth_config,
             Some(telemetry),
@@ -772,8 +775,9 @@ pub(super) fn evaluate_stage3_candidate_pre(
     let mut disagree_diag = 0usize;
     let mut flux_alt = 0.0f64;
     let sub_alt_wire = staged_compiled.node_input_wires()[spliced.sub_node.index()][1];
+    let out_w = staged.output_width(out_port);
     let mut alt_scorer = PointForecastScorer::new(
-        staged.width(),
+        out_w,
         editable.economy().scorers()[out_idx].null_model().kind(),
     );
     *alt_scorer.null_model_mut() = editable.economy().scorers()[out_idx].null_model().clone();
@@ -796,24 +800,25 @@ pub(super) fn evaluate_stage3_candidate_pre(
         }
         if idx >= baseline.eval_start_idx {
             for q in 0..num_outputs {
+                let port_w = staged.output_width(q as u16);
                 if baseline.driven_ports.get(q).copied().unwrap_or(false)
                     && q < truth.len()
-                    && pred[q] != truth[q]
+                    && port_w.normalize(pred[q]) != port_w.normalize(truth[q])
                 {
                     e_cand_by_port[q] += 1;
                 }
             }
             let alt_val = state.wire_values()[sub_alt_wire];
-            if alt_val != truth[out_idx] {
+            if out_w.normalize(alt_val) != out_w.normalize(truth[out_idx]) {
                 e_alt_diag += 1;
             }
-            if staged.width().normalize(alt_val) != staged.width().normalize(pred[out_idx]) {
+            if out_w.normalize(alt_val) != out_w.normalize(pred[out_idx]) {
                 disagree_diag += 1;
             }
             flux_alt += score_with_reward_mode(
                 &mut alt_scorer,
                 economy_config.reward_mode,
-                staged.width(),
+                out_w,
                 alt_val,
                 truth[out_idx],
             );
@@ -832,7 +837,7 @@ pub(super) fn evaluate_stage3_candidate_pre(
         .saturating_sub(baseline.eval_start_idx.saturating_sub(baseline.start_idx));
     if flux_alt <= 0.0
         || !alt_errors_beat_ref(
-            staged.width(),
+            out_w,
             eval_len_usize,
             e_alt_diag,
             e_null_diag,
@@ -849,7 +854,7 @@ pub(super) fn evaluate_stage3_candidate_pre(
         return None;
     }
     let eval_len = eval_len_usize as u64;
-    let j_cand = l_cand + facts_code_bits(staged.width(), eval_len, e_alt_diag as u64);
+    let j_cand = l_cand + facts_code_bits(out_w, eval_len, e_alt_diag as u64);
     let alt_channel_mask = if autonomous_ring.is_some() {
         0
     } else {

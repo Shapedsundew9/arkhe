@@ -21,7 +21,6 @@ pub(super) fn detect_fixed_point_const_loops(
 ) -> BTreeMap<NodeId, u64> {
     let mut result = BTreeMap::new();
     let node_count = circuit.node_count();
-    let width = circuit.width();
     let wires = state.wire_values();
     let out_bases = node_out_bases(circuit);
 
@@ -130,9 +129,9 @@ pub(super) fn detect_fixed_point_const_loops(
                     && let Some(&w) = out_bases.get(idx)
                     && w < probe_wires.len()
                 {
-                    result
-                        .entry(nid)
-                        .or_insert_with(|| width.normalize(probe_wires[w]));
+                    result.entry(nid).or_insert_with(|| {
+                        circuit.node_output_width(nid).normalize(probe_wires[w])
+                    });
                 }
             }
         }
@@ -604,8 +603,6 @@ pub(super) fn certify_bounded_joint_state_equivalence(
     comp_targets: &[ComparatorTarget],
     audit: &mut SurgeryEvalAudit,
 ) -> bool {
-    let width = orig_circuit.width();
-    let k = width.bits();
     let num_in = usize::from(orig_circuit.num_inputs());
 
     let mut active_in_channels = Vec::new();
@@ -614,18 +611,24 @@ pub(super) fn certify_bounded_joint_state_equivalence(
         let used_orig = circuit_uses_boundary_in(orig_circuit, src);
         let used_staged = circuit_uses_boundary_in(staged, src);
         if used_orig || used_staged {
-            active_in_channels.push(ch);
+            let ch_w = orig_circuit.input_width(u16::try_from(ch).expect("fits"));
+            if ch_w.bits() > EXACT_SENSITIVITY_MAX_BITS {
+                return false;
+            }
+            active_in_channels.push((ch, 1usize << ch_w.bits()));
         }
     }
 
-    let m_in = active_in_channels.len();
-    if m_in > usize::from(EXACT_SENSITIVITY_MAX_BITS) || k > EXACT_SENSITIVITY_MAX_BITS {
+    if active_in_channels.len() > usize::from(EXACT_SENSITIVITY_MAX_BITS) {
         return false;
     }
-    let card = 1usize << k;
-    let Some(total_in_combos) = card.checked_pow(m_in as u32) else {
-        return false;
-    };
+    let mut total_in_combos = 1usize;
+    for &(_, card) in &active_in_channels {
+        let Some(next) = total_in_combos.checked_mul(card) else {
+            return false;
+        };
+        total_in_combos = next;
+    }
     if total_in_combos > 64 {
         return false;
     }
@@ -670,7 +673,7 @@ pub(super) fn certify_bounded_joint_state_equivalence(
             }
             input_buf.fill(0);
             let mut rem = assign;
-            for &ch in &active_in_channels {
+            for &(ch, card) in &active_in_channels {
                 input_buf[ch] = (rem % card) as u64;
                 rem /= card;
             }

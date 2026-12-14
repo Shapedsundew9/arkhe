@@ -512,7 +512,7 @@ impl ArkheLearner {
 
     pub(super) fn is_port_zero_error(&self, port_idx: usize) -> bool {
         let buf = &self.port_states[port_idx].diagnostic_buffer;
-        let width = self.editable.circuit().width();
+        let width = self.editable.circuit().output_width(port_idx as u16);
         buf.len() >= self.growth_config.diagnostic_window
             && buf
                 .residuals
@@ -767,7 +767,6 @@ impl ArkheLearner {
     }
 
     pub(super) fn sync_comparator_windows(&mut self) {
-        let diag_cap = self.obs_horizon().max(self.effective_diag_window());
         let comps = self.editable.economy().comparators();
         let existing = std::mem::take(&mut self.comparator_windows);
         let mut synced = Vec::with_capacity(comps.len());
@@ -775,6 +774,10 @@ impl ArkheLearner {
             if let Some(win) = existing.iter().find(|w| w.sub_node == comp.sub_node) {
                 synced.push(win.clone());
             } else {
+                let comp_w = self.editable.circuit().output_width(comp.target_port);
+                let diag_cap = self
+                    .obs_horizon()
+                    .max(effective_diagnostic_window(comp_w, &self.growth_config));
                 synced.push(ComparatorWakeWindow::new(comp.sub_node, diag_cap));
             }
         }
@@ -836,7 +839,11 @@ impl ArkheLearner {
 
     pub(super) fn port_q_hat_exceeds_null(&self, port_idx: usize, prediction: u64) -> bool {
         let scorer = &self.editable.economy().scorers()[port_idx];
-        let pred_norm = self.editable.circuit().width().normalize(prediction);
+        let pred_norm = self
+            .editable
+            .circuit()
+            .output_width(port_idx as u16)
+            .normalize(prediction);
         let p_null = scorer.null_model().probability(pred_norm);
         scorer.q_hat() > p_null
     }
@@ -882,7 +889,7 @@ impl ArkheLearner {
     }
 
     pub(super) fn swap_port_and_comparator_scorer(&mut self, port_idx: usize, comp_idx: usize) {
-        let width = self.editable.circuit().width();
+        let width = self.editable.circuit().output_width(port_idx as u16);
         let null_kind = self.economy_config.null_model;
         let econ = self.editable.economy_mut();
         let port_scorer = std::mem::replace(
@@ -1237,7 +1244,7 @@ impl ArkheLearner {
         if !self.is_port_driven(target_port) {
             return false;
         }
-        let width = self.editable.circuit().width();
+        let width = self.editable.circuit().output_width(target_port);
         let scorer = &self.editable.economy().scorers()[target_idx];
         let p_null = self.port_states[target_idx]
             .diagnostic_buffer

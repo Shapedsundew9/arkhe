@@ -397,3 +397,111 @@ pub(crate) fn port_cone_changed(
     }
     false
 }
+
+fn find_existing_width_conversion(
+    circuit: &Circuit,
+    src: SignalSource,
+    dst_w: crate::substrate::Width,
+) -> Option<SignalSource> {
+    let src_w = circuit.source_width(src);
+    let want_trunc = src_w.bits() > dst_w.bits();
+    let matches_conv = |node: NodeId| -> bool {
+        circuit.node_input_width(node) == src_w
+            && match circuit.nodes().get(node.index()) {
+                Some(Primitive::Trunc { dst_width }) if want_trunc => *dst_width == dst_w,
+                Some(Primitive::Ext { dst_width }) if !want_trunc => *dst_width == dst_w,
+                _ => false,
+            }
+    };
+    for edge in circuit.edges() {
+        if edge.src == src
+            && let SignalSink::NodeIn { node, port: 0 } = edge.dst
+            && matches_conv(node)
+        {
+            return Some(SignalSource::NodeOut { node, port: 0 });
+        }
+    }
+    if circuit.wire_delay() == crate::substrate::WireDelayMode::Combinational {
+        let mut root = src;
+        let mut seen_up = BTreeSet::new();
+        while let SignalSource::NodeOut { node, .. } = root {
+            if circuit.nodes().get(node.index()) != Some(&Primitive::Split) || !seen_up.insert(node)
+            {
+                break;
+            }
+            if let Some(in_e) = circuit
+                .edges()
+                .iter()
+                .find(|e| e.dst == SignalSink::NodeIn { node, port: 0 })
+            {
+                root = in_e.src;
+            } else {
+                break;
+            }
+        }
+        let mut queue = VecDeque::from([root]);
+        let mut seen = BTreeSet::new();
+        while let Some(cur) = queue.pop_front() {
+            for edge in circuit.edges() {
+                if edge.src == cur
+                    && let SignalSink::NodeIn { node, port: 0 } = edge.dst
+                {
+                    if matches_conv(node) {
+                        return Some(SignalSource::NodeOut { node, port: 0 });
+                    }
+                    if circuit.nodes().get(node.index()) == Some(&Primitive::Split)
+                        && seen.insert(node)
+                    {
+                        queue.push_back(SignalSource::NodeOut { node, port: 0 });
+                        queue.push_back(SignalSource::NodeOut { node, port: 1 });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Ensures `src` outputs width `dst_w` by reusing an existing matching `Trunc`/`Ext` node when
+/// available or appending a new `Trunc`/`Ext` node after `tap_source`.
+pub(crate) fn ensure_signal_width(
+    circuit: &mut Circuit,
+    src: SignalSource,
+    dst_w: crate::substrate::Width,
+) -> SignalSource {
+    let src_w = circuit.source_width(src);
+    if src_w == dst_w {
+        return src;
+    }
+    if let Some(existing) = find_existing_width_conversion(circuit, src, dst_w) {
+        return existing;
+    }
+    let tapped = crate::structural::graph_edit::tap_source(circuit, src);
+    let prim = if src_w.bits() > dst_w.bits() {
+        Primitive::Trunc { dst_width: dst_w }
+    } else {
+        Primitive::Ext { dst_width: dst_w }
+    };
+    let conv = circuit.add_node_with_width(prim, src_w);
+    circuit.connect(
+        tapped,
+        SignalSink::NodeIn {
+            node: conv,
+            port: 0,
+        },
+    );
+    SignalSource::NodeOut {
+        node: conv,
+        port: 0,
+    }
+}
+
+/// Ensures `src` matches `dst_w` (converting via `Trunc`/`Ext` if needed) and taps it for fanout.
+pub(crate) fn tap_source_with_width(
+    circuit: &mut Circuit,
+    src: SignalSource,
+    dst_w: crate::substrate::Width,
+) -> SignalSource {
+    let typed = ensure_signal_width(circuit, src, dst_w);
+    crate::structural::graph_edit::tap_source(circuit, typed)
+}

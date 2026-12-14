@@ -23,7 +23,6 @@ impl ArkheLearner {
             .collect();
         let mut sleep_edited = false;
 
-        let width = self.editable.circuit().width();
         let num_in = usize::from(self.editable.compiled().num_inputs());
         let num_out = usize::from(self.editable.compiled().num_outputs());
         let k_channels = num_in.max(num_out);
@@ -93,9 +92,10 @@ impl ArkheLearner {
                         let tp = usize::from(comp.target_port);
                         let frozen_null =
                             self.editable.economy().scorers()[tp].null_model().clone();
-                        let mut pri_scorer = PointForecastScorer::new(width, frozen_null.kind());
+                        let port_w = frozen_null.width();
+                        let mut pri_scorer = PointForecastScorer::new(port_w, frozen_null.kind());
                         *pri_scorer.null_model_mut() = frozen_null.clone();
-                        let mut alt_scorer = PointForecastScorer::new(width, frozen_null.kind());
+                        let mut alt_scorer = PointForecastScorer::new(port_w, frozen_null.kind());
                         *alt_scorer.null_model_mut() = frozen_null.clone();
                         Some((frozen_null, pri_scorer, alt_scorer))
                     }
@@ -152,7 +152,12 @@ impl ArkheLearner {
                     .expect("replay truth frame within FactBuffer bounds");
                 for (c, slot) in replayed_facts.iter_mut().enumerate() {
                     let sym = truth.get(c).copied().unwrap_or(0);
-                    slot.push(width.normalize(sym));
+                    let ch_w = if c < num_out {
+                        self.editable.circuit().output_width(c as u16)
+                    } else {
+                        self.editable.circuit().input_width(c as u16)
+                    };
+                    slot.push(ch_w.normalize(sym));
                 }
 
                 if frame_idx >= score_from {
@@ -163,9 +168,10 @@ impl ArkheLearner {
                     let mut rec_alt = Vec::with_capacity(init_comp_count);
                     let mut rec_eqz = Vec::with_capacity(init_comp_count);
                     for (m, comp) in self.editable.economy().comparators().iter().enumerate() {
+                        let comp_w = self.editable.circuit().output_width(comp.target_port);
                         let sub_in = &node_in_wires[comp.sub_node.index()];
-                        let pri_v = width.normalize(wires[sub_in[0]]);
-                        let alt_v = width.normalize(wires[sub_in[1]]);
+                        let pri_v = comp_w.normalize(wires[sub_in[0]]);
+                        let alt_v = comp_w.normalize(wires[sub_in[1]]);
                         let eqz_v = u64::from(pri_v == alt_v);
                         rec_pri.push(pri_v);
                         rec_alt.push(alt_v);
@@ -179,21 +185,26 @@ impl ArkheLearner {
                             continue;
                         };
                         let tp = usize::from(comp.target_port);
-                        let fact_v = width.normalize(truth.get(tp).copied().unwrap_or(0));
+                        let fact_v = comp_w.normalize(truth.get(tp).copied().unwrap_or(0));
                         pri_match_seq[m].push(u64::from(pri_v == fact_v));
                         alt_match_seq[m].push(u64::from(alt_v == fact_v));
 
                         buffer_net_bits_primary[m] +=
-                            score_with_reward_mode(pri_scorer, reward_mode, width, pri_v, fact_v);
+                            score_with_reward_mode(pri_scorer, reward_mode, comp_w, pri_v, fact_v);
                         *pri_scorer.null_model_mut() = frozen_null.clone();
 
                         buffer_net_bits_alt[m] +=
-                            score_with_reward_mode(alt_scorer, reward_mode, width, alt_v, fact_v);
+                            score_with_reward_mode(alt_scorer, reward_mode, comp_w, alt_v, fact_v);
                         *alt_scorer.null_model_mut() = frozen_null.clone();
                     }
                     if schedule == SleepSchedule::ConsistencyReplay {
                         let facts: Vec<u64> = (0..num_out)
-                            .map(|q| width.normalize(truth.get(q).copied().unwrap_or(0)))
+                            .map(|q| {
+                                self.editable
+                                    .circuit()
+                                    .output_width(q as u16)
+                                    .normalize(truth.get(q).copied().unwrap_or(0))
+                            })
                             .collect();
                         recorded_replay_frames.push(RecordedReplayFrame {
                             pre_regs: pre_step_replay_regs,
@@ -541,11 +552,12 @@ impl ArkheLearner {
                         .expect("R3 warmup end frame within FactBuffer bounds");
                     curr_input.fill(0);
                     let copy_len = num_in.min(last_frame.len());
-                    for (slot, &val) in curr_input[..copy_len]
+                    for (c, (slot, &val)) in curr_input[..copy_len]
                         .iter_mut()
                         .zip(&last_frame[..copy_len])
+                        .enumerate()
                     {
-                        *slot = width.normalize(val);
+                        *slot = self.editable.circuit().input_width(c as u16).normalize(val);
                     }
                 } else {
                     for (m, &rm) in comp_req_masks.iter().enumerate() {
@@ -607,13 +619,22 @@ impl ArkheLearner {
             }
             for (p, &pred) in predictions.iter().enumerate().take(num_out) {
                 if grounded_channels.get(p).copied().unwrap_or(false) {
-                    free_run_preds[p].push(width.normalize(pred));
+                    free_run_preds[p].push(
+                        self.editable
+                            .circuit()
+                            .output_width(p as u16)
+                            .normalize(pred),
+                    );
                 }
             }
             // Grounded channels feed back predictions; ungrounded channels replay facts in S-B (`R4`).
             for (c, (slot, &pred)) in curr_input.iter_mut().zip(&predictions).enumerate() {
                 if grounded_channels.get(c).copied().unwrap_or(false) {
-                    *slot = width.normalize(pred);
+                    *slot = self
+                        .editable
+                        .circuit()
+                        .input_width(c as u16)
+                        .normalize(pred);
                 }
             }
 
@@ -677,11 +698,12 @@ impl ArkheLearner {
                 let mut alt_vals = Vec::with_capacity(comp_count);
                 let mut eqz_vals = Vec::with_capacity(comp_count);
                 for (m, comp) in self.editable.economy().comparators().iter().enumerate() {
+                    let comp_w = self.editable.circuit().output_width(comp.target_port);
                     let sub_in =
                         &self.editable.compiled().node_input_wires()[comp.sub_node.index()];
-                    pri_vals.push(width.normalize(wires[sub_in[0]]));
-                    alt_vals.push(width.normalize(wires[sub_in[1]]));
-                    eqz_vals.push(width.normalize(node_outs[comp.eqz_node.index()]));
+                    pri_vals.push(comp_w.normalize(wires[sub_in[0]]));
+                    alt_vals.push(comp_w.normalize(wires[sub_in[1]]));
+                    eqz_vals.push(comp_w.normalize(node_outs[comp.eqz_node.index()]));
                     self.sleep_telemetry.sleep_comparator_suspended_ungrounded += 1;
                     suspended_comparator_ticks += 1;
                     if let Some(&cid) = self.comp_audit_ids.get(m) {
@@ -755,23 +777,24 @@ impl ArkheLearner {
                 let mut alt_vals = Vec::with_capacity(comp_count);
                 let mut eqz_vals = Vec::with_capacity(comp_count);
                 for (m, comp) in self.editable.economy().comparators().iter().enumerate() {
+                    let comp_w = self.editable.circuit().output_width(comp.target_port);
                     let sub_in =
                         &self.editable.compiled().node_input_wires()[comp.sub_node.index()];
-                    let p_v = width.normalize(wires[sub_in[0]]);
-                    let a_v = width.normalize(wires[sub_in[1]]);
+                    let p_v = comp_w.normalize(wires[sub_in[0]]);
+                    let a_v = comp_w.normalize(wires[sub_in[1]]);
                     if is_suspended[m] {
                         self.sleep_telemetry.sleep_comparator_suspended_ungrounded += 1;
                         suspended_comparator_ticks += 1;
                     } else {
                         max_circular_discrepancy =
-                            max_circular_discrepancy.max(width.circular_distance(p_v, a_v));
+                            max_circular_discrepancy.max(comp_w.circular_distance(p_v, a_v));
                         if p_v != a_v {
                             segment_loopback_disagreements[m] += 1;
                         }
                     }
                     pri_vals.push(p_v);
                     alt_vals.push(a_v);
-                    eqz_vals.push(width.normalize(node_outs[comp.eqz_node.index()]));
+                    eqz_vals.push(comp_w.normalize(node_outs[comp.eqz_node.index()]));
                 }
                 let comps_snapshot = self.editable.economy().comparators().to_vec();
                 let mut include_outputs = vec![false; num_out];
@@ -1331,7 +1354,8 @@ impl ArkheLearner {
                 let d_cone_port = port_cone_register_depth(self.editable.circuit(), p as u16);
                 let s1 = &free_run_preds[p];
                 let s2 = replayed_facts.get(p).map_or(&[][..], Vec::as_slice);
-                let kt_res = two_sample_kt_match_test(s1, s2, d_cone_port, width);
+                let port_w = self.editable.circuit().output_width(p as u16);
+                let kt_res = two_sample_kt_match_test(s1, s2, d_cone_port, port_w);
                 sb_kt_match_passed_any =
                     Some(sb_kt_match_passed_any.unwrap_or(true) && kt_res.passed);
                 if !kt_res.passed {

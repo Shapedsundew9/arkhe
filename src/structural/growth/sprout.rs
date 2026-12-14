@@ -100,7 +100,9 @@ fn has_admissible_deeper_lag(
     if start_tau > probe_max || residuals.is_empty() {
         return false;
     }
-    let width = editable.circuit().width();
+    let width = editable.circuit().output_width(out_port);
+    let allow_cross_width =
+        growth_config.heterogeneous_width_enabled && editable.circuit().is_heterogeneous();
     let norm_residuals: Vec<u64> = residuals.iter().map(|&v| width.normalize(v)).collect();
     let res_ctx = ResidualContext::new_with_config(&norm_residuals, width, *growth_config);
     let mut val_buf = Vec::with_capacity(norm_residuals.len());
@@ -124,9 +126,13 @@ fn has_admissible_deeper_lag(
             if cross_only && c == usize::from(out_port) {
                 continue;
             }
+            let src_w = editable.circuit().input_width(c as u16);
+            if src_w != width && !allow_cross_width {
+                continue;
+            }
             fill_lagged_boundary_values(obs_window, start_in_window, len, c, tau, &mut val_buf);
             for slot in &mut val_buf {
-                *slot = width.normalize(*slot);
+                *slot = project_signal_to_width(*slot, src_w, width);
             }
             let score = score_singleton_with_context(
                 &res_ctx,
@@ -367,12 +373,16 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         .map(|f| f[usize::from(out_port)])
         .collect();
 
-    let features = diag.build_signal_pool(
+    let out_w = editable.circuit().output_width(out_port);
+    let allow_cross_width =
+        growth_config.heterogeneous_width_enabled && editable.circuit().is_heterogeneous();
+    let features = diag.build_signal_pool_with_width_mode(
         editable.circuit(),
         obs_window,
         out_port,
         max_tau,
         Some(editable.economy()),
+        allow_cross_width,
     );
 
     let is_epoch_1 = !editable
@@ -382,7 +392,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         .any(|edge| edge.dst == SignalSink::BoundaryOut(out_port));
 
     let diagnostics = diagnose_residual_with_band(
-        editable.circuit().width(),
+        out_w,
         &residuals,
         &features,
         *growth_config,
@@ -481,7 +491,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             if min_tau <= 1
                 && let Some((c_off, _)) = diagnostics.constant_offset
             {
-                let norm_c = editable.circuit().width().normalize(c_off);
+                let norm_c = out_w.normalize(c_off);
                 if norm_c != 0 {
                     candidates.push(CandidateMotif::ConstLoop(norm_c));
                 }
@@ -489,7 +499,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         } else {
             for (u1_feat, u2_feat) in &feature_pairs {
                 let (aff1, aff2) = infer_pair_affines(
-                    editable.circuit().width(),
+                    out_w,
                     growth_config,
                     &features,
                     &residuals,
@@ -499,7 +509,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 let cands = super::motifs::generate_candidate_motifs_with_affine(
                     u1_feat,
                     u2_feat.as_ref(),
-                    editable.circuit().width(),
+                    out_w,
                     diagnostics.constant_offset,
                     is_epoch_1,
                     num_channels,
@@ -507,6 +517,24 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                     aff2,
                 );
                 for c in cands {
+                    if editable.circuit().is_heterogeneous()
+                        && !allow_cross_width
+                        && super::motifs::motif_any_source(&c, |sf| match sf {
+                            SourceFeature::BoundaryIn(ch)
+                            | SourceFeature::LagIn { channel: ch, .. } => {
+                                editable.circuit().input_width(*ch) != out_w
+                            }
+                            SourceFeature::NodeOut { node, .. } => {
+                                editable.circuit().node_output_width(*node) != out_w
+                            }
+                            SourceFeature::LagYhat { port, .. }
+                            | SourceFeature::LagRes { port, .. } => {
+                                editable.circuit().output_width(*port) != out_w
+                            }
+                        })
+                    {
+                        continue;
+                    }
                     if min_tau > 1 && !motif_has_band_cross_feature(&c, out_port, min_tau, max_tau)
                     {
                         continue;
@@ -717,7 +745,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             let mut deepened_cfg = *growth_config;
             deepened_cfg.candidate_feature_cap = current_cap;
             let Ok(next_diag) = diagnose_residual_with_band(
-                editable.circuit().width(),
+                out_w,
                 &residuals,
                 &features,
                 deepened_cfg,
@@ -746,7 +774,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             let mut next_cands = Vec::new();
             for (u1_feat, u2_feat) in &next_pairs {
                 let (aff1, aff2) = infer_pair_affines(
-                    editable.circuit().width(),
+                    out_w,
                     growth_config,
                     &features,
                     &residuals,
@@ -756,13 +784,31 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 for c in super::motifs::generate_candidate_motifs_with_affine(
                     u1_feat,
                     u2_feat.as_ref(),
-                    editable.circuit().width(),
+                    out_w,
                     next_diag.constant_offset,
                     is_epoch_1,
                     num_channels,
                     aff1,
                     aff2,
                 ) {
+                    if editable.circuit().is_heterogeneous()
+                        && !allow_cross_width
+                        && super::motifs::motif_any_source(&c, |sf| match sf {
+                            SourceFeature::BoundaryIn(ch)
+                            | SourceFeature::LagIn { channel: ch, .. } => {
+                                editable.circuit().input_width(*ch) != out_w
+                            }
+                            SourceFeature::NodeOut { node, .. } => {
+                                editable.circuit().node_output_width(*node) != out_w
+                            }
+                            SourceFeature::LagYhat { port, .. }
+                            | SourceFeature::LagRes { port, .. } => {
+                                editable.circuit().output_width(*port) != out_w
+                            }
+                        })
+                    {
+                        continue;
+                    }
                     if min_tau > 1 && !motif_has_band_cross_feature(&c, out_port, min_tau, max_tau)
                     {
                         continue;
@@ -792,7 +838,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         && budget.remaining() > 0
     {
         let w_diag = baseline.w_diag.max(1);
-        let width = editable.circuit().width();
+        let width = out_w;
         let off = residuals.len().saturating_sub(w_diag);
         let target_eval: Vec<u64> = residuals[off..]
             .iter()

@@ -133,10 +133,10 @@ impl ArkheLearner {
         };
         self.obs_window
             .push_frame_with_state(truth, pre_epoch, &pre_registers);
-        let width_norm = self.editable.circuit().width();
         let mut consistent_channel_mask = 0u64;
         for (c, (&p_val, &o_val)) in predictions.iter().zip(truth.iter()).enumerate() {
-            if c < 64 && width_norm.normalize(p_val) == width_norm.normalize(o_val) {
+            let port_w = self.editable.circuit().output_width(c as u16);
+            if c < 64 && port_w.normalize(p_val) == port_w.normalize(o_val) {
                 consistent_channel_mask |= 1u64 << c;
             }
         }
@@ -149,8 +149,8 @@ impl ArkheLearner {
             self.sleep_telemetry.fact_buffer_evictions =
                 self.sleep_telemetry.fact_buffer_evictions.saturating_add(1);
         }
-        for (slot, &val) in self.prev_observed_frame.iter_mut().zip(truth) {
-            *slot = self.editable.circuit().width().normalize(val);
+        for (c, (slot, &val)) in self.prev_observed_frame.iter_mut().zip(truth).enumerate() {
+            *slot = self.editable.circuit().input_width(c as u16).normalize(val);
         }
 
         let num_ports = self.editable.economy().scorers().len();
@@ -307,7 +307,6 @@ impl ArkheLearner {
         // Update mature comparator rolling diagnostic windows and check Wake handoff / refutation.
         if !comp_rewards.is_empty() {
             self.sync_comparator_windows();
-            let width = self.editable.circuit().width();
             let comps: Vec<ComparatorSite> = self.editable.economy().comparators().to_vec();
             for (m, comp) in comps.iter().enumerate() {
                 let mature = comparator_cone_is_mature(
@@ -323,6 +322,7 @@ impl ArkheLearner {
                     && let Some(win) = self.comparator_windows.get_mut(m)
                 {
                     let tp = usize::from(comp.target_port);
+                    let width = self.editable.circuit().output_width(comp.target_port);
                     let truth_norm = width.normalize(truth[tp]);
                     let disagree = width.normalize(comp_eqz_vals[m]) == 0;
                     let e_pri = width.normalize(comp_pri_vals[m]) != truth_norm;
@@ -484,9 +484,12 @@ impl ArkheLearner {
             res_heap.resize(num_ports, 0);
             &mut res_heap
         };
-        let width = self.editable.circuit().width();
-        for (slot, (&tr, &pr)) in res.iter_mut().zip(truth.iter().zip(&predictions)) {
-            *slot = width.sub(tr, pr);
+        for (p, (slot, (&tr, &pr))) in res
+            .iter_mut()
+            .zip(truth.iter().zip(&predictions))
+            .enumerate()
+        {
+            *slot = self.editable.circuit().output_width(p as u16).sub(tr, pr);
         }
         let node_outs = pre_step_node_outs;
         let node_count = self.editable.circuit().node_count();
@@ -666,6 +669,10 @@ impl ArkheLearner {
                     max_additional_node_evals: self.remaining_candidate_node_eval_budget(),
                     ..SurgeryEvalAudit::default()
                 };
+                let port_diag_win = effective_diagnostic_window(
+                    self.editable.circuit().output_width(port_u16),
+                    &self.growth_config,
+                );
                 let prune_res = self
                     .editable
                     .prune_zero_sensitivity_mature_nodes_with_mode_audited(
@@ -674,7 +681,7 @@ impl ArkheLearner {
                         &diag_buf.predictions,
                         self.economy_config.split_code_tax,
                         self.growth_config.excision_mode,
-                        self.effective_diag_window(),
+                        port_diag_win,
                         Some(&diag_buf.node_outputs),
                         replay_initial_regs.as_deref(),
                         &mut surgery_audit,
@@ -1185,11 +1192,12 @@ impl ArkheLearner {
                     self.editable.economy(),
                     port_u16,
                 );
+                let port_w = self.editable.circuit().output_width(port_u16);
                 let diag_zero_res = self.port_states[p]
                     .diagnostic_buffer
                     .residuals
                     .iter()
-                    .all(|frame| frame[p] == 0);
+                    .all(|frame| port_w.normalize(frame[p]) == 0);
                 let ready_for_stage3_only = is_primary_mature && diag_zero_res;
                 let ran_pass1 = pass1_timers[p].is_some();
                 let is_primed = port_is_primed(self.editable.circuit(), base_ancestry, port_u16);

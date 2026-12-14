@@ -466,7 +466,6 @@ impl EditableCircuit {
             .flat_map(|c| [c.sub_node, c.eqz_node])
             .collect();
         let mut const_loops_cache = None;
-        let width = self.circuit.width();
         let mut l_old_cache: Option<f64> = None;
         let mut comp_targets_cache: Option<Vec<ComparatorTarget>> = None;
 
@@ -487,12 +486,16 @@ impl EditableCircuit {
         candidates_v.sort_by_key(|v| std::cmp::Reverse(v.index()));
 
         for v in candidates_v {
+            let node_w = self.circuit.node_output_width(v);
             // Collect upstream sources `x` in reversed BFS order, run eligibility + cheap Step-1
             // empirical `W_diag` matching first, and only score/sort if `matched.len() > 1`.
             let mut upstream_sources = collect_upstream_sources_bfs(&self.circuit, v);
             upstream_sources.reverse();
             let mut matched: Vec<(usize, SignalSource, usize)> = Vec::new();
             for (rev_idx, x) in upstream_sources.into_iter().enumerate() {
+                if self.circuit.source_width(x) != node_w {
+                    continue;
+                }
                 if let SignalSource::NodeOut { node: u, .. } = x
                     && (u == v
                         || protected.contains(&u)
@@ -513,12 +516,12 @@ impl EditableCircuit {
                         let matched_w = (0..w_diag).all(|t| {
                             let v_val = past_node_outputs[t]
                                 .get(v.index())
-                                .map(|&val| width.normalize(val));
+                                .map(|&val| node_w.normalize(val));
                             let x_val = signal_source_frame_value(
                                 x,
                                 &past_inputs[t],
                                 &past_node_outputs[t],
-                                width,
+                                node_w,
                             );
                             v_val.is_some() && v_val == x_val
                         });
@@ -531,12 +534,12 @@ impl EditableCircuit {
                         let direct_match = (0..w_diag).all(|t| {
                             let v_val = past_node_outputs[t]
                                 .get(v.index())
-                                .map(|&val| width.normalize(val));
+                                .map(|&val| node_w.normalize(val));
                             let x_val = signal_source_frame_value(
                                 x,
                                 &past_inputs[t],
                                 &past_node_outputs[t],
-                                width,
+                                node_w,
                             );
                             v_val.is_some() && v_val == x_val
                         });
@@ -554,12 +557,12 @@ impl EditableCircuit {
                             let shifted_match = (h..w_diag).all(|t| {
                                 let v_val = past_node_outputs[t]
                                     .get(v.index())
-                                    .map(|&val| width.normalize(val));
+                                    .map(|&val| node_w.normalize(val));
                                 let x_val = signal_source_frame_value(
                                     x,
                                     &past_inputs[t - h],
                                     &past_node_outputs[t - h],
-                                    width,
+                                    node_w,
                                 );
                                 v_val.is_some() && v_val == x_val
                             });
@@ -738,7 +741,12 @@ impl EditableCircuit {
             candidates_v.sort_by_key(|v| std::cmp::Reverse(v.index()));
 
             for v in candidates_v {
-                let upstream_sources = collect_upstream_sources_bfs(&self.circuit, v);
+                let node_w = self.circuit.node_output_width(v);
+                let upstream_sources: Vec<SignalSource> =
+                    collect_upstream_sources_bfs(&self.circuit, v)
+                        .into_iter()
+                        .filter(|&x| self.circuit.source_width(x) == node_w)
+                        .collect();
                 // Only inspect `v` if `v` itself or its upstream cone contains a starved node.
                 let touches_starved = starved_set.contains(&v)
                     || upstream_sources.iter().any(|src| {

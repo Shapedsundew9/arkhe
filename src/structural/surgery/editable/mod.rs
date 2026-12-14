@@ -54,11 +54,12 @@ impl EditableCircuit {
         let obs_horizon =
             crate::structural::growth::observation_horizon(&economy_config, growth_config);
         let split_code_tax = economy_config.split_code_tax;
-        let economy = EconomyState::new(
+        let output_widths = circuit.output_widths();
+        let economy = EconomyState::new_with_port_widths(
             economy_config,
             circuit.width(),
+            &output_widths,
             circuit.node_count(),
-            usize::from(circuit.num_outputs()),
             compiled.total_registers(),
             obs_horizon,
         )?;

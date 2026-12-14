@@ -13,10 +13,10 @@ use crate::structural::economy::{
     ComparatorSite, EconomyConfig, EconomyState, score_with_reward_mode,
 };
 use crate::structural::graph_edit::{
-    SplicedComparator, build_autonomous_ring, build_autonomous_ring_source, cone_channel_mask,
-    derivation_cone_info, is_pure_boundary_split, materialize_const_loop, source_has_cycle,
-    source_register_depth, splice_comparator_onto_port, stack_output_binary_op,
-    swap_comparator_driver, tap_source,
+    SplicedComparator, build_autonomous_ring, build_autonomous_ring_source_with_width,
+    cone_channel_mask, derivation_cone_info, is_pure_boundary_split,
+    materialize_const_loop_with_width, source_has_cycle, source_register_depth,
+    splice_comparator_onto_port, stack_output_binary_op, swap_comparator_driver, tap_source,
 };
 use crate::structural::live::node_output_values;
 use crate::structural::proof_checker::verify_palette_circuit_disjoint_call_registers;
@@ -29,7 +29,7 @@ use crate::structural::sensitivity::{
 use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
 use crate::structural::surgery::{
     EditableCircuit, MarginalDebtLedger, explicit_delay_register_index, port_cone_changed,
-    port_upstream_cone_and_edges, port_uses_boundary_in, register_mapping,
+    port_upstream_cone_and_edges, port_uses_boundary_in, register_mapping, tap_source_with_width,
 };
 use crate::substrate::{
     Circuit, CompiledCircuit, Edge, NodeId, Primitive, ScalarState, SignalSink, SignalSource,
@@ -232,6 +232,16 @@ pub const SMALL_CONST_CANDIDATE_CAP: u64 = 3;
 #[must_use]
 pub const fn observation_horizon(economy: &EconomyConfig, growth: &GrowthConfig) -> usize {
     (economy.juvenile_ticks as usize).saturating_add(growth.diagnostic_window.saturating_mul(2))
+}
+
+/// Projects value `v` from `src_w` to `out_w` (`Trunc` when `src_w > out_w`, zero-extend `Ext` when `src_w < out_w`).
+#[inline]
+pub(crate) const fn project_signal_to_width(v: u64, src_w: Width, out_w: Width) -> u64 {
+    if src_w.bits() > out_w.bits() {
+        out_w.normalize(v)
+    } else {
+        src_w.normalize(v)
+    }
 }
 
 /// Width-scaled diagnostic horizon $W_{\text{diag}}(k)$ (`DR #66`, `UMQ-2`).
@@ -675,6 +685,9 @@ pub struct GrowthConfig {
     /// Opt-in M4c persistent [`crate::metrics::mdl::AxiomLibrary`] survival, wake macro-sprouting, and $W_{\text{obs}}$ retirement (`false` by default for M4b parity).
     #[serde(default)]
     pub palette_transfer_enabled: bool,
+    /// Opt-in M5 W2 heterogeneous per-port/per-node widths and `TRUNC`/`EXT` sprouting (`false` by default for pre-W2 bit-identical parity).
+    #[serde(default)]
+    pub heterogeneous_width_enabled: bool,
 }
 
 const fn default_redundancy_sprouting() -> bool {
@@ -704,6 +717,7 @@ impl Default for GrowthConfig {
             consolidation_enabled: false,
             explorer_config: crate::structural::egraph::ExplorerConfig::default(),
             palette_transfer_enabled: false,
+            heterogeneous_width_enabled: false,
         }
     }
 }

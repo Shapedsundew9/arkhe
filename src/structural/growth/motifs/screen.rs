@@ -220,6 +220,9 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
     }
 
     let circuit = req.editable.circuit();
+    if circuit.is_heterogeneous() {
+        return Vec::new();
+    }
     let width = circuit.width();
     let num_channels = circuit.num_inputs();
     let exp_to_pal = exp_node_to_pal_map(req.editable);

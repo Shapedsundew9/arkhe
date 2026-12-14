@@ -24,13 +24,13 @@ use crate::harness::trunc_transfer::{
 };
 use crate::harness::width_runner::{
     ArmW1Metrics, BeforeAfterCaseResult, G53bAblationCaseResult, K8SensitivityAuditResult,
-    PairedWinTieLoss, W1AccountingAudit, W1FactorialCaseResult, audit_w1_arms,
-    compare_paired_locks, compare_paired_lower_better, run_before_after_case,
-    run_g53b_ablation_case, run_k8_audit_case, run_w1_factorial_case,
+    PairedWinTieLoss, W1AccountingAudit, W1FactorialCaseResult, W2HeterogeneousCaseResult,
+    audit_w1_arms, compare_paired_locks, compare_paired_lower_better, run_before_after_case,
+    run_g53b_ablation_case, run_k8_audit_case, run_w1_factorial_case, run_w2_heterogeneous_case,
 };
 use crate::harness::width_tasks::{
-    WidthSweepMode, WidthTaskSpec, before_after_tasks, g53b_ablation_tasks, k8_audit_tasks,
-    w1_factorial_tasks,
+    W2TaskSpec, WidthSweepMode, WidthTaskSpec, before_after_tasks, g53b_ablation_tasks,
+    k8_audit_tasks, w1_factorial_tasks, w2_heterogeneous_tasks,
 };
 use crate::stats::check_milestone_seed_range;
 
@@ -193,6 +193,63 @@ pub struct K8AuditSummary {
 }
 
 /// Complete JSON report emitted by `arkhe explore-m5`.
+/// Per-cell summary row in Phase W2 heterogeneous vs homogeneous `k_hi`-only sweep.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct W2HeterogeneousRowSummary {
+    pub task_id: String,
+    pub family: String,
+    pub k_lo_bits: u8,
+    pub k_hi_bits: u8,
+    pub noise_label: String,
+    pub q_per_bit: f64,
+    pub epsilon_lo: f64,
+    pub epsilon_hi: f64,
+    pub seeds: usize,
+    pub het_lock_rate: f64,
+    pub hom_lock_rate: f64,
+    pub het_median_t_lock: Option<u64>,
+    pub hom_median_t_lock: Option<u64>,
+    pub lock_wtl_het_vs_hom: PairedWinTieLoss,
+    pub mdl_wtl_het_vs_hom: PairedWinTieLoss,
+    pub het_mean_l_struct_bits: f64,
+    pub hom_mean_l_struct_bits: f64,
+    pub het_mean_width_tag_and_conv_bits: f64,
+    pub het_mean_trunc_ext_nodes: f64,
+    pub het_mean_l_data_ext_bits: f64,
+    pub hom_mean_l_data_ext_bits: f64,
+    pub het_mean_l_total_ext_bits: f64,
+    pub hom_mean_l_total_ext_bits: f64,
+    pub mean_delta_l_struct_bits: f64,
+    pub mean_delta_l_data_ext_bits: f64,
+    pub mean_delta_l_total_ext_bits: f64,
+    pub het_mean_bit_ops: f64,
+    pub hom_mean_bit_ops: f64,
+    pub max_conservation_err: f64,
+    pub typing_errors_total: u64,
+    pub proof_errors_total: u64,
+    pub sprout_blocked_max_nodes_total: u64,
+}
+
+/// Aggregated Phase W2 sweep summary for `explore-m5 --mode w2-heterogeneous`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct W2HeterogeneousSummary {
+    pub cells: usize,
+    pub total_lock_wtl_het_vs_hom: PairedWinTieLoss,
+    pub total_mdl_wtl_het_vs_hom: PairedWinTieLoss,
+    pub clean_mdl_wtl_het_vs_hom: PairedWinTieLoss,
+    pub noisy_mdl_wtl_het_vs_hom: PairedWinTieLoss,
+    pub mean_delta_l_struct_bits: f64,
+    pub mean_delta_l_total_ext_bits: f64,
+    pub mean_kt_regret_het_vs_hom: f64,
+    pub max_conservation_err: f64,
+    pub typing_errors_total: u64,
+    pub proof_errors_total: u64,
+    pub sprout_blocked_max_nodes_total: u64,
+    pub w2_mdl_net_savings_cells: usize,
+    pub rows: Vec<W2HeterogeneousRowSummary>,
+}
+
+/// Top-level JSON report emitted by `arkhe explore-m5`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct M5ExploreReport {
     pub provenance: BuildProvenance,
@@ -218,6 +275,8 @@ pub struct M5ExploreReport {
     pub k8_audit: Option<K8AuditSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trunc_transfer: Option<TruncTransferSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub w2_heterogeneous: Option<W2HeterogeneousSummary>,
 }
 
 /// Validates `explore-m5` seed ranges against `src/stats.rs` (`0..=19` and `4_000..=4_199` allowed).
@@ -693,6 +752,131 @@ fn summarize_k8_audit(
     }
 }
 
+fn summarize_w2_heterogeneous(
+    tasks: &[W2TaskSpec],
+    cases: &[W2HeterogeneousCaseResult],
+) -> W2HeterogeneousSummary {
+    let mut grouped: BTreeMap<&str, Vec<&W2HeterogeneousCaseResult>> = BTreeMap::new();
+    for c in cases {
+        grouped.entry(c.task_id.as_str()).or_default().push(c);
+    }
+    let (mut total_lock_wtl, mut total_mdl_wtl) =
+        (PairedWinTieLoss::default(), PairedWinTieLoss::default());
+    let (mut clean_mdl_wtl, mut noisy_mdl_wtl) =
+        (PairedWinTieLoss::default(), PairedWinTieLoss::default());
+    let mut max_cons = 0.0f64;
+    let (mut typing_tot, mut proof_tot, mut blocked_tot) = (0u64, 0u64, 0u64);
+    let mut rows = Vec::with_capacity(tasks.len());
+
+    for task in tasks {
+        let Some(cell) = grouped.get(task.id.as_str()) else {
+            continue;
+        };
+        let n = cell.len();
+        let (mut cell_lock, mut cell_mdl) =
+            (PairedWinTieLoss::default(), PairedWinTieLoss::default());
+        let mut cell_cons = 0.0f64;
+        let (mut cell_typing, mut cell_proof, mut cell_blocked) = (0u64, 0u64, 0u64);
+        for c in cell {
+            let lo = compare_paired_locks(c.het.arm.t_lock, c.hom.arm.t_lock);
+            let mo = compare_paired_lower_better(
+                c.het.arm.l_total_ext_bits,
+                c.hom.arm.l_total_ext_bits,
+                MDL_TIE_TOL,
+            );
+            cell_lock.record(lo);
+            cell_mdl.record(mo);
+            total_lock_wtl.record(lo);
+            total_mdl_wtl.record(mo);
+            if task.noise.is_clean() {
+                clean_mdl_wtl.record(mo);
+            } else {
+                noisy_mdl_wtl.record(mo);
+            }
+            cell_cons = cell_cons
+                .max(c.het.arm.max_abs_conservation_err)
+                .max(c.hom.arm.max_abs_conservation_err);
+            cell_typing += c.het.typing_errors + c.hom.typing_errors;
+            cell_proof += c.het.proof_errors + c.hom.proof_errors;
+            cell_blocked +=
+                c.het.arm.cliff.sprout_blocked_max_nodes + c.hom.arm.cliff.sprout_blocked_max_nodes;
+        }
+        max_cons = max_cons.max(cell_cons);
+        typing_tot += cell_typing;
+        proof_tot += cell_proof;
+        blocked_tot += cell_blocked;
+        let het_locks: Vec<Option<u64>> = cell.iter().map(|c| c.het.arm.t_lock).collect();
+        let hom_locks: Vec<Option<u64>> = cell.iter().map(|c| c.hom.arm.t_lock).collect();
+        rows.push(W2HeterogeneousRowSummary {
+            task_id: task.id.clone(),
+            family: task.family.as_str().to_owned(),
+            k_lo_bits: task.k_lo.bits(),
+            k_hi_bits: task.k_hi.bits(),
+            noise_label: task.noise.label(),
+            q_per_bit: task.noise.q_per_bit(),
+            epsilon_lo: cell[0].epsilon_lo,
+            epsilon_hi: cell[0].epsilon_hi,
+            seeds: n,
+            het_lock_rate: (het_locks.iter().filter(|t| t.is_some()).count() as f64) / (n as f64),
+            hom_lock_rate: (hom_locks.iter().filter(|t| t.is_some()).count() as f64) / (n as f64),
+            het_median_t_lock: median_option_u64(&het_locks),
+            hom_median_t_lock: median_option_u64(&hom_locks),
+            lock_wtl_het_vs_hom: cell_lock,
+            mdl_wtl_het_vs_hom: cell_mdl,
+            het_mean_l_struct_bits: mean_f64(cell.iter().map(|c| c.het.arm.l_struct_bits), n),
+            hom_mean_l_struct_bits: mean_f64(cell.iter().map(|c| c.hom.arm.l_struct_bits), n),
+            het_mean_width_tag_and_conv_bits: mean_f64(
+                cell.iter().map(|c| c.het.width_tag_and_conv_bits),
+                n,
+            ),
+            het_mean_trunc_ext_nodes: mean_f64(
+                cell.iter().map(|c| c.het.trunc_ext_nodes as f64),
+                n,
+            ),
+            het_mean_l_data_ext_bits: mean_f64(cell.iter().map(|c| c.het.arm.l_data_ext_bits), n),
+            hom_mean_l_data_ext_bits: mean_f64(cell.iter().map(|c| c.hom.arm.l_data_ext_bits), n),
+            het_mean_l_total_ext_bits: mean_f64(cell.iter().map(|c| c.het.arm.l_total_ext_bits), n),
+            hom_mean_l_total_ext_bits: mean_f64(cell.iter().map(|c| c.hom.arm.l_total_ext_bits), n),
+            mean_delta_l_struct_bits: mean_f64(cell.iter().map(|c| c.delta_l_struct_bits), n),
+            mean_delta_l_data_ext_bits: mean_f64(cell.iter().map(|c| c.delta_l_data_ext_bits), n),
+            mean_delta_l_total_ext_bits: mean_f64(cell.iter().map(|c| c.delta_l_total_ext_bits), n),
+            het_mean_bit_ops: mean_f64(cell.iter().map(|c| c.het.arm.bit_ops as f64), n),
+            hom_mean_bit_ops: mean_f64(cell.iter().map(|c| c.hom.arm.bit_ops as f64), n),
+            max_conservation_err: cell_cons,
+            typing_errors_total: cell_typing,
+            proof_errors_total: cell_proof,
+            sprout_blocked_max_nodes_total: cell_blocked,
+        });
+    }
+    let cells = rows.len();
+    let w2_mdl_net_savings_cells = rows
+        .iter()
+        .filter(|r| r.mean_delta_l_total_ext_bits < 0.0)
+        .count();
+    W2HeterogeneousSummary {
+        cells,
+        total_lock_wtl_het_vs_hom: total_lock_wtl,
+        total_mdl_wtl_het_vs_hom: total_mdl_wtl,
+        clean_mdl_wtl_het_vs_hom: clean_mdl_wtl,
+        noisy_mdl_wtl_het_vs_hom: noisy_mdl_wtl,
+        mean_delta_l_struct_bits: mean_f64(rows.iter().map(|r| r.mean_delta_l_struct_bits), cells),
+        mean_delta_l_total_ext_bits: mean_f64(
+            rows.iter().map(|r| r.mean_delta_l_total_ext_bits),
+            cells,
+        ),
+        mean_kt_regret_het_vs_hom: mean_f64(
+            rows.iter().map(|r| r.mean_delta_l_data_ext_bits),
+            cells,
+        ),
+        max_conservation_err: max_cons,
+        typing_errors_total: typing_tot,
+        proof_errors_total: proof_tot,
+        sprout_blocked_max_nodes_total: blocked_tot,
+        w2_mdl_net_savings_cells,
+        rows,
+    }
+}
+
 /// Runs `arkhe explore-m5` for `mode`, `seed_offset..seed_offset + banks*seeds`, optional
 /// thread count, and optional binding-trace JSONL path.
 ///
@@ -718,6 +902,7 @@ pub fn run_m5_explore(
     let run_g53b = matches!(mode, WidthSweepMode::All | WidthSweepMode::G53bAblation);
     let run_k8 = matches!(mode, WidthSweepMode::All | WidthSweepMode::K8Audit);
     let run_trunc = matches!(mode, WidthSweepMode::TruncTransfer);
+    let run_w2 = matches!(mode, WidthSweepMode::W2Heterogeneous);
 
     let ba_tasks = if run_ba {
         before_after_tasks()
@@ -778,6 +963,17 @@ pub fn run_m5_explore(
         (tasks, cache, cases)
     } else {
         (Vec::new(), BTreeMap::new(), Vec::new())
+    };
+    let (w2_tasks, w2_cases) = if run_w2 {
+        let tasks = w2_heterogeneous_tasks();
+        let items: Vec<(&W2TaskSpec, u64)> = tasks
+            .iter()
+            .flat_map(|t| seed_list.iter().map(move |&s| (t, s)))
+            .collect();
+        let cases = run_parallel(items, threads, |&(t, s)| run_w2_heterogeneous_case(t, s))?;
+        (tasks, cases)
+    } else {
+        (Vec::new(), Vec::new())
     };
 
     let mut all_digests_ok = true;
@@ -882,6 +1078,27 @@ pub fn run_m5_explore(
             }
         }
     }
+    for c in &w2_cases {
+        all_digests_ok &= c.common_stream_digest_identical;
+        arms.push(&c.het.arm);
+        arms.push(&c.hom.arm);
+        if collect_traces {
+            let reg = if c.noise_label == "clean" {
+                crate::stats::GateRegime::Clean
+            } else {
+                crate::stats::GateRegime::Noisy
+            };
+            for arm in [&c.het.arm, &c.hom.arm] {
+                traces.push(arm_trace_record(
+                    "w2_heterogeneous",
+                    &c.task_id,
+                    reg,
+                    c.seed,
+                    arm,
+                ));
+            }
+        }
+    }
 
     let accounting_audit = audit_w1_arms(&arms, all_digests_ok);
     let mut cliff_counters = accounting_audit.cliff_totals;
@@ -964,5 +1181,6 @@ pub fn run_m5_explore(
         k8_audit: run_k8.then(|| summarize_k8_audit(&k8_tasks, &k8_cases)),
         trunc_transfer: run_trunc
             .then(|| summarize_trunc_transfer(&trunc_tasks, &trunc_cache, &trunc_cases)),
+        w2_heterogeneous: run_w2.then(|| summarize_w2_heterogeneous(&w2_tasks, &w2_cases)),
     })
 }

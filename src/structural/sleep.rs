@@ -570,7 +570,6 @@ pub(crate) enum EpistemicAuditEvent {
 /// Opt-in trace collector used by [`run_wake_sleep_episode_audited`] and [`verify_epistemic_mdl_conservation`].
 #[derive(Clone, Debug)]
 pub struct EpistemicTraceCollector {
-    pub(crate) width: Width,
     pub(crate) reward_mode: RewardMode,
     pub(crate) split_code_tax: bool,
     pub(crate) initial_port_scorers: Vec<PointForecastScorer>,
@@ -590,7 +589,6 @@ pub struct EpistemicTraceCollector {
 impl EpistemicTraceCollector {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new_from_snapshot(
-        width: Width,
         reward_mode: RewardMode,
         split_code_tax: bool,
         initial_port_scorers: Vec<PointForecastScorer>,
@@ -606,7 +604,6 @@ impl EpistemicTraceCollector {
         initial_juvenile_shielded: f64,
     ) -> Self {
         Self {
-            width,
             reward_mode,
             split_code_tax,
             initial_port_scorers,
@@ -660,7 +657,6 @@ pub fn verify_epistemic_mdl_conservation(
     learner: &ArkheLearner,
     total_ticks: u64,
 ) -> EpistemicConservationReport {
-    let width = audit.width;
     let mode = audit.reward_mode;
     let mut port_scorers = audit.initial_port_scorers.clone();
     let mut comp_wake_scorers: BTreeMap<u64, PointForecastScorer> = audit
@@ -680,7 +676,7 @@ pub fn verify_epistemic_mdl_conservation(
                 target_port,
             } => {
                 let wake_null = port_scorers[usize::from(*target_port)].null_model().clone();
-                let mut scorer = PointForecastScorer::new(width, wake_null.kind());
+                let mut scorer = PointForecastScorer::new(wake_null.width(), wake_null.kind());
                 *scorer.null_model_mut() = wake_null;
                 comp_wake_scorers.insert(*comp_id, scorer);
             }
@@ -709,17 +705,19 @@ pub fn verify_epistemic_mdl_conservation(
                     .enumerate()
                 {
                     if scored {
+                        let port_w = port_scorers[p].width();
                         ref_net_flux +=
-                            score_with_reward_mode(&mut port_scorers[p], mode, width, pred, fact);
+                            score_with_reward_mode(&mut port_scorers[p], mode, port_w, pred, fact);
                     } else {
                         port_scorers[p].null_model_mut().observe_and_surprisal(fact);
                     }
                 }
                 for ce in comp_evals {
                     if let Some(scorer) = comp_wake_scorers.get_mut(&ce.comp_id) {
+                        let comp_w = scorer.width();
                         let fact = facts[usize::from(ce.target_port)];
                         ref_net_flux +=
-                            score_with_reward_mode(scorer, mode, width, ce.alt_val, fact);
+                            score_with_reward_mode(scorer, mode, comp_w, ce.alt_val, fact);
                     }
                 }
             }
@@ -734,19 +732,20 @@ pub fn verify_epistemic_mdl_conservation(
                         continue;
                     }
                     let tp = usize::from(ce.target_port);
+                    let port_w = port_scorers[tp].width();
                     let sleep_scorer = comp_sleep_scorers.entry(ce.comp_id).or_insert_with(|| {
                         let frozen_null = port_scorers[tp].null_model().clone();
-                        let mut fresh = PointForecastScorer::new(width, frozen_null.kind());
+                        let mut fresh = PointForecastScorer::new(port_w, frozen_null.kind());
                         *fresh.null_model_mut() = frozen_null;
                         fresh
                     });
                     let frozen_null = sleep_scorer.null_model().clone();
                     let raw_r =
-                        score_with_reward_mode(sleep_scorer, mode, width, ce.alt_val, ce.pri_val);
+                        score_with_reward_mode(sleep_scorer, mode, port_w, ce.alt_val, ce.pri_val);
                     *sleep_scorer.null_model_mut() = frozen_null;
                     let iota =
                         channel_independence_weight(ce.primary_channel_mask, ce.alt_channel_mask);
-                    let reward = if width.normalize(ce.alt_val) == width.normalize(ce.pri_val) {
+                    let reward = if port_w.normalize(ce.alt_val) == port_w.normalize(ce.pri_val) {
                         raw_r * iota
                     } else {
                         raw_r

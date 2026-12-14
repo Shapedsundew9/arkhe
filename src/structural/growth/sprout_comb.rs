@@ -278,13 +278,13 @@ impl FastCombPlan {
         max_nodes: usize,
         library: &AxiomLibrary,
     ) -> FastCombPrep {
-        let width = circuit.width();
+        let width = circuit.output_width(out_port);
         let base_nodes = circuit.nodes().len();
         let min_added = comb_motif_min_added_nodes(width, motif, is_epoch_1, library);
         if base_nodes.saturating_add(min_added) > max_nodes {
             return FastCombPrep::BlockedMaxNodes;
         }
-        if !baseline.can_fast_comb || motif.is_macro_motif() {
+        if !baseline.can_fast_comb || motif.is_macro_motif() || circuit.is_heterogeneous() {
             return FastCombPrep::Fallback;
         }
         let n_in = baseline.num_inputs;
@@ -726,7 +726,7 @@ fn verify_stage2_debt_amortization_and_survival_with_palette(
         d_cone,
         base_eff_juv,
         z_tot,
-        staged.width(),
+        staged.output_width(out_port),
         economy_config,
         growth_config,
         telemetry,
@@ -867,7 +867,7 @@ fn evaluate_sprout_motif_inner(
     audit: &mut GrowthEvalAudit,
 ) -> SproutMotifOutcome {
     let w_diag = baseline.w_diag.max(1);
-    let width = editable.circuit().width();
+    let width = editable.circuit().output_width(out_port);
     let max_nodes = effective_max_nodes(editable.circuit().num_inputs(), growth_config);
     let is_epoch1_non_const = is_epoch_1 && !matches!(motif, CandidateMotif::ConstLoop(_));
     let is_binary_eqz_scaffold = is_epoch1_non_const
@@ -1108,7 +1108,8 @@ fn evaluate_sprout_motif_inner(
         *trace_slot = p_cand;
         if idx >= baseline.eval_start_idx {
             for (q, e_port) in e_cand_by_port.iter_mut().enumerate() {
-                if q < truth.len() && pred[q] != truth[q] {
+                let port_w = staged.output_width(q as u16);
+                if q < truth.len() && port_w.normalize(pred[q]) != port_w.normalize(truth[q]) {
                     *e_port += 1;
                     if q != out_idx
                         && baseline.driven_ports.get(q).copied().unwrap_or(false)
@@ -1124,8 +1125,9 @@ fn evaluate_sprout_motif_inner(
                 let wires = state.wire_values();
                 for (m, comp) in comparators.iter().enumerate() {
                     let sub_in = &staged_compiled.node_input_wires()[comp.sub_node.index()];
+                    let comp_w = staged.output_width(comp.target_port);
                     if sub_in.len() >= 2
-                        && width.normalize(wires[sub_in[0]]) != width.normalize(wires[sub_in[1]])
+                        && comp_w.normalize(wires[sub_in[0]]) != comp_w.normalize(wires[sub_in[1]])
                     {
                         e_comp_cand[m] += 1;
                         if e_comp_cand[m] > baseline.e_comp_curr[m] {
@@ -1136,7 +1138,7 @@ fn evaluate_sprout_motif_inner(
                     }
                 }
             }
-            if p_cand != truth[out_idx] {
+            if width.normalize(p_cand) != width.normalize(truth[out_idx]) {
                 e_cand += 1;
             }
             if (e_cand as isize) > e_cand_upper {
@@ -1145,7 +1147,8 @@ fn evaluate_sprout_motif_inner(
         }
     }
 
-    let mut scorer = PointForecastScorer::new(staged.width(), economy_config.null_model);
+    let out_w = staged.output_width(out_port);
+    let mut scorer = PointForecastScorer::new(out_w, economy_config.null_model);
     let mut flux_cand = 0.0;
     let mut pos_flux_cand = 0.0;
     for (i, &p_cand) in p_cand_trace.iter().enumerate() {
@@ -1154,7 +1157,7 @@ fn evaluate_sprout_motif_inner(
         let reward = score_with_reward_mode(
             &mut scorer,
             economy_config.reward_mode,
-            staged.width(),
+            out_w,
             p_cand,
             p_truth,
         );
@@ -1204,7 +1207,7 @@ fn evaluate_sprout_motif_inner(
         let horizon_limit = obs_window
             .capacity()
             .max(observation_horizon_for_width(
-                width,
+                out_w,
                 economy_config,
                 growth_config,
             ))
@@ -1226,7 +1229,7 @@ fn evaluate_sprout_motif_inner(
     let allow_eqz_scaffold_zero_flux = is_1_op
         && (growth_config.diagnostic_law == DiagnosticLaw::LegacyFixedScaffolding
             || allow_epoch1_1op_bypass)
-        && staged.width() == Width::BITS_1
+        && out_w == Width::BITS_1
         && matches!(motif, CandidateMotif::Eqz(SourceFeature::BoundaryIn(c)) if *c == out_port)
         && pos_flux_cand > delta_l_sprout;
     if delta_flux <= 0.0 && !allow_eqz_scaffold_zero_flux {
@@ -1234,7 +1237,7 @@ fn evaluate_sprout_motif_inner(
     }
 
     let num_channels = editable.circuit().num_inputs();
-    let facts_cand = facts_code_bits(staged.width(), w_diag as u64, e_cand as u64);
+    let facts_cand = facts_code_bits(out_w, w_diag as u64, e_cand as u64);
     let rank_scale = sprout_rank_scale(num_channels, w_diag, economy_config);
     let j_cand = l_cand + rank_scale * facts_cand;
 

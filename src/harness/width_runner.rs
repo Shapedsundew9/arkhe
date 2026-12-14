@@ -25,10 +25,11 @@ use crate::env::{
 };
 use crate::harness::study::m4c_unbounded_tick_budget;
 use crate::harness::transfer_runner::AuditStatus;
-use crate::harness::width_tasks::{DEFAULT_W1_LOCK_WINDOW, WidthTaskSpec};
+pub use crate::harness::width_tasks::{CoupledW2Stream, build_coupled_w2_stream};
+use crate::harness::width_tasks::{DEFAULT_W1_LOCK_WINDOW, W2TaskSpec, WidthTaskSpec};
 use crate::metrics::{
-    circuit_code_bits_with_tax, elias_gamma_bits, facts_code_bits,
-    palette_circuit_code_bits_with_tax,
+    ComparableExternalMdlBreakdown, ExternalStreamMdlScorer, circuit_code_bits_with_tax,
+    elias_gamma_bits, facts_code_bits, palette_circuit_code_bits_with_tax,
 };
 use crate::rng::SeedBank;
 use crate::structural::growth::{DiagnosticLaw, GrowthConfig, ResidualFeedbackMode};
@@ -287,6 +288,228 @@ fn learner_struct_code_bits(learner: &ArkheLearner, split_code_tax: bool) -> f64
     base + width_tag
 }
 
+fn audit_w2_typing_and_proof_errors(learner: &ArkheLearner, expected_out: &[Width]) -> (u64, u64) {
+    let c = learner.editable().circuit();
+    let mut typing_errors = u64::from(c.compile().is_err() || c.output_widths() != expected_out);
+    for comp in learner.editable().economy().comparators() {
+        let tw = c.output_width(comp.target_port);
+        if c.node_input_width(comp.sub_node) != tw
+            || c.node_output_width(comp.sub_node) != tw
+            || c.node_input_width(comp.eqz_node) != tw
+            || c.node_output_width(comp.eqz_node) != tw
+        {
+            typing_errors += 1;
+        }
+    }
+    let proof_errors = u64::from(learner.editable().active_palette().is_some_and(|pc| {
+        crate::structural::proof_checker::verify_palette_circuit_disjoint_call_registers(pc)
+            .is_err()
+    }));
+    (typing_errors, proof_errors)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_learner_episode(
+    arm_label: &str,
+    mut learner: ArkheLearner,
+    learner_width_bits: u8,
+    learner_channels: u16,
+    canonical_widths: &[Width],
+    word_width: Width,
+    word_channels: u16,
+    is_bitsliced: bool,
+    target_ports: &[u16],
+    clean_words: &[Vec<u64>],
+    observed_words: &[Vec<u64>],
+    obs_input_frames: &[Vec<u64>],
+    split_code_tax: bool,
+    score_external_mdl: bool,
+) -> (
+    ArmW1Metrics,
+    Option<ComparableExternalMdlBreakdown>,
+    u64,
+    u64,
+) {
+    learner.enable_epistemic_audit();
+    let horizon = clean_words.len() as u64;
+    let mut budget = m4c_unbounded_tick_budget();
+    let mut ext_scorer =
+        score_external_mdl.then(|| ExternalStreamMdlScorer::new(canonical_widths.to_vec()));
+    let (mut clean_streak, mut t_lock) = (0usize, None);
+    let (mut substrate_ticks_to_lock, mut raw_node_evals_to_lock, mut bit_ops_to_lock) =
+        (None, None, None);
+    let (
+        mut total_clean_matches,
+        mut post_lock_clean_matches,
+        mut post_lock_ticks,
+        mut target_obs_mismatches,
+    ) = (0u64, 0u64, 0u64, 0u64);
+    let k_u128 = u128::from(learner_width_bits);
+
+    for (idx, ((clean_w, obs_w), obs_in)) in clean_words
+        .iter()
+        .zip(observed_words.iter())
+        .zip(obs_input_frames.iter())
+        .enumerate()
+    {
+        let tick = (idx as u64) + 1;
+        let raw_pred = learner.predict(&mut budget);
+        let _ = learner.observe(obs_in, &mut budget);
+        let pred_words = if is_bitsliced {
+            repack_word_frame(word_width, word_channels, &raw_pred)
+        } else {
+            canonical_widths
+                .iter()
+                .enumerate()
+                .map(|(i, w)| w.normalize(raw_pred.get(i).copied().unwrap_or(0)))
+                .collect()
+        };
+        if let Some(scorer) = &mut ext_scorer {
+            let obs_canon: Vec<u64> = canonical_widths
+                .iter()
+                .zip(obs_w)
+                .map(|(w, &v)| w.normalize(v))
+                .collect();
+            let _ = scorer.observe_tick(&pred_words, &obs_canon);
+        }
+        let mut all_targets_clean = true;
+        for &tp in target_ports {
+            let p_idx = usize::from(tp);
+            let pw = pred_words.get(p_idx).copied().unwrap_or(0);
+            if pw != canonical_widths[p_idx].normalize(clean_w[p_idx]) {
+                all_targets_clean = false;
+            }
+            if pw != canonical_widths[p_idx].normalize(obs_w[p_idx]) {
+                target_obs_mismatches += 1;
+            }
+        }
+        total_clean_matches += u64::from(all_targets_clean);
+        if t_lock.is_some() {
+            post_lock_ticks += 1;
+            post_lock_clean_matches += u64::from(all_targets_clean);
+        }
+        let driven = if score_external_mdl {
+            target_ports.iter().all(|&tp| {
+                crate::structural::surgery::port_uses_boundary_in(learner.editable().circuit(), tp)
+            })
+        } else {
+            all_target_ports_driven(
+                learner.editable().circuit(),
+                target_ports,
+                word_width,
+                is_bitsliced,
+            )
+        };
+        if driven && all_targets_clean {
+            clean_streak += 1;
+            if clean_streak >= DEFAULT_W1_LOCK_WINDOW && t_lock.is_none() {
+                let (s_ticks, evals) = (
+                    learner.compute_ledger().total_substrate_ticks(),
+                    learner.raw_total_node_evals(),
+                );
+                t_lock = Some(tick);
+                substrate_ticks_to_lock = Some(s_ticks);
+                raw_node_evals_to_lock = Some(evals);
+                bit_ops_to_lock = Some(k_u128.saturating_mul(u128::from(evals)));
+            }
+        } else {
+            clean_streak = 0;
+        }
+    }
+
+    let tel = learner.telemetry();
+    let cliff = CliffCountersSummary::from(&tel);
+    let substrate_ticks = learner.compute_ledger().total_substrate_ticks();
+    let raw_node_evals = learner.raw_total_node_evals();
+    let bit_ops = k_u128.saturating_mul(u128::from(raw_node_evals));
+    let tick_diff = substrate_ticks.abs_diff(horizon);
+    let max_abs_conservation_err = learner.take_epistemic_audit().map_or(f64::NAN, |audit| {
+        let rep = verify_epistemic_mdl_conservation(&audit, &learner, substrate_ticks);
+        rep.flux_mdl_err_bits_per_symbol
+            .max(rep.energy_flux_err_bits_per_symbol)
+    });
+    let expected_out = if learner.editable().circuit().is_heterogeneous() {
+        canonical_widths.to_vec()
+    } else {
+        vec![
+            learner.editable().circuit().width();
+            usize::from(learner.editable().circuit().num_outputs())
+        ]
+    };
+    let (typing_errors, proof_errors) = audit_w2_typing_and_proof_errors(&learner, &expected_out);
+    let (ext_bd, l_struct_bits, l_data_ext_bits, l_total_ext_bits) =
+        if let Some(scorer) = &ext_scorer {
+            let bd = learner
+                .editable()
+                .active_palette()
+                .and_then(|pc| scorer.breakdown_palette(pc, split_code_tax).ok())
+                .unwrap_or_else(|| {
+                    scorer.breakdown(learner.editable().circuit(), 0.0, 0, split_code_tax)
+                });
+            (
+                Some(bd),
+                bd.l_struct_bits,
+                bd.l_data_ext_bits,
+                bd.l_total_ext_bits,
+            )
+        } else {
+            let ls = learner_struct_code_bits(&learner, split_code_tax);
+            let ld = facts_code_bits(
+                word_width,
+                horizon.saturating_mul(target_ports.len() as u64),
+                target_obs_mismatches,
+            );
+            (None, ls, ld, ls + ld)
+        };
+    let budget_identity_valid = valid_cliff(&cliff);
+    let telemetry_complete = budget_identity_valid
+        && max_abs_conservation_err.is_finite()
+        && l_struct_bits.is_finite()
+        && l_data_ext_bits.is_finite();
+    let audit_status = if cliff.guardrail_bound() {
+        AuditStatus::Excluded
+    } else if !telemetry_complete || max_abs_conservation_err > W1_CONSERVATION_TOL || tick_diff > 0
+    {
+        AuditStatus::Failed
+    } else {
+        AuditStatus::Clear
+    };
+    let arm = ArmW1Metrics {
+        arm_label: arm_label.to_owned(),
+        width_bits: learner_width_bits,
+        channels: learner_channels,
+        t_lock,
+        locked: t_lock.is_some(),
+        post_lock_clean_match_rate: if post_lock_ticks == 0 {
+            0.0
+        } else {
+            (post_lock_clean_matches as f64) / (post_lock_ticks as f64)
+        },
+        overall_clean_match_rate: if horizon == 0 {
+            0.0
+        } else {
+            (total_clean_matches as f64) / (horizon as f64)
+        },
+        l_struct_bits,
+        l_data_ext_bits,
+        l_total_ext_bits,
+        substrate_ticks,
+        raw_node_evals,
+        bit_ops,
+        substrate_ticks_to_lock,
+        raw_node_evals_to_lock,
+        bit_ops_to_lock,
+        max_abs_conservation_err,
+        tick_diff,
+        final_node_count: tel.final_node_count,
+        cliff,
+        budget_identity_valid,
+        telemetry_complete,
+        audit_status,
+    };
+    (arm, ext_bd, typing_errors, proof_errors)
+}
+
 /// Runs one [`ArkheLearner`] arm on pre-generated coupled streams and scores comparable external MDL.
 ///
 /// # Errors
@@ -307,9 +530,8 @@ pub fn run_learner_arm(
     growth_cfg: GrowthConfig,
     seed_bank: SeedBank,
 ) -> Result<ArmW1Metrics, String> {
-    let horizon = clean_words.len() as u64;
     let econ_cfg = EconomyConfig::default();
-    let mut learner = ArkheLearner::new_with_config(
+    let learner = ArkheLearner::new_with_config(
         learner_width,
         learner_channels,
         WireDelayMode::Combinational,
@@ -318,157 +540,24 @@ pub fn run_learner_arm(
         seed_bank,
     )
     .map_err(|err| format!("ArkheLearner init failed for {arm_label}: {err:?}"))?;
-    learner.enable_epistemic_audit();
-
-    let mut budget = m4c_unbounded_tick_budget();
-    let mut clean_streak = 0usize;
-    let mut t_lock: Option<u64> = None;
-    let mut substrate_ticks_to_lock: Option<u64> = None;
-    let mut raw_node_evals_to_lock: Option<u64> = None;
-    let mut bit_ops_to_lock: Option<u128> = None;
-
-    let mut total_clean_matches = 0u64;
-    let mut post_lock_clean_matches = 0u64;
-    let mut post_lock_ticks = 0u64;
-    let mut target_obs_mismatches = 0u64;
-
-    let k_u128 = u128::from(learner_width.bits());
-    let target_count = target_ports.len() as u64;
-
-    for (idx, ((clean_w, obs_w), obs_in)) in clean_words
-        .iter()
-        .zip(observed_words.iter())
-        .zip(obs_input_frames.iter())
-        .enumerate()
-    {
-        let tick = (idx as u64) + 1;
-        let raw_pred = learner.predict(&mut budget);
-        let _ = learner.observe(obs_in, &mut budget);
-
-        let pred_words = if is_bitsliced {
-            repack_word_frame(word_width, word_channels, &raw_pred)
-        } else {
-            raw_pred
-                .iter()
-                .map(|&v| word_width.normalize(v))
-                .collect::<Vec<_>>()
-        };
-
-        let mut all_targets_clean = true;
-        for &tp in target_ports {
-            let p_idx = usize::from(tp);
-            let pw = pred_words.get(p_idx).copied().unwrap_or(0);
-            let cw = word_width.normalize(clean_w[p_idx]);
-            let ow = word_width.normalize(obs_w[p_idx]);
-            if pw != cw {
-                all_targets_clean = false;
-            }
-            if pw != ow {
-                target_obs_mismatches += 1;
-            }
-        }
-        if all_targets_clean {
-            total_clean_matches += 1;
-        }
-        if t_lock.is_some() {
-            post_lock_ticks += 1;
-            if all_targets_clean {
-                post_lock_clean_matches += 1;
-            }
-        }
-
-        let driven = all_target_ports_driven(
-            learner.editable().circuit(),
-            target_ports,
-            word_width,
-            is_bitsliced,
-        );
-        if driven && all_targets_clean {
-            clean_streak += 1;
-            if clean_streak >= DEFAULT_W1_LOCK_WINDOW && t_lock.is_none() {
-                let s_ticks = learner.compute_ledger().total_substrate_ticks();
-                let evals = learner.raw_total_node_evals();
-                t_lock = Some(tick);
-                substrate_ticks_to_lock = Some(s_ticks);
-                raw_node_evals_to_lock = Some(evals);
-                bit_ops_to_lock = Some(k_u128.saturating_mul(u128::from(evals)));
-            }
-        } else {
-            clean_streak = 0;
-        }
-    }
-
-    let tel = learner.telemetry();
-    let cliff = CliffCountersSummary::from(&tel);
-    let ledger = learner.compute_ledger();
-    let substrate_ticks = ledger.total_substrate_ticks();
-    let raw_node_evals = learner.raw_total_node_evals();
-    let bit_ops = k_u128.saturating_mul(u128::from(raw_node_evals));
-    let tick_diff = substrate_ticks.abs_diff(horizon);
-
-    let max_abs_conservation_err = if let Some(audit) = learner.take_epistemic_audit() {
-        let rep = verify_epistemic_mdl_conservation(&audit, &learner, substrate_ticks);
-        rep.flux_mdl_err_bits_per_symbol
-            .max(rep.energy_flux_err_bits_per_symbol)
-    } else {
-        f64::NAN
-    };
-
-    let l_struct_bits = learner_struct_code_bits(&learner, econ_cfg.split_code_tax);
-    let total_target_symbols = horizon.saturating_mul(target_count);
-    let l_data_ext_bits = facts_code_bits(word_width, total_target_symbols, target_obs_mismatches);
-    let l_total_ext_bits = l_struct_bits + l_data_ext_bits;
-
-    let budget_identity_valid = valid_cliff(&cliff);
-    let telemetry_complete = budget_identity_valid
-        && max_abs_conservation_err.is_finite()
-        && l_struct_bits.is_finite()
-        && l_data_ext_bits.is_finite();
-    let audit_status = if cliff.guardrail_bound() {
-        AuditStatus::Excluded
-    } else if !telemetry_complete || max_abs_conservation_err > W1_CONSERVATION_TOL || tick_diff > 0
-    {
-        AuditStatus::Failed
-    } else {
-        AuditStatus::Clear
-    };
-
-    let overall_clean_match_rate = if horizon == 0 {
-        0.0
-    } else {
-        (total_clean_matches as f64) / (horizon as f64)
-    };
-    let post_lock_clean_match_rate = if post_lock_ticks == 0 {
-        0.0
-    } else {
-        (post_lock_clean_matches as f64) / (post_lock_ticks as f64)
-    };
-
-    Ok(ArmW1Metrics {
-        arm_label: arm_label.to_owned(),
-        width_bits: learner_width.bits(),
-        channels: learner_channels,
-        t_lock,
-        locked: t_lock.is_some(),
-        post_lock_clean_match_rate,
-        overall_clean_match_rate,
-        l_struct_bits,
-        l_data_ext_bits,
-        l_total_ext_bits,
-        substrate_ticks,
-        raw_node_evals,
-        bit_ops,
-        substrate_ticks_to_lock,
-        raw_node_evals_to_lock,
-        bit_ops_to_lock,
-        max_abs_conservation_err,
-        tick_diff,
-        final_node_count: tel.final_node_count,
-        cliff,
-        budget_identity_valid,
-        telemetry_complete,
-        audit_status,
-    })
+    let canonical_widths = vec![word_width; usize::from(word_channels)];
+    Ok(run_learner_episode(
+        arm_label,
+        learner,
+        learner_width.bits(),
+        learner_channels,
+        &canonical_widths,
+        word_width,
+        word_channels,
+        is_bitsliced,
+        target_ports,
+        clean_words,
+        observed_words,
+        obs_input_frames,
+        econ_cfg.split_code_tax,
+        false,
+    )
+    .0)
 }
 
 /// Evaluates the five equal-compute baselines (`RandomSearch`, `CGP`, `CrossChannelCtw`,
@@ -809,6 +898,127 @@ pub fn run_g53b_ablation_case(
         noise_telemetry: stream.noise_telemetry,
         graded,
         binary_match_mismatch,
+    })
+}
+
+/// Metrics for one arm in a paired Phase W2 heterogeneous vs homogeneous `k_hi`-only run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct W2ArmMetrics {
+    pub arm: ArmW1Metrics,
+    pub width_tag_and_conv_bits: f64,
+    pub trunc_ext_nodes: usize,
+    pub typing_errors: u64,
+    pub proof_errors: u64,
+}
+
+/// Paired result comparing Heterogeneous W2 vs Homogeneous `k_hi`-only on identical canonical stream.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct W2HeterogeneousCaseResult {
+    pub task_id: String,
+    pub family: String,
+    pub k_lo_bits: u8,
+    pub k_hi_bits: u8,
+    pub noise_label: String,
+    pub q_per_bit: f64,
+    pub epsilon_lo: f64,
+    pub epsilon_hi: f64,
+    pub seed: u64,
+    pub common_stream_digest_identical: bool,
+    pub het: W2ArmMetrics,
+    pub hom: W2ArmMetrics,
+    pub delta_l_struct_bits: f64,
+    pub delta_l_data_ext_bits: f64,
+    pub delta_l_total_ext_bits: f64,
+    pub kt_regret_het_vs_hom: f64,
+}
+
+/// Runs paired Heterogeneous W2 vs Homogeneous `k_hi`-only on identical mixed-width canonical streams.
+///
+/// # Errors
+///
+/// Returns an error if stream construction or learner construction fails.
+pub fn run_w2_heterogeneous_case(
+    task: &W2TaskSpec,
+    seed: u64,
+) -> Result<W2HeterogeneousCaseResult, String> {
+    let stream = build_coupled_w2_stream(task, seed)?;
+    let (sb, econ_cfg) = (SeedBank::new(seed), EconomyConfig::default());
+    let ch = u16::try_from(stream.channel_widths.len())
+        .map_err(|_| format!("too many W2 channels in {}", task.id))?;
+    let run_arm = |label: &str, het_flag: bool| -> Result<W2ArmMetrics, String> {
+        let gcfg = GrowthConfig {
+            heterogeneous_width_enabled: het_flag,
+            ..GrowthConfig::default()
+        };
+        let learner = if het_flag {
+            ArkheLearner::new_heterogeneous_with_config(
+                stream.channel_widths.clone(),
+                stream.channel_widths.clone(),
+                WireDelayMode::Combinational,
+                econ_cfg,
+                gcfg,
+                sb,
+            )
+        } else {
+            ArkheLearner::new_with_config(
+                task.k_hi,
+                ch,
+                WireDelayMode::Combinational,
+                econ_cfg,
+                gcfg,
+                sb,
+            )
+        }
+        .map_err(|e| format!("{label} init failed for {}: {e:?}", task.id))?;
+        let (arm, bd, typing_errors, proof_errors) = run_learner_episode(
+            label,
+            learner,
+            task.k_hi.bits(),
+            ch,
+            &stream.channel_widths,
+            task.k_hi,
+            ch,
+            false,
+            &task.target_ports,
+            &stream.clean_words,
+            &stream.observed_words,
+            &stream.observed_words,
+            econ_cfg.split_code_tax,
+            true,
+        );
+        let bd = bd.expect("external MDL breakdown enabled");
+        Ok(W2ArmMetrics {
+            arm,
+            width_tag_and_conv_bits: bd.width_tag_and_conv_bits,
+            trunc_ext_nodes: bd.trunc_ext_nodes,
+            typing_errors,
+            proof_errors,
+        })
+    };
+    let (het, hom) = (
+        run_arm("heterogeneous_w2", true)?,
+        run_arm("homogeneous_k_hi", false)?,
+    );
+    let delta_l_struct_bits = het.arm.l_struct_bits - hom.arm.l_struct_bits;
+    let delta_l_data_ext_bits = het.arm.l_data_ext_bits - hom.arm.l_data_ext_bits;
+    let delta_l_total_ext_bits = het.arm.l_total_ext_bits - hom.arm.l_total_ext_bits;
+    Ok(W2HeterogeneousCaseResult {
+        task_id: task.id.clone(),
+        family: task.family.as_str().to_owned(),
+        k_lo_bits: task.k_lo.bits(),
+        k_hi_bits: task.k_hi.bits(),
+        noise_label: task.noise.label(),
+        q_per_bit: task.noise.q_per_bit(),
+        epsilon_lo: stream.epsilon_lo,
+        epsilon_hi: stream.epsilon_hi,
+        seed,
+        common_stream_digest_identical: stream.common_stream_digest_identical,
+        het,
+        hom,
+        delta_l_struct_bits,
+        delta_l_data_ext_bits,
+        delta_l_total_ext_bits,
+        kt_regret_het_vs_hom: delta_l_data_ext_bits,
     })
 }
 

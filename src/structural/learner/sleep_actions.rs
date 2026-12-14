@@ -8,7 +8,6 @@ impl ArkheLearner {
     /// routes conflict with one minority faulty route on a port.
     pub fn run_offline_loopback(&mut self, loopback_ticks: u64) -> OfflineLoopbackReport {
         self.pending_prediction = None;
-        let width = self.editable.circuit().width();
         let num_in = usize::from(self.editable.compiled().num_inputs());
         let num_out = usize::from(self.editable.compiled().num_outputs());
         let mut curr_input = self.prev_observed_frame.clone();
@@ -39,8 +38,12 @@ impl ArkheLearner {
                 .live_step_node_evals
                 .saturating_add(step_nodes);
             let _ = self.editable.step(&curr_input, &mut predictions);
-            for (slot, &pred) in curr_input.iter_mut().zip(&predictions) {
-                *slot = width.normalize(pred);
+            for (c, (slot, &pred)) in curr_input.iter_mut().zip(&predictions).enumerate() {
+                *slot = self
+                    .editable
+                    .circuit()
+                    .input_width(c as u16)
+                    .normalize(pred);
             }
 
             let node_outs = node_output_values(self.editable.circuit(), self.editable.state());
@@ -136,15 +139,16 @@ impl ArkheLearner {
                 let mut alt_vals = Vec::with_capacity(comp_count);
                 let mut eqz_vals = Vec::with_capacity(comp_count);
                 for comp in self.editable.economy().comparators() {
+                    let comp_w = self.editable.circuit().output_width(comp.target_port);
                     let sub_in =
                         &self.editable.compiled().node_input_wires()[comp.sub_node.index()];
-                    let p_v = width.normalize(wires[sub_in[0]]);
-                    let a_v = width.normalize(wires[sub_in[1]]);
+                    let p_v = comp_w.normalize(wires[sub_in[0]]);
+                    let a_v = comp_w.normalize(wires[sub_in[1]]);
                     max_circular_discrepancy =
-                        max_circular_discrepancy.max(width.circular_distance(p_v, a_v));
+                        max_circular_discrepancy.max(comp_w.circular_distance(p_v, a_v));
                     pri_vals.push(p_v);
                     alt_vals.push(a_v);
-                    eqz_vals.push(width.normalize(node_outs[comp.eqz_node.index()]));
+                    eqz_vals.push(comp_w.normalize(node_outs[comp.eqz_node.index()]));
                 }
                 let comp_obs = self
                     .editable

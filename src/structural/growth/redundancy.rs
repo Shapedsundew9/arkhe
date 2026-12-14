@@ -176,7 +176,8 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
         return None;
     }
 
-    let w_diag = effective_diagnostic_window(circuit.width(), growth_config)
+    let width = circuit.output_width(out_port);
+    let w_diag = effective_diagnostic_window(width, growth_config)
         .min(obs_window.len())
         .max(1);
     let epoch = editable.structure_epoch();
@@ -198,7 +199,6 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
         return None;
     }
 
-    let width = circuit.width();
     let num_outputs = usize::from(editable.compiled().num_outputs());
     let out_idx = usize::from(out_port);
     let driven_ports: Vec<bool> = (0..num_outputs)
@@ -367,7 +367,8 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
                 }
             }
             for (q, e_port) in e_cand_by_port.iter_mut().enumerate() {
-                if driven_ports[q] && cand_pred[q] != frame[q] {
+                let port_w = swapped.output_width(q as u16);
+                if driven_ports[q] && port_w.normalize(cand_pred[q]) != port_w.normalize(frame[q]) {
                     *e_port += 1;
                     if q != out_idx && *e_port > e_curr_by_port[q] {
                         ok = false;
@@ -381,8 +382,9 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
             let wires = cand_state.wire_values();
             for (m, c) in comparators.iter().enumerate() {
                 let sub_in = &swapped_compiled.node_input_wires()[c.sub_node.index()];
+                let comp_w = swapped.output_width(c.target_port);
                 if sub_in.len() >= 2
-                    && width.normalize(wires[sub_in[0]]) != width.normalize(wires[sub_in[1]])
+                    && comp_w.normalize(wires[sub_in[0]]) != comp_w.normalize(wires[sub_in[1]])
                 {
                     e_comp_cand[m] += 1;
                     if e_comp_cand[m] > e_comp_curr[m] {
@@ -548,11 +550,13 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
         telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
         return Ok(None);
     }
+    let out_w = circuit.output_width(out_port);
+    let allow_cross_width = growth_config.heterogeneous_width_enabled && circuit.is_heterogeneous();
     let truth_slice: Vec<u64> = diag.truth.iter().map(|f| f[out_idx]).collect();
     let modal_counts = {
         let mut counts = BTreeMap::<u64, usize>::new();
         for &v in &truth_slice {
-            *counts.entry(circuit.width().normalize(v)).or_insert(0) += 1;
+            *counts.entry(out_w.normalize(v)).or_insert(0) += 1;
         }
         counts.values().copied().max().unwrap_or(0)
     };
@@ -575,7 +579,11 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                     economy_config.split_code_tax,
                 );
                 eval.j_cand = l_cand_pal
-                    + facts_code_bits(eval.staged.width(), eval_len_stage3, eval.e_alt_diag as u64);
+                    + facts_code_bits(
+                        eval.staged.output_width(out_port),
+                        eval_len_stage3,
+                        eval.e_alt_diag as u64,
+                    );
             }
         };
 
@@ -592,7 +600,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
         for p in growth_config.min_ring_period..=growth_config.max_ring_period {
             let mut phase_counts = vec![BTreeMap::<u64, usize>::new(); p];
             for (t, frame) in obs_window.frames().iter().enumerate() {
-                let sym = circuit.width().normalize(frame[out_idx]);
+                let sym = out_w.normalize(frame[out_idx]);
                 let phase = (start_tick + t) % p;
                 *phase_counts[phase].entry(sym).or_insert(0) += 1;
             }
@@ -608,15 +616,16 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
             }
             for (t, frame) in obs_window.frames().iter().enumerate().skip(eval_start) {
                 let phase = (start_tick + t) % p;
-                if circuit.width().normalize(frame[out_idx]) != mu[phase] {
+                if out_w.normalize(frame[out_idx]) != mu[phase] {
                     ring_e += 1;
                 }
             }
-            if !alt_errors_beat_ref(circuit.width(), w_diag, ring_e, e_null_diag, growth_config) {
+            if !alt_errors_beat_ref(out_w, w_diag, ring_e, e_null_diag, growth_config) {
                 continue;
             }
             let mut staged = circuit.clone();
-            let (delays, _split, ring_src) = build_autonomous_ring_source(&mut staged, p, &mu);
+            let (delays, _split, ring_src) =
+                build_autonomous_ring_source_with_width(&mut staged, p, &mu, out_w);
             if let Some(spliced) = splice_comparator_onto_port(&mut staged, out_port, ring_src) {
                 match evaluate_stage3_candidate_pre(
                     editable,
@@ -685,6 +694,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                 max_tau,
                 &excl,
                 &comparator_all_nodes,
+                allow_cross_width,
             );
             if masked_pool.is_empty() {
                 continue;
@@ -712,14 +722,9 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                 loop {
                     let mut cfg = *growth_config;
                     cfg.candidate_feature_cap = current_cap;
-                    let Ok(diag_vals) = diagnose_stage3_values(
-                        circuit.width(),
-                        &truth_slice,
-                        pool,
-                        cfg,
-                        min_tau,
-                        max_tau,
-                    ) else {
+                    let Ok(diag_vals) =
+                        diagnose_stage3_values(out_w, &truth_slice, pool, cfg, min_tau, max_tau)
+                    else {
                         break;
                     };
                     if current_cap == growth_config.candidate_feature_cap
@@ -740,13 +745,31 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                         let motifs = generate_candidate_motifs(
                             &u1,
                             u2.as_ref(),
-                            circuit.width(),
+                            out_w,
                             diag_vals.constant_offset,
                             true,
                             circuit.num_inputs(),
                         );
                         for motif in motifs {
                             if matches!(motif, CandidateMotif::ConstLoop(_)) {
+                                continue;
+                            }
+                            if circuit.is_heterogeneous()
+                                && !allow_cross_width
+                                && super::motifs::motif_any_source(&motif, |sf| match sf {
+                                    SourceFeature::BoundaryIn(ch)
+                                    | SourceFeature::LagIn { channel: ch, .. } => {
+                                        circuit.input_width(*ch) != out_w
+                                    }
+                                    SourceFeature::NodeOut { node, .. } => {
+                                        circuit.node_output_width(*node) != out_w
+                                    }
+                                    SourceFeature::LagYhat { port, .. }
+                                    | SourceFeature::LagRes { port, .. } => {
+                                        circuit.output_width(*port) != out_w
+                                    }
+                                })
+                            {
                                 continue;
                             }
                             let key = format!("{motif:?}");
@@ -822,7 +845,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                     && !audit.budget_cap_hit
                     && budget.remaining() > 0
                     && let Ok(base_diag) = diagnose_stage3_values(
-                        circuit.width(),
+                        out_w,
                         &truth_slice,
                         pool,
                         *growth_config,
@@ -831,7 +854,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                     )
                 {
                     let w_diag = baseline.w_diag.max(1);
-                    let width = circuit.width();
+                    let width = out_w;
                     let off = truth_slice.len().saturating_sub(w_diag);
                     let target_eval: Vec<u64> = truth_slice[off..]
                         .iter()

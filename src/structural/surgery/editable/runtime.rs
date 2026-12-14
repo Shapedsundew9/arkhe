@@ -647,7 +647,9 @@ impl EditableCircuit {
         ) && matches!(
             self.circuit.nodes().get(eqz_node.index()),
             Some(Primitive::Eqz)
-        );
+        ) && usize::from(target_port) < usize::from(self.circuit.num_outputs())
+            && self.circuit.node_input_width(sub_node) == self.circuit.output_width(target_port)
+            && self.circuit.node_input_width(eqz_node) == self.circuit.output_width(target_port);
         if !valid_prims {
             return Err(SurgeryError::Economy(EconomyError::DimensionMismatch));
         }
