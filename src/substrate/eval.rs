@@ -12,6 +12,8 @@ use crate::substrate::value::Width;
 pub enum EvalError {
     /// Attempted to construct [`BitParallel64State`] for a circuit with `width.bits() != 1`.
     UnsupportedBitParallelWidth { actual_bits: u8 },
+    /// Attempted to construct [`BitParallel64State`] for a heterogeneous-width circuit.
+    UnsupportedBitParallelHeterogeneous,
     /// Provided initial register slice length did not match `compiled.total_registers()`.
     RegisterCountMismatch { expected: usize, actual: usize },
     /// Provided input or output slice length did not match boundary port count.
@@ -28,6 +30,10 @@ impl fmt::Display for EvalError {
             Self::UnsupportedBitParallelWidth { actual_bits } => write!(
                 f,
                 "BitParallel64State requires width k == 1, got k == {actual_bits}"
+            ),
+            Self::UnsupportedBitParallelHeterogeneous => write!(
+                f,
+                "BitParallel64State does not support heterogeneous-width circuits"
             ),
             Self::RegisterCountMismatch { expected, actual } => write!(
                 f,
@@ -69,25 +75,40 @@ pub(crate) enum CombOp {
         lhs: usize,
         rhs: usize,
         out: usize,
+        width: Width,
     },
     Sub {
         lhs: usize,
         rhs: usize,
         out: usize,
+        width: Width,
     },
     Mul {
         lhs: usize,
         rhs: usize,
         out: usize,
+        width: Width,
     },
     Eqz {
         arg: usize,
         out: usize,
+        width: Width,
     },
     Split {
         arg: usize,
         out0: usize,
         out1: usize,
+        width: Width,
+    },
+    Trunc {
+        arg: usize,
+        out: usize,
+        dst_width: Width,
+    },
+    Ext {
+        arg: usize,
+        out: usize,
+        dst_width: Width,
     },
 }
 
@@ -95,6 +116,11 @@ pub(crate) enum CombOp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledCircuit {
     width: Width,
+    is_heterogeneous: bool,
+    input_widths: Vec<Width>,
+    output_widths: Vec<Width>,
+    wire_widths: Vec<Width>,
+    reg_widths: Vec<Width>,
     num_inputs: u16,
     num_outputs: u16,
     active_boundary_inputs: u16,
@@ -113,6 +139,11 @@ impl CompiledCircuit {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         width: Width,
+        is_heterogeneous: bool,
+        input_widths: Vec<Width>,
+        output_widths: Vec<Width>,
+        wire_widths: Vec<Width>,
+        reg_widths: Vec<Width>,
         num_inputs: u16,
         num_outputs: u16,
         active_boundary_inputs: u16,
@@ -128,6 +159,11 @@ impl CompiledCircuit {
         let explicit_delay_count = reg_inits.iter().filter(|r| r.is_explicit_delay).count();
         Self {
             width,
+            is_heterogeneous,
+            input_widths,
+            output_widths,
+            wire_widths,
+            reg_widths,
             num_inputs,
             num_outputs,
             active_boundary_inputs,
@@ -143,10 +179,40 @@ impl CompiledCircuit {
         }
     }
 
-    /// Uniform wire bit-width $k$.
+    /// Uniform (or ambient maximum) wire bit-width $k$.
     #[must_use]
     pub const fn width(&self) -> Width {
         self.width
+    }
+
+    /// Returns `true` iff the source circuit had heterogeneous widths or `Trunc`/`Ext` nodes.
+    #[must_use]
+    pub const fn is_heterogeneous(&self) -> bool {
+        self.is_heterogeneous
+    }
+
+    /// Per-input boundary port bit-widths.
+    #[must_use]
+    pub fn input_widths(&self) -> &[Width] {
+        &self.input_widths
+    }
+
+    /// Per-output boundary port bit-widths.
+    #[must_use]
+    pub fn output_widths(&self) -> &[Width] {
+        &self.output_widths
+    }
+
+    /// Per-wire bit-widths (`0..num_wires`).
+    #[must_use]
+    pub fn wire_widths(&self) -> &[Width] {
+        &self.wire_widths
+    }
+
+    /// Per-register bit-widths (`0..total_registers()`).
+    #[must_use]
+    pub fn reg_widths(&self) -> &[Width] {
+        &self.reg_widths
     }
 
     /// Number of boundary input channels.
@@ -253,7 +319,7 @@ impl ScalarState {
         &self.wires
     }
 
-    /// Overwrites all synchronous state registers, masking each value to `compiled.width()`.
+    /// Overwrites all synchronous state registers, masking each value to its register width.
     ///
     /// # Errors
     ///
@@ -269,9 +335,8 @@ impl ScalarState {
                 actual: values.len(),
             });
         }
-        let w = compiled.width;
-        for (dst, &val) in self.regs.iter_mut().zip(values) {
-            *dst = w.normalize(val);
+        for ((dst, &val), &rw) in self.regs.iter_mut().zip(values).zip(&compiled.reg_widths) {
+            *dst = rw.normalize(val);
         }
         Ok(())
     }
@@ -304,11 +369,9 @@ impl ScalarState {
             });
         }
 
-        let w = compiled.width;
-
         // Phase 1: Load boundary inputs and current synchronous register outputs.
-        for (i, &inp) in inputs.iter().enumerate() {
-            self.wires[i] = w.normalize(inp);
+        for (i, (&inp, &iw)) in inputs.iter().zip(&compiled.input_widths).enumerate() {
+            self.wires[i] = iw.normalize(inp);
         }
         for &(reg_idx, wire_idx) in &compiled.delay_reads {
             self.wires[wire_idx] = self.regs[reg_idx];
@@ -317,22 +380,54 @@ impl ScalarState {
         // Phase 2: Combinational topological pass.
         for &op in &compiled.comb_ops {
             match op {
-                CombOp::Add { lhs, rhs, out } => {
-                    self.wires[out] = w.add(self.wires[lhs], self.wires[rhs]);
+                CombOp::Add {
+                    lhs,
+                    rhs,
+                    out,
+                    width,
+                } => {
+                    self.wires[out] = width.add(self.wires[lhs], self.wires[rhs]);
                 }
-                CombOp::Sub { lhs, rhs, out } => {
-                    self.wires[out] = w.sub(self.wires[lhs], self.wires[rhs]);
+                CombOp::Sub {
+                    lhs,
+                    rhs,
+                    out,
+                    width,
+                } => {
+                    self.wires[out] = width.sub(self.wires[lhs], self.wires[rhs]);
                 }
-                CombOp::Mul { lhs, rhs, out } => {
-                    self.wires[out] = w.mul(self.wires[lhs], self.wires[rhs]);
+                CombOp::Mul {
+                    lhs,
+                    rhs,
+                    out,
+                    width,
+                } => {
+                    self.wires[out] = width.mul(self.wires[lhs], self.wires[rhs]);
                 }
-                CombOp::Eqz { arg, out } => {
-                    self.wires[out] = w.eqz(self.wires[arg]);
+                CombOp::Eqz { arg, out, width } => {
+                    self.wires[out] = width.eqz(self.wires[arg]);
                 }
-                CombOp::Split { arg, out0, out1 } => {
-                    let v = self.wires[arg];
+                CombOp::Split {
+                    arg,
+                    out0,
+                    out1,
+                    width,
+                } => {
+                    let v = width.normalize(self.wires[arg]);
                     self.wires[out0] = v;
                     self.wires[out1] = v;
+                }
+                CombOp::Trunc {
+                    arg,
+                    out,
+                    dst_width,
+                }
+                | CombOp::Ext {
+                    arg,
+                    out,
+                    dst_width,
+                } => {
+                    self.wires[out] = dst_width.normalize(self.wires[arg]);
                 }
             }
         }
@@ -372,8 +467,12 @@ impl BitParallel64State {
     ///
     /// # Errors
     ///
-    /// Returns [`EvalError::UnsupportedBitParallelWidth`] if `compiled.width().bits() != 1`.
+    /// Returns [`EvalError::UnsupportedBitParallelHeterogeneous`] if `compiled` is heterogeneous, or
+    /// [`EvalError::UnsupportedBitParallelWidth`] if `compiled.width().bits() != 1`.
     pub fn new(compiled: &CompiledCircuit) -> Result<Self, EvalError> {
+        if compiled.is_heterogeneous {
+            return Err(EvalError::UnsupportedBitParallelHeterogeneous);
+        }
         if compiled.width.bits() != 1 {
             return Err(EvalError::UnsupportedBitParallelWidth {
                 actual_bits: compiled.width.bits(),
@@ -460,19 +559,24 @@ impl BitParallel64State {
         // Phase 2: Bitwise parallel combinational pass over GF(2).
         for &op in &compiled.comb_ops {
             match op {
-                CombOp::Add { lhs, rhs, out } | CombOp::Sub { lhs, rhs, out } => {
+                CombOp::Add { lhs, rhs, out, .. } | CombOp::Sub { lhs, rhs, out, .. } => {
                     self.wires[out] = self.wires[lhs] ^ self.wires[rhs];
                 }
-                CombOp::Mul { lhs, rhs, out } => {
+                CombOp::Mul { lhs, rhs, out, .. } => {
                     self.wires[out] = self.wires[lhs] & self.wires[rhs];
                 }
-                CombOp::Eqz { arg, out } => {
+                CombOp::Eqz { arg, out, .. } => {
                     self.wires[out] = !self.wires[arg];
                 }
-                CombOp::Split { arg, out0, out1 } => {
+                CombOp::Split {
+                    arg, out0, out1, ..
+                } => {
                     let v = self.wires[arg];
                     self.wires[out0] = v;
                     self.wires[out1] = v;
+                }
+                CombOp::Trunc { .. } | CombOp::Ext { .. } => {
+                    unreachable!("BitParallel64State rejects heterogeneous circuits")
                 }
             }
         }

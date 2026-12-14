@@ -172,54 +172,7 @@ pub fn circuit_code_bits_with_tax(
     extra_palette_entries: usize,
     split_code_tax: bool,
 ) -> f64 {
-    let n = circuit.node_count();
-    let m = circuit.edges().len();
-    if n == 0 && m == 0 {
-        return 0.0;
-    }
-    let header_bits = elias_gamma_bits(n) + elias_gamma_bits(m);
-
-    let palette_card = (Primitive::PALETTE_SIZE + extra_palette_entries) as f64;
-    let base_node_bits = palette_card.log2();
-    let k_bits = f64::from(circuit.width().bits());
-
-    let mut node_bits = 0.0;
-    for &prim in circuit.nodes() {
-        if !split_code_tax && prim == Primitive::Split {
-            continue;
-        }
-        node_bits += base_node_bits;
-        if let Primitive::Delay { init } = prim {
-            node_bits += if init == 0 { 1.0 } else { 1.0 + k_bits };
-        }
-    }
-
-    let src_ports = usize::from(circuit.num_inputs())
-        + circuit
-            .nodes()
-            .iter()
-            .map(|p| usize::from(p.output_arity()))
-            .sum::<usize>();
-    let dst_ports = usize::from(circuit.num_outputs())
-        + circuit
-            .nodes()
-            .iter()
-            .map(|p| usize::from(p.input_arity()))
-            .sum::<usize>();
-
-    let pairs = (src_ports.max(1) * dst_ports.max(1)) as f64;
-    let bit_per_wire = pairs.log2();
-
-    let mut wiring_bits = 0.0;
-    for edge in circuit.edges() {
-        let is_split_port1 = !split_code_tax
-            && matches!(edge.src, SignalSource::NodeOut { node, port: 1 } if circuit.nodes()[node.index()] == Primitive::Split);
-        if !is_split_port1 {
-            wiring_bits += bit_per_wire;
-        }
-    }
-
-    header_bits + node_bits + wiring_bits
+    circuit_code_components_with_tax(circuit, extra_palette_entries, split_code_tax).0
 }
 
 /// Precomputed prefix statistics of a stripped base circuit for fast bit-exact ring MDL updates.
@@ -351,8 +304,19 @@ pub fn allocate_circuit_description_bits(
         };
     }
 
+    let is_het = circuit.is_heterogeneous();
     let header_bits = elias_gamma_bits(n) + elias_gamma_bits(m);
-    let palette_card = (Primitive::PALETTE_SIZE + extra_palette_entries) as f64;
+    let port_width_tag_bits = if is_het {
+        port_width_tags_bits(circuit)
+    } else {
+        0.0
+    };
+    let palette_size = if is_het {
+        Primitive::HETERO_PALETTE_SIZE
+    } else {
+        Primitive::PALETTE_SIZE
+    };
+    let palette_card = (palette_size + extra_palette_entries) as f64;
     let base_node_bits = palette_card.log2();
     let k_bits = f64::from(circuit.width().bits());
 
@@ -373,7 +337,7 @@ pub fn allocate_circuit_description_bits(
     let bit_per_wire = pairs.log2();
 
     if n == 0 {
-        let mut unowned_bits = header_bits;
+        let mut unowned_bits = header_bits + port_width_tag_bits;
         for _ in circuit.edges() {
             unowned_bits += bit_per_wire;
         }
@@ -383,15 +347,37 @@ pub fn allocate_circuit_description_bits(
         };
     }
 
-    let header_share = header_bits / (n as f64);
+    let header_share = (header_bits + port_width_tag_bits) / (n as f64);
     let mut debts = Vec::with_capacity(n);
-    for prim in circuit.nodes() {
+    for (idx, prim) in circuit.nodes().iter().enumerate() {
         let mut node_debt = header_share;
-        if split_code_tax || *prim != Primitive::Split {
-            node_debt += base_node_bits;
-        }
-        if let Primitive::Delay { init } = *prim {
-            node_debt += if init == 0 { 1.0 } else { 1.0 + k_bits };
+        let counted = split_code_tax || *prim != Primitive::Split;
+        if is_het {
+            if counted {
+                let node = NodeId(u32::try_from(idx).expect("node index fits in u32"));
+                let node_w_bits = circuit.node_input_width(node).bits();
+                node_debt += base_node_bits + elias_gamma_bits(usize::from(node_w_bits));
+                match *prim {
+                    Primitive::Delay { init } => {
+                        node_debt += if init == 0 {
+                            1.0
+                        } else {
+                            1.0 + f64::from(node_w_bits)
+                        };
+                    }
+                    Primitive::Trunc { dst_width } | Primitive::Ext { dst_width } => {
+                        node_debt += elias_gamma_bits(usize::from(dst_width.bits()));
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            if counted {
+                node_debt += base_node_bits;
+            }
+            if let Primitive::Delay { init } = *prim {
+                node_debt += if init == 0 { 1.0 } else { 1.0 + k_bits };
+            }
         }
         debts.push(node_debt);
     }
@@ -735,7 +721,8 @@ pub fn validate_macro_def(
     if def.output_arity == 0 || def.body.node_count() == 0 {
         return Err(PaletteMdlError::EmptyMacroDefinition { macro_id });
     }
-    if def.body.width() != host_width
+    if def.body.is_heterogeneous()
+        || def.body.width() != host_width
         || def.wire_delay != host_wire_delay
         || def.body.wire_delay() != def.wire_delay
     {
@@ -1217,10 +1204,13 @@ impl Palette {
 }
 
 mod epistemic;
+mod external;
 mod palette;
 pub mod trunc_lift;
 
 pub use epistemic::*;
+pub use external::{ComparableExternalMdlBreakdown, ExternalStreamMdlScorer};
+use external::{circuit_code_components_with_tax, port_width_tags_bits};
 pub use palette::*;
 use palette::{expand_hierarchical_body_to_level0, hierarchical_body_code_bits};
 pub use trunc_lift::*;

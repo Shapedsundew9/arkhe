@@ -28,8 +28,10 @@ pub(super) fn build_sensitivity_wiring(
     let nodes = circuit.nodes();
     let wires = state.wire_values();
     if circuit.width() != compiled.width()
+        || circuit.is_heterogeneous() != compiled.is_heterogeneous()
         || state.registers().len() != compiled.total_registers()
         || compiled.num_outputs() as usize != compiled.output_drivers().len()
+        || compiled.wire_widths().len() != wires.len()
     {
         return Err(SensitivityError::DimensionMismatch);
     }
@@ -83,7 +85,10 @@ pub(super) fn build_sensitivity_wiring(
                     op_count_per_wire[rhs] += 1;
                 }
             }
-            CombOp::Eqz { arg, .. } | CombOp::Split { arg, .. } => {
+            CombOp::Eqz { arg, .. }
+            | CombOp::Split { arg, .. }
+            | CombOp::Trunc { arg, .. }
+            | CombOp::Ext { arg, .. } => {
                 op_count_per_wire[arg] += 1;
             }
         }
@@ -112,7 +117,10 @@ pub(super) fn build_sensitivity_wiring(
                     push_wire(rhs, &mut wire_op_cursor, &mut wire_op_list);
                 }
             }
-            CombOp::Eqz { arg, .. } | CombOp::Split { arg, .. } => {
+            CombOp::Eqz { arg, .. }
+            | CombOp::Split { arg, .. }
+            | CombOp::Trunc { arg, .. }
+            | CombOp::Ext { arg, .. } => {
                 push_wire(arg, &mut wire_op_cursor, &mut wire_op_list);
             }
         }
@@ -166,7 +174,9 @@ pub(super) fn collect_node_cone(
                 CombOp::Add { out, .. }
                 | CombOp::Sub { out, .. }
                 | CombOp::Mul { out, .. }
-                | CombOp::Eqz { out, .. } => {
+                | CombOp::Eqz { out, .. }
+                | CombOp::Trunc { out, .. }
+                | CombOp::Ext { out, .. } => {
                     if visited_wire[out] != vis_epoch {
                         visited_wire[out] = vis_epoch;
                         dirty_wires.push(out);
@@ -215,7 +225,21 @@ pub(super) fn eval_algebraic_tree_cone(
     let denom = card - 1.0;
     for &op_idx in active_ops {
         match ops[op_idx] {
-            CombOp::Add { lhs, rhs, out } | CombOp::Sub { lhs, rhs, out } => {
+            CombOp::Add {
+                lhs,
+                rhs,
+                out,
+                width: op_w,
+            }
+            | CombOp::Sub {
+                lhs,
+                rhs,
+                out,
+                width: op_w,
+            } => {
+                if op_w != width {
+                    return false;
+                }
                 let lhs_dirty = visited_wire[lhs] == vis_epoch;
                 let rhs_dirty = visited_wire[rhs] == vis_epoch;
                 if lhs_dirty == rhs_dirty {
@@ -228,8 +252,13 @@ pub(super) fn eval_algebraic_tree_cone(
                 wire_sens[out] = 1.0;
                 wire_uniform[out] = true;
             }
-            CombOp::Split { arg, out0, out1 } => {
-                if !wire_uniform[arg] {
+            CombOp::Split {
+                arg,
+                out0,
+                out1,
+                width: op_w,
+            } => {
+                if op_w != width || !wire_uniform[arg] {
                     return false;
                 }
                 wire_sens[out0] = 1.0;
@@ -237,7 +266,15 @@ pub(super) fn eval_algebraic_tree_cone(
                 wire_sens[out1] = 1.0;
                 wire_uniform[out1] = true;
             }
-            CombOp::Mul { lhs, rhs, out } => {
+            CombOp::Mul {
+                lhs,
+                rhs,
+                out,
+                width: op_w,
+            } => {
+                if op_w != width {
+                    return false;
+                }
                 let lhs_dirty = visited_wire[lhs] == vis_epoch;
                 let rhs_dirty = visited_wire[rhs] == vis_epoch;
                 if lhs_dirty == rhs_dirty {
@@ -261,8 +298,12 @@ pub(super) fn eval_algebraic_tree_cone(
                 }
                 wire_uniform[out] = false;
             }
-            CombOp::Eqz { arg, out } => {
-                if !wire_uniform[arg] {
+            CombOp::Eqz {
+                arg,
+                out,
+                width: op_w,
+            } => {
+                if op_w != width || !wire_uniform[arg] {
                     return false;
                 }
                 if let Some(wires) = wires_opt {
@@ -270,6 +311,9 @@ pub(super) fn eval_algebraic_tree_cone(
                     wire_sens[out] = if x_base == 0 { 1.0 } else { 1.0 / denom };
                 }
                 wire_uniform[out] = false;
+            }
+            CombOp::Trunc { .. } | CombOp::Ext { .. } => {
+                return false;
             }
         }
     }
@@ -310,22 +354,55 @@ pub(super) const fn comb_op_output_base(op: CombOp) -> usize {
         CombOp::Add { out, .. }
         | CombOp::Sub { out, .. }
         | CombOp::Mul { out, .. }
-        | CombOp::Eqz { out, .. } => out,
+        | CombOp::Eqz { out, .. }
+        | CombOp::Trunc { out, .. }
+        | CombOp::Ext { out, .. } => out,
         CombOp::Split { out0, .. } => out0,
     }
 }
 
 #[inline]
-pub(super) fn eval_comb_op(op: CombOp, wires: &mut [u64], width: Width) {
+pub(super) fn eval_comb_op(op: CombOp, wires: &mut [u64]) {
     match op {
-        CombOp::Add { lhs, rhs, out } => wires[out] = width.add(wires[lhs], wires[rhs]),
-        CombOp::Sub { lhs, rhs, out } => wires[out] = width.sub(wires[lhs], wires[rhs]),
-        CombOp::Mul { lhs, rhs, out } => wires[out] = width.mul(wires[lhs], wires[rhs]),
-        CombOp::Eqz { arg, out } => wires[out] = width.eqz(wires[arg]),
-        CombOp::Split { arg, out0, out1 } => {
-            wires[out0] = wires[arg];
-            wires[out1] = wires[arg];
+        CombOp::Add {
+            lhs,
+            rhs,
+            out,
+            width,
+        } => wires[out] = width.add(wires[lhs], wires[rhs]),
+        CombOp::Sub {
+            lhs,
+            rhs,
+            out,
+            width,
+        } => wires[out] = width.sub(wires[lhs], wires[rhs]),
+        CombOp::Mul {
+            lhs,
+            rhs,
+            out,
+            width,
+        } => wires[out] = width.mul(wires[lhs], wires[rhs]),
+        CombOp::Eqz { arg, out, width } => wires[out] = width.eqz(wires[arg]),
+        CombOp::Split {
+            arg,
+            out0,
+            out1,
+            width,
+        } => {
+            let v = width.normalize(wires[arg]);
+            wires[out0] = v;
+            wires[out1] = v;
         }
+        CombOp::Trunc {
+            arg,
+            out,
+            dst_width,
+        }
+        | CombOp::Ext {
+            arg,
+            out,
+            dst_width,
+        } => wires[out] = dst_width.normalize(wires[arg]),
     }
 }
 

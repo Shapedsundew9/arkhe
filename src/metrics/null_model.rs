@@ -58,6 +58,12 @@ impl NullModel {
         self.kind
     }
 
+    /// Symbol bit-width modeled by this estimator.
+    #[must_use]
+    pub const fn width(&self) -> Width {
+        self.width
+    }
+
     /// Last observed symbol, if any.
     #[must_use]
     pub const fn last_symbol(&self) -> Option<u64> {

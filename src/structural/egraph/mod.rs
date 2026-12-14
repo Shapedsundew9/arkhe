@@ -29,6 +29,8 @@ mod rubric;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_w2;
 
 pub use cones::extract_seeded_host_cones;
 pub(crate) use explorer::explore_h7_macro_proposals_budgeted_with_gate1;

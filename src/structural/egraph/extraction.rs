@@ -670,7 +670,21 @@ pub(super) fn find_proven_bijection_budgeted(
         .saturating_add(rhs.node_count().max(1) as u64)
         .saturating_mul(budget.rates.proof_checker_transition_node_eval);
     for ip in all_permutations(m) {
+        if ip
+            .iter()
+            .enumerate()
+            .any(|(rp, &lp)| rhs.input_width(rp as u16) != lhs.input_width(lp as u16))
+        {
+            continue;
+        }
         for op in all_permutations(p) {
+            if op
+                .iter()
+                .enumerate()
+                .any(|(rp, &lp)| rhs.output_width(rp as u16) != lhs.output_width(lp as u16))
+            {
+                continue;
+            }
             let clamped = match budget.remaining() {
                 Some(rem) => {
                     let max_steps = usize::try_from(rem / pair_nodes.max(1)).unwrap_or(usize::MAX);

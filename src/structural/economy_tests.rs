@@ -612,3 +612,302 @@ fn sleep_pauses_juvenile_ticks_while_mature_nodes_still_starve() {
         .unwrap();
     assert_eq!(economy.nodes()[1].juvenile_ticks, 2);
 }
+
+#[test]
+fn w2_heterogeneous_live_circuit_conservation_within_1e_11() {
+    use crate::metrics::mdl::{
+        EpistemicComparatorTrace, EpistemicTickPhase, epistemic_null_calibrated_mdl_delta,
+    };
+    use crate::rng::SeedBank;
+    use crate::structural::live::{LiveCircuit, well_mixed_description_debts};
+    use crate::substrate::{Circuit, Primitive, SignalSink, SignalSource, WireDelayMode};
+
+    let w2 = Width::BITS_2;
+    let w8 = Width::new(8).unwrap();
+
+    // Mixed-width circuit: In(0): w2, In(1): w8 -> Out(0): w2, Out(1): w8, with comparator on port 0.
+    let mut c =
+        Circuit::new_heterogeneous(vec![w2, w8], vec![w2, w8], WireDelayMode::Combinational);
+    let sp_in0 = c.add_node_with_width(Primitive::Split, w2);
+    let d2_pri = c.add_node_with_width(Primitive::Delay { init: 1 }, w2);
+    let sp_pri = c.add_node_with_width(Primitive::Split, w2);
+    let d2_alt = c.add_node_with_width(Primitive::Delay { init: 1 }, w2);
+    let sp_alt = c.add_node_with_width(Primitive::Split, w2);
+    let sub_comp = c.add_node_with_width(Primitive::Sub, w2);
+    let eqz_comp = c.add_node_with_width(Primitive::Eqz, w2);
+    let ext8 = c.add_node_with_width(Primitive::Ext { dst_width: w8 }, w2);
+    let d8 = c.add_node_with_width(Primitive::Delay { init: 5 }, w8);
+    let add8 = c.add_node_with_width(Primitive::Add, w8);
+    let trunc2 = c.add_node_with_width(Primitive::Trunc { dst_width: w2 }, w8);
+    let sp8 = c.add_node_with_width(Primitive::Split, w8);
+
+    c.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn {
+            node: sp_in0,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sp_in0,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: d2_pri,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sp_in0,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: d2_alt,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: d2_pri,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: sp_pri,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sp_pri,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(0),
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sp_pri,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: sub_comp,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: d2_alt,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: sp_alt,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sp_alt,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: sub_comp,
+            port: 1,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sp_alt,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: ext8,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: sub_comp,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: eqz_comp,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::BoundaryIn(1),
+        SignalSink::NodeIn { node: sp8, port: 0 },
+    );
+    c.connect(
+        SignalSource::NodeOut { node: sp8, port: 0 },
+        SignalSink::NodeIn { node: d8, port: 0 },
+    );
+    c.connect(
+        SignalSource::NodeOut { node: d8, port: 0 },
+        SignalSink::NodeIn {
+            node: add8,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: ext8,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add8,
+            port: 1,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: add8,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(1),
+    );
+    // Keep trunc2 connected on unused branch? No, wire sp8.1 -> trunc2 -> unused wouldn't reach BoundaryOut;
+    // instead attach trunc2 into add8? Wait: add8 takes w8. Let's replace direct sp8.1 -> unused with ext(trunc2(sp8.1)).
+    c.disconnect(
+        SignalSource::NodeOut { node: sp8, port: 0 },
+        SignalSink::NodeIn { node: d8, port: 0 },
+    );
+    let ext8_b = c.add_node_with_width(Primitive::Ext { dst_width: w8 }, w2);
+    c.connect(
+        SignalSource::NodeOut { node: sp8, port: 0 },
+        SignalSink::NodeIn {
+            node: trunc2,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: trunc2,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: ext8_b,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: ext8_b,
+            port: 0,
+        },
+        SignalSink::NodeIn { node: d8, port: 0 },
+    );
+    c.disconnect(
+        SignalSource::NodeOut {
+            node: ext8,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add8,
+            port: 1,
+        },
+    );
+    let add8_b = c.add_node_with_width(Primitive::Add, w8);
+    c.connect(
+        SignalSource::NodeOut { node: sp8, port: 1 },
+        SignalSink::NodeIn {
+            node: add8_b,
+            port: 0,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: ext8,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add8_b,
+            port: 1,
+        },
+    );
+    c.connect(
+        SignalSource::NodeOut {
+            node: add8_b,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add8,
+            port: 1,
+        },
+    );
+
+    let debts = well_mixed_description_debts(&c);
+    let cfg = EconomyConfig {
+        juvenile_ticks: 0,
+        reserve_cap: ReserveCap::Uncapped,
+        ..EconomyConfig::default()
+    };
+    let mut live = LiveCircuit::new(c.clone(), &debts, cfg, SeedBank::new(42), 8).unwrap();
+    live.register_comparator(sub_comp, eqz_comp, 0, 0b01, 0b01)
+        .unwrap();
+
+    let e_start: f64 = live.economy().nodes().iter().map(|n| n.energy).sum();
+    let mut f0 = Vec::new();
+    let mut f1 = Vec::new();
+    let mut p0 = Vec::new();
+    let mut p1 = Vec::new();
+    let mut comp_pri = Vec::new();
+    let mut comp_alt = Vec::new();
+    let mut phases = Vec::new();
+
+    for t in 0..24u64 {
+        let phase = if (8..16).contains(&t) {
+            ExecutionPhase::Sleep
+        } else {
+            ExecutionPhase::Wake
+        };
+        live.set_phase(phase).unwrap();
+        let in0 = t % 4;
+        let in1 = (t * 7 + 3) % 256;
+        let preds = live.predict(&[in0, in1]).unwrap();
+        let (fact0, fact1) = (preds[0], preds[1]);
+        let tick = if phase == ExecutionPhase::Sleep {
+            live.settle_sleep().unwrap()
+        } else {
+            live.settle(&[fact0, fact1]).unwrap()
+        };
+        f0.push(fact0);
+        f1.push(fact1);
+        p0.push(preds[0]);
+        p1.push(preds[1]);
+        comp_pri.push(tick.comparator_primary[0]);
+        comp_alt.push(tick.comparator_alt[0]);
+        phases.push(if phase == ExecutionPhase::Sleep {
+            EpistemicTickPhase::Sleep
+        } else {
+            EpistemicTickPhase::Wake
+        });
+    }
+
+    let e_end: f64 = live.economy().nodes().iter().map(|n| n.energy).sum();
+    let delta_e = e_end - e_start;
+    let delta_l = epistemic_null_calibrated_mdl_delta(
+        &c,
+        0.0,
+        0,
+        &[&f0, &f1],
+        &[&p0, &p1],
+        &phases,
+        &[EpistemicComparatorTrace {
+            target_port: 0,
+            registered_at_tick: 0,
+            primary_channel_mask: 0b01,
+            alt_channel_mask: 0b01,
+            primary_predictions: &comp_pri,
+            alt_predictions: &comp_alt,
+        }],
+        cfg.null_model,
+    )
+    .unwrap();
+    let cons_err = (delta_e + delta_l).abs();
+    assert!(
+        cons_err <= 1e-11,
+        "heterogeneous per-arm conservation drift {cons_err} exceeded 1e-11"
+    );
+}

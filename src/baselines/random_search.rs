@@ -119,7 +119,9 @@ pub fn sample_random_valid_circuit(
                 pool.push(SignalSource::NodeOut { node: id, port: 0 });
                 pool.push(SignalSource::NodeOut { node: id, port: 1 });
             }
-            Primitive::Delay { .. } => unreachable!(),
+            Primitive::Delay { .. } | Primitive::Trunc { .. } | Primitive::Ext { .. } => {
+                unreachable!()
+            }
         }
 
         comb_budget -= 1;

@@ -21,11 +21,17 @@ pub enum Primitive {
     Delay { init: u64 },
     /// Explicit linear fan-out $y_0 = x,\; y_1 = x$ (1 input, 2 outputs).
     Split,
+    /// Explicit ring truncation $\mathbb{Z}_{2^{k'}} \to \mathbb{Z}_{2^k}$ with $k < k'$ (1 input, 1 output).
+    Trunc { dst_width: Width },
+    /// Explicit zero-extension $\mathbb{Z}_{2^k} \to \mathbb{Z}_{2^{k'}}$ with $k' > k$ (1 input, 1 output).
+    Ext { dst_width: Width },
 }
 
 impl Primitive {
-    /// Total number of Level-0 primitive kinds in the foundational palette.
+    /// Total number of uniform Level-0 primitive kinds in the foundational palette.
     pub const PALETTE_SIZE: usize = 6;
+    /// Total number of Level-0 primitive kinds including heterogeneous `Trunc` and `Ext`.
+    pub const HETERO_PALETTE_SIZE: usize = 8;
 
     /// Convenience constructor for a zero-initialised [`Primitive::Delay`].
     #[must_use]
@@ -38,7 +44,11 @@ impl Primitive {
     pub const fn input_arity(self) -> u8 {
         match self {
             Self::Add | Self::Sub | Self::Mul => 2,
-            Self::Eqz | Self::Delay { .. } | Self::Split => 1,
+            Self::Eqz
+            | Self::Delay { .. }
+            | Self::Split
+            | Self::Trunc { .. }
+            | Self::Ext { .. } => 1,
         }
     }
 
@@ -47,7 +57,13 @@ impl Primitive {
     pub const fn output_arity(self) -> u8 {
         match self {
             Self::Split => 2,
-            Self::Add | Self::Sub | Self::Mul | Self::Eqz | Self::Delay { .. } => 1,
+            Self::Add
+            | Self::Sub
+            | Self::Mul
+            | Self::Eqz
+            | Self::Delay { .. }
+            | Self::Trunc { .. }
+            | Self::Ext { .. } => 1,
         }
     }
 
@@ -74,7 +90,7 @@ impl Primitive {
         }
     }
 
-    /// Canonical tag index in `0..6` used for description-length accounting.
+    /// Canonical tag index in `0..8` used for description-length accounting.
     #[must_use]
     pub const fn tag_index(self) -> u8 {
         match self {
@@ -84,6 +100,8 @@ impl Primitive {
             Self::Eqz => 3,
             Self::Delay { .. } => 4,
             Self::Split => 5,
+            Self::Trunc { .. } => 6,
+            Self::Ext { .. } => 7,
         }
     }
 }

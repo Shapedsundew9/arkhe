@@ -10,33 +10,63 @@ pub(super) type EClassId = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum CanonicalENode {
-    Input(u16),
+    Input {
+        port: u16,
+        width_bits: u8,
+    },
     Const {
         width_bits: u8,
         value: u64,
     },
-    Add(EClassId, EClassId),
-    Sub(EClassId, EClassId),
-    Mul(EClassId, EClassId),
-    Eqz(EClassId),
+    Add(EClassId, EClassId, u8),
+    Sub(EClassId, EClassId, u8),
+    Mul(EClassId, EClassId, u8),
+    Eqz(EClassId, u8),
+    Trunc(EClassId, u8),
+    Ext(EClassId, u8),
     DelayPlaceholder {
         uid: usize,
+        width_bits: u8,
     },
     Delay {
         init: u64,
         arg: EClassId,
+        width_bits: u8,
     },
-    Split(EClassId),
+    Split(EClassId, u8),
     EdgeHop {
         arg: EClassId,
         hops: u16,
+        width_bits: u8,
     },
     ConeTuple {
         width_bits: u8,
         tph: bool,
         input_arity: u16,
+        input_widths_bits: Vec<u8>,
+        output_widths_bits: Vec<u8>,
         outputs: Vec<EClassId>,
     },
+}
+
+impl CanonicalENode {
+    fn scalar_width_bits(&self) -> Option<u8> {
+        match *self {
+            Self::Input { width_bits, .. }
+            | Self::Const { width_bits, .. }
+            | Self::Add(_, _, width_bits)
+            | Self::Sub(_, _, width_bits)
+            | Self::Mul(_, _, width_bits)
+            | Self::Eqz(_, width_bits)
+            | Self::Trunc(_, width_bits)
+            | Self::Ext(_, width_bits)
+            | Self::DelayPlaceholder { width_bits, .. }
+            | Self::Delay { width_bits, .. }
+            | Self::Split(_, width_bits)
+            | Self::EdgeHop { width_bits, .. } => Some(width_bits),
+            Self::ConeTuple { .. } => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -94,41 +124,63 @@ impl DeterministicEGraph {
 
     fn canonicalize_node(&mut self, node: CanonicalENode) -> CanonicalENode {
         match node {
-            CanonicalENode::Input(p) => CanonicalENode::Input(p),
+            CanonicalENode::Input { port, width_bits } => {
+                CanonicalENode::Input { port, width_bits }
+            }
             CanonicalENode::Const { width_bits, value } => {
                 CanonicalENode::Const { width_bits, value }
             }
-            CanonicalENode::Add(a, b) => {
+            CanonicalENode::Add(a, b, w) => {
                 let ra = self.find_mut(a);
                 let rb = self.find_mut(b);
-                CanonicalENode::Add(ra.min(rb), ra.max(rb))
+                CanonicalENode::Add(ra.min(rb), ra.max(rb), w)
             }
-            CanonicalENode::Sub(a, b) => CanonicalENode::Sub(self.find_mut(a), self.find_mut(b)),
-            CanonicalENode::Mul(a, b) => {
+            CanonicalENode::Sub(a, b, w) => {
+                CanonicalENode::Sub(self.find_mut(a), self.find_mut(b), w)
+            }
+            CanonicalENode::Mul(a, b, w) => {
                 let ra = self.find_mut(a);
                 let rb = self.find_mut(b);
-                CanonicalENode::Mul(ra.min(rb), ra.max(rb))
+                CanonicalENode::Mul(ra.min(rb), ra.max(rb), w)
             }
-            CanonicalENode::Eqz(x) => CanonicalENode::Eqz(self.find_mut(x)),
-            CanonicalENode::DelayPlaceholder { uid } => CanonicalENode::DelayPlaceholder { uid },
-            CanonicalENode::Delay { init, arg } => CanonicalENode::Delay {
+            CanonicalENode::Eqz(x, w) => CanonicalENode::Eqz(self.find_mut(x), w),
+            CanonicalENode::Trunc(x, dst_w) => CanonicalENode::Trunc(self.find_mut(x), dst_w),
+            CanonicalENode::Ext(x, dst_w) => CanonicalENode::Ext(self.find_mut(x), dst_w),
+            CanonicalENode::DelayPlaceholder { uid, width_bits } => {
+                CanonicalENode::DelayPlaceholder { uid, width_bits }
+            }
+            CanonicalENode::Delay {
+                init,
+                arg,
+                width_bits,
+            } => CanonicalENode::Delay {
                 init,
                 arg: self.find_mut(arg),
+                width_bits,
             },
-            CanonicalENode::Split(x) => CanonicalENode::Split(self.find_mut(x)),
-            CanonicalENode::EdgeHop { arg, hops } => CanonicalENode::EdgeHop {
+            CanonicalENode::Split(x, w) => CanonicalENode::Split(self.find_mut(x), w),
+            CanonicalENode::EdgeHop {
+                arg,
+                hops,
+                width_bits,
+            } => CanonicalENode::EdgeHop {
                 arg: self.find_mut(arg),
                 hops,
+                width_bits,
             },
             CanonicalENode::ConeTuple {
                 width_bits,
                 tph,
                 input_arity,
+                input_widths_bits,
+                output_widths_bits,
                 outputs,
             } => CanonicalENode::ConeTuple {
                 width_bits,
                 tph,
                 input_arity,
+                input_widths_bits,
+                output_widths_bits,
                 outputs: outputs.into_iter().map(|c| self.find_mut(c)).collect(),
             },
         }
@@ -178,6 +230,19 @@ impl DeterministicEGraph {
         let rb = self.find_mut(b);
         if ra == rb {
             return Some(ra);
+        }
+        let width_a = self
+            .classes
+            .get(&ra)
+            .and_then(|d| d.nodes.first().and_then(CanonicalENode::scalar_width_bits));
+        let width_b = self
+            .classes
+            .get(&rb)
+            .and_then(|d| d.nodes.first().and_then(CanonicalENode::scalar_width_bits));
+        if let (Some(wa), Some(wb)) = (width_a, width_b)
+            && wa != wb
+        {
+            return None;
         }
         if !budget.try_charge(
             &mut telemetry.charged_egraph_rewrite_evals,
@@ -285,9 +350,14 @@ impl DeterministicEGraph {
          -> Option<Option<EClassId>> {
             let (src, hops) = src_for_sink.get(&(nid, in_port))?;
             let base = match *src {
-                SignalSource::BoundaryIn(b_in) => {
-                    this.add(CanonicalENode::Input(b_in), telemetry, budget)?
-                }
+                SignalSource::BoundaryIn(b_in) => this.add(
+                    CanonicalENode::Input {
+                        port: b_in,
+                        width_bits: circuit.input_width(b_in).bits(),
+                    },
+                    telemetry,
+                    budget,
+                )?,
                 SignalSource::NodeOut { node, port } => {
                     let Some(cid) = node_outs[node.index()][usize::from(port)] else {
                         return Some(None);
@@ -300,6 +370,7 @@ impl DeterministicEGraph {
                     CanonicalENode::EdgeHop {
                         arg: base,
                         hops: *hops,
+                        width_bits: circuit.source_width(*src).bits(),
                     },
                     telemetry,
                     budget,
@@ -328,6 +399,8 @@ impl DeterministicEGraph {
                     }
                     let nid = NodeId(idx as u32);
                     let prim = circuit.nodes()[idx];
+                    let node_w = circuit.node_input_width(nid);
+                    let w_bits = node_w.bits();
                     let created = match prim {
                         Primitive::Add => {
                             let Some(Some(a)) =
@@ -340,7 +413,10 @@ impl DeterministicEGraph {
                             else {
                                 continue;
                             };
-                            [this.add(CanonicalENode::Add(a, b), telemetry, budget), None]
+                            [
+                                this.add(CanonicalENode::Add(a, b, w_bits), telemetry, budget),
+                                None,
+                            ]
                         }
                         Primitive::Sub => {
                             let Some(Some(a)) =
@@ -353,7 +429,10 @@ impl DeterministicEGraph {
                             else {
                                 continue;
                             };
-                            [this.add(CanonicalENode::Sub(a, b), telemetry, budget), None]
+                            [
+                                this.add(CanonicalENode::Sub(a, b, w_bits), telemetry, budget),
+                                None,
+                            ]
                         }
                         Primitive::Mul => {
                             let Some(Some(a)) =
@@ -366,7 +445,10 @@ impl DeterministicEGraph {
                             else {
                                 continue;
                             };
-                            [this.add(CanonicalENode::Mul(a, b), telemetry, budget), None]
+                            [
+                                this.add(CanonicalENode::Mul(a, b, w_bits), telemetry, budget),
+                                None,
+                            ]
                         }
                         Primitive::Eqz => {
                             let Some(Some(x)) =
@@ -374,7 +456,40 @@ impl DeterministicEGraph {
                             else {
                                 continue;
                             };
-                            [this.add(CanonicalENode::Eqz(x), telemetry, budget), None]
+                            [
+                                this.add(CanonicalENode::Eqz(x, w_bits), telemetry, budget),
+                                None,
+                            ]
+                        }
+                        Primitive::Trunc { dst_width } => {
+                            let Some(Some(x)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [
+                                this.add(
+                                    CanonicalENode::Trunc(x, dst_width.bits()),
+                                    telemetry,
+                                    budget,
+                                ),
+                                None,
+                            ]
+                        }
+                        Primitive::Ext { dst_width } => {
+                            let Some(Some(x)) =
+                                resolve_src(this, node_outs, nid, 0, telemetry, budget)
+                            else {
+                                continue;
+                            };
+                            [
+                                this.add(
+                                    CanonicalENode::Ext(x, dst_width.bits()),
+                                    telemetry,
+                                    budget,
+                                ),
+                                None,
+                            ]
                         }
                         Primitive::Split => {
                             let Some(Some(x)) =
@@ -382,7 +497,7 @@ impl DeterministicEGraph {
                             else {
                                 continue;
                             };
-                            let sp = this.add(CanonicalENode::Split(x), telemetry, budget);
+                            let sp = this.add(CanonicalENode::Split(x, w_bits), telemetry, budget);
                             [sp, sp]
                         }
                         Primitive::Delay { init } => {
@@ -397,8 +512,9 @@ impl DeterministicEGraph {
                             [
                                 this.add(
                                     CanonicalENode::Delay {
-                                        init: circuit.width().normalize(init),
+                                        init: node_w.normalize(init),
                                         arg: x,
+                                        width_bits: w_bits,
                                     },
                                     telemetry,
                                     budget,
@@ -432,7 +548,15 @@ impl DeterministicEGraph {
                 has_cyclic_delays = true;
                 let uid = self.next_placeholder_uid;
                 self.next_placeholder_uid += 1;
-                let d_id = self.add(CanonicalENode::DelayPlaceholder { uid }, telemetry, budget)?;
+                let w_bits = circuit.node_input_width(NodeId(idx as u32)).bits();
+                let d_id = self.add(
+                    CanonicalENode::DelayPlaceholder {
+                        uid,
+                        width_bits: w_bits,
+                    },
+                    telemetry,
+                    budget,
+                )?;
                 delay_placeholders[idx] = Some(d_id);
                 node_outputs[idx][0] = Some(d_id);
             }
@@ -443,20 +567,17 @@ impl DeterministicEGraph {
                 return None;
             }
             for (idx, prim) in circuit.nodes().iter().enumerate() {
+                let nid = NodeId(idx as u32);
+                let node_w = circuit.node_input_width(nid);
                 if let Primitive::Delay { init } = *prim
                     && let Some(ph_id) = delay_placeholders[idx]
-                    && let Some(Some(wrapped)) = resolve_src(
-                        self,
-                        &node_outputs,
-                        NodeId(idx as u32),
-                        0,
-                        telemetry,
-                        budget,
-                    )
+                    && let Some(Some(wrapped)) =
+                        resolve_src(self, &node_outputs, nid, 0, telemetry, budget)
                     && let Some(refined) = self.add(
                         CanonicalENode::Delay {
-                            init: circuit.width().normalize(init),
+                            init: node_w.normalize(init),
                             arg: wrapped,
+                            width_bits: node_w.bits(),
                         },
                         telemetry,
                         budget,
@@ -472,12 +593,17 @@ impl DeterministicEGraph {
         let wrap_hops = |this: &mut Self,
                          base: EClassId,
                          hops: u16,
+                         width_bits: u8,
                          telemetry: &mut ExplorerTelemetry,
                          budget: &mut ExplorerBudget|
          -> Option<EClassId> {
             if circuit.wire_delay() == WireDelayMode::TicksPerHop && hops > 0 {
                 this.add(
-                    CanonicalENode::EdgeHop { arg: base, hops },
+                    CanonicalENode::EdgeHop {
+                        arg: base,
+                        hops,
+                        width_bits,
+                    },
                     telemetry,
                     budget,
                 )
@@ -493,21 +619,41 @@ impl DeterministicEGraph {
                 .iter()
                 .find(|e| e.dst == SignalSink::BoundaryOut(out_port))?;
             let base = match edge.src {
-                SignalSource::BoundaryIn(b_in) => {
-                    self.add(CanonicalENode::Input(b_in), telemetry, budget)?
-                }
+                SignalSource::BoundaryIn(b_in) => self.add(
+                    CanonicalENode::Input {
+                        port: b_in,
+                        width_bits: circuit.input_width(b_in).bits(),
+                    },
+                    telemetry,
+                    budget,
+                )?,
                 SignalSource::NodeOut { node, port } => {
                     node_outputs[node.index()][usize::from(port)]?
                 }
             };
-            out_classes.push(wrap_hops(self, base, edge.hops, telemetry, budget)?);
+            let out_w_bits = circuit.output_width(out_port).bits();
+            out_classes.push(wrap_hops(
+                self, base, edge.hops, out_w_bits, telemetry, budget,
+            )?);
         }
 
+        let input_widths_bits = circuit
+            .input_widths()
+            .into_iter()
+            .map(Width::bits)
+            .collect();
+        let output_widths_bits = circuit
+            .output_widths()
+            .into_iter()
+            .map(Width::bits)
+            .collect();
         let tuple_id = self.add(
             CanonicalENode::ConeTuple {
                 width_bits: circuit.width().bits(),
                 tph: circuit.wire_delay() == WireDelayMode::TicksPerHop,
                 input_arity: circuit.num_inputs(),
+                input_widths_bits,
+                output_widths_bits,
                 outputs: out_classes,
             },
             telemetry,
@@ -525,22 +671,22 @@ impl DeterministicEGraph {
     /// Runs bounded elementary rewrite saturation (`R1..=R10`, `C1..=C2`), updating telemetry.
     pub(super) fn run_elementary_rewrites(
         &mut self,
-        width: Width,
+        _width: Width,
         max_steps: usize,
         telemetry: &mut ExplorerTelemetry,
         budget: &mut ExplorerBudget,
     ) {
-        let mut const_zeros = BTreeSet::new();
-        let mut const_ones = BTreeSet::new();
+        let mut const_zeros: BTreeMap<u8, BTreeSet<EClassId>> = BTreeMap::new();
+        let mut const_ones: BTreeMap<u8, BTreeSet<EClassId>> = BTreeMap::new();
         for (&cid, data) in &self.classes {
             for n in &data.nodes {
-                if let CanonicalENode::Const { width_bits, value } = *n
-                    && width_bits == width.bits()
-                {
+                if let CanonicalENode::Const { width_bits, value } = *n {
                     if value == 0 {
-                        const_zeros.insert(cid);
-                    } else if value == width.normalize(1) {
-                        const_ones.insert(cid);
+                        const_zeros.entry(width_bits).or_default().insert(cid);
+                    } else if let Ok(w) = Width::new(width_bits)
+                        && value == w.normalize(1)
+                    {
+                        const_ones.entry(width_bits).or_default().insert(cid);
                     }
                 }
             }
@@ -578,7 +724,7 @@ impl DeterministicEGraph {
             'scan: for (cid, nodes) in &class_snapshot {
                 for node in nodes {
                     match *node {
-                        CanonicalENode::Add(a, b) => {
+                        CanonicalENode::Add(a, b, w_bits) => {
                             // R1_AddZeroIdentity
                             if !budget.try_charge(
                                 &mut telemetry.charged_egraph_rewrite_evals,
@@ -588,15 +734,18 @@ impl DeterministicEGraph {
                                 break 'scan;
                             }
                             telemetry.matches_attempted += 1;
-                            if const_zeros.contains(&b) {
+                            let zeros = const_zeros.get(&w_bits);
+                            if zeros.is_some_and(|s| s.contains(&b)) {
                                 proposed_unions.push((*cid, a, "R1_AddZeroIdentity"));
-                            } else if const_zeros.contains(&a) {
+                            } else if zeros.is_some_and(|s| s.contains(&a)) {
                                 proposed_unions.push((*cid, b, "R1_AddZeroIdentity"));
                             }
                             // R6_AddAssoc: Add(Add(x, y), z) -> Add(x, Add(y, z))
                             if let Some(sub_nodes) = class_nodes_map.get(&a) {
                                 for sn in sub_nodes {
-                                    if let CanonicalENode::Add(x, y) = *sn {
+                                    if let CanonicalENode::Add(x, y, sub_w) = *sn
+                                        && sub_w == w_bits
+                                    {
                                         if !budget.try_charge(
                                             &mut telemetry.charged_egraph_rewrite_evals,
                                             budget.rates.egraph_match_attempt_eval,
@@ -605,12 +754,14 @@ impl DeterministicEGraph {
                                             break 'scan;
                                         }
                                         telemetry.matches_attempted += 1;
-                                        if let Some(rhs_inner) =
-                                            self.add(CanonicalENode::Add(y, b), telemetry, budget)
-                                        {
+                                        if let Some(rhs_inner) = self.add(
+                                            CanonicalENode::Add(y, b, w_bits),
+                                            telemetry,
+                                            budget,
+                                        ) {
                                             proposed_inserts.push((
                                                 *cid,
-                                                CanonicalENode::Add(x, rhs_inner),
+                                                CanonicalENode::Add(x, rhs_inner, w_bits),
                                                 "R6_AddAssoc",
                                             ));
                                         }
@@ -621,7 +772,7 @@ impl DeterministicEGraph {
                                 }
                             }
                             // R8_Gf2AddSubAlias when k == 1
-                            if width.bits() == 1 {
+                            if w_bits == 1 {
                                 if !budget.try_charge(
                                     &mut telemetry.charged_egraph_rewrite_evals,
                                     budget.rates.egraph_match_attempt_eval,
@@ -632,12 +783,12 @@ impl DeterministicEGraph {
                                 telemetry.matches_attempted += 1;
                                 proposed_inserts.push((
                                     *cid,
-                                    CanonicalENode::Sub(a, b),
+                                    CanonicalENode::Sub(a, b, w_bits),
                                     "R8_Gf2AddSubAlias",
                                 ));
                             }
                         }
-                        CanonicalENode::Mul(a, b) => {
+                        CanonicalENode::Mul(a, b, w_bits) => {
                             // R2_MulOneIdentity
                             if !budget.try_charge(
                                 &mut telemetry.charged_egraph_rewrite_evals,
@@ -647,15 +798,18 @@ impl DeterministicEGraph {
                                 break 'scan;
                             }
                             telemetry.matches_attempted += 1;
-                            if const_ones.contains(&b) {
+                            let ones = const_ones.get(&w_bits);
+                            if ones.is_some_and(|s| s.contains(&b)) {
                                 proposed_unions.push((*cid, a, "R2_MulOneIdentity"));
-                            } else if const_ones.contains(&a) {
+                            } else if ones.is_some_and(|s| s.contains(&a)) {
                                 proposed_unions.push((*cid, b, "R2_MulOneIdentity"));
                             }
                             // R7_MulAssoc
                             if let Some(sub_nodes) = class_nodes_map.get(&a) {
                                 for sn in sub_nodes {
-                                    if let CanonicalENode::Mul(x, y) = *sn {
+                                    if let CanonicalENode::Mul(x, y, sub_w) = *sn
+                                        && sub_w == w_bits
+                                    {
                                         if !budget.try_charge(
                                             &mut telemetry.charged_egraph_rewrite_evals,
                                             budget.rates.egraph_match_attempt_eval,
@@ -664,12 +818,14 @@ impl DeterministicEGraph {
                                             break 'scan;
                                         }
                                         telemetry.matches_attempted += 1;
-                                        if let Some(rhs_inner) =
-                                            self.add(CanonicalENode::Mul(y, b), telemetry, budget)
-                                        {
+                                        if let Some(rhs_inner) = self.add(
+                                            CanonicalENode::Mul(y, b, w_bits),
+                                            telemetry,
+                                            budget,
+                                        ) {
                                             proposed_inserts.push((
                                                 *cid,
-                                                CanonicalENode::Mul(x, rhs_inner),
+                                                CanonicalENode::Mul(x, rhs_inner, w_bits),
                                                 "R7_MulAssoc",
                                             ));
                                         }
@@ -680,7 +836,7 @@ impl DeterministicEGraph {
                                 }
                             }
                         }
-                        CanonicalENode::Sub(a, b) => {
+                        CanonicalENode::Sub(a, b, w_bits) => {
                             // R3_SubSelfZero
                             if !budget.try_charge(
                                 &mut telemetry.charged_egraph_rewrite_evals,
@@ -694,7 +850,7 @@ impl DeterministicEGraph {
                                 proposed_inserts.push((
                                     *cid,
                                     CanonicalENode::Const {
-                                        width_bits: width.bits(),
+                                        width_bits: w_bits,
                                         value: 0,
                                     },
                                     "R3_SubSelfZero",
@@ -703,7 +859,9 @@ impl DeterministicEGraph {
                             // R10_DoubleSubCancel: Sub(Add(x, b), b) -> x
                             if let Some(sub_nodes) = class_nodes_map.get(&a) {
                                 for sn in sub_nodes {
-                                    if let CanonicalENode::Add(x, y) = *sn {
+                                    if let CanonicalENode::Add(x, y, sub_w) = *sn
+                                        && sub_w == w_bits
+                                    {
                                         if !budget.try_charge(
                                             &mut telemetry.charged_egraph_rewrite_evals,
                                             budget.rates.egraph_match_attempt_eval,
@@ -721,7 +879,7 @@ impl DeterministicEGraph {
                                 }
                             }
                             // R8_Gf2AddSubAlias
-                            if width.bits() == 1 {
+                            if w_bits == 1 {
                                 if !budget.try_charge(
                                     &mut telemetry.charged_egraph_rewrite_evals,
                                     budget.rates.egraph_match_attempt_eval,
@@ -732,12 +890,12 @@ impl DeterministicEGraph {
                                 telemetry.matches_attempted += 1;
                                 proposed_inserts.push((
                                     *cid,
-                                    CanonicalENode::Add(a, b),
+                                    CanonicalENode::Add(a, b, w_bits),
                                     "R8_Gf2AddSubAlias",
                                 ));
                             }
                         }
-                        CanonicalENode::Eqz(x) => {
+                        CanonicalENode::Eqz(x, w_bits) => {
                             if !budget.try_charge(
                                 &mut telemetry.charged_egraph_rewrite_evals,
                                 budget.rates.egraph_match_attempt_eval,
@@ -746,16 +904,23 @@ impl DeterministicEGraph {
                                 break 'scan;
                             }
                             telemetry.matches_attempted += 1;
-                            if const_zeros.contains(&self.find(x)) {
+                            if const_zeros
+                                .get(&w_bits)
+                                .is_some_and(|s| s.contains(&self.find(x)))
+                                && let Ok(w) = Width::new(w_bits)
+                            {
                                 proposed_inserts.push((
                                     *cid,
                                     CanonicalENode::Const {
-                                        width_bits: width.bits(),
-                                        value: width.normalize(1),
+                                        width_bits: w_bits,
+                                        value: w.normalize(1),
                                     },
                                     "R9_EqzZeroOne",
                                 ));
                             }
+                        }
+                        CanonicalENode::Trunc(_, _) | CanonicalENode::Ext(_, _) => {
+                            // Unconditionally forbid TRUNC/EXT lifting or rewrites across EXT/EQZ/other ops.
                         }
                         _ => {}
                     }
@@ -814,13 +979,13 @@ impl DeterministicEGraph {
             const_ones.clear();
             for (&cid, data) in &self.classes {
                 for n in &data.nodes {
-                    if let CanonicalENode::Const { width_bits, value } = *n
-                        && width_bits == width.bits()
-                    {
+                    if let CanonicalENode::Const { width_bits, value } = *n {
                         if value == 0 {
-                            const_zeros.insert(cid);
-                        } else if value == width.normalize(1) {
-                            const_ones.insert(cid);
+                            const_zeros.entry(width_bits).or_default().insert(cid);
+                        } else if let Ok(w) = Width::new(width_bits)
+                            && value == w.normalize(1)
+                        {
+                            const_ones.entry(width_bits).or_default().insert(cid);
                         }
                     }
                 }

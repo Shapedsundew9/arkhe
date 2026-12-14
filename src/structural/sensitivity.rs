@@ -379,17 +379,7 @@ pub fn exact_wake_sensitivity_node_evals_with_mode(
     let wires = dummy_state.wire_values();
     let wire_count = wires.len();
     let ops = compiled.comb_ops();
-    let width = compiled.width();
-    let max_distinct = if width.bits() == 64 {
-        usize::MAX
-    } else {
-        ((1u64 << width.bits()) - 1) as usize
-    };
-    let cand_len_legacy =
-        sensitivity_cone_perturbation_factor_with_mode(width, sample_count, mode) as usize;
-    if width.bits() <= EXACT_SENSITIVITY_MAX_BITS && cand_len_legacy == 0 {
-        return 0;
-    }
+    let wire_widths = compiled.wire_widths();
 
     let mut visited_wire = vec![0u32; wire_count];
     let mut visited_op = vec![0u32; ops.len()];
@@ -402,6 +392,18 @@ pub fn exact_wake_sensitivity_node_evals_with_mode(
     for (node_index, primitive) in nodes.iter().copied().enumerate() {
         let out_base = node_out_base[node_index];
         let out_count = usize::from(primitive.output_arity());
+        let node_width = wire_widths[out_base];
+        let max_distinct = if node_width.bits() == 64 {
+            usize::MAX
+        } else {
+            ((1u64 << node_width.bits()) - 1) as usize
+        };
+        let cand_len_legacy =
+            sensitivity_cone_perturbation_factor_with_mode(node_width, sample_count, mode) as usize;
+        if node_width.bits() <= EXACT_SENSITIVITY_MAX_BITS && cand_len_legacy == 0 {
+            return 0;
+        }
+
         vis_epoch += 1;
         collect_node_cone(
             out_base,
@@ -429,7 +431,7 @@ pub fn exact_wake_sensitivity_node_evals_with_mode(
             continue;
         }
         let active_ops_len = active_ops.len() as u64;
-        if width.bits() <= EXACT_SENSITIVITY_MAX_BITS
+        if node_width.bits() <= EXACT_SENSITIVITY_MAX_BITS
             || mode == SensitivityEvaluationMode::SampledAboveMaxBitsOverride
         {
             if cand_len_legacy > 0 {
@@ -442,7 +444,7 @@ pub fn exact_wake_sensitivity_node_evals_with_mode(
         if eval_algebraic_tree_cone(
             out_base,
             out_count,
-            width,
+            node_width,
             ops,
             &active_ops,
             &visited_wire,
@@ -453,8 +455,8 @@ pub fn exact_wake_sensitivity_node_evals_with_mode(
         ) {
             node_evals = node_evals.saturating_add(active_ops_len);
         } else {
-            let fallback_cands = if width.bits() <= EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS {
-                (1u64 << width.bits()) - 1
+            let fallback_cands = if node_width.bits() <= EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS {
+                (1u64 << node_width.bits()) - 1
             } else {
                 sample_count.min(max_distinct) as u64
             };
@@ -491,7 +493,8 @@ fn counterfactual_sensitivity_core(
         }
         SensitivityEvaluationMode::SampledAboveMaxBitsOverride => EXACT_SENSITIVITY_MAX_BITS,
     };
-    if compiled.width().bits() > sampling_threshold && sample_count == 0 {
+    let wire_widths = compiled.wire_widths();
+    if wire_widths.iter().any(|w| w.bits() > sampling_threshold) && sample_count == 0 {
         return Err(SensitivityError::EmptySample);
     }
 
@@ -517,7 +520,6 @@ fn counterfactual_sensitivity_core(
     let mut comparator_sub_by_node = vec![vec![0.0; comparators.len()]; nodes.len()];
     let mut comparator_eqz_by_node = vec![vec![0.0; comparators.len()]; nodes.len()];
     let mut rng = seed_bank.stream(StreamDomain::SensitivityProbe { tick_block });
-    let width = compiled.width();
     let mut scratch = wires.to_vec();
     let mut visited_wire = vec![0u32; wire_count];
     let mut visited_op = vec![0u32; ops.len()];
@@ -537,12 +539,13 @@ fn counterfactual_sensitivity_core(
         let out_base = node_out_base[node_index];
         let out_count = usize::from(primitive.output_arity());
         let actual = wires[out_base];
-        let use_legacy_branch = width.bits() <= EXACT_SENSITIVITY_MAX_BITS
+        let node_width = wire_widths[out_base];
+        let use_legacy_branch = node_width.bits() <= EXACT_SENSITIVITY_MAX_BITS
             || mode == SensitivityEvaluationMode::SampledAboveMaxBitsOverride;
-        let legacy_cand_len = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
-            fill_exact_candidate_values(width, actual, &mut stack_cands)
+        let legacy_cand_len = if node_width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
+            fill_exact_candidate_values(node_width, actual, &mut stack_cands)
         } else if mode == SensitivityEvaluationMode::SampledAboveMaxBitsOverride {
-            heap_cands = candidate_values(width, actual, sample_count, &mut rng)?;
+            heap_cands = candidate_values(node_width, actual, sample_count, &mut rng)?;
             heap_cands.len()
         } else {
             0
@@ -613,7 +616,7 @@ fn counterfactual_sensitivity_core(
             if eval_algebraic_tree_cone(
                 out_base,
                 out_count,
-                width,
+                node_width,
                 ops,
                 &active_ops,
                 &visited_wire,
@@ -637,14 +640,14 @@ fn counterfactual_sensitivity_core(
                 }
                 continue;
             }
-            if width.bits() <= EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS {
-                fill_exact_candidate_values_vec(width, actual, &mut heap_cands);
+            if node_width.bits() <= EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS {
+                fill_exact_candidate_values_vec(node_width, actual, &mut heap_cands);
             } else {
-                heap_cands = candidate_values(width, actual, sample_count, &mut rng)?;
+                heap_cands = candidate_values(node_width, actual, sample_count, &mut rng)?;
             }
         }
 
-        let candidates: &[u64] = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
+        let candidates: &[u64] = if node_width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
             &stack_cands[..legacy_cand_len]
         } else {
             &heap_cands
@@ -659,7 +662,7 @@ fn counterfactual_sensitivity_core(
                 scratch[out_base + port] = candidate;
             }
             for &op_idx in &active_ops {
-                eval_comb_op(ops[op_idx], &mut scratch, width);
+                eval_comb_op(ops[op_idx], &mut scratch);
             }
             for &(port, wire) in &affected_ports {
                 if scratch[wire] != output_baseline[port] {
@@ -1184,7 +1187,9 @@ fn build_comb_op_ancestry_meta(
             CombOp::Add { out, .. }
             | CombOp::Sub { out, .. }
             | CombOp::Mul { out, .. }
-            | CombOp::Eqz { out, .. } => (out, None),
+            | CombOp::Eqz { out, .. }
+            | CombOp::Trunc { out, .. }
+            | CombOp::Ext { out, .. } => (out, None),
             CombOp::Split { out0, out1, .. } => (out0, Some(out1)),
         };
         let node = *out_wire_to_node
@@ -1223,7 +1228,8 @@ fn build_comb_op_ancestry_meta(
                 prim,
                 [in_vals[0], in_vals[1]],
                 [in_act[0], in_act[1]],
-                compiled.width(),
+                circuit
+                    .node_input_width(NodeId(u32::try_from(node).expect("node index fits in u32"))),
             )
         };
         let in_wires = [
@@ -1667,3 +1673,6 @@ pub fn node_has_boundary_input(circuit: &Circuit, node: NodeId) -> bool {
 #[cfg(test)]
 #[path = "sensitivity_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "sensitivity_w2_tests.rs"]
+mod w2_tests;

@@ -71,7 +71,7 @@ pub fn tap_source(circuit: &mut Circuit, source: SignalSource) -> SignalSource {
         }
     }
 
-    let split_node = circuit.add_node(Primitive::Split);
+    let split_node = circuit.add_node_with_width(Primitive::Split, circuit.source_width(source));
     for &sink in &existing_sinks {
         circuit.disconnect(source, sink);
         circuit.connect(
@@ -108,11 +108,12 @@ pub fn stack_output_binary_op(
         .iter()
         .find_map(|e| (e.dst == out_sink).then_some(e.src));
 
+    let out_w = circuit.output_width(out_port);
     match existing_driver {
         None => match corrector_src {
             SignalSource::BoundaryIn(_) => {
                 let tapped = tap_source(circuit, corrector_src);
-                let split = circuit.add_node(Primitive::Split);
+                let split = circuit.add_node_with_width(Primitive::Split, out_w);
                 circuit.connect(
                     tapped,
                     SignalSink::NodeIn {
@@ -137,7 +138,7 @@ pub fn stack_output_binary_op(
         Some(driver) => {
             circuit.disconnect(driver, out_sink);
             let y_tap = tap_source(circuit, driver);
-            let op_node = circuit.add_node(op);
+            let op_node = circuit.add_node_with_width(op, out_w);
             circuit.connect(
                 y_tap,
                 SignalSink::NodeIn {

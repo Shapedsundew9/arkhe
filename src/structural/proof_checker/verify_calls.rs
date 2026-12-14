@@ -2,8 +2,8 @@ use super::isomorphism::{
     find_structural_isomorphism_witness, has_tph_edges, isomorphism_work_units,
 };
 use super::symbolic::{
-    check_registers_normalized, checked_input_space, compute_latency_spec, decode_inputs,
-    map_rhs_inputs_to_lhs, outputs_match, verify_subcircuit_equivalence,
+    checked_input_space, compute_latency_spec, map_rhs_inputs_to_lhs, outputs_match,
+    verify_subcircuit_equivalence,
 };
 use super::*;
 
@@ -137,13 +137,14 @@ pub fn map_subcircuit_registers_to_host(
     })
 }
 
-/// Extracts `subcircuit`'s exact initial reset registers cleanly normalized modulo `width`.
+/// Extracts `subcircuit`'s exact initial reset registers cleanly normalized modulo each register width.
 pub fn extract_reset_registers(circuit: &Circuit) -> Result<Vec<u64>, InvariantError> {
     let compiled = circuit.compile()?;
     Ok(ScalarState::new(&compiled)
         .registers()
         .iter()
-        .map(|&v| circuit.width().normalize(v))
+        .zip(compiled.reg_widths())
+        .map(|(&v, &rw)| rw.normalize(v))
         .collect())
 }
 
@@ -235,8 +236,12 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
         && let Some((_, pi_r)) = find_structural_isomorphism_witness(lhs_body, rhs_body, interface)
     {
         let reg_count = pi_r.len();
-        if check_registers_normalized(rhs_live_regs, reg_count, rhs_body.width(), "rhs_live_regs")
-            .is_err()
+        if symbolic::check_registers_normalized_per_reg(
+            rhs_live_regs,
+            compiled_rhs.reg_widths(),
+            "rhs_live_regs",
+        )
+        .is_err()
         {
             return (None, evals_spent, false);
         }
@@ -257,7 +262,9 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
 
     let m = usize::from(lhs_body.num_inputs());
     let p = usize::from(lhs_body.num_outputs());
-    let Some(total_inputs) = checked_input_space(lhs_body.width(), m) else {
+    let lhs_input_widths = lhs_body.input_widths();
+    let rhs_input_widths = rhs_body.input_widths();
+    let Some(total_inputs) = symbolic::checked_input_space_mixed(&lhs_input_widths) else {
         return (None, evals_spent, false);
     };
     if total_inputs > budget.max_sequential_input_valuations {
@@ -269,7 +276,8 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
     let lhs_reset: Vec<u64> = lhs_state
         .registers()
         .iter()
-        .map(|&v| lhs_body.width().normalize(v))
+        .zip(compiled_lhs.reg_widths())
+        .map(|(&v, &rw)| rw.normalize(v))
         .collect();
     let mut reachable_lhs: BTreeSet<Vec<u64>> = BTreeSet::new();
     let mut queue: VecDeque<Vec<u64>> = VecDeque::new();
@@ -283,7 +291,7 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
             if !try_spend(&mut evals_spent, lhs_nodes) {
                 return (None, evals_spent, true);
             }
-            decode_inputs(code, lhs_body.width(), m, &mut inputs);
+            symbolic::decode_inputs_mixed(code, &lhs_input_widths, &mut inputs);
             if lhs_state.set_registers(&compiled_lhs, &cur).is_err()
                 || lhs_state.step(&compiled_lhs, &inputs, &mut out).is_err()
             {
@@ -292,7 +300,8 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
             let next: Vec<u64> = lhs_state
                 .registers()
                 .iter()
-                .map(|&v| lhs_body.width().normalize(v))
+                .zip(compiled_lhs.reg_widths())
+                .map(|(&v, &rw)| rw.normalize(v))
                 .collect();
             if reachable_lhs.insert(next.clone()) {
                 if reachable_lhs.len() >= budget.max_product_states {
@@ -322,7 +331,7 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
         {
             return (None, evals_spent, false);
         }
-        decode_inputs(code, rhs_body.width(), m, &mut rhs_inputs);
+        symbolic::decode_inputs_mixed(code, &rhs_input_widths, &mut rhs_inputs);
         if rhs_state
             .step(&compiled_rhs, &rhs_inputs, &mut rhs_out)
             .is_err()
@@ -348,7 +357,7 @@ pub fn search_compatible_live_state_for_lhs_metered_with_isomorphism(
             if !try_spend(&mut evals_spent, lhs_nodes) {
                 return (None, evals_spent, true);
             }
-            decode_inputs(code, rhs_body.width(), m, &mut rhs_inputs);
+            symbolic::decode_inputs_mixed(code, &rhs_input_widths, &mut rhs_inputs);
             map_rhs_inputs_to_lhs(&rhs_inputs, &interface.in_perm_rhs_to_lhs, &mut inputs);
             if lhs_state.set_registers(&compiled_lhs, &cand_lhs).is_err()
                 || lhs_state.step(&compiled_lhs, &inputs, &mut out).is_err()
@@ -421,12 +430,24 @@ pub fn extract_subcircuit_with_port_order(
 ) -> Result<(Circuit, Vec<NodeId>), String> {
     let mut sub_to_host: Vec<NodeId> = Vec::with_capacity(nodes.len());
     let mut host_to_sub: BTreeMap<NodeId, NodeId> = BTreeMap::new();
-    let mut body = Circuit::new(
-        host_circuit.width(),
-        u16::try_from(ordered_inputs.len()).map_err(|_| "too many inputs".to_owned())?,
-        u16::try_from(ordered_outputs.len()).map_err(|_| "too many outputs".to_owned())?,
-        host_circuit.wire_delay(),
-    );
+    let mut body = if host_circuit.is_heterogeneous() {
+        let in_widths: Vec<Width> = ordered_inputs
+            .iter()
+            .map(|&src| host_circuit.source_width(src))
+            .collect();
+        let out_widths: Vec<Width> = ordered_outputs
+            .iter()
+            .map(|&(node, port)| host_circuit.source_width(SignalSource::NodeOut { node, port }))
+            .collect();
+        Circuit::new_heterogeneous(in_widths, out_widths, host_circuit.wire_delay())
+    } else {
+        Circuit::new(
+            host_circuit.width(),
+            u16::try_from(ordered_inputs.len()).map_err(|_| "too many inputs".to_owned())?,
+            u16::try_from(ordered_outputs.len()).map_err(|_| "too many outputs".to_owned())?,
+            host_circuit.wire_delay(),
+        )
+    };
     let boundary_hops = match host_circuit.wire_delay() {
         WireDelayMode::Combinational => 0,
         WireDelayMode::TicksPerHop => 1,
@@ -438,7 +459,7 @@ pub fn extract_subcircuit_with_port_order(
         if host_to_sub.contains_key(&h_node) {
             return Err(format!("duplicate node {:?} in extract list", h_node));
         }
-        let s_node = body.add_node(prim);
+        let s_node = body.add_node_with_width(prim, host_circuit.node_input_width(h_node));
         host_to_sub.insert(h_node, s_node);
         sub_to_host.push(h_node);
     }
@@ -536,12 +557,24 @@ pub fn extract_subcircuit_with_crossing_edges(
 ) -> Result<(Circuit, Vec<NodeId>), String> {
     let mut sub_to_host: Vec<NodeId> = Vec::with_capacity(nodes.len());
     let mut host_to_sub: BTreeMap<NodeId, NodeId> = BTreeMap::new();
-    let mut body = Circuit::new(
-        host_circuit.width(),
-        u16::try_from(input_edges.len()).map_err(|_| "too many inputs".to_owned())?,
-        u16::try_from(output_edges.len()).map_err(|_| "too many outputs".to_owned())?,
-        host_circuit.wire_delay(),
-    );
+    let mut body = if host_circuit.is_heterogeneous() {
+        let in_widths: Vec<Width> = input_edges
+            .iter()
+            .map(|&(src, _)| host_circuit.source_width(src))
+            .collect();
+        let out_widths: Vec<Width> = output_edges
+            .iter()
+            .map(|&(src, _)| host_circuit.source_width(src))
+            .collect();
+        Circuit::new_heterogeneous(in_widths, out_widths, host_circuit.wire_delay())
+    } else {
+        Circuit::new(
+            host_circuit.width(),
+            u16::try_from(input_edges.len()).map_err(|_| "too many inputs".to_owned())?,
+            u16::try_from(output_edges.len()).map_err(|_| "too many outputs".to_owned())?,
+            host_circuit.wire_delay(),
+        )
+    };
     let boundary_hops = match host_circuit.wire_delay() {
         WireDelayMode::Combinational => 0,
         WireDelayMode::TicksPerHop => 1,
@@ -553,7 +586,7 @@ pub fn extract_subcircuit_with_crossing_edges(
         if host_to_sub.contains_key(&h_node) {
             return Err(format!("duplicate node {:?} in extract list", h_node));
         }
-        let s_node = body.add_node(prim);
+        let s_node = body.add_node_with_width(prim, host_circuit.node_input_width(h_node));
         host_to_sub.insert(h_node, s_node);
         sub_to_host.push(h_node);
     }

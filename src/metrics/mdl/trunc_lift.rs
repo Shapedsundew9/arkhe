@@ -126,22 +126,26 @@ pub const fn is_ring_fragment_primitive(prim: Primitive) -> bool {
     )
 }
 
-/// Returns `true` iff every node in `circuit` belongs to the positive ring-fragment allowlist.
+/// Returns `true` iff every node in `circuit` belongs to the positive ring-fragment allowlist
+/// and `circuit` is uniform (not heterogeneous).
 #[must_use]
 pub fn is_ring_fragment_circuit(circuit: &Circuit) -> bool {
-    circuit
-        .nodes()
-        .iter()
-        .copied()
-        .all(is_ring_fragment_primitive)
+    !circuit.is_heterogeneous()
+        && circuit
+            .nodes()
+            .iter()
+            .copied()
+            .all(is_ring_fragment_primitive)
 }
 
 /// Validates that `circuit` compiles under §2.5, contains only ring-fragment primitives,
-/// and has no unmasked `DELAY` initial value (`init > circuit.width().mask()`).
+/// is uniform (non-heterogeneous), and has no unmasked `DELAY` initial value
+/// (`init > circuit.width().mask()`).
 ///
 /// # Errors
 ///
-/// Returns [`TruncLiftError`] on non-ring primitives, unmasked `DELAY` init, or §2.5 violations.
+/// Returns [`TruncLiftError`] on non-ring primitives (`Eqz`, `Trunc`, `Ext`), heterogeneous
+/// circuits, unmasked `DELAY` init, or §2.5 violations.
 pub fn validate_ring_fragment_circuit(
     circuit: &Circuit,
     context: &str,
@@ -165,6 +169,11 @@ pub fn validate_ring_fragment_circuit(
                 context: context.to_owned(),
             });
         }
+    }
+    if circuit.is_heterogeneous() {
+        return Err(TruncLiftError::InvalidStructure(format!(
+            "{context} is heterogeneous; ring-fragment TRUNC lifting requires uniform width"
+        )));
     }
     circuit.compile().map_err(TruncLiftError::Invariant)?;
     Ok(())

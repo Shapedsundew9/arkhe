@@ -334,6 +334,26 @@ impl EconomyState {
         registers: usize,
         observation_horizon: usize,
     ) -> Result<Self, EconomyError> {
+        let output_widths = vec![width; outputs];
+        Self::new_with_port_widths(
+            config,
+            width,
+            &output_widths,
+            nodes,
+            registers,
+            observation_horizon,
+        )
+    }
+
+    /// Creates energy state with explicit per-port output [`Width`]s (`W2` heterogeneous circuits).
+    pub fn new_with_port_widths(
+        config: EconomyConfig,
+        width: Width,
+        output_widths: &[Width],
+        nodes: usize,
+        registers: usize,
+        observation_horizon: usize,
+    ) -> Result<Self, EconomyError> {
         config.validate()?;
         if observation_horizon == 0 {
             return Err(EconomyError::InvalidConfig);
@@ -351,8 +371,9 @@ impl EconomyState {
             width,
             observation_horizon,
             nodes: vec![node_state; nodes],
-            scorers: (0..outputs)
-                .map(|_| PointForecastScorer::new(width, config.null_model))
+            scorers: output_widths
+                .iter()
+                .map(|&port_w| PointForecastScorer::new(port_w, config.null_model))
                 .collect(),
             register_eligibility: vec![vec![0.0; nodes]; registers],
             phase: ExecutionPhase::Wake,
@@ -362,6 +383,21 @@ impl EconomyState {
             comparator_disagreement_ticks: 0,
             cumulative_comparator_flux: 0.0,
         })
+    }
+
+    /// Returns the bit-width configured for output `port`.
+    #[must_use]
+    pub fn port_width(&self, port: usize) -> Option<Width> {
+        self.scorers.get(port).map(PointForecastScorer::width)
+    }
+
+    /// Returns all output port bit-widths in port index order.
+    #[must_use]
+    pub fn output_widths(&self) -> Vec<Width> {
+        self.scorers
+            .iter()
+            .map(PointForecastScorer::width)
+            .collect()
     }
 
     /// Current execution phase (`Wake` or `Sleep`).
@@ -394,7 +430,8 @@ impl EconomyState {
                         .scorers
                         .get(usize::from(comp.target_port))
                         .map_or_else(|| comp.scorer.null_model(), PointForecastScorer::null_model);
-                    let mut sleep_scorer = PointForecastScorer::new(self.width, wake_null.kind());
+                    let mut sleep_scorer =
+                        PointForecastScorer::new(wake_null.width(), wake_null.kind());
                     *sleep_scorer.null_model_mut() = wake_null.clone();
                     comp.sleep_scorer = Some(sleep_scorer);
                 }
@@ -462,7 +499,7 @@ impl EconomyState {
             return Err(EconomyError::InvalidStructureMapping);
         }
         let wake_null = self.scorers[usize::from(target_port)].null_model().clone();
-        let mut scorer = PointForecastScorer::new(self.width, wake_null.kind());
+        let mut scorer = PointForecastScorer::new(wake_null.width(), wake_null.kind());
         *scorer.null_model_mut() = wake_null;
         let sleep_scorer = if self.phase == ExecutionPhase::Sleep {
             Some(scorer.clone())
@@ -619,11 +656,12 @@ impl EconomyState {
             *occupied = true;
         }
 
-        let mut remapped = Self::new(
+        let output_widths = self.output_widths();
+        let mut remapped = Self::new_with_port_widths(
             self.config,
             self.width,
+            &output_widths,
             new_node_count,
-            self.scorers.len(),
             new_register_count,
             self.observation_horizon,
         )?;
@@ -709,10 +747,11 @@ impl EconomyState {
             return Ok(0.0);
         }
         let scorer = &mut self.scorers[port];
+        let port_width = scorer.width();
         Ok(score_with_reward_mode(
             scorer,
             self.config.reward_mode,
-            self.width,
+            port_width,
             prediction,
             fact,
         ))
@@ -789,14 +828,14 @@ impl EconomyState {
         let mut agreements = 0u64;
         let mut disagreements = 0u64;
         let mode = self.config.reward_mode;
-        let width = self.width;
 
         for m in 0..count {
             if suspended.is_some_and(|s| s[m]) {
                 rewards.push(0.0);
                 continue;
             }
-            let eqz_active = width.normalize(eqz_values[m]) != 0;
+            let comp_width = self.comparators[m].scorer.width();
+            let eqz_active = comp_width.normalize(eqz_values[m]) != 0;
             if eqz_active {
                 agreements += 1;
             } else {
@@ -809,7 +848,7 @@ impl EconomyState {
                     score_with_reward_mode(
                         &mut self.comparators[m].scorer,
                         mode,
-                        width,
+                        comp_width,
                         alt_values[m],
                         fact,
                     )
@@ -819,7 +858,7 @@ impl EconomyState {
                     let iota = comp.sleep_agreement_weight();
                     let sleep_scorer = comp.sleep_scorer.get_or_insert_with(|| {
                         let frozen = comp.scorer.null_model();
-                        let mut fresh = PointForecastScorer::new(width, frozen.kind());
+                        let mut fresh = PointForecastScorer::new(comp_width, frozen.kind());
                         *fresh.null_model_mut() = frozen.clone();
                         fresh
                     });
@@ -827,12 +866,14 @@ impl EconomyState {
                     let raw_r = score_with_reward_mode(
                         sleep_scorer,
                         mode,
-                        width,
+                        comp_width,
                         alt_values[m],
                         primary_values[m],
                     );
                     *sleep_scorer.null_model_mut() = frozen_null;
-                    if width.normalize(alt_values[m]) == width.normalize(primary_values[m]) {
+                    if comp_width.normalize(alt_values[m])
+                        == comp_width.normalize(primary_values[m])
+                    {
                         raw_r * iota
                     } else {
                         raw_r
@@ -1107,10 +1148,11 @@ impl EconomyState {
                                 if total_ancestry > 0.0 {
                                     let share = ancestry[index] / total_ancestry;
                                     if share > 0.0 && port < self.scorers.len() {
+                                        let port_width = self.scorers[port].width();
                                         drain_rate += share
                                             * reserve_drain_loss(
                                                 &self.scorers[port],
-                                                self.width,
+                                                port_width,
                                                 &mut node_floored,
                                             );
                                     }
@@ -1121,10 +1163,12 @@ impl EconomyState {
                                 if total_ancestry > 0.0 {
                                     let share = ancestry[index] / total_ancestry;
                                     if share > 0.0 && comp_idx < self.comparators.len() {
+                                        let active_scorer =
+                                            self.comparators[comp_idx].active_scorer();
                                         drain_rate += share
                                             * reserve_drain_loss(
-                                                self.comparators[comp_idx].active_scorer(),
-                                                self.width,
+                                                active_scorer,
+                                                active_scorer.width(),
                                                 &mut node_floored,
                                             );
                                     }

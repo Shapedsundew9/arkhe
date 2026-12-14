@@ -161,9 +161,10 @@ pub fn epistemic_null_calibrated_mdl_delta_with_tax(
         }
     }
 
-    let width = circuit.width();
-    let mut port_scorers: Vec<PointForecastScorer> = (0..num_outputs)
-        .map(|_| PointForecastScorer::new(width, null_model_kind))
+    let port_widths = circuit.output_widths();
+    let mut port_scorers: Vec<PointForecastScorer> = port_widths
+        .iter()
+        .map(|&w| PointForecastScorer::new(w, null_model_kind))
         .collect();
     let mut comp_wake_scorers: Vec<Option<PointForecastScorer>> = vec![None; comparators.len()];
     let mut comp_sleep_scorers: Vec<Option<PointForecastScorer>> = vec![None; comparators.len()];
@@ -188,7 +189,7 @@ pub fn epistemic_null_calibrated_mdl_delta_with_tax(
             {
                 if wake_slot.is_some() {
                     let frozen_null = port_scorers[comp.target_port].null_model();
-                    *sleep_slot = Some(frozen_sleep_scorer(width, frozen_null));
+                    *sleep_slot = Some(frozen_sleep_scorer(frozen_null.width(), frozen_null));
                 }
             }
         }
@@ -200,9 +201,9 @@ pub fn epistemic_null_calibrated_mdl_delta_with_tax(
         {
             if comp.registered_at_tick == tick && wake_slot.is_none() {
                 let frozen_null = port_scorers[comp.target_port].null_model();
-                *wake_slot = Some(frozen_sleep_scorer(width, frozen_null));
+                *wake_slot = Some(frozen_sleep_scorer(frozen_null.width(), frozen_null));
                 if phase == EpistemicTickPhase::Sleep {
-                    *sleep_slot = Some(frozen_sleep_scorer(width, frozen_null));
+                    *sleep_slot = Some(frozen_sleep_scorer(frozen_null.width(), frozen_null));
                 }
             }
         }
@@ -232,9 +233,10 @@ pub fn epistemic_null_calibrated_mdl_delta_with_tax(
                             comp.primary_channel_mask,
                             comp.alt_channel_mask,
                         );
+                        let port_w = sleep_scorer.width();
                         tick_reward += score_sleep_step_frozen(
                             sleep_scorer,
-                            width,
+                            port_w,
                             comp.alt_predictions[tick],
                             comp.primary_predictions[tick],
                             iota,

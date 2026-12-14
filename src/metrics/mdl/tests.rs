@@ -481,4 +481,162 @@ mod phase2a_tests {
         lib.record_call_usage(&[0, 0, 0], 20);
         assert_eq!(lib.active_distinct_source_families(), 0);
     }
+
+    #[test]
+    fn w2_heterogeneous_circuit_code_bits_allocation_and_external_mdl() {
+        let w2 = Width::BITS_2;
+        let w8 = Width::new(8).unwrap();
+
+        // Heterogeneous circuit: In(0): w2, In(1): w8 -> Out(0): w2, Out(1): w8.
+        let mut het =
+            Circuit::new_heterogeneous(vec![w2, w8], vec![w2, w8], WireDelayMode::Combinational);
+        let d2 = het.add_node_with_width(Primitive::Delay { init: 1 }, w2);
+        let t2 = het.add_node_with_width(Primitive::Trunc { dst_width: w2 }, w8);
+        let add2 = het.add_node_with_width(Primitive::Add, w2);
+        let ext8 = het.add_node_with_width(Primitive::Ext { dst_width: w8 }, w2);
+        let sp2 = het.add_node_with_width(Primitive::Split, w2);
+        let sp8 = het.add_node_with_width(Primitive::Split, w8);
+        het.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: d2, port: 0 },
+        );
+        het.connect(
+            SignalSource::BoundaryIn(1),
+            SignalSink::NodeIn { node: sp8, port: 0 },
+        );
+        het.connect(
+            SignalSource::NodeOut { node: sp8, port: 0 },
+            SignalSink::NodeIn { node: t2, port: 0 },
+        );
+        het.connect(
+            SignalSource::NodeOut { node: sp8, port: 1 },
+            SignalSink::BoundaryOut(1),
+        );
+        het.connect(
+            SignalSource::NodeOut { node: d2, port: 0 },
+            SignalSink::NodeIn {
+                node: add2,
+                port: 0,
+            },
+        );
+        het.connect(
+            SignalSource::NodeOut { node: t2, port: 0 },
+            SignalSink::NodeIn {
+                node: add2,
+                port: 1,
+            },
+        );
+        het.connect(
+            SignalSource::NodeOut {
+                node: add2,
+                port: 0,
+            },
+            SignalSink::NodeIn { node: sp2, port: 0 },
+        );
+        het.connect(
+            SignalSource::NodeOut { node: sp2, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        het.connect(
+            SignalSource::NodeOut { node: sp2, port: 1 },
+            SignalSink::NodeIn {
+                node: ext8,
+                port: 0,
+            },
+        );
+        // Disconnect direct sp8.1 -> BoundaryOut(1) and route through ext8 for an Ext node check:
+        het.disconnect(
+            SignalSource::NodeOut { node: sp8, port: 1 },
+            SignalSink::BoundaryOut(1),
+        );
+        let add8 = het.add_node_with_width(Primitive::Add, w8);
+        het.connect(
+            SignalSource::NodeOut { node: sp8, port: 1 },
+            SignalSink::NodeIn {
+                node: add8,
+                port: 0,
+            },
+        );
+        het.connect(
+            SignalSource::NodeOut {
+                node: ext8,
+                port: 0,
+            },
+            SignalSink::NodeIn {
+                node: add8,
+                port: 1,
+            },
+        );
+        het.connect(
+            SignalSource::NodeOut {
+                node: add8,
+                port: 0,
+            },
+            SignalSink::BoundaryOut(1),
+        );
+        assert!(het.compile().is_ok());
+
+        // Debt allocation must sum identically to circuit_code_bits_with_tax.
+        let total = circuit_code_bits_with_tax(&het, 0, true);
+        let alloc = allocate_circuit_description_bits(&het, 0, true);
+        assert_eq!(alloc.unowned_bits, 0.0);
+        let sum_debts: f64 = alloc.node_debts.iter().sum();
+        assert!((sum_debts - total).abs() <= 1e-12);
+
+        // ExternalStreamMdlScorer: identical canonical stream across het vs uniform w8 arm.
+        let mut hom = Circuit::new(w8, 2, 2, WireDelayMode::Combinational);
+        let hd = hom.add_node(Primitive::Delay { init: 1 });
+        hom.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: hd, port: 0 },
+        );
+        hom.connect(
+            SignalSource::NodeOut { node: hd, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+        hom.connect(SignalSource::BoundaryIn(1), SignalSink::BoundaryOut(1));
+
+        let obs_ch0 = [1u64, 2, 3, 0, 1, 2, 3, 0];
+        let obs_ch1 = [10u64, 20, 30, 40, 50, 60, 70, 80];
+        let pred_ch0 = [1u64, 2, 0, 0, 1, 2, 3, 0];
+        let pred_ch1 = [10u64, 20, 30, 40, 50, 61, 70, 80];
+
+        let mut scorer_het = ExternalStreamMdlScorer::new(vec![w2, w8]);
+        scorer_het
+            .observe_traces(&[&pred_ch0, &pred_ch1], &[&obs_ch0, &obs_ch1])
+            .unwrap();
+        let bd_het = scorer_het.breakdown(&het, 0.0, 0, true);
+
+        let mut scorer_hom = ExternalStreamMdlScorer::new(vec![w2, w8]);
+        for t in 0..obs_ch0.len() {
+            scorer_hom
+                .observe_tick(&[pred_ch0[t], pred_ch1[t]], &[obs_ch0[t], obs_ch1[t]])
+                .unwrap();
+        }
+        let bd_hom = scorer_hom.breakdown(&hom, 0.0, 0, true);
+
+        assert_eq!(bd_het.l_data_ext_bits, bd_hom.l_data_ext_bits);
+        assert!(bd_het.width_tag_and_conv_bits > 0.0);
+        assert_eq!(bd_het.trunc_ext_nodes, 2);
+        assert!(
+            (bd_het.l_total_ext_bits - (bd_het.l_struct_bits + bd_het.l_data_ext_bits)).abs()
+                < 1e-12
+        );
+        assert_eq!(bd_hom.width_tag_and_conv_bits, 0.0);
+        assert_eq!(bd_hom.trunc_ext_nodes, 0);
+
+        // Ring-fragment TRUNC lifting rejects Trunc, Ext, and heterogeneous circuits.
+        assert!(matches!(
+            lift_ring_fragment_trunc(&het, Width::BITS_1),
+            Err(TruncLiftError::NonRingPrimitive { .. })
+        ));
+        let mut het_ring_only =
+            Circuit::new_heterogeneous(vec![w2, w8], vec![w2, w8], WireDelayMode::Combinational);
+        het_ring_only.connect(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0));
+        het_ring_only.connect(SignalSource::BoundaryIn(1), SignalSink::BoundaryOut(1));
+        assert!(matches!(
+            lift_ring_fragment_trunc(&het_ring_only, Width::BITS_1),
+            Err(TruncLiftError::InvalidStructure(_))
+        ));
+    }
 }

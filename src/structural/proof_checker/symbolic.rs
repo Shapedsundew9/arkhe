@@ -145,12 +145,53 @@ pub(super) fn checked_input_space(width: Width, num_inputs: usize) -> Option<usi
     1usize.checked_shl(bits as u32)
 }
 
-pub(super) fn decode_inputs(mut code: usize, width: Width, num_inputs: usize, out: &mut [u64]) {
-    let card = width.cardinality() as usize;
-    for slot in out.iter_mut().take(num_inputs) {
+pub(super) fn checked_input_space_mixed(input_widths: &[Width]) -> Option<usize> {
+    let mut total_bits = 0usize;
+    for &w in input_widths {
+        total_bits = total_bits.checked_add(usize::from(w.bits()))?;
+    }
+    if total_bits >= usize::BITS as usize {
+        return None;
+    }
+    1usize.checked_shl(total_bits as u32)
+}
+
+pub(super) fn decode_inputs_mixed(mut code: usize, input_widths: &[Width], out: &mut [u64]) {
+    for (slot, &w) in out.iter_mut().zip(input_widths) {
+        let card = w.cardinality() as usize;
         *slot = (code % card) as u64;
         code /= card;
     }
+}
+
+pub(super) fn validate_port_width_compatibility(
+    lhs_body: &Circuit,
+    rhs_body: &Circuit,
+    interface: &PortBijectionSpec,
+) -> Result<(), String> {
+    for (rhs_port, &lhs_port) in interface.in_perm_rhs_to_lhs.iter().enumerate() {
+        let rhs_w = rhs_body.input_width(u16::try_from(rhs_port).expect("port fits in u16"));
+        let lhs_w = lhs_body.input_width(u16::try_from(lhs_port).expect("port fits in u16"));
+        if rhs_w != lhs_w {
+            return Err(format!(
+                "input port width mismatch: rhs[{rhs_port}] k={} != lhs[{lhs_port}] k={}",
+                rhs_w.bits(),
+                lhs_w.bits()
+            ));
+        }
+    }
+    for (rhs_port, &lhs_port) in interface.out_perm_rhs_to_lhs.iter().enumerate() {
+        let rhs_w = rhs_body.output_width(u16::try_from(rhs_port).expect("port fits in u16"));
+        let lhs_w = lhs_body.output_width(u16::try_from(lhs_port).expect("port fits in u16"));
+        if rhs_w != lhs_w {
+            return Err(format!(
+                "output port width mismatch: rhs[{rhs_port}] k={} != lhs[{lhs_port}] k={}",
+                rhs_w.bits(),
+                lhs_w.bits()
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn map_rhs_inputs_to_lhs(
@@ -180,23 +221,23 @@ pub(super) fn outputs_match(
     (all_eq, expected_lhs_in_rhs_order)
 }
 
-pub(super) fn check_registers_normalized(
+pub(super) fn check_registers_normalized_per_reg(
     regs: &[u64],
-    expected_len: usize,
-    width: Width,
+    reg_widths: &[Width],
     label: &str,
 ) -> Result<(), String> {
-    if regs.len() != expected_len {
+    if regs.len() != reg_widths.len() {
         return Err(format!(
-            "{label} register vector length {} != expected {expected_len}",
-            regs.len()
+            "{label} register vector length {} != expected {}",
+            regs.len(),
+            reg_widths.len()
         ));
     }
-    for (idx, &v) in regs.iter().enumerate() {
-        if v != width.normalize(v) {
+    for (idx, (&v, &rw)) in regs.iter().zip(reg_widths).enumerate() {
+        if v != rw.normalize(v) {
             return Err(format!(
                 "{label}[{idx}]={v} exceeds bit-width k={}",
-                width.bits()
+                rw.bits()
             ));
         }
     }
@@ -283,6 +324,9 @@ pub fn verify_subcircuit_equivalence(
     if let Err(err) = validate_bijection(&interface.out_perm_rhs_to_lhs, p, "out_perm_rhs_to_lhs") {
         return (ProofOutcome::Incompatible { detail: err }, 0, 0, 0);
     }
+    if let Err(err) = validate_port_width_compatibility(lhs_body, rhs_body, interface) {
+        return (ProofOutcome::Incompatible { detail: err }, 0, 0, 0);
+    }
 
     let compiled_lhs = match lhs_body.compile() {
         Ok(c) => c,
@@ -311,12 +355,13 @@ pub fn verify_subcircuit_equivalence(
         }
     };
     for (idx, &prim) in lhs_body.nodes().iter().enumerate() {
-        if prim != prim.normalized(width) {
+        let node_w = lhs_body.node_input_width(NodeId(u32::try_from(idx).expect("fits")));
+        if prim != prim.normalized(node_w) {
             return (
                 ProofOutcome::Incompatible {
                     detail: format!(
                         "lhs_body node {idx} ({prim:?}) has unmasked state for width k={}",
-                        width.bits()
+                        node_w.bits()
                     ),
                 },
                 0,
@@ -326,12 +371,13 @@ pub fn verify_subcircuit_equivalence(
         }
     }
     for (idx, &prim) in rhs_body.nodes().iter().enumerate() {
-        if prim != prim.normalized(width) {
+        let node_w = rhs_body.node_input_width(NodeId(u32::try_from(idx).expect("fits")));
+        if prim != prim.normalized(node_w) {
             return (
                 ProofOutcome::Incompatible {
                     detail: format!(
                         "rhs_body node {idx} ({prim:?}) has unmasked state for width k={}",
-                        width.bits()
+                        node_w.bits()
                     ),
                 },
                 0,
@@ -371,12 +417,14 @@ pub fn verify_subcircuit_equivalence(
     let true_lhs_reset: Vec<u64> = ScalarState::new(&compiled_lhs)
         .registers()
         .iter()
-        .map(|&v| width.normalize(v))
+        .zip(compiled_lhs.reg_widths())
+        .map(|(&v, &rw)| rw.normalize(v))
         .collect();
     let true_rhs_reset: Vec<u64> = ScalarState::new(&compiled_rhs)
         .registers()
         .iter()
-        .map(|&v| width.normalize(v))
+        .zip(compiled_rhs.reg_widths())
+        .map(|(&v, &rw)| rw.normalize(v))
         .collect();
     if state_relation.lhs_reset_regs != true_lhs_reset
         || state_relation.rhs_reset_regs != true_rhs_reset
@@ -393,30 +441,32 @@ pub fn verify_subcircuit_equivalence(
         );
     }
     for (idx, lp) in state_relation.live_pairs.iter().enumerate() {
-        if let Err(detail) = check_registers_normalized(
+        if let Err(detail) = check_registers_normalized_per_reg(
             &lp.lhs_live_regs,
-            lhs_reg_count,
-            width,
+            compiled_lhs.reg_widths(),
             &format!("live_pairs[{idx}].lhs_live_regs"),
         ) {
             return (ProofOutcome::Incompatible { detail }, 0, 0, 0);
         }
-        if let Err(detail) = check_registers_normalized(
+        if let Err(detail) = check_registers_normalized_per_reg(
             &lp.rhs_live_regs,
-            rhs_reg_count,
-            width,
+            compiled_rhs.reg_widths(),
             &format!("live_pairs[{idx}].rhs_live_regs"),
         ) {
             return (ProofOutcome::Incompatible { detail }, 0, 0, 0);
         }
     }
 
-    let Some(total_inputs) = checked_input_space(width, m) else {
+    let rhs_input_widths = rhs_body.input_widths();
+    let Some(total_inputs) = checked_input_space_mixed(&rhs_input_widths) else {
         return (
             ProofOutcome::Unknown {
                 reason: format!(
-                    "input space 2^({} * {m}) overflows machine usize",
-                    width.bits()
+                    "input space for widths {:?} overflows machine usize",
+                    rhs_input_widths
+                        .iter()
+                        .map(|w| w.bits())
+                        .collect::<Vec<_>>()
                 ),
                 transitions_checked: 0,
                 product_states_visited: 0,
@@ -451,7 +501,7 @@ pub fn verify_subcircuit_equivalence(
         let mut rhs_out = vec![0u64; p];
 
         for code in 0..total_inputs {
-            decode_inputs(code, width, m, &mut rhs_inputs);
+            decode_inputs_mixed(code, &rhs_input_widths, &mut rhs_inputs);
             map_rhs_inputs_to_lhs(&rhs_inputs, &interface.in_perm_rhs_to_lhs, &mut lhs_inputs);
             if let Err(err) = lhs_state.step(&compiled_lhs, &lhs_inputs, &mut lhs_out) {
                 return (
@@ -574,7 +624,7 @@ pub fn verify_subcircuit_equivalence(
                     });
                 }
 
-                decode_inputs(code, width, m, &mut rhs_inputs);
+                decode_inputs_mixed(code, &rhs_input_widths, &mut rhs_inputs);
                 map_rhs_inputs_to_lhs(&rhs_inputs, &interface.in_perm_rhs_to_lhs, &mut lhs_inputs);
 
                 if let Err(err) = lhs_state
@@ -604,12 +654,14 @@ pub fn verify_subcircuit_equivalence(
                 let next_lhs: Vec<u64> = lhs_state
                     .registers()
                     .iter()
-                    .map(|&v| width.normalize(v))
+                    .zip(compiled_lhs.reg_widths())
+                    .map(|(&v, &rw)| rw.normalize(v))
                     .collect();
                 let next_rhs: Vec<u64> = rhs_state
                     .registers()
                     .iter()
-                    .map(|&v| width.normalize(v))
+                    .zip(compiled_rhs.reg_widths())
+                    .map(|(&v, &rw)| rw.normalize(v))
                     .collect();
                 if visited.insert((next_lhs.clone(), next_rhs.clone())) {
                     if visited.len() > budget.max_product_states {

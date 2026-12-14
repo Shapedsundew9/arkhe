@@ -1171,4 +1171,212 @@ mod dr61_isomorphism_tests {
             certs[0].outcome
         );
     }
+
+    #[test]
+    fn w2_width_typed_equivalence_checks_and_rejections() {
+        let (w2, w4, wd) = (
+            Width::BITS_2,
+            Width::new(4).unwrap(),
+            WireDelayMode::Combinational,
+        );
+
+        // 1. Cross-width equivalence: Trunc_2(Add_4(Ext_4(in0), Ext_4(in1))) == Add_2(in0, in1).
+        let mut lhs = Circuit::new_heterogeneous(vec![w2, w2], vec![w2], wd);
+        let e0 = lhs.add_node_with_width(Primitive::Ext { dst_width: w4 }, w2);
+        let e1 = lhs.add_node_with_width(Primitive::Ext { dst_width: w4 }, w2);
+        let add4 = lhs.add_node_with_width(Primitive::Add, w4);
+        let t2 = lhs.add_node_with_width(Primitive::Trunc { dst_width: w2 }, w4);
+        for (s, d) in [
+            (
+                SignalSource::BoundaryIn(0),
+                SignalSink::NodeIn { node: e0, port: 0 },
+            ),
+            (
+                SignalSource::BoundaryIn(1),
+                SignalSink::NodeIn { node: e1, port: 0 },
+            ),
+            (
+                SignalSource::NodeOut { node: e0, port: 0 },
+                SignalSink::NodeIn {
+                    node: add4,
+                    port: 0,
+                },
+            ),
+            (
+                SignalSource::NodeOut { node: e1, port: 0 },
+                SignalSink::NodeIn {
+                    node: add4,
+                    port: 1,
+                },
+            ),
+            (
+                SignalSource::NodeOut {
+                    node: add4,
+                    port: 0,
+                },
+                SignalSink::NodeIn { node: t2, port: 0 },
+            ),
+            (
+                SignalSource::NodeOut { node: t2, port: 0 },
+                SignalSink::BoundaryOut(0),
+            ),
+        ] {
+            lhs.connect(s, d);
+        }
+
+        let mut rhs = Circuit::new(w2, 2, 1, wd);
+        let add2 = rhs.add_node(Primitive::Add);
+        for (s, d) in [
+            (
+                SignalSource::BoundaryIn(0),
+                SignalSink::NodeIn {
+                    node: add2,
+                    port: 0,
+                },
+            ),
+            (
+                SignalSource::BoundaryIn(1),
+                SignalSink::NodeIn {
+                    node: add2,
+                    port: 1,
+                },
+            ),
+            (
+                SignalSource::NodeOut {
+                    node: add2,
+                    port: 0,
+                },
+                SignalSink::BoundaryOut(0),
+            ),
+        ] {
+            rhs.connect(s, d);
+        }
+
+        let iface = PortBijectionSpec {
+            in_perm_rhs_to_lhs: vec![0, 1],
+            out_perm_rhs_to_lhs: vec![0],
+        };
+        let empty_rel = ExplicitStateRelation {
+            lhs_reset_regs: vec![],
+            rhs_reset_regs: vec![],
+            live_pairs: vec![],
+        };
+        let sealed = certify_and_seal_equivalence(
+            w2,
+            wd,
+            lhs.clone(),
+            rhs,
+            iface.clone(),
+            empty_rel.clone(),
+            false,
+            ProofBudget::default(),
+        )
+        .expect("Trunc(Add_4(Ext, Ext)) == Add_2 certifies");
+        assert!(matches!(
+            sealed.outcome,
+            ProofOutcome::ProvenCombinational {
+                valuations_checked: 16
+            }
+        ));
+        assert!(
+            check_equivalence_certificate(&sealed, ProofBudget::default())
+                .0
+                .is_proven()
+        );
+
+        // 2. Reject TRUNC lifting on certificates containing Trunc/Ext.
+        assert!(matches!(
+            lift_equivalence_certificate_trunc(&sealed, Width::BITS_1, ProofBudget::default()),
+            Err(CertTruncLiftError::RingLift(
+                crate::metrics::mdl::TruncLiftError::NonRingPrimitive { .. }
+            ))
+        ));
+
+        // 3. Reject port-width mismatches when mixed-width ports are permuted incompatibly.
+        let mut het_a = Circuit::new_heterogeneous(vec![w2, w4], vec![w2, w4], wd);
+        het_a.connect(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(0));
+        het_a.connect(SignalSource::BoundaryIn(1), SignalSink::BoundaryOut(1));
+        let het_b = het_a.clone();
+        let bad_iface = PortBijectionSpec {
+            in_perm_rhs_to_lhs: vec![1, 0],
+            out_perm_rhs_to_lhs: vec![0, 1],
+        };
+        let (bad_out, _, _, _) = verify_subcircuit_equivalence(
+            w4,
+            wd,
+            &het_a,
+            &het_b,
+            &bad_iface,
+            &compute_latency_spec(&het_a, &het_a).unwrap(),
+            &empty_rel,
+            false,
+            ProofBudget::default(),
+        );
+        assert!(matches!(bad_out, ProofOutcome::Incompatible { .. }));
+
+        // 4. Stateful mixed-width equivalence: Trunc_2(Delay_4{init:1}(Ext_4(in0))) == Delay_2{init:1}(in0).
+        let mut s_lhs = Circuit::new_heterogeneous(vec![w2], vec![w2], wd);
+        let se = s_lhs.add_node_with_width(Primitive::Ext { dst_width: w4 }, w2);
+        let sd4 = s_lhs.add_node_with_width(Primitive::Delay { init: 1 }, w4);
+        let st2 = s_lhs.add_node_with_width(Primitive::Trunc { dst_width: w2 }, w4);
+        s_lhs.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: se, port: 0 },
+        );
+        s_lhs.connect(
+            SignalSource::NodeOut { node: se, port: 0 },
+            SignalSink::NodeIn { node: sd4, port: 0 },
+        );
+        s_lhs.connect(
+            SignalSource::NodeOut { node: sd4, port: 0 },
+            SignalSink::NodeIn { node: st2, port: 0 },
+        );
+        s_lhs.connect(
+            SignalSource::NodeOut { node: st2, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+
+        let mut s_rhs = Circuit::new(w2, 1, 1, wd);
+        let sd2 = s_rhs.add_node(Primitive::Delay { init: 1 });
+        s_rhs.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn { node: sd2, port: 0 },
+        );
+        s_rhs.connect(
+            SignalSource::NodeOut { node: sd2, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+
+        let s_cert = certify_and_seal_equivalence(
+            w2,
+            wd,
+            s_lhs,
+            s_rhs,
+            PortBijectionSpec {
+                in_perm_rhs_to_lhs: vec![0],
+                out_perm_rhs_to_lhs: vec![0],
+            },
+            ExplicitStateRelation {
+                lhs_reset_regs: vec![1],
+                rhs_reset_regs: vec![1],
+                live_pairs: vec![LiveStatePairSpec {
+                    instance_index: 0,
+                    lhs_live_regs: vec![3],
+                    rhs_live_regs: vec![3],
+                }],
+            },
+            true,
+            ProofBudget::default(),
+        )
+        .expect("stateful Ext->Delay4->Trunc2 == Delay2 certifies");
+        assert!(matches!(
+            s_cert.outcome,
+            ProofOutcome::ProvenSequential { .. }
+        ));
+        assert!(
+            check_equivalence_certificate(&s_cert, ProofBudget::default())
+                .0
+                .is_proven()
+        );
+    }
 }

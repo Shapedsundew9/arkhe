@@ -77,36 +77,53 @@ fn compute_node_expr_strings(
                     }
                 }
             };
+            let w_suffix = if body.is_heterogeneous() {
+                format!(":k{}", body.node_input_width(nid).bits())
+            } else {
+                String::new()
+            };
             *expr_slot = match prim {
                 Primitive::Add => {
                     let s0 = fmt_src(0);
                     let s1 = fmt_src(1);
                     if s0 <= s1 {
-                        format!("ADD({s0},{s1})")
+                        format!("ADD{w_suffix}({s0},{s1})")
                     } else {
-                        format!("ADD({s1},{s0})")
+                        format!("ADD{w_suffix}({s1},{s0})")
                     }
                 }
                 Primitive::Mul => {
                     let s0 = fmt_src(0);
                     let s1 = fmt_src(1);
                     if s0 <= s1 {
-                        format!("MUL({s0},{s1})")
+                        format!("MUL{w_suffix}({s0},{s1})")
                     } else {
-                        format!("MUL({s1},{s0})")
+                        format!("MUL{w_suffix}({s1},{s0})")
                     }
                 }
-                Primitive::Sub => format!("SUB({},{})", fmt_src(0), fmt_src(1)),
-                Primitive::Eqz => format!("EQZ({})", fmt_src(0)),
+                Primitive::Sub => format!("SUB{w_suffix}({},{})", fmt_src(0), fmt_src(1)),
+                Primitive::Eqz => format!("EQZ{w_suffix}({})", fmt_src(0)),
+                Primitive::Trunc { dst_width } => format!(
+                    "TRUNC[{}->{}]({})",
+                    body.node_input_width(nid).bits(),
+                    dst_width.bits(),
+                    fmt_src(0)
+                ),
+                Primitive::Ext { dst_width } => format!(
+                    "EXT[{}->{}]({})",
+                    body.node_input_width(nid).bits(),
+                    dst_width.bits(),
+                    fmt_src(0)
+                ),
                 Primitive::Delay { init } => {
                     let mut seen = BTreeSet::new();
                     if has_boundary_or_comb_path(body, nid, &mut seen) {
-                        format!("DLY[{init}]({})", fmt_src(0))
+                        format!("DLY{w_suffix}[{init}]({})", fmt_src(0))
                     } else {
-                        format!("DLY_CYCLE[{init}]({})", fmt_src(0))
+                        format!("DLY_CYCLE{w_suffix}[{init}]({})", fmt_src(0))
                     }
                 }
-                Primitive::Split => format!("SPL({})", fmt_src(0)),
+                Primitive::Split => format!("SPL{w_suffix}({})", fmt_src(0)),
             };
         }
     }
@@ -253,14 +270,20 @@ fn canonicalize_body_fixed_ports(body: &Circuit) -> (String, Circuit) {
         old_to_new[old_idx] = NodeId(new_idx as u32);
     }
 
-    let mut canon = Circuit::new(
-        body.width(),
-        body.num_inputs(),
-        body.num_outputs(),
-        body.wire_delay(),
-    );
+    let is_het = body.is_heterogeneous();
+    let mut canon = if is_het {
+        Circuit::new_heterogeneous(body.input_widths(), body.output_widths(), body.wire_delay())
+    } else {
+        Circuit::new(
+            body.width(),
+            body.num_inputs(),
+            body.num_outputs(),
+            body.wire_delay(),
+        )
+    };
     for &old_idx in &order {
-        canon.add_node(body.nodes()[old_idx]);
+        let old_nid = NodeId(old_idx as u32);
+        canon.add_node_with_width(body.nodes()[old_idx], body.node_input_width(old_nid));
     }
     for e in body.edges() {
         let src = match e.src {
@@ -280,13 +303,34 @@ fn canonicalize_body_fixed_ports(body: &Circuit) -> (String, Circuit) {
         canon.connect_hops(src, dst, e.hops);
     }
 
-    let mut key = format!(
-        "k{}:{}:I{}O{}:",
-        body.width().bits(),
-        usize::from(body.wire_delay() == WireDelayMode::TicksPerHop),
-        body.num_inputs(),
-        body.num_outputs()
-    );
+    let mut key = if is_het {
+        let in_tag: String = body
+            .input_widths()
+            .into_iter()
+            .map(|w| w.bits().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let out_tag: String = body
+            .output_widths()
+            .into_iter()
+            .map(|w| w.bits().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "k[{in_tag}]->[{out_tag}]:{}:I{}O{}:",
+            usize::from(body.wire_delay() == WireDelayMode::TicksPerHop),
+            body.num_inputs(),
+            body.num_outputs()
+        )
+    } else {
+        format!(
+            "k{}:{}:I{}O{}:",
+            body.width().bits(),
+            usize::from(body.wire_delay() == WireDelayMode::TicksPerHop),
+            body.num_inputs(),
+            body.num_outputs()
+        )
+    };
     for (new_idx, &old_idx) in order.iter().enumerate() {
         key.push_str(&format!("v{new_idx}={},", expr_strs[old_idx]));
     }
@@ -323,14 +367,26 @@ fn has_boundary_or_comb_path(
 
 /// Permutes external ports: `in_perm[old_in] = new_in`, `out_perm[old_out] = new_out`.
 fn permute_body_ports(body: &Circuit, in_perm: &[usize], out_perm: &[usize]) -> Circuit {
-    let mut out = Circuit::new(
-        body.width(),
-        body.num_inputs(),
-        body.num_outputs(),
-        body.wire_delay(),
-    );
-    for &p in body.nodes() {
-        out.add_node(p);
+    let mut out = if body.is_heterogeneous() {
+        let mut new_in_widths = vec![body.width(); usize::from(body.num_inputs())];
+        for (old_p, &new_p) in in_perm.iter().enumerate() {
+            new_in_widths[new_p] = body.input_width(old_p as u16);
+        }
+        let mut new_out_widths = vec![body.width(); usize::from(body.num_outputs())];
+        for (old_p, &new_p) in out_perm.iter().enumerate() {
+            new_out_widths[new_p] = body.output_width(old_p as u16);
+        }
+        Circuit::new_heterogeneous(new_in_widths, new_out_widths, body.wire_delay())
+    } else {
+        Circuit::new(
+            body.width(),
+            body.num_inputs(),
+            body.num_outputs(),
+            body.wire_delay(),
+        )
+    };
+    for (idx, &p) in body.nodes().iter().enumerate() {
+        out.add_node_with_width(p, body.node_input_width(NodeId(idx as u32)));
     }
     for e in body.edges() {
         let src = match e.src {
@@ -383,7 +439,12 @@ pub fn is_trivial_h7(lhs: &Circuit, rhs: &Circuit) -> bool {
         return true;
     }
     // GF(2) bare single-op Add/Sub equivalence (identical topology modulo Add<->Sub at k=1).
-    if lhs.width().bits() == 1 && lhs.node_count() == rhs.node_count() && lhs.node_count() <= 3 {
+    if !lhs.is_heterogeneous()
+        && !rhs.is_heterogeneous()
+        && lhs.width().bits() == 1
+        && lhs.node_count() == rhs.node_count()
+        && lhs.node_count() <= 3
+    {
         let all_add_sub = lhs.nodes().iter().enumerate().all(|(i, p)| {
             let rp = rhs.nodes().get(i);
             match (p, rp) {
@@ -454,7 +515,7 @@ fn one_step_neighbors(c: &Circuit) -> BTreeSet<String> {
     }
 
     // R8_Gf2AddSubAlias (flip 1 Add <-> Sub when k == 1).
-    if c.width().bits() == 1 {
+    if !c.is_heterogeneous() && c.width().bits() == 1 {
         for idx in 0..n {
             let replacement = match c.nodes()[idx] {
                 Primitive::Add => Some(Primitive::Sub),
@@ -497,10 +558,13 @@ fn one_step_neighbors(c: &Circuit) -> BTreeSet<String> {
             && let (Some(&(a_src, 0)), Some(&(b_src, 0))) =
                 (in_map.get(&(child, 0)), in_map.get(&(child, 1)))
         {
-            let mut mutated =
-                Circuit::new(c.width(), c.num_inputs(), c.num_outputs(), c.wire_delay());
-            for &p in c.nodes() {
-                mutated.add_node(p);
+            let mut mutated = if c.is_heterogeneous() {
+                Circuit::new_heterogeneous(c.input_widths(), c.output_widths(), c.wire_delay())
+            } else {
+                Circuit::new(c.width(), c.num_inputs(), c.num_outputs(), c.wire_delay())
+            };
+            for (idx, &p) in c.nodes().iter().enumerate() {
+                mutated.add_node_with_width(p, c.node_input_width(NodeId(idx as u32)));
             }
             for e in c.edges() {
                 let edge = if e.dst

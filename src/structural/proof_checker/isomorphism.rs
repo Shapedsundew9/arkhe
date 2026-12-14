@@ -1,6 +1,6 @@
 use super::symbolic::{
-    check_registers_normalized, compute_io_register_latencies, compute_latency_spec,
-    validate_bijection, verify_subcircuit_equivalence,
+    check_registers_normalized_per_reg, compute_io_register_latencies, compute_latency_spec,
+    validate_bijection, validate_port_width_compatibility, verify_subcircuit_equivalence,
 };
 use super::*;
 
@@ -82,6 +82,7 @@ pub(super) fn verify_structural_isomorphism_internal(
     validate_bijection(&interface.in_perm_rhs_to_lhs, m, "in_perm_rhs_to_lhs").map_err(incompat)?;
     validate_bijection(&interface.out_perm_rhs_to_lhs, p, "out_perm_rhs_to_lhs")
         .map_err(incompat)?;
+    validate_port_width_compatibility(lhs_body, rhs_body, interface).map_err(incompat)?;
 
     let compiled_lhs = lhs_body
         .compile()
@@ -132,11 +133,17 @@ pub(super) fn verify_structural_isomorphism_internal(
     let n = rhs_body.node_count();
     validate_bijection(node_perm_rhs_to_lhs, n, "node_perm_rhs_to_lhs").map_err(incompat)?;
     for (r_idx, &l_idx) in node_perm_rhs_to_lhs.iter().enumerate() {
+        let l_nid = NodeId(u32::try_from(l_idx).expect("fits"));
+        let r_nid = NodeId(u32::try_from(r_idx).expect("fits"));
         let l_prim = lhs_body.nodes()[l_idx];
         let r_prim = rhs_body.nodes()[r_idx];
-        if l_prim != r_prim || l_prim != l_prim.normalized(width) {
+        let l_w = lhs_body.node_input_width(l_nid);
+        let r_w = rhs_body.node_input_width(r_nid);
+        if l_prim != r_prim || l_w != r_w || l_prim != l_prim.normalized(l_w) {
             return Err(incompat(format!(
-                "primitive mismatch at rhs node {r_idx} -> lhs node {l_idx}: {r_prim:?} vs {l_prim:?}"
+                "primitive/width mismatch at rhs node {r_idx} (k={}) -> lhs node {l_idx} (k={}): {r_prim:?} vs {l_prim:?}",
+                r_w.bits(),
+                l_w.bits()
             )));
         }
     }
@@ -292,12 +299,14 @@ pub(super) fn verify_structural_isomorphism_internal(
     let true_lhs_reset: Vec<u64> = ScalarState::new(&compiled_lhs)
         .registers()
         .iter()
-        .map(|&v| width.normalize(v))
+        .zip(compiled_lhs.reg_widths())
+        .map(|(&v, &rw)| rw.normalize(v))
         .collect();
     let true_rhs_reset: Vec<u64> = ScalarState::new(&compiled_rhs)
         .registers()
         .iter()
-        .map(|&v| width.normalize(v))
+        .zip(compiled_rhs.reg_widths())
+        .map(|(&v, &rw)| rw.normalize(v))
         .collect();
     if state_relation.lhs_reset_regs != true_lhs_reset
         || state_relation.rhs_reset_regs != true_rhs_reset
@@ -323,17 +332,15 @@ pub(super) fn verify_structural_isomorphism_internal(
         ));
     }
     for (idx, lp) in state_relation.live_pairs.iter().enumerate() {
-        check_registers_normalized(
+        check_registers_normalized_per_reg(
             &lp.lhs_live_regs,
-            reg_count,
-            width,
+            compiled_lhs.reg_widths(),
             &format!("live_pairs[{idx}].lhs_live_regs"),
         )
         .map_err(incompat)?;
-        check_registers_normalized(
+        check_registers_normalized_per_reg(
             &lp.rhs_live_regs,
-            reg_count,
-            width,
+            compiled_rhs.reg_widths(),
             &format!("live_pairs[{idx}].rhs_live_regs"),
         )
         .map_err(incompat)?;

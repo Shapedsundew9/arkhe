@@ -607,6 +607,9 @@ impl ActivePaletteRuntime {
                                 node_outs[p_idx][0] = Some(width.normalize(in_vals[0]));
                                 node_outs[p_idx][1] = Some(width.normalize(in_vals[0]));
                             }
+                            Primitive::Trunc { dst_width } | Primitive::Ext { dst_width } => {
+                                node_outs[p_idx][0] = Some(dst_width.normalize(in_vals[0]));
+                            }
                             Primitive::Delay { .. } => unreachable!(),
                         }
                         progress = true;

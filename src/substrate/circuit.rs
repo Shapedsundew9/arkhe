@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::substrate::primitive::Primitive;
 use crate::substrate::value::Width;
@@ -58,8 +58,15 @@ pub struct Edge {
     pub hops: u16,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct CircuitWidths {
+    input_widths: Vec<Width>,
+    output_widths: Vec<Width>,
+    node_widths: Vec<Width>,
+}
+
 /// Uncompiled synchronous modular-arithmetic circuit graph.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Circuit {
     width: Width,
     num_inputs: u16,
@@ -67,6 +74,81 @@ pub struct Circuit {
     wire_delay: WireDelayMode,
     nodes: Vec<Primitive>,
     edges: Vec<Edge>,
+    widths: Option<Box<CircuitWidths>>,
+}
+
+impl Serialize for Circuit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct CircuitSerdeRef<'a> {
+            width: Width,
+            num_inputs: u16,
+            num_outputs: u16,
+            wire_delay: WireDelayMode,
+            nodes: &'a [Primitive],
+            edges: &'a [Edge],
+            #[serde(skip_serializing_if = "<[Width]>::is_empty")]
+            input_widths: &'a [Width],
+            #[serde(skip_serializing_if = "<[Width]>::is_empty")]
+            output_widths: &'a [Width],
+            #[serde(skip_serializing_if = "<[Width]>::is_empty")]
+            node_widths: &'a [Width],
+        }
+        CircuitSerdeRef {
+            width: self.width,
+            num_inputs: self.num_inputs,
+            num_outputs: self.num_outputs,
+            wire_delay: self.wire_delay,
+            nodes: &self.nodes,
+            edges: &self.edges,
+            input_widths: self.raw_input_widths(),
+            output_widths: self.raw_output_widths(),
+            node_widths: self.raw_node_widths(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Circuit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct CircuitSerdeDe {
+            width: Width,
+            num_inputs: u16,
+            num_outputs: u16,
+            wire_delay: WireDelayMode,
+            nodes: Vec<Primitive>,
+            edges: Vec<Edge>,
+            #[serde(default)]
+            input_widths: Vec<Width>,
+            #[serde(default)]
+            output_widths: Vec<Width>,
+            #[serde(default)]
+            node_widths: Vec<Width>,
+        }
+        let raw = CircuitSerdeDe::deserialize(deserializer)?;
+        let widths = if raw.input_widths.is_empty()
+            && raw.output_widths.is_empty()
+            && raw.node_widths.is_empty()
+        {
+            None
+        } else {
+            Some(Box::new(CircuitWidths {
+                input_widths: raw.input_widths,
+                output_widths: raw.output_widths,
+                node_widths: raw.node_widths,
+            }))
+        };
+        Ok(Self {
+            width: raw.width,
+            num_inputs: raw.num_inputs,
+            num_outputs: raw.num_outputs,
+            wire_delay: raw.wire_delay,
+            nodes: raw.nodes,
+            edges: raw.edges,
+            widths,
+        })
+    }
 }
 
 impl Circuit {
@@ -85,13 +167,161 @@ impl Circuit {
             wire_delay,
             nodes: Vec::new(),
             edges: Vec::new(),
+            widths: None,
         }
     }
 
-    /// Returns the uniform bit-width $k$ of all wires in this circuit.
+    /// Creates an empty heterogeneous [`Circuit`] with explicit per-port input and output [`Width`]s.
+    #[must_use]
+    pub fn new_heterogeneous(
+        input_widths: Vec<Width>,
+        output_widths: Vec<Width>,
+        wire_delay: WireDelayMode,
+    ) -> Self {
+        let num_inputs = u16::try_from(input_widths.len()).expect("input port count fits in u16");
+        let num_outputs =
+            u16::try_from(output_widths.len()).expect("output port count fits in u16");
+        let width = input_widths
+            .iter()
+            .chain(&output_widths)
+            .copied()
+            .max()
+            .unwrap_or(Width::BITS_1);
+        let widths = if input_widths.is_empty() && output_widths.is_empty() {
+            None
+        } else {
+            Some(Box::new(CircuitWidths {
+                input_widths,
+                output_widths,
+                node_widths: Vec::new(),
+            }))
+        };
+        Self {
+            width,
+            num_inputs,
+            num_outputs,
+            wire_delay,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            widths,
+        }
+    }
+
+    /// Returns the uniform (or ambient maximum) bit-width $k$ of this circuit.
     #[must_use]
     pub const fn width(&self) -> Width {
         self.width
+    }
+
+    /// Returns the declared bit-width for boundary input `port`.
+    #[must_use]
+    pub fn input_width(&self, port: u16) -> Width {
+        self.widths
+            .as_deref()
+            .and_then(|w| w.input_widths.get(usize::from(port)).copied())
+            .unwrap_or(self.width)
+    }
+
+    /// Returns the declared bit-width for boundary output `port`.
+    #[must_use]
+    pub fn output_width(&self, port: u16) -> Width {
+        self.widths
+            .as_deref()
+            .and_then(|w| w.output_widths.get(usize::from(port)).copied())
+            .unwrap_or(self.width)
+    }
+
+    /// Returns the bit-widths of all boundary input ports in port order.
+    #[must_use]
+    pub fn input_widths(&self) -> Vec<Width> {
+        let raw = self.raw_input_widths();
+        if raw.len() == usize::from(self.num_inputs) {
+            raw.to_vec()
+        } else {
+            (0..self.num_inputs).map(|p| self.input_width(p)).collect()
+        }
+    }
+
+    /// Returns the bit-widths of all boundary output ports in port order.
+    #[must_use]
+    pub fn output_widths(&self) -> Vec<Width> {
+        let raw = self.raw_output_widths();
+        if raw.len() == usize::from(self.num_outputs) {
+            raw.to_vec()
+        } else {
+            (0..self.num_outputs)
+                .map(|p| self.output_width(p))
+                .collect()
+        }
+    }
+
+    /// Returns the input bit-width for `node`.
+    #[must_use]
+    pub fn node_input_width(&self, node: NodeId) -> Width {
+        self.widths
+            .as_deref()
+            .and_then(|w| w.node_widths.get(node.index()).copied())
+            .unwrap_or(self.width)
+    }
+
+    /// Returns the output bit-width for `node` (`dst_width` for `Trunc`/`Ext`, else `node_input_width`).
+    #[must_use]
+    pub fn node_output_width(&self, node: NodeId) -> Width {
+        match self.nodes.get(node.index()) {
+            Some(Primitive::Trunc { dst_width } | Primitive::Ext { dst_width }) => *dst_width,
+            _ => self.node_input_width(node),
+        }
+    }
+
+    /// Returns the declared output width of `src`.
+    #[must_use]
+    pub fn source_width(&self, src: SignalSource) -> Width {
+        match src {
+            SignalSource::BoundaryIn(p) => self.input_width(p),
+            SignalSource::NodeOut { node, .. } => self.node_output_width(node),
+        }
+    }
+
+    /// Returns the declared input width of `dst`.
+    #[must_use]
+    pub fn sink_width(&self, dst: SignalSink) -> Width {
+        match dst {
+            SignalSink::BoundaryOut(p) => self.output_width(p),
+            SignalSink::NodeIn { node, .. } => self.node_input_width(node),
+        }
+    }
+
+    /// Returns `true` iff this circuit has heterogeneous port/node widths or `Trunc`/`Ext` nodes.
+    #[must_use]
+    pub fn is_heterogeneous(&self) -> bool {
+        let has_mismatched_width = self.widths.as_deref().is_some_and(|w| {
+            w.input_widths.iter().any(|&pw| pw != self.width)
+                || w.output_widths.iter().any(|&pw| pw != self.width)
+                || w.node_widths.iter().any(|&nw| nw != self.width)
+        });
+        has_mismatched_width
+            || self
+                .nodes
+                .iter()
+                .any(|p| matches!(p, Primitive::Trunc { .. } | Primitive::Ext { .. }))
+    }
+
+    /// Raw stored input widths slice (`[]` when constructed uniformly via [`Circuit::new`]).
+    #[must_use]
+    pub fn raw_input_widths(&self) -> &[Width] {
+        self.widths.as_deref().map_or(&[][..], |w| &w.input_widths)
+    }
+
+    /// Raw stored output widths slice (`[]` when constructed uniformly via [`Circuit::new`]).
+    #[must_use]
+    pub fn raw_output_widths(&self) -> &[Width] {
+        self.widths.as_deref().map_or(&[][..], |w| &w.output_widths)
+    }
+
+    /// Raw stored node input widths slice (`[]` when uniform).
+    #[must_use]
+    pub fn raw_node_widths(&self) -> &[Width] {
+        self.widths.as_deref().map_or(&[][..], |w| &w.node_widths)
     }
 
     /// Number of boundary input channels.
@@ -147,8 +377,29 @@ impl Circuit {
 
     /// Appends a primitive (normalising any `Delay` initial state to `width`) and returns its [`NodeId`].
     pub fn add_node(&mut self, primitive: Primitive) -> NodeId {
+        self.add_node_with_width(primitive, self.width)
+    }
+
+    /// Appends a primitive with explicit input `in_width` (normalising any `Delay` init to `in_width`).
+    pub fn add_node_with_width(&mut self, primitive: Primitive, in_width: Width) -> NodeId {
         let id = NodeId(u32::try_from(self.nodes.len()).expect("node count fits in u32"));
-        self.nodes.push(primitive.normalized(self.width));
+        if let Some(w) = self.widths.as_deref_mut() {
+            if !w.node_widths.is_empty() {
+                w.node_widths.push(in_width);
+            } else if in_width != self.width {
+                w.node_widths.resize(self.nodes.len(), self.width);
+                w.node_widths.push(in_width);
+            }
+        } else if in_width != self.width {
+            let mut node_widths = vec![self.width; self.nodes.len()];
+            node_widths.push(in_width);
+            self.widths = Some(Box::new(CircuitWidths {
+                input_widths: Vec::new(),
+                output_widths: Vec::new(),
+                node_widths,
+            }));
+        }
+        self.nodes.push(primitive.normalized(in_width));
         id
     }
 
@@ -167,12 +418,13 @@ impl Circuit {
         self
     }
 
-    /// Updates the initial state of an existing `Primitive::Delay` node (masked to `self.width()`).
+    /// Updates the initial state of an existing `Primitive::Delay` node (masked to its node width).
     ///
     /// Returns `true` if `node` exists and is a `Delay` primitive, or `false` otherwise.
     pub fn set_delay_init(&mut self, node: NodeId, init: u64) -> bool {
+        let node_w = self.node_input_width(node);
         if let Some(Primitive::Delay { init: slot }) = self.nodes.get_mut(node.index()) {
-            *slot = self.width.normalize(init);
+            *slot = node_w.normalize(init);
             true
         } else {
             false
@@ -319,6 +571,15 @@ impl Circuit {
     pub fn remove_nodes(&mut self, removed: &BTreeSet<NodeId>) -> Vec<Option<NodeId>> {
         let mut mapping = vec![None; self.nodes.len()];
         let mut nodes = Vec::with_capacity(self.nodes.len().saturating_sub(removed.len()));
+        let has_node_widths = self
+            .widths
+            .as_deref()
+            .is_some_and(|w| !w.node_widths.is_empty());
+        let mut next_node_widths = if has_node_widths {
+            Vec::with_capacity(self.nodes.len().saturating_sub(removed.len()))
+        } else {
+            Vec::new()
+        };
         for (old_index, &primitive) in self.nodes.iter().enumerate() {
             let old = NodeId(u32::try_from(old_index).expect("node index fits in u32"));
             if removed.contains(&old) {
@@ -327,6 +588,9 @@ impl Circuit {
             let new = NodeId(u32::try_from(nodes.len()).expect("node count fits in u32"));
             mapping[old_index] = Some(new);
             nodes.push(primitive);
+            if has_node_widths {
+                next_node_widths.push(self.node_input_width(old));
+            }
         }
         let remap_source = |source: SignalSource| -> Option<SignalSource> {
             match source {
@@ -358,6 +622,11 @@ impl Circuit {
             })
             .collect();
         self.nodes = nodes;
+        if let Some(w) = self.widths.as_deref_mut()
+            && has_node_widths
+        {
+            w.node_widths = next_node_widths;
+        }
         mapping
     }
 }

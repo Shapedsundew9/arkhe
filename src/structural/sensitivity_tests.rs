@@ -591,20 +591,55 @@ fn bruteforce_k8_sensitivity(
                     CombOp::Add { out, .. }
                     | CombOp::Sub { out, .. }
                     | CombOp::Mul { out, .. }
-                    | CombOp::Eqz { out, .. } => out,
+                    | CombOp::Eqz { out, .. }
+                    | CombOp::Trunc { out, .. }
+                    | CombOp::Ext { out, .. } => out,
                     CombOp::Split { out0, .. } => out0,
                 };
                 if op_out == base_w {
                     continue;
                 }
                 match op {
-                    CombOp::Add { lhs, rhs, out } => work[out] = width.add(work[lhs], work[rhs]),
-                    CombOp::Sub { lhs, rhs, out } => work[out] = width.sub(work[lhs], work[rhs]),
-                    CombOp::Mul { lhs, rhs, out } => work[out] = width.mul(work[lhs], work[rhs]),
-                    CombOp::Eqz { arg, out } => work[out] = width.eqz(work[arg]),
-                    CombOp::Split { arg, out0, out1 } => {
-                        work[out0] = work[arg];
-                        work[out1] = work[arg];
+                    CombOp::Add {
+                        lhs,
+                        rhs,
+                        out,
+                        width,
+                    } => work[out] = width.add(work[lhs], work[rhs]),
+                    CombOp::Sub {
+                        lhs,
+                        rhs,
+                        out,
+                        width,
+                    } => work[out] = width.sub(work[lhs], work[rhs]),
+                    CombOp::Mul {
+                        lhs,
+                        rhs,
+                        out,
+                        width,
+                    } => work[out] = width.mul(work[lhs], work[rhs]),
+                    CombOp::Eqz { arg, out, width } => work[out] = width.eqz(work[arg]),
+                    CombOp::Split {
+                        arg,
+                        out0,
+                        out1,
+                        width,
+                    } => {
+                        let v = width.normalize(work[arg]);
+                        work[out0] = v;
+                        work[out1] = v;
+                    }
+                    CombOp::Trunc {
+                        arg,
+                        out,
+                        dst_width,
+                    }
+                    | CombOp::Ext {
+                        arg,
+                        out,
+                        dst_width,
+                    } => {
+                        work[out] = dst_width.normalize(work[arg]);
                     }
                 }
             }

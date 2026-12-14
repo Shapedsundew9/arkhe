@@ -115,11 +115,12 @@ impl LiveCircuit {
             &config,
             &crate::structural::growth::GrowthConfig::default(),
         );
-        let mut economy = EconomyState::new(
+        let output_widths = circuit.output_widths();
+        let mut economy = EconomyState::new_with_port_widths(
             config,
             circuit.width(),
+            &output_widths,
             circuit.node_count(),
-            usize::from(circuit.num_outputs()),
             compiled.total_registers(),
             obs_horizon,
         )
@@ -179,7 +180,10 @@ impl LiveCircuit {
             .compiled
             .node_input_wires()
             .get(sub_node.index())
-            .is_some_and(|wires| wires.len() == 2);
+            .is_some_and(|wires| wires.len() == 2)
+            && usize::from(target_port) < usize::from(self.circuit.num_outputs())
+            && self.circuit.node_input_width(sub_node) == self.circuit.output_width(target_port)
+            && self.circuit.node_input_width(eqz_node) == self.circuit.output_width(target_port);
         if !valid_nodes {
             return Err(LiveError::Economy(EconomyError::DimensionMismatch));
         }

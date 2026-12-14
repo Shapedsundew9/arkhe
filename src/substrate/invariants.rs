@@ -7,6 +7,7 @@ use std::fmt;
 use crate::substrate::circuit::{Circuit, NodeId, SignalSink, SignalSource, WireDelayMode};
 use crate::substrate::eval::{CombOp, CompiledCircuit, RegInit, ShiftChain};
 use crate::substrate::primitive::Primitive;
+use crate::substrate::value::Width;
 
 /// Typed structural invariant violation returned when compiling an invalid [`Circuit`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,27 @@ pub enum InvariantError {
     InvalidNodeOutputPort { node: NodeId, port: u8, arity: u8 },
     /// Edge had `hops == 0` under [`WireDelayMode::TicksPerHop`] (§2.5.3).
     ZeroHopInDelayedMode { edge_index: usize },
+    /// Edge source and sink bit-widths do not match.
+    WidthMismatch {
+        edge_index: usize,
+        src_width: Width,
+        dst_width: Width,
+    },
+    /// Width conversion node (`Trunc`/`Ext`) has invalid conversion direction (`dst >= src` for `Trunc` or `dst <= src` for `Ext`).
+    InvalidConversionDirection {
+        node: NodeId,
+        primitive: Primitive,
+        src_width: Width,
+        dst_width: Width,
+    },
+    /// `Delay` node initial value exceeds `node_width.mask()`.
+    UnmaskedDelayInit {
+        node: NodeId,
+        init: u64,
+        width: Width,
+    },
+    /// Per-port or per-node width vector length mismatched circuit arity or node count.
+    InvalidWidthMetadata { reason: String },
     /// More than one driver connected to the same input slot or boundary output (§2.5.4).
     MultipleDrivers { sink: SignalSink, count: usize },
     /// Active primitive input slot has no driving edge (§2.5.4).
@@ -65,6 +87,44 @@ impl fmt::Display for InvariantError {
                     "edge {edge_index} has hops == 0 in TicksPerHop wire-delay mode"
                 )
             }
+            Self::WidthMismatch {
+                edge_index,
+                src_width,
+                dst_width,
+            } => {
+                write!(
+                    f,
+                    "edge {edge_index} width mismatch: src k={} != dst k={}",
+                    src_width.bits(),
+                    dst_width.bits()
+                )
+            }
+            Self::InvalidConversionDirection {
+                node,
+                primitive,
+                src_width,
+                dst_width,
+            } => {
+                write!(
+                    f,
+                    "node {} ({primitive:?}) has invalid width conversion k={} -> k={}",
+                    node.0,
+                    src_width.bits(),
+                    dst_width.bits()
+                )
+            }
+            Self::UnmaskedDelayInit { node, init, width } => {
+                write!(
+                    f,
+                    "node {} Delay init={init} exceeds width k={} mask={}",
+                    node.0,
+                    width.bits(),
+                    width.mask()
+                )
+            }
+            Self::InvalidWidthMetadata { reason } => {
+                write!(f, "invalid width metadata: {reason}")
+            }
             Self::MultipleDrivers { sink, count } => {
                 write!(f, "sink {sink:?} driven by {count} edges (expected <= 1)")
             }
@@ -98,6 +158,64 @@ impl Circuit {
         let edges = self.edges();
         let num_inputs = usize::from(self.num_inputs());
         let num_outputs = usize::from(self.num_outputs());
+
+        if !self.raw_input_widths().is_empty() && self.raw_input_widths().len() != num_inputs {
+            return Err(InvariantError::InvalidWidthMetadata {
+                reason: format!(
+                    "input_widths len {} != num_inputs {num_inputs}",
+                    self.raw_input_widths().len()
+                ),
+            });
+        }
+        if !self.raw_output_widths().is_empty() && self.raw_output_widths().len() != num_outputs {
+            return Err(InvariantError::InvalidWidthMetadata {
+                reason: format!(
+                    "output_widths len {} != num_outputs {num_outputs}",
+                    self.raw_output_widths().len()
+                ),
+            });
+        }
+        if !self.raw_node_widths().is_empty() && self.raw_node_widths().len() != nodes.len() {
+            return Err(InvariantError::InvalidWidthMetadata {
+                reason: format!(
+                    "node_widths len {} != nodes len {}",
+                    self.raw_node_widths().len(),
+                    nodes.len()
+                ),
+            });
+        }
+
+        // Validate per-node conversion directions and Delay init masking.
+        for (idx, &prim) in nodes.iter().enumerate() {
+            let node = NodeId(u32::try_from(idx).expect("node index fits in u32"));
+            let node_w = self.node_input_width(node);
+            match prim {
+                Primitive::Trunc { dst_width } if dst_width.bits() >= node_w.bits() => {
+                    return Err(InvariantError::InvalidConversionDirection {
+                        node,
+                        primitive: prim,
+                        src_width: node_w,
+                        dst_width,
+                    });
+                }
+                Primitive::Ext { dst_width } if dst_width.bits() <= node_w.bits() => {
+                    return Err(InvariantError::InvalidConversionDirection {
+                        node,
+                        primitive: prim,
+                        src_width: node_w,
+                        dst_width,
+                    });
+                }
+                Primitive::Delay { init } if init > node_w.mask() => {
+                    return Err(InvariantError::UnmaskedDelayInit {
+                        node,
+                        init,
+                        width: node_w,
+                    });
+                }
+                _ => {}
+            }
+        }
 
         // Precompute contiguous wire/slot bases matching `SignalSource` and `SignalSink` Ord order.
         let mut next_wire = num_inputs;
@@ -195,6 +313,16 @@ impl Circuit {
                 return Err(InvariantError::ZeroHopInDelayedMode { edge_index });
             }
 
+            let src_width = self.source_width(edge.src);
+            let dst_width = self.sink_width(edge.dst);
+            if src_width != dst_width {
+                return Err(InvariantError::WidthMismatch {
+                    edge_index,
+                    src_width,
+                    dst_width,
+                });
+            }
+
             source_counts[src_slot] += 1;
             sink_drivers[dst_slot] += 1;
             sink_edge_idx[dst_slot] = edge_index;
@@ -281,7 +409,19 @@ impl Circuit {
             }
         };
 
+        let input_widths = self.input_widths();
+        let output_widths = self.output_widths();
+        let mut wire_widths: Vec<Width> = Vec::with_capacity(next_wire + edges.len());
+        wire_widths.extend_from_slice(&input_widths);
+        for (idx, &prim) in nodes.iter().enumerate() {
+            let out_w = self.node_output_width(NodeId(u32::try_from(idx).expect("fits")));
+            for _ in 0..prim.output_arity() {
+                wire_widths.push(out_w);
+            }
+        }
+
         let mut reg_inits: Vec<RegInit> = Vec::new();
+        let mut reg_widths: Vec<Width> = Vec::new();
         let mut delay_reads: Vec<(usize, usize)> = Vec::new(); // (reg_idx, wire_idx)
         let mut delay_latches: Vec<(usize, usize)> = Vec::new(); // (reg_idx, src_wire_idx)
         let mut shift_chains: Vec<ShiftChain> = Vec::new();
@@ -292,10 +432,12 @@ impl Circuit {
         for (idx, &prim) in nodes.iter().enumerate() {
             if let Primitive::Delay { init } = prim {
                 let reg_idx = reg_inits.len();
+                let node_w = self.node_input_width(NodeId(u32::try_from(idx).expect("fits")));
                 reg_inits.push(RegInit {
-                    initial_value: self.width().normalize(init),
+                    initial_value: node_w.normalize(init),
                     is_explicit_delay: true,
                 });
+                reg_widths.push(node_w);
                 let out_wire = node_out_base[idx];
                 delay_reads.push((reg_idx, out_wire));
                 delay_regs.push((idx, reg_idx));
@@ -306,15 +448,18 @@ impl Circuit {
         for edge in edges {
             if self.wire_delay() == WireDelayMode::TicksPerHop {
                 let hops = usize::from(edge.hops);
+                let edge_w = self.source_width(edge.src);
                 let base_reg = reg_inits.len();
                 for _ in 0..hops {
                     reg_inits.push(RegInit {
                         initial_value: 0,
                         is_explicit_delay: false,
                     });
+                    reg_widths.push(edge_w);
                 }
                 let delivered_wire = next_wire;
                 next_wire += 1;
+                wire_widths.push(edge_w);
                 let tail_reg = base_reg + hops - 1;
                 delay_reads.push((tail_reg, delivered_wire));
                 shift_chains.push(ShiftChain {
@@ -440,6 +585,7 @@ impl Circuit {
         for node in topo_comb_nodes {
             let idx = node.index();
             let prim = nodes[idx];
+            let width = self.node_input_width(node);
             let out_base = node_out_base[idx];
             let in0 = node_in_wire(idx, 0);
             let op = match prim {
@@ -447,25 +593,40 @@ impl Circuit {
                     lhs: in0,
                     rhs: node_in_wire(idx, 1),
                     out: out_base,
+                    width,
                 },
                 Primitive::Sub => CombOp::Sub {
                     lhs: in0,
                     rhs: node_in_wire(idx, 1),
                     out: out_base,
+                    width,
                 },
                 Primitive::Mul => CombOp::Mul {
                     lhs: in0,
                     rhs: node_in_wire(idx, 1),
                     out: out_base,
+                    width,
                 },
                 Primitive::Eqz => CombOp::Eqz {
                     arg: in0,
                     out: out_base,
+                    width,
                 },
                 Primitive::Split => CombOp::Split {
                     arg: in0,
                     out0: out_base,
                     out1: out_base + 1,
+                    width,
+                },
+                Primitive::Trunc { dst_width } => CombOp::Trunc {
+                    arg: in0,
+                    out: out_base,
+                    dst_width,
+                },
+                Primitive::Ext { dst_width } => CombOp::Ext {
+                    arg: in0,
+                    out: out_base,
+                    dst_width,
                 },
                 Primitive::Delay { .. } => unreachable!("stateful nodes filtered out"),
             };
@@ -498,6 +659,11 @@ impl Circuit {
 
         Ok(CompiledCircuit::new(
             self.width(),
+            self.is_heterogeneous(),
+            input_widths,
+            output_widths,
+            wire_widths,
+            reg_widths,
             self.num_inputs(),
             self.num_outputs(),
             active_boundary_inputs,

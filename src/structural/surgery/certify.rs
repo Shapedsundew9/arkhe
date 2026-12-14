@@ -43,15 +43,17 @@ pub(super) fn detect_fixed_point_const_loops(
         }
     }
     for (d_idx, prim) in circuit.nodes().iter().enumerate() {
+        let node_w =
+            circuit.node_input_width(NodeId(u32::try_from(d_idx).expect("node index fits")));
         if let Primitive::Delay { init } = *prim
             && let [SignalSource::NodeOut { node: sp, .. }] = inputs_of[d_idx].as_slice()
             && circuit.nodes().get(sp.index()) == Some(&Primitive::Split)
             && let [SignalSource::NodeOut { node: d_back, .. }] = inputs_of[sp.index()].as_slice()
             && d_back.index() == d_idx
             && let Some(reg_idx) = delay_reg_of[d_idx]
-            && state.registers().get(reg_idx).copied() == Some(width.normalize(init))
+            && state.registers().get(reg_idx).copied() == Some(node_w.normalize(init))
         {
-            let c = width.normalize(init);
+            let c = node_w.normalize(init);
             result.insert(NodeId(u32::try_from(d_idx).expect("fits")), c);
             result.insert(*sp, c);
         }
@@ -238,10 +240,12 @@ pub(super) fn certify_combinational_passthrough(
     enum SymExpr {
         Const(u64),
         Var(usize),
-        Eqz(usize),
-        Add(usize, usize),
-        Sub(usize, usize),
-        Mul(usize, usize),
+        Eqz(usize, crate::substrate::Width),
+        Add(usize, usize, crate::substrate::Width),
+        Sub(usize, usize, crate::substrate::Width),
+        Mul(usize, usize, crate::substrate::Width),
+        Trunc(usize, crate::substrate::Width),
+        Ext(usize, crate::substrate::Width),
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -254,6 +258,7 @@ pub(super) fn certify_combinational_passthrough(
         shared_roots: &BTreeSet<SignalSource>,
         memo_shared: &mut [Option<bool>],
         free_var_index: &mut BTreeMap<SignalSource, usize>,
+        free_var_widths: &mut Vec<crate::substrate::Width>,
         exprs: &mut Vec<SymExpr>,
         src_cache: &mut BTreeMap<SignalSource, usize>,
     ) -> usize {
@@ -262,8 +267,14 @@ pub(super) fn certify_combinational_passthrough(
         }
         let res = match src {
             SignalSource::BoundaryIn(_) => {
-                let next_idx = free_var_index.len();
-                let var_idx = *free_var_index.entry(src).or_insert(next_idx);
+                let var_idx = if let Some(&existing) = free_var_index.get(&src) {
+                    existing
+                } else {
+                    let idx = free_var_widths.len();
+                    free_var_index.insert(src, idx);
+                    free_var_widths.push(circuit.source_width(src));
+                    idx
+                };
                 let id = exprs.len();
                 exprs.push(SymExpr::Var(var_idx));
                 id
@@ -284,13 +295,20 @@ pub(super) fn certify_combinational_passthrough(
                         shared_roots,
                         memo_shared,
                         free_var_index,
+                        free_var_widths,
                         exprs,
                         src_cache,
                     )
                 } else if circuit.nodes()[node.index()].is_stateful() {
                     let canon = SignalSource::NodeOut { node, port: 0 };
-                    let next_idx = free_var_index.len();
-                    let var_idx = *free_var_index.entry(canon).or_insert(next_idx);
+                    let var_idx = if let Some(&existing) = free_var_index.get(&canon) {
+                        existing
+                    } else {
+                        let idx = free_var_widths.len();
+                        free_var_index.insert(canon, idx);
+                        free_var_widths.push(circuit.source_width(canon));
+                        idx
+                    };
                     let id = exprs.len();
                     exprs.push(SymExpr::Var(var_idx));
                     id
@@ -307,14 +325,21 @@ pub(super) fn certify_combinational_passthrough(
                         );
                     if !in_s && !expand_for_shared {
                         let canon = SignalSource::NodeOut { node, port: 0 };
-                        let next_idx = free_var_index.len();
-                        let var_idx = *free_var_index.entry(canon).or_insert(next_idx);
+                        let var_idx = if let Some(&existing) = free_var_index.get(&canon) {
+                            existing
+                        } else {
+                            let idx = free_var_widths.len();
+                            free_var_index.insert(canon, idx);
+                            free_var_widths.push(circuit.source_width(canon));
+                            idx
+                        };
                         let id = exprs.len();
                         exprs.push(SymExpr::Var(var_idx));
                         id
                     } else {
                         let ins = &node_inputs[node.index()];
                         let prim = circuit.nodes()[node.index()];
+                        let node_w = circuit.node_input_width(node);
                         match prim {
                             Primitive::Eqz => {
                                 let a = build_expr(
@@ -326,11 +351,48 @@ pub(super) fn certify_combinational_passthrough(
                                     shared_roots,
                                     memo_shared,
                                     free_var_index,
+                                    free_var_widths,
                                     exprs,
                                     src_cache,
                                 );
                                 let id = exprs.len();
-                                exprs.push(SymExpr::Eqz(a));
+                                exprs.push(SymExpr::Eqz(a, node_w));
+                                id
+                            }
+                            Primitive::Trunc { dst_width } => {
+                                let a = build_expr(
+                                    ins[0],
+                                    circuit,
+                                    node_inputs,
+                                    excised_set,
+                                    const_loops,
+                                    shared_roots,
+                                    memo_shared,
+                                    free_var_index,
+                                    free_var_widths,
+                                    exprs,
+                                    src_cache,
+                                );
+                                let id = exprs.len();
+                                exprs.push(SymExpr::Trunc(a, dst_width));
+                                id
+                            }
+                            Primitive::Ext { dst_width } => {
+                                let a = build_expr(
+                                    ins[0],
+                                    circuit,
+                                    node_inputs,
+                                    excised_set,
+                                    const_loops,
+                                    shared_roots,
+                                    memo_shared,
+                                    free_var_index,
+                                    free_var_widths,
+                                    exprs,
+                                    src_cache,
+                                );
+                                let id = exprs.len();
+                                exprs.push(SymExpr::Ext(a, dst_width));
                                 id
                             }
                             Primitive::Add | Primitive::Sub | Primitive::Mul => {
@@ -343,6 +405,7 @@ pub(super) fn certify_combinational_passthrough(
                                     shared_roots,
                                     memo_shared,
                                     free_var_index,
+                                    free_var_widths,
                                     exprs,
                                     src_cache,
                                 );
@@ -355,14 +418,15 @@ pub(super) fn certify_combinational_passthrough(
                                     shared_roots,
                                     memo_shared,
                                     free_var_index,
+                                    free_var_widths,
                                     exprs,
                                     src_cache,
                                 );
                                 let id = exprs.len();
                                 let node_expr = match prim {
-                                    Primitive::Add => SymExpr::Add(a, b),
-                                    Primitive::Sub => SymExpr::Sub(a, b),
-                                    Primitive::Mul => SymExpr::Mul(a, b),
+                                    Primitive::Add => SymExpr::Add(a, b, node_w),
+                                    Primitive::Sub => SymExpr::Sub(a, b, node_w),
+                                    Primitive::Mul => SymExpr::Mul(a, b, node_w),
                                     _ => unreachable!(),
                                 };
                                 exprs.push(node_expr);
@@ -380,6 +444,7 @@ pub(super) fn certify_combinational_passthrough(
 
     let mut exprs = Vec::new();
     let mut src_cache = BTreeMap::new();
+    let mut free_var_widths = Vec::new();
     let v_id = build_expr(
         SignalSource::NodeOut { node: v, port: 0 },
         circuit,
@@ -389,6 +454,7 @@ pub(super) fn certify_combinational_passthrough(
         &shared_roots,
         &mut memo_roots_check,
         &mut free_var_index,
+        &mut free_var_widths,
         &mut exprs,
         &mut src_cache,
     );
@@ -401,6 +467,7 @@ pub(super) fn certify_combinational_passthrough(
         &shared_roots,
         &mut memo_roots_check,
         &mut free_var_index,
+        &mut free_var_widths,
         &mut exprs,
         &mut src_cache,
     );
@@ -410,14 +477,18 @@ pub(super) fn certify_combinational_passthrough(
         return None;
     }
 
-    let card = 1usize << k;
-    let total_assignments = card.checked_pow(num_vars as u32)?;
+    let mut total_assignments = 1usize;
+    for &vw in &free_var_widths {
+        let card = usize::try_from(vw.cardinality()).ok()?;
+        total_assignments = total_assignments.checked_mul(card)?;
+    }
     let mut var_vals = vec![0u64; num_vars];
     let mut eval_vals = vec![0u64; exprs.len()];
 
     for assign in 0..total_assignments {
         let mut rem = assign;
-        for slot in &mut var_vals {
+        for (slot, &vw) in var_vals.iter_mut().zip(&free_var_widths) {
+            let card = vw.cardinality() as usize;
             *slot = (rem % card) as u64;
             rem /= card;
         }
@@ -425,10 +496,11 @@ pub(super) fn certify_combinational_passthrough(
             eval_vals[i] = match *expr {
                 SymExpr::Const(c) => c,
                 SymExpr::Var(vi) => var_vals[vi],
-                SymExpr::Eqz(a) => width.eqz(eval_vals[a]),
-                SymExpr::Add(a, b) => width.add(eval_vals[a], eval_vals[b]),
-                SymExpr::Sub(a, b) => width.sub(eval_vals[a], eval_vals[b]),
-                SymExpr::Mul(a, b) => width.mul(eval_vals[a], eval_vals[b]),
+                SymExpr::Eqz(a, w) => w.eqz(eval_vals[a]),
+                SymExpr::Add(a, b, w) => w.add(eval_vals[a], eval_vals[b]),
+                SymExpr::Sub(a, b, w) => w.sub(eval_vals[a], eval_vals[b]),
+                SymExpr::Mul(a, b, w) => w.mul(eval_vals[a], eval_vals[b]),
+                SymExpr::Trunc(a, dst_w) | SymExpr::Ext(a, dst_w) => dst_w.normalize(eval_vals[a]),
             };
         }
         if eval_vals[v_id] != eval_vals[x_id] {

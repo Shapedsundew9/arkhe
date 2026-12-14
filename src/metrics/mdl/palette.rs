@@ -107,8 +107,9 @@ pub(super) fn expand_hierarchical_body_to_level0(
                 let (c_in, c_out) = callee_arities(callee)?;
                 let c_body = expand_callee(callee)?;
                 let mut b_map = Vec::with_capacity(c_body.node_count());
-                for &bp in c_body.nodes() {
-                    b_map.push(expanded.add_node(bp));
+                for (b_idx, &bp) in c_body.nodes().iter().enumerate() {
+                    let b_nid = NodeId(u32::try_from(b_idx).expect("node index fits in u32"));
+                    b_map.push(expanded.add_node_with_width(bp, c_body.node_input_width(b_nid)));
                 }
                 let mut in_sinks: Vec<Option<(SignalSink, u16)>> = vec![None; usize::from(c_in)];
                 let mut out_srcs: Vec<Option<(SignalSource, u16)>> = vec![None; usize::from(c_out)];
@@ -806,8 +807,10 @@ impl PaletteCircuit {
                     };
                     let body = &def.body;
                     let mut body_node_map = Vec::with_capacity(body.node_count());
-                    for &bp in body.nodes() {
-                        body_node_map.push(expanded.add_node(bp));
+                    for (b_idx, &bp) in body.nodes().iter().enumerate() {
+                        let b_nid = NodeId(u32::try_from(b_idx).expect("node index fits in u32"));
+                        body_node_map
+                            .push(expanded.add_node_with_width(bp, body.node_input_width(b_nid)));
                     }
                     let mut in_sinks: Vec<Option<(SignalSink, u16)>> =
                         vec![None; usize::from(def.input_arity)];
