@@ -10,6 +10,7 @@ fn closed_pre_m5_banks_reject_every_entry_point_and_boundary() {
     for (label, start, end) in [
         ("PreM5_Budget", 3_400u64, 3_499u64),
         ("PreM5_Noise", 3_500, 3_519),
+        ("M5_Confirmation", 20_700, 20_799),
     ] {
         let spec = HOLDOUT_BANKS
             .iter()
@@ -128,7 +129,6 @@ fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
     let expected = [
         ("explore-m5", 4_000u64, 4_199u64),
         ("verify-m5", 4_200, 4_399),
-        ("verify-m5", 20_700, 20_799),
     ];
     assert_eq!(RESERVED_SEED_RANGES.len(), expected.len());
     for (owner, start, end) in expected {

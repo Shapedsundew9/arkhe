@@ -437,6 +437,105 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("G53B_ABLATION: cells=1 lock_wtl=7/10/3", out)
             self.assertIn("K8_AUDIT: tasks=4 exact_det=True sampled_det=True", out)
 
+    def test_summarizes_verify_m5_report(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            v5_path = Path(td) / "verify_m5.json"
+            v5_path.write_text(
+                json.dumps(
+                    {
+                        "provenance": {
+                            "git_commit_sha": "46c6dcfabcdef0",
+                            "git_dirty": False,
+                            "source_tree_fnv1a128": "aaaaaaaa",
+                            "cargo_lock_fnv1a128": "bbbbbbbb",
+                        },
+                        "overall_passed": True,
+                        "seed_offset": 4200,
+                        "banks": 10,
+                        "seeds_per_bank": 20,
+                        "excluded_cases": 0,
+                        "wall_clock_seconds": 120.5,
+                        "cliff_counters": {
+                            "sprout_blocked_max_nodes": 0,
+                            "sprout_budget_exhausted": 0,
+                            "candidate_list_truncated": 10,
+                            "lag_horizon_bound": 0,
+                            "ring_period_bound": 0,
+                            "consolidation_budget_exhausted": 0,
+                            "replay_budget_exhausted": 0,
+                            "eval_cap_exhausted": 0,
+                            "episode_envelope_exhausted": 0,
+                            "surgery_cap_exhausted": 0,
+                        },
+                        "gates": [
+                            {
+                                "gate": "G5.1",
+                                "passed": True,
+                                "excluded_cases": 0,
+                                "passed_cases": 11400,
+                                "total_cases": 11400,
+                                "stratified": {
+                                    "clean": {
+                                        "passed": True,
+                                        "tasks": [
+                                            {
+                                                "task_label": "W1:T1_Affine:k4:clean",
+                                                "passed": True,
+                                                "tail_metrics": {
+                                                    "g51_max_tick_diff": 0.0,
+                                                    "g51_max_conservation_err": 1e-13,
+                                                    "consolidation_budget_exhausted": 0.0,
+                                                },
+                                            }
+                                        ],
+                                    }
+                                },
+                            }
+                        ],
+                        "paired_effect_audit": {
+                            "passed": True,
+                            "clean": {
+                                "passed": True,
+                                "superiority": [
+                                    {
+                                        "hypothesis_id": "G5.3a:t_lock:W1:T1_Affine:k4:clean",
+                                        "passed": True,
+                                        "wins": 200,
+                                        "ties": 0,
+                                        "losses": 0,
+                                        "sign_test_p_value": 1e-10,
+                                        "hl_lcb": 50.0,
+                                    }
+                                ],
+                                "non_inferiority": [
+                                    {
+                                        "hypothesis_id": "G5.3a:kt_ni:W1:T1_Affine:k4:clean",
+                                        "passed": True,
+                                        "failures": 0,
+                                        "n_units": 200,
+                                        "cp_upper_bound": 0.02,
+                                    }
+                                ],
+                            },
+                        },
+                        "source_accounting_audit": {
+                            "status": "Clear",
+                            "coverage_complete": True,
+                            "telemetry_complete": True,
+                            "stop": False,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = ivj.summarize_artifact(v5_path, show_tails=True)
+            self.assertIn("overall_passed=True seeds=4200+10x20 excl=0 blocked_max_nodes=0", out)
+            self.assertIn("consol_exh=0", out)
+            self.assertIn("GATE G5.1: PASS (11400/11400, excl=0)", out)
+            self.assertIn("PAIRED_EFFECT_AUDIT: passed=True Clean[sup=1/1 ni=1/1 passed=True]", out)
+            self.assertIn("SOURCE_ACCOUNTING: status=Clear cov=True tel=True stop=False", out)
+            self.assertIn("TAIL_METRICS: ALL_FINITE", out)
+
 
 if __name__ == "__main__":
     unittest.main()

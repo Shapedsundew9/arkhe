@@ -478,6 +478,54 @@ def summarize_artifact(
             if (failed_gates and not g.get("passed")) or task_filter:
                 _append_gate_failures(lines, g, task_filter=task_filter, max_failures=max_failures)
 
+        if isinstance(doc.get("paired_effect_audit"), dict):
+            pea = doc["paired_effect_audit"]
+            reg_parts: list[str] = []
+            failed_hyps: list[str] = []
+            for reg_key, reg_lbl in (("clean", "Clean"), ("noisy", "Noisy")):
+                reg_doc = pea.get(reg_key)
+                if not isinstance(reg_doc, dict):
+                    continue
+                sups = reg_doc.get("superiority") or []
+                nis = reg_doc.get("non_inferiority") or []
+                sup_p = sum(1 for r in sups if isinstance(r, dict) and r.get("passed"))
+                ni_p = sum(1 for r in nis if isinstance(r, dict) and r.get("passed"))
+                reg_parts.append(
+                    f"{reg_lbl}[sup={sup_p}/{len(sups)} ni={ni_p}/{len(nis)} passed={reg_doc.get('passed')}]"
+                )
+                if failed_gates or task_filter:
+                    for r in sups:
+                        if isinstance(r, dict) and (
+                            (not r.get("passed") and failed_gates)
+                            or (task_filter and task_filter.lower() in str(r.get("hypothesis_id") or "").lower())
+                        ):
+                            failed_hyps.append(
+                                f"    SUP {r.get('hypothesis_id')}: passed={r.get('passed')} "
+                                f"w/t/l={r.get('wins')}/{r.get('ties')}/{r.get('losses')} "
+                                f"p={r.get('sign_test_p_value'):.3e} hl_lcb={r.get('hl_lcb'):.3g}"
+                            )
+                    for r in nis:
+                        if isinstance(r, dict) and (
+                            (not r.get("passed") and failed_gates)
+                            or (task_filter and task_filter.lower() in str(r.get("hypothesis_id") or "").lower())
+                        ):
+                            failed_hyps.append(
+                                f"    NI {r.get('hypothesis_id')}: passed={r.get('passed')} "
+                                f"fail={r.get('failures')}/{r.get('n_units')} cp_ub={r.get('cp_upper_bound'):.4f}"
+                            )
+            lines.append(
+                f"PAIRED_EFFECT_AUDIT: passed={pea.get('passed')} " + " ".join(reg_parts)
+            )
+            for item in failed_hyps[:max_failures]:
+                lines.append(item)
+
+        if isinstance(doc.get("source_accounting_audit"), dict):
+            saa = doc["source_accounting_audit"]
+            lines.append(
+                f"SOURCE_ACCOUNTING: status={saa.get('status')} cov={saa.get('coverage_complete')} "
+                f"tel={saa.get('telemetry_complete')} stop={saa.get('stop')}"
+            )
+
         if task_filter or failed_gates:
             if isinstance(doc.get("task_summaries"), list):
                 matched_ts = [

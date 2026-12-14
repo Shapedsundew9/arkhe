@@ -477,6 +477,10 @@ fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
     assert!(check_seed_range_holdouts("verify-m4b", 20_300, 100, true, HOLDOUT_BANKS).is_err());
     assert!(check_seed_range_holdouts("verify-m4b", 20_400, 100, true, HOLDOUT_BANKS).is_err());
     assert!(check_seed_range_holdouts("verify-m4b", 20_500, 100, true, HOLDOUT_BANKS).is_err());
+    // Phase 6 immediate seal: M5_Confirmation (20_700..=20_799) is permanently unconditionally closed.
+    assert!(check_milestone_seed_range("verify-m5", 20_700, 100, false).is_err());
+    assert!(check_milestone_seed_range("verify-m5", 20_700, 100, true).is_err());
+    assert!(check_study_seed_range("verify-m5", 20_700, 100, false).is_err());
     // Phase 5 DR #67: M5_HOLDOUT (60_300..=60_399) opens strictly for verify-m5 --holdout.
     assert!(check_milestone_seed_range("verify-m5", 60_300, 100, false).is_err());
     assert!(check_milestone_seed_range("verify-m5", 60_300, 100, true).is_ok());

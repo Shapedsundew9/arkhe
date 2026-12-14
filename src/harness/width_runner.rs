@@ -761,6 +761,28 @@ pub fn run_w1_factorial_case(
     task: &WidthTaskSpec,
     seed: u64,
 ) -> Result<W1FactorialCaseResult, String> {
+    run_w1_factorial_case_impl(task, seed, task.include_baselines, true)
+}
+
+/// Runs `(b)` principal W1 native vs bit-sliced $k = 1$ factorial case (`G5.3a`) without
+/// executing the 5 equal-compute baselines or heavy yardstick synthesis (for `verify-m5` `G5.3a` only).
+///
+/// # Errors
+///
+/// Returns an error if stream construction or learner execution fails.
+pub fn run_w1_factorial_case_no_baselines(
+    task: &WidthTaskSpec,
+    seed: u64,
+) -> Result<W1FactorialCaseResult, String> {
+    run_w1_factorial_case_impl(task, seed, false, false)
+}
+
+fn run_w1_factorial_case_impl(
+    task: &WidthTaskSpec,
+    seed: u64,
+    include_baselines: bool,
+    include_yardstick: bool,
+) -> Result<W1FactorialCaseResult, String> {
     let generator = task
         .generator
         .build(task.width)
@@ -772,12 +794,21 @@ pub fn run_w1_factorial_case(
         task.horizon,
         SeedBank::new(seed),
     )?;
-    let yardstick = compute_w1_yardstick(
-        &generator,
-        task.noise,
-        task.reactive_noisy_inputs,
-        usize::try_from(task.horizon.min(512)).unwrap_or(512),
-    )?;
+    let yardstick = if include_yardstick {
+        compute_w1_yardstick(
+            &generator,
+            task.noise,
+            task.reactive_noisy_inputs,
+            usize::try_from(task.horizon.min(512)).unwrap_or(512),
+        )?
+    } else {
+        W1Yardstick {
+            epsilon_machine: None,
+            epsilon_machine_error: None,
+            reeds_sloane_min_len: Vec::new(),
+            noise_telemetry: stream.noise_telemetry,
+        }
+    };
     let sb = SeedBank::new(seed);
     let growth_cfg = GrowthConfig::default();
 
@@ -810,7 +841,7 @@ pub fn run_w1_factorial_case(
         sb,
     )?;
 
-    let baselines = if task.include_baselines {
+    let baselines = if include_baselines {
         run_baselines_on_word_stream(
             stream.width,
             stream.word_channels,
@@ -1030,46 +1061,15 @@ fn build_k8_comparator_probe() -> (Circuit, Vec<ComparatorTarget>) {
     let d_alt = c.add_node(Primitive::Delay { init: 42 });
     let sub = c.add_node(Primitive::Sub);
     let eqz = c.add_node(Primitive::Eqz);
-    c.connect(
-        SignalSource::BoundaryIn(0),
-        SignalSink::NodeIn {
-            node: d_pri,
-            port: 0,
-        },
-    );
-    c.connect(
-        SignalSource::BoundaryIn(1),
-        SignalSink::NodeIn {
-            node: d_alt,
-            port: 0,
-        },
-    );
-    c.connect(
-        SignalSource::NodeOut {
-            node: d_pri,
-            port: 0,
-        },
-        SignalSink::NodeIn { node: sp, port: 0 },
-    );
-    c.connect(
-        SignalSource::NodeOut { node: sp, port: 0 },
-        SignalSink::BoundaryOut(0),
-    );
-    c.connect(
-        SignalSource::NodeOut { node: sp, port: 1 },
-        SignalSink::NodeIn { node: sub, port: 0 },
-    );
-    c.connect(
-        SignalSource::NodeOut {
-            node: d_alt,
-            port: 0,
-        },
-        SignalSink::NodeIn { node: sub, port: 1 },
-    );
-    c.connect(
-        SignalSource::NodeOut { node: sub, port: 0 },
-        SignalSink::NodeIn { node: eqz, port: 0 },
-    );
+    let ni = |node, port| SignalSink::NodeIn { node, port };
+    let no = |node, port| SignalSource::NodeOut { node, port };
+    c.connect(SignalSource::BoundaryIn(0), ni(d_pri, 0))
+        .connect(SignalSource::BoundaryIn(1), ni(d_alt, 0))
+        .connect(no(d_pri, 0), ni(sp, 0))
+        .connect(no(sp, 0), SignalSink::BoundaryOut(0))
+        .connect(no(sp, 1), ni(sub, 0))
+        .connect(no(d_alt, 0), ni(sub, 1))
+        .connect(no(sub, 0), ni(eqz, 0));
     (
         c,
         vec![ComparatorTarget {

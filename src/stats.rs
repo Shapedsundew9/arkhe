@@ -772,6 +772,13 @@ const M4C_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     allow_with_flag: false,
     status_note: "consumed once at eefae81 under User/PI S3 authorization and permanently closed",
 };
+const M5_CONF: HoldoutRangeSpec = HoldoutRangeSpec {
+    label: "M5_Confirmation",
+    start: 20_700,
+    end_inclusive: 20_799,
+    allow_with_flag: false,
+    status_note: "consumed in Phase 6 confirmation and permanently closed",
+};
 const M5_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     label: "M5",
     start: 60_300,
@@ -870,6 +877,7 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     M4B_HOLDOUT,
     M4C_CONF,
     M4C_HOLDOUT,
+    M5_CONF,
     M5_HOLDOUT,
 ];
 
@@ -961,13 +969,6 @@ pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
         start: 4_200,
         end_inclusive: 4_399,
         status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
-    },
-    ReservedSeedRangeSpec {
-        label: "M5_Confirmation",
-        owner: "verify-m5",
-        start: 20_700,
-        end_inclusive: 20_799,
-        status_note: "reserved M5 S3 confirmation bank; owned strictly by verify-m5",
     },
 ];
 
