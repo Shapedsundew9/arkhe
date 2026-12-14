@@ -309,7 +309,9 @@ pub(super) fn stage3_simulate_z_alt_and_survive(
     } else {
         &obs_window.frames()[start_idx - 1]
     };
-    let rel_eval_start = eval_start.saturating_sub(start_idx);
+    let rel_eval_start = eval_start
+        .saturating_sub(start_idx)
+        .max(d_alt.min(replay_len.saturating_sub(1)));
 
     let mut is_survivor = vec![false; sim.circuit().node_count()];
     for &mapped in pre.old_to_new.iter().flatten() {

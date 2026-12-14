@@ -65,6 +65,7 @@ impl ArkheLearner {
         surviving: &[bool],
     ) {
         let width = self.editable.circuit().width();
+        let initial_energy = self.economy_config.initial_energy;
         let max_juv_ceiling =
             observation_horizon_for_width(width, &self.economy_config, &self.growth_config)
                 .saturating_mul(2) as u64;
@@ -86,7 +87,18 @@ impl ArkheLearner {
             }
             let (pre_cone, _) = port_upstream_cone_and_edges(pre_sprout_circuit, q as u16);
             let (post_cone, _) = port_upstream_cone_and_edges(self.editable.circuit(), q as u16);
-            if pre_cone.is_empty() || post_cone.len() <= pre_cone.len() {
+            if pre_cone.len() <= 1 || post_cone.len() <= pre_cone.len() {
+                continue;
+            }
+            let only_splits_added = post_cone.iter().all(|new_id| {
+                let idx = new_id.index();
+                surviving.get(idx).copied().unwrap_or(false)
+                    || matches!(
+                        self.editable.circuit().nodes().get(idx),
+                        Some(Primitive::Split)
+                    )
+            });
+            if !only_splits_added {
                 continue;
             }
             let pre_len = pre_cone.len() as u64;
@@ -103,7 +115,11 @@ impl ArkheLearner {
                 let Some(node) = self.editable.economy_mut().node_mut(idx) else {
                     continue;
                 };
-                if node.juvenile_ticks > 0 && !node.debt_paid && node.description_debt > 0.0 {
+                if node.juvenile_ticks > 0
+                    && !node.debt_paid
+                    && node.energy > initial_energy
+                    && node.description_debt > node.energy
+                {
                     let old_j = u64::from(node.juvenile_ticks);
                     let scaled_j = (old_j * post_len).div_ceil(pre_len).min(max_juv_ceiling) as u32;
                     node.juvenile_ticks = node.juvenile_ticks.max(scaled_j);

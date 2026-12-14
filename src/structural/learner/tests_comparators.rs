@@ -1203,129 +1203,128 @@ fn commit_sprout_rescales_diluted_cross_port_juveniles_on_shared_wire_split() {
     let width = Width::BITS_2;
     let econ = EconomyConfig::default();
     let growth = GrowthConfig::default();
-
-    // Port 1 driven by `BoundaryIn(1) -> Split(0) -> Delay(1) -> BoundaryOut(1)` and a mature
-    // companion node `Delay(2)` fed from `Split(0):1` so only unpaid juveniles rescale.
-    let mut init_circ = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
-    let split_p1 = init_circ.add_node(Primitive::Split);
-    let delay_p1 = init_circ.add_node(Primitive::Delay { init: 0 });
-    init_circ.connect(
-        SignalSource::BoundaryIn(1),
-        SignalSink::NodeIn {
-            node: split_p1,
-            port: 0,
-        },
-    );
-    init_circ.connect(
-        SignalSource::NodeOut {
-            node: split_p1,
-            port: 0,
-        },
-        SignalSink::NodeIn {
-            node: delay_p1,
-            port: 0,
-        },
-    );
-    init_circ.connect(
-        SignalSource::NodeOut {
-            node: delay_p1,
-            port: 0,
-        },
-        SignalSink::BoundaryOut(1),
-    );
-
-    let editable = EditableCircuit::new(init_circ, econ).unwrap();
-    let mut learner = ArkheLearner::from_editable(editable, growth, SeedBank::new(0)).unwrap();
-    learner.tick = 10;
-    learner.ledger.node_debts = vec![12.0, 0.0];
-    learner.ledger.debt_paid = vec![false, true];
-    if let Some(n0) = learner.editable.economy_mut().node_mut(split_p1.index()) {
-        n0.juvenile_ticks = 80;
-        n0.description_debt = 12.0;
-        n0.debt_paid = false;
-    }
-    if let Some(n1) = learner.editable.economy_mut().node_mut(delay_p1.index()) {
-        n1.juvenile_ticks = 0;
-        n1.description_debt = 0.0;
-        n1.debt_paid = true;
-    }
-    learner.port_states[1].stage2_mature_at_tick = 90;
-
-    // Port 0 sprout splices `split_new(2)` directly onto shared `BoundaryIn(1)` upstream of `split_p1(0)`.
-    let mut cand = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
-    let s_p1 = cand.add_node(Primitive::Split);
-    let d_p1 = cand.add_node(Primitive::Delay { init: 0 });
-    let split_new = cand.add_node(Primitive::Split);
-    let d_p0 = cand.add_node(Primitive::Delay { init: 0 });
-    cand.connect(
-        SignalSource::BoundaryIn(1),
-        SignalSink::NodeIn {
-            node: split_new,
-            port: 0,
-        },
-    );
-    cand.connect(
-        SignalSource::NodeOut {
-            node: split_new,
-            port: 0,
-        },
-        SignalSink::NodeIn {
-            node: s_p1,
-            port: 0,
-        },
-    );
-    cand.connect(
-        SignalSource::NodeOut {
-            node: split_new,
-            port: 1,
-        },
-        SignalSink::NodeIn {
-            node: d_p0,
-            port: 0,
-        },
-    );
-    cand.connect(
-        SignalSource::NodeOut {
-            node: s_p1,
-            port: 0,
-        },
-        SignalSink::NodeIn {
-            node: d_p1,
-            port: 0,
-        },
-    );
-    cand.connect(
-        SignalSource::NodeOut {
-            node: d_p1,
-            port: 0,
-        },
-        SignalSink::BoundaryOut(1),
-    );
-    cand.connect(
-        SignalSource::NodeOut {
-            node: d_p0,
-            port: 0,
-        },
-        SignalSink::BoundaryOut(0),
-    );
-
-    let prop = crate::structural::growth::ScoredSproutProposal {
-        circuit: cand,
+    let wire = |prims: &[Primitive], edges: &[(SignalSource, SignalSink)]| -> Circuit {
+        let mut c = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+        for &p in prims {
+            c.add_node(p);
+        }
+        for &(s, d) in edges {
+            c.connect(s, d);
+        }
+        c
+    };
+    let n_out = |id: u32, port: u8| SignalSource::NodeOut {
+        node: NodeId(id),
+        port,
+    };
+    let n_in = |id: u32| SignalSink::NodeIn {
+        node: NodeId(id),
+        port: 0,
+    };
+    let proposal = |circuit: Circuit| crate::structural::growth::ScoredSproutProposal {
+        circuit,
         e_cand: 0,
         j_cand: 10.0,
         effective_juvenile_ticks: 64,
         palette_circuit: None,
         macro_calls_added: 0,
     };
-    assert!(learner.commit_sprout(0, prop));
+    let delay = Primitive::Delay { init: 0 };
 
-    // Port 1 cone grew from 2 nodes (`split_p1`, `delay_p1`) to 3 nodes (`split_new`, `split_p1`, `delay_p1`):
-    // `scaled_j = ceil(80 * 3 / 2) = 120`, while mature `delay_p1` remains at 0 and new nodes keep 64.
+    // Port 1 driven by `BoundaryIn(1) -> Split(0) -> Delay(1) -> Split(2) -> BoundaryOut(1)` plus
+    // zero-credit `Delay(3)` on `Split(2):1`: positive-credit juveniles rescale; zero-credit do not.
+    let init_circ = wire(
+        &[Primitive::Split, delay, Primitive::Split, delay],
+        &[
+            (SignalSource::BoundaryIn(1), n_in(0)),
+            (n_out(0, 0), n_in(1)),
+            (n_out(1, 0), n_in(2)),
+            (n_out(2, 0), SignalSink::BoundaryOut(1)),
+            (n_out(2, 1), n_in(3)),
+        ],
+    );
+    let mut learner =
+        ArkheLearner::from_editable(EditableCircuit::new(init_circ, econ).unwrap(), growth, SeedBank::new(0))
+            .unwrap();
+    learner.tick = 10;
+    learner.ledger.node_debts = vec![12.0, 0.0, 12.0, 0.0];
+    learner.ledger.debt_paid = vec![false, true, false, true];
+    for (idx, juv, energy, debt, paid) in [
+        (0usize, 80u32, econ.initial_energy + 5.0, 12.0, false),
+        (1, 0, econ.initial_energy, 0.0, true),
+        (2, 80, econ.initial_energy, 12.0, false),
+    ] {
+        let n = learner.editable.economy_mut().node_mut(idx).unwrap();
+        n.juvenile_ticks = juv;
+        n.energy = energy;
+        n.description_debt = debt;
+        n.debt_paid = paid;
+    }
+    learner.port_states[1].stage2_mature_at_tick = 90;
+
+    // Port 0 sprout splices `split_new(4)` onto `BoundaryIn(1)` upstream of `split_p1(0)`.
+    let cand = wire(
+        &[
+            Primitive::Split,
+            delay,
+            Primitive::Split,
+            delay,
+            Primitive::Split,
+            delay,
+        ],
+        &[
+            (SignalSource::BoundaryIn(1), n_in(4)),
+            (n_out(4, 0), n_in(0)),
+            (n_out(4, 1), n_in(5)),
+            (n_out(0, 0), n_in(1)),
+            (n_out(1, 0), n_in(2)),
+            (n_out(2, 0), SignalSink::BoundaryOut(1)),
+            (n_out(2, 1), n_in(3)),
+            (n_out(5, 0), SignalSink::BoundaryOut(0)),
+        ],
+    );
+    assert!(learner.commit_sprout(0, proposal(cand)));
+
+    // Port 1 cone grew 3 -> 4 nodes: positive-credit node 0 scales `ceil(80 * 4 / 3) = 107`,
+    // zero-credit node 2 stays 80, mature node 1 stays 0, and new nodes 4..5 keep 64.
     let nodes = learner.editable().economy().nodes();
-    assert_eq!(nodes[s_p1.index()].juvenile_ticks, 120);
-    assert_eq!(nodes[d_p1.index()].juvenile_ticks, 0);
-    assert_eq!(nodes[split_new.index()].juvenile_ticks, 64);
-    assert_eq!(nodes[d_p0.index()].juvenile_ticks, 64);
-    assert_eq!(learner.port_states[1].stage2_mature_at_tick, 10 + 120);
+    assert_eq!(nodes[0].juvenile_ticks, 107);
+    assert_eq!(nodes[2].juvenile_ticks, 80);
+    assert_eq!(nodes[1].juvenile_ticks, 0);
+    assert_eq!(nodes[4].juvenile_ticks, 64);
+    assert_eq!(nodes[5].juvenile_ticks, 64);
+    assert_eq!(learner.port_states[1].stage2_mature_at_tick, 10 + 107);
     assert_eq!(learner.port_states[0].stage2_mature_at_tick, 10 + 64);
+
+    // 1-node cone (`pre_cone.len() == 1`) must NOT rescale even with `energy > initial_energy`.
+    let one_node = wire(
+        &[delay],
+        &[
+            (SignalSource::BoundaryIn(1), n_in(0)),
+            (n_out(0, 0), SignalSink::BoundaryOut(1)),
+        ],
+    );
+    let mut learner1 =
+        ArkheLearner::from_editable(EditableCircuit::new(one_node, econ).unwrap(), growth, SeedBank::new(0))
+            .unwrap();
+    learner1.tick = 10;
+    learner1.ledger.node_debts = vec![12.0];
+    learner1.ledger.debt_paid = vec![false];
+    let n = learner1.editable.economy_mut().node_mut(0).unwrap();
+    n.juvenile_ticks = 80;
+    n.energy = econ.initial_energy + 1.0;
+    n.description_debt = 12.0;
+    n.debt_paid = false;
+    let cand1 = wire(
+        &[delay, Primitive::Split, delay],
+        &[
+            (SignalSource::BoundaryIn(1), n_in(1)),
+            (n_out(1, 0), n_in(0)),
+            (n_out(1, 1), n_in(2)),
+            (n_out(0, 0), SignalSink::BoundaryOut(1)),
+            (n_out(2, 0), SignalSink::BoundaryOut(0)),
+        ],
+    );
+    assert!(learner1.commit_sprout(0, proposal(cand1)));
+    assert_eq!(learner1.editable().economy().nodes()[0].juvenile_ticks, 80);
 }
