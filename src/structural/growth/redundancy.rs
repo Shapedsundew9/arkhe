@@ -79,12 +79,6 @@ fn stage3_measure_z_alt_and_survive_with_palette(
         .src;
     let is_tph = staged.wire_delay() == WireDelayMode::TicksPerHop;
     let d_alt = source_register_depth(staged, alt_src) + usize::from(is_tph);
-    let num_outputs = usize::from(staged.num_outputs());
-    let w_replay = obs_window.len();
-    let w_diag = effective_diagnostic_window(staged.width(), growth_config)
-        .min(w_replay)
-        .max(1);
-    let eval_start = w_replay.saturating_sub(w_diag);
 
     let l_curr = editable.active_code_bits_with_tax(economy_config.split_code_tax);
     let l_cand = staged_code_bits_over_palette(
@@ -116,239 +110,20 @@ fn stage3_measure_z_alt_and_survive_with_palette(
     sim.economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);
 
-    let mut is_survivor = vec![false; sim.circuit().node_count()];
-    for &mapped in pre.old_to_new.iter().flatten() {
-        if mapped.index() < is_survivor.len() {
-            is_survivor[mapped.index()] = true;
-        }
-    }
-
-    let comp_idx = sim
-        .register_comparator(
-            pre.sub_node,
-            pre.eqz_node,
-            out_port,
-            primary_channel_mask,
-            pre.alt_channel_mask,
-        )
-        .ok()?;
-
-    let seed_regs = |sim_mut: &mut EditableCircuit, align_tick: u64| -> bool {
-        let mut regs = sim_mut.state().registers().to_vec();
-        if let Some((snap_epoch, snap_regs)) = obs_window.state_snapshot_at(0)
-            && snap_epoch == editable.structure_epoch()
-        {
-            if let Some(split_node) = pre.primary_tph_split
-                && let Some(adj_regs) =
-                    crate::structural::graph_edit::advance_tph_autonomous_ring_phase(
-                        editable.circuit(),
-                        editable.compiled(),
-                        snap_regs,
-                        sim_mut.circuit(),
-                        sim_mut.compiled(),
-                        &pre.old_to_new,
-                        out_port,
-                        split_node,
-                        pre.sub_node,
-                    )
-            {
-                regs = adj_regs;
-            } else {
-                let reg_map = register_mapping(
-                    editable.circuit(),
-                    sim_mut.circuit(),
-                    editable.compiled(),
-                    sim_mut.compiled(),
-                    &pre.old_to_new,
-                );
-                for (old_r, new_r) in reg_map.iter().enumerate() {
-                    if let Some(nr) = new_r
-                        && old_r < snap_regs.len()
-                    {
-                        regs[*nr] = snap_regs[old_r];
-                    }
-                }
-            }
-        }
-        if let Some((period, ref mu, ref delay_nodes)) = pre.autonomous_ring {
-            for (j, &delay_node) in delay_nodes.iter().enumerate() {
-                let Some(reg_idx) = explicit_delay_register_index(sim_mut.circuit(), delay_node)
-                else {
-                    return false;
-                };
-                regs[reg_idx] = mu[((align_tick as usize) + (period - 1 - j)) % period];
-            }
-        }
-        sim_mut.set_registers(&regs).is_ok()
-    };
-
-    let mut z_sim = sim.clone();
-    for (idx, &surv) in is_survivor.iter().enumerate() {
-        if !surv && let Some(node_econ) = z_sim.economy_mut().node_mut(idx) {
-            node_econ.juvenile_ticks = (w_replay as u32).saturating_add(1);
-        }
-    }
-    if !seed_regs(&mut z_sim, obs_window.start_tick()) {
-        return None;
-    }
-    let targets = z_sim.comparator_targets();
-    let seed_bank = SeedBank::new(0);
-    let sample_count = growth_config.sensitivity_sample_count;
-    let node_count = sim.circuit().node_count();
-    let zeros_maint = vec![0.0; node_count];
-    let mut predictions = vec![0u64; num_outputs];
-    let mut z_sum = 0.0f64;
-    let mut z_ticks = 0usize;
-    let mut pos_credit_sums = vec![0.0; node_count];
-    let mut eval_ticks = 0usize;
-    for (idx, frame) in obs_window.frames().iter().enumerate() {
-        let input = if idx == 0 {
-            obs_window.prior_frame()
-        } else {
-            &obs_window.frames()[idx - 1]
-        };
-        let score_tick = idx >= eval_start;
-        let compute_ancestry = d_alt > 0 || score_tick;
-        let (node_credit, z_tick, _) = replay_causal_tick(
-            &mut z_sim,
-            input,
-            frame,
-            &mut predictions,
-            &zeros_maint,
-            &targets,
-            sample_count,
-            economy_config,
-            seed_bank,
-            idx as u64,
-            score_tick,
-            compute_ancestry,
-            Some(comp_idx),
-            None,
-            audit,
-        )?;
-        if score_tick {
-            if let Some(zt) = z_tick {
-                z_sum += zt;
-                z_ticks += 1;
-            }
-            for (v, &c) in node_credit.iter().enumerate() {
-                pos_credit_sums[v] += c.max(0.0);
-            }
-            eval_ticks += 1;
-        }
-    }
-    let z_alt = if z_ticks > 0 {
-        z_sum / (z_ticks as f64)
-    } else {
-        0.0
-    };
-    let base_eff_juv =
-        effective_comparator_juvenile_ticks(d_alt, z_alt, economy_config, growth_config);
-    let eff_juv = if economy_config.juvenile_ticks > 0 && is_survivor.iter().any(|&s| !s) {
-        compute_debt_amortization_juvenile_ticks(
-            &is_survivor,
-            &sim_ledger.node_debts,
-            &pos_credit_sums,
-            eval_ticks,
-            d_alt,
-            base_eff_juv,
-            (z_alt + COMPARATOR_PRIMITIVE_COUNT as f64).max(1.0),
-            staged.width(),
-            economy_config,
-            growth_config,
-            Some(telemetry),
-        )?
-    } else {
-        base_eff_juv
-    };
-
-    let sim_circuit = sim.circuit().clone();
-    assign_stage3_juvenile_ticks(
-        &sim_circuit,
-        sim.economy_mut(),
-        &is_survivor,
-        eff_juv,
-        economy_config,
+    super::redundancy_eval::stage3_simulate_z_alt_and_survive(
+        editable,
+        obs_window,
         growth_config,
-    );
-    if eff_juv == 0 {
-        let ok = is_survivor
-            .iter()
-            .enumerate()
-            .filter(|&(_, &surv)| !surv)
-            .all(|(idx, _)| sim.economy().nodes()[idx].energy > sim_ledger.node_debts[idx]);
-        return ok.then_some((d_alt, z_alt, eff_juv));
-    }
-
-    if !seed_regs(&mut sim, obs_window.start_tick()) {
-        return None;
-    }
-    let j_ticks = eff_juv as usize;
-    let ring_period = pre.autonomous_ring.as_ref().map(|(p, _, _)| *p);
-    let cycle_len = ring_period
-        .map(|p| (w_replay - (w_replay % p)).max(p).min(w_replay))
-        .unwrap_or(w_replay);
-    let reactive_warmup = d_alt.min(w_replay / 2);
-    let settled_chunk = w_replay.saturating_sub(reactive_warmup).max(1);
-
-    let sim_node_count = sim_circuit.node_count() as u64;
-    for step_idx in 0..j_ticks {
-        let frame_idx = if ring_period.is_some() {
-            step_idx % cycle_len
-        } else if step_idx < w_replay {
-            step_idx
-        } else {
-            let offset = (step_idx - w_replay) % settled_chunk;
-            if offset == 0 {
-                if !seed_regs(&mut sim, obs_window.start_tick()) {
-                    return None;
-                }
-                for w in 0..reactive_warmup {
-                    let w_in = if w == 0 {
-                        obs_window.prior_frame()
-                    } else {
-                        &obs_window.frames()[w - 1]
-                    };
-                    if !audit.try_reserve_replay(sim_node_count) {
-                        return None;
-                    }
-                    sim.step(w_in, &mut predictions).ok()?;
-                }
-            }
-            reactive_warmup + offset
-        };
-
-        let input = if frame_idx == 0 {
-            obs_window.prior_frame()
-        } else {
-            &obs_window.frames()[frame_idx - 1]
-        };
-        let truth = &obs_window.frames()[frame_idx];
-        replay_causal_tick(
-            &mut sim,
-            input,
-            truth,
-            &mut predictions,
-            &zeros_maint,
-            &targets,
-            sample_count,
-            economy_config,
-            seed_bank,
-            step_idx as u64,
-            true,
-            true,
-            None,
-            None,
-            audit,
-        )?;
-    }
-
-    let survived = is_survivor
-        .iter()
-        .enumerate()
-        .filter(|&(_, &surv)| !surv)
-        .all(|(idx, _)| sim.economy().nodes()[idx].energy > sim_ledger.node_debts[idx]);
-    survived.then_some((d_alt, z_alt, eff_juv))
+        economy_config,
+        out_port,
+        primary_channel_mask,
+        pre,
+        d_alt,
+        sim,
+        sim_ledger,
+        telemetry,
+        audit,
+    )
 }
 
 /// Checks whether an existing autonomous delay-ring comparator branch (`comp.alt_channel_mask == 0`

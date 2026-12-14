@@ -1193,3 +1193,152 @@ fn m2b_b1_debt_amortization_law_covers_free_rider_undecidable_and_backward_reduc
         None
     );
 }
+
+#[test]
+fn stage3_measure_z_alt_and_survive_epoch_aligns_after_mid_window_ring_commit() {
+    use crate::structural::graph_edit::splice_comparator_onto_port;
+    use crate::structural::growth::redundancy_eval::{
+        EvaluatedStage3Pre, stage3_measure_z_alt_and_survive,
+    };
+
+    let width = Width::BITS_1;
+    let econ = EconomyConfig::default();
+    let growth = GrowthConfig::default();
+    let motif = [1u64, 1, 0, 0];
+
+    // Epoch 0: reactive single-Delay circuit on port 1 before autonomous ring commit.
+    let mut init_circ = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+    let init_delay = init_circ.add_node(Primitive::Delay { init: 0 });
+    init_circ.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn {
+            node: init_delay,
+            port: 0,
+        },
+    );
+    init_circ.connect(
+        SignalSource::NodeOut {
+            node: init_delay,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(1),
+    );
+    let mut editable = EditableCircuit::new(init_circ, econ).unwrap();
+    let mut obs = ObservationWindow::new(2, 256);
+    let mut pred = [0u64; 2];
+    for t in 0..16usize {
+        let pre_regs = editable.state().registers().to_vec();
+        let frame = [motif[(t + 2) % 4], motif[t % 4]];
+        editable.step(&frame, &mut pred).unwrap();
+        obs.push_frame_with_state(&frame, editable.structure_epoch(), &pre_regs);
+    }
+
+    // Epoch 2: commit autonomous period-4 ring mid-window outputting `motif[t % 4]` on port 1.
+    let mut ring_circ = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+    let d0 = ring_circ.add_node(Primitive::Delay { init: 0 });
+    let d1 = ring_circ.add_node(Primitive::Delay { init: 0 });
+    let d2 = ring_circ.add_node(Primitive::Delay { init: 1 });
+    let d3 = ring_circ.add_node(Primitive::Delay { init: 1 });
+    let ring_split = ring_circ.add_node(Primitive::Split);
+    ring_circ.connect(
+        SignalSource::NodeOut { node: d0, port: 0 },
+        SignalSink::NodeIn { node: d1, port: 0 },
+    );
+    ring_circ.connect(
+        SignalSource::NodeOut { node: d1, port: 0 },
+        SignalSink::NodeIn { node: d2, port: 0 },
+    );
+    ring_circ.connect(
+        SignalSource::NodeOut { node: d2, port: 0 },
+        SignalSink::NodeIn { node: d3, port: 0 },
+    );
+    ring_circ.connect(
+        SignalSource::NodeOut { node: d3, port: 0 },
+        SignalSink::NodeIn {
+            node: ring_split,
+            port: 0,
+        },
+    );
+    ring_circ.connect(
+        SignalSource::NodeOut {
+            node: ring_split,
+            port: 0,
+        },
+        SignalSink::NodeIn { node: d0, port: 0 },
+    );
+    ring_circ.connect(
+        SignalSource::NodeOut {
+            node: ring_split,
+            port: 1,
+        },
+        SignalSink::BoundaryOut(1),
+    );
+    editable
+        .recompile_preserving_state(ring_circ.clone(), &[None])
+        .unwrap();
+    editable.set_registers(&[0, 0, 1, 1]).unwrap();
+    assert_eq!(editable.structure_epoch(), 2);
+
+    for t in 16..96usize {
+        let pre_regs = editable.state().registers().to_vec();
+        // `BoundaryIn(0)` carries `motif[(t + 2) % 4]` so a 1-tick reactive `Delay` matches `motif[t % 4]` on port 1.
+        let frame = [motif[(t + 2) % 4], motif[t % 4]];
+        editable.step(&frame, &mut pred).unwrap();
+        assert_eq!(pred[1], motif[t % 4]);
+        obs.push_frame_with_state(&frame, editable.structure_epoch(), &pre_regs);
+    }
+
+    // Advance live registers 2 ticks out-of-phase while keeping `structure_epoch() == 2` so
+    // survival depends on loading the epoch-2 snapshot at `start_idx = 16`.
+    editable.step(&[0, 0], &mut pred).unwrap();
+    editable.step(&[0, 0], &mut pred).unwrap();
+    assert_eq!(editable.structure_epoch(), 2);
+
+    let mut staged = ring_circ;
+    let alt_delay = staged.add_node(Primitive::Delay { init: 0 });
+    staged.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn {
+            node: alt_delay,
+            port: 0,
+        },
+    );
+    let alt_src = SignalSource::NodeOut {
+        node: alt_delay,
+        port: 0,
+    };
+    let spliced = splice_comparator_onto_port(&mut staged, 1, alt_src).unwrap();
+    let old_to_new: Vec<Option<NodeId>> = (0..5).map(|i| Some(NodeId(i as u32))).collect();
+    let pre = EvaluatedStage3Pre {
+        staged,
+        old_to_new,
+        sub_node: spliced.sub_node,
+        eqz_node: spliced.eqz_node,
+        alt_src,
+        alt_channel_mask: 1,
+        e_alt_diag: 0,
+        j_cand: 0.0,
+        tier: 1,
+        autonomous_ring: None,
+        primary_tph_split: None,
+    };
+
+    let mut telemetry = SproutTelemetry::default();
+    let mut audit = GrowthEvalAudit::default();
+    let res = stage3_measure_z_alt_and_survive(
+        &editable,
+        &obs,
+        &growth,
+        &econ,
+        1,
+        0,
+        &pre,
+        &mut telemetry,
+        &mut audit,
+    );
+    let (d_alt, z_alt, eff_juv) =
+        res.expect("epoch-aligned Stage 3 reactive candidate must survive");
+    assert_eq!(d_alt, 1);
+    assert!(z_alt > 0.0, "expected positive z_alt, got {z_alt}");
+    assert!(eff_juv > 0);
+}

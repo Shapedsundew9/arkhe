@@ -362,6 +362,7 @@ mod telemetry;
 pub use telemetry::{DerivedEvalCapTelemetry, PortGrowthTelemetry};
 mod consolidation_ops;
 mod growth_bridge;
+mod growth_bridge_rescaling;
 mod sleep_actions;
 mod sleep_ops;
 mod sleep_support;

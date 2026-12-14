@@ -510,60 +510,6 @@ impl ArkheLearner {
         Ok(comp_idx)
     }
 
-    pub(super) fn reset_changed_ports(
-        &mut self,
-        pre_circuit: &Circuit,
-        old_to_new: &[Option<NodeId>],
-    ) {
-        self.clear_changed_ports_internal(pre_circuit, old_to_new, true);
-    }
-
-    pub(super) fn clear_changed_port_diagnostics_preserving_scorer(
-        &mut self,
-        pre_circuit: &Circuit,
-        old_to_new: &[Option<NodeId>],
-    ) {
-        self.clear_changed_ports_internal(pre_circuit, old_to_new, false);
-    }
-
-    pub(super) fn clear_changed_ports_internal(
-        &mut self,
-        pre_circuit: &Circuit,
-        old_to_new: &[Option<NodeId>],
-        reset_scorer_counts: bool,
-    ) {
-        let num_ports = self.port_states.len();
-        let changed_ports: Vec<usize> = (0..num_ports)
-            .filter(|&q| {
-                port_cone_changed(pre_circuit, self.editable.circuit(), old_to_new, q as u16)
-            })
-            .collect();
-        for q in changed_ports {
-            if let Some(slot) = self.sleep_port_consensus.get_mut(q) {
-                *slot = (0, 0, 0);
-            }
-            if reset_scorer_counts {
-                self.editable
-                    .economy_mut()
-                    .port_scorer_mut(q)
-                    .reset_predictor_counts();
-                if let Some(audit) = self.epistemic_audit.as_mut() {
-                    audit.push(EpistemicAuditEvent::ResetPortPredictor { port: q });
-                }
-            }
-            let preserve_settlement_flags = !reset_scorer_counts && self.is_port_driven(q as u16);
-            self.port_states[q].diagnostic_buffer.clear();
-            self.port_states[q].ticks_since_last_check = 0;
-            if !preserve_settlement_flags {
-                self.port_states[q].stage2_mature_at_tick = 0;
-                self.port_states[q].stage2_exhausted = false;
-                self.port_states[q].stage3_exhausted = false;
-                self.port_states[q].last_stage2_macro_screen = None;
-                self.port_states[q].last_stage2_macro_screen_tick = 0;
-            }
-        }
-    }
-
     pub(super) fn is_port_zero_error(&self, port_idx: usize) -> bool {
         let buf = &self.port_states[port_idx].diagnostic_buffer;
         let width = self.editable.circuit().width();
@@ -720,6 +666,7 @@ impl ArkheLearner {
                 .economy_mut()
                 .assign_sprout_debts(&self.ledger.node_debts);
             self.reset_changed_ports(&pre_sprout_circuit, &old_to_new);
+            self.rescale_diluted_cross_port_juveniles(port_idx, &pre_sprout_circuit, &surviving);
             self.port_states[port_idx].stage2_mature_at_tick = self
                 .tick
                 .saturating_add(u64::from(effective_juvenile_ticks));
@@ -1067,6 +1014,7 @@ impl ArkheLearner {
                 &self.growth_config,
             );
         }
+        self.rescale_diluted_cross_port_juveniles(port_idx, &pre_circuit, &surviving);
 
         if let Some(split_node) = primary_tph_split
             && let Some(adj_regs) = advance_tph_autonomous_ring_phase(

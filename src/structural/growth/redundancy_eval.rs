@@ -5,7 +5,7 @@ pub(super) struct EvaluatedStage3Pre {
     pub(super) old_to_new: Vec<Option<NodeId>>,
     pub(super) sub_node: NodeId,
     pub(super) eqz_node: NodeId,
-    alt_src: SignalSource,
+    pub(super) alt_src: SignalSource,
     pub(super) alt_channel_mask: u64,
     pub(super) e_alt_diag: usize,
     pub(super) j_cand: f64,
@@ -238,12 +238,6 @@ pub(super) fn stage3_measure_z_alt_and_survive(
     let staged = &pre.staged;
     let is_tph = staged.wire_delay() == WireDelayMode::TicksPerHop;
     let d_alt = source_register_depth(staged, pre.alt_src) + usize::from(is_tph);
-    let num_outputs = usize::from(staged.num_outputs());
-    let w_replay = obs_window.len();
-    let w_diag = effective_diagnostic_window(staged.width(), growth_config)
-        .min(w_replay)
-        .max(1);
-    let eval_start = w_replay.saturating_sub(w_diag);
 
     let mut sim = editable.clone();
     sim.recompile_preserving_state(staged.clone(), &pre.old_to_new)
@@ -260,6 +254,62 @@ pub(super) fn stage3_measure_z_alt_and_survive(
     );
     sim.economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);
+
+    stage3_simulate_z_alt_and_survive(
+        editable,
+        obs_window,
+        growth_config,
+        economy_config,
+        out_port,
+        primary_channel_mask,
+        pre,
+        d_alt,
+        sim,
+        sim_ledger,
+        telemetry,
+        audit,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stage3_simulate_z_alt_and_survive(
+    editable: &EditableCircuit,
+    obs_window: &ObservationWindow,
+    growth_config: &GrowthConfig,
+    economy_config: &EconomyConfig,
+    out_port: u16,
+    primary_channel_mask: u64,
+    pre: &EvaluatedStage3Pre,
+    d_alt: usize,
+    mut sim: EditableCircuit,
+    sim_ledger: MarginalDebtLedger,
+    telemetry: &mut SproutTelemetry,
+    audit: &mut GrowthEvalAudit,
+) -> Option<(usize, f64, u32)> {
+    let staged = &pre.staged;
+    let num_outputs = usize::from(staged.num_outputs());
+    let w_replay = obs_window.len();
+    let w_diag = effective_diagnostic_window(staged.width(), growth_config)
+        .min(w_replay)
+        .max(1);
+    let eval_start = w_replay.saturating_sub(w_diag);
+    let cur_epoch = editable.structure_epoch();
+    let start_idx = (0..=eval_start)
+        .find(|&idx| {
+            obs_window
+                .state_snapshot_at(idx)
+                .is_some_and(|(snap_epoch, _)| snap_epoch == cur_epoch)
+        })
+        .unwrap_or(0);
+    let replay_frames = &obs_window.frames()[start_idx..];
+    let replay_len = replay_frames.len();
+    let replay_start_tick = obs_window.start_tick() + start_idx as u64;
+    let replay_prior_frame = if start_idx == 0 {
+        obs_window.prior_frame()
+    } else {
+        &obs_window.frames()[start_idx - 1]
+    };
+    let rel_eval_start = eval_start.saturating_sub(start_idx);
 
     let mut is_survivor = vec![false; sim.circuit().node_count()];
     for &mapped in pre.old_to_new.iter().flatten() {
@@ -280,7 +330,7 @@ pub(super) fn stage3_measure_z_alt_and_survive(
 
     let seed_regs = |sim_mut: &mut EditableCircuit, align_tick: u64| -> bool {
         let mut regs = sim_mut.state().registers().to_vec();
-        if let Some((snap_epoch, snap_regs)) = obs_window.state_snapshot_at(0)
+        if let Some((snap_epoch, snap_regs)) = obs_window.state_snapshot_at(start_idx)
             && snap_epoch == editable.structure_epoch()
         {
             if let Some(split_node) = pre.primary_tph_split
@@ -328,14 +378,14 @@ pub(super) fn stage3_measure_z_alt_and_survive(
     };
 
     // Pass 1: Measure empirical steady-state `Z_alt` and per-node positive credit rates `r_hat_v^+`
-    // over `eval_start..w_replay` (`M2B-D1` & `M2B-B1`).
+    // over `rel_eval_start..replay_len` (`M2B-D1` & `M2B-B1`).
     let mut z_sim = sim.clone();
     for (idx, &surv) in is_survivor.iter().enumerate() {
         if !surv && let Some(node_econ) = z_sim.economy_mut().node_mut(idx) {
-            node_econ.juvenile_ticks = (w_replay as u32).saturating_add(1);
+            node_econ.juvenile_ticks = (replay_len as u32).saturating_add(1);
         }
     }
-    if !seed_regs(&mut z_sim, obs_window.start_tick()) {
+    if !seed_regs(&mut z_sim, replay_start_tick) {
         return None;
     }
     let targets = z_sim.comparator_targets();
@@ -348,13 +398,13 @@ pub(super) fn stage3_measure_z_alt_and_survive(
     let mut z_ticks = 0usize;
     let mut pos_credit_sums = vec![0.0; node_count];
     let mut eval_ticks = 0usize;
-    for (idx, frame) in obs_window.frames().iter().enumerate() {
+    for (idx, frame) in replay_frames.iter().enumerate() {
         let input = if idx == 0 {
-            obs_window.prior_frame()
+            replay_prior_frame
         } else {
-            &obs_window.frames()[idx - 1]
+            &replay_frames[idx - 1]
         };
-        let score_tick = idx >= eval_start;
+        let score_tick = idx >= rel_eval_start;
         let compute_ancestry = d_alt > 0 || score_tick;
         let (node_credit, z_tick, _) = replay_causal_tick(
             &mut z_sim,
@@ -428,35 +478,35 @@ pub(super) fn stage3_measure_z_alt_and_survive(
         return ok.then_some((d_alt, z_alt, eff_juv));
     }
 
-    if !seed_regs(&mut sim, obs_window.start_tick()) {
+    if !seed_regs(&mut sim, replay_start_tick) {
         return None;
     }
     let j_ticks = eff_juv as usize;
     let ring_period = pre.autonomous_ring.as_ref().map(|(p, _, _)| *p);
     let cycle_len = ring_period
-        .map(|p| (w_replay - (w_replay % p)).max(p).min(w_replay))
-        .unwrap_or(w_replay);
-    let reactive_warmup = d_alt.min(w_replay / 2);
-    let settled_chunk = w_replay.saturating_sub(reactive_warmup).max(1);
+        .map(|p| (replay_len - (replay_len % p)).max(p).min(replay_len))
+        .unwrap_or(replay_len);
+    let reactive_warmup = d_alt.min(replay_len / 2);
+    let settled_chunk = replay_len.saturating_sub(reactive_warmup).max(1);
 
     let sim_node_count = sim_circuit.node_count() as u64;
     for step_idx in 0..j_ticks {
         let frame_idx = if ring_period.is_some() {
             step_idx % cycle_len
-        } else if step_idx < w_replay {
+        } else if step_idx < replay_len {
             step_idx
         } else {
-            let offset = (step_idx - w_replay) % settled_chunk;
+            let offset = (step_idx - replay_len) % settled_chunk;
             if offset == 0 {
                 // Re-prime reactive delay registers cleanly on a shadow pass to avoid wrap discontinuity.
-                if !seed_regs(&mut sim, obs_window.start_tick()) {
+                if !seed_regs(&mut sim, replay_start_tick) {
                     return None;
                 }
                 for w in 0..reactive_warmup {
                     let w_in = if w == 0 {
-                        obs_window.prior_frame()
+                        replay_prior_frame
                     } else {
-                        &obs_window.frames()[w - 1]
+                        &replay_frames[w - 1]
                     };
                     if !audit.try_reserve_replay(sim_node_count) {
                         return None;
@@ -468,11 +518,11 @@ pub(super) fn stage3_measure_z_alt_and_survive(
         };
 
         let input = if frame_idx == 0 {
-            obs_window.prior_frame()
+            replay_prior_frame
         } else {
-            &obs_window.frames()[frame_idx - 1]
+            &replay_frames[frame_idx - 1]
         };
-        let truth = &obs_window.frames()[frame_idx];
+        let truth = &replay_frames[frame_idx];
         replay_causal_tick(
             &mut sim,
             input,

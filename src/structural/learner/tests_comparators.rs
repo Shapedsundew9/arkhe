@@ -1197,3 +1197,135 @@ fn m2b_b2_bankruptcy_refutation_excises_one_sided_vs_both_starved_regime_shift()
         assert_eq!(pred[0], 0);
     }
 }
+
+#[test]
+fn commit_sprout_rescales_diluted_cross_port_juveniles_on_shared_wire_split() {
+    let width = Width::BITS_2;
+    let econ = EconomyConfig::default();
+    let growth = GrowthConfig::default();
+
+    // Port 1 driven by `BoundaryIn(1) -> Split(0) -> Delay(1) -> BoundaryOut(1)` and a mature
+    // companion node `Delay(2)` fed from `Split(0):1` so only unpaid juveniles rescale.
+    let mut init_circ = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+    let split_p1 = init_circ.add_node(Primitive::Split);
+    let delay_p1 = init_circ.add_node(Primitive::Delay { init: 0 });
+    init_circ.connect(
+        SignalSource::BoundaryIn(1),
+        SignalSink::NodeIn {
+            node: split_p1,
+            port: 0,
+        },
+    );
+    init_circ.connect(
+        SignalSource::NodeOut {
+            node: split_p1,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: delay_p1,
+            port: 0,
+        },
+    );
+    init_circ.connect(
+        SignalSource::NodeOut {
+            node: delay_p1,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(1),
+    );
+
+    let editable = EditableCircuit::new(init_circ, econ).unwrap();
+    let mut learner = ArkheLearner::from_editable(editable, growth, SeedBank::new(0)).unwrap();
+    learner.tick = 10;
+    learner.ledger.node_debts = vec![12.0, 0.0];
+    learner.ledger.debt_paid = vec![false, true];
+    if let Some(n0) = learner.editable.economy_mut().node_mut(split_p1.index()) {
+        n0.juvenile_ticks = 80;
+        n0.description_debt = 12.0;
+        n0.debt_paid = false;
+    }
+    if let Some(n1) = learner.editable.economy_mut().node_mut(delay_p1.index()) {
+        n1.juvenile_ticks = 0;
+        n1.description_debt = 0.0;
+        n1.debt_paid = true;
+    }
+    learner.port_states[1].stage2_mature_at_tick = 90;
+
+    // Port 0 sprout splices `split_new(2)` directly onto shared `BoundaryIn(1)` upstream of `split_p1(0)`.
+    let mut cand = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+    let s_p1 = cand.add_node(Primitive::Split);
+    let d_p1 = cand.add_node(Primitive::Delay { init: 0 });
+    let split_new = cand.add_node(Primitive::Split);
+    let d_p0 = cand.add_node(Primitive::Delay { init: 0 });
+    cand.connect(
+        SignalSource::BoundaryIn(1),
+        SignalSink::NodeIn {
+            node: split_new,
+            port: 0,
+        },
+    );
+    cand.connect(
+        SignalSource::NodeOut {
+            node: split_new,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: s_p1,
+            port: 0,
+        },
+    );
+    cand.connect(
+        SignalSource::NodeOut {
+            node: split_new,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: d_p0,
+            port: 0,
+        },
+    );
+    cand.connect(
+        SignalSource::NodeOut {
+            node: s_p1,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: d_p1,
+            port: 0,
+        },
+    );
+    cand.connect(
+        SignalSource::NodeOut {
+            node: d_p1,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(1),
+    );
+    cand.connect(
+        SignalSource::NodeOut {
+            node: d_p0,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(0),
+    );
+
+    let prop = crate::structural::growth::ScoredSproutProposal {
+        circuit: cand,
+        e_cand: 0,
+        j_cand: 10.0,
+        effective_juvenile_ticks: 64,
+        palette_circuit: None,
+        macro_calls_added: 0,
+    };
+    assert!(learner.commit_sprout(0, prop));
+
+    // Port 1 cone grew from 2 nodes (`split_p1`, `delay_p1`) to 3 nodes (`split_new`, `split_p1`, `delay_p1`):
+    // `scaled_j = ceil(80 * 3 / 2) = 120`, while mature `delay_p1` remains at 0 and new nodes keep 64.
+    let nodes = learner.editable().economy().nodes();
+    assert_eq!(nodes[s_p1.index()].juvenile_ticks, 120);
+    assert_eq!(nodes[d_p1.index()].juvenile_ticks, 0);
+    assert_eq!(nodes[split_new.index()].juvenile_ticks, 64);
+    assert_eq!(nodes[d_p0.index()].juvenile_ticks, 64);
+    assert_eq!(learner.port_states[1].stage2_mature_at_tick, 10 + 120);
+    assert_eq!(learner.port_states[0].stage2_mature_at_tick, 10 + 64);
+}

@@ -18,13 +18,19 @@
       "details": "ring_events=1"
     }
   ],
-  "trajectory_digest_fnv1a": "2c877c12201c0b3ff82b5054377b853e",
+  "trajectory_digest_fnv1a": "751ec6547d658d294a3956b66752690c",
   "final_circuit_nodes": [
     "Delay { init: 3 }",
     "Delay { init: 2 }",
     "Delay { init: 1 }",
     "Delay { init: 0 }",
-    "Split"
+    "Split",
+    "Delay { init: 0 }",
+    "Delay { init: 0 }",
+    "Delay { init: 0 }",
+    "Split",
+    "Sub",
+    "Eqz"
   ],
   "final_circuit_edges": [
     {
@@ -53,8 +59,43 @@
       "hops": 0
     },
     {
-      "src": "NodeOut { node: NodeId(4), port: 1 }",
+      "src": "BoundaryIn(0)",
+      "dst": "NodeIn { node: NodeId(5), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(5), port: 0 }",
+      "dst": "NodeIn { node: NodeId(6), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(6), port: 0 }",
+      "dst": "NodeIn { node: NodeId(7), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(8), port: 0 }",
       "dst": "BoundaryOut(0)",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(4), port: 1 }",
+      "dst": "NodeIn { node: NodeId(8), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(8), port: 1 }",
+      "dst": "NodeIn { node: NodeId(9), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(7), port: 0 }",
+      "dst": "NodeIn { node: NodeId(9), port: 1 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(9), port: 0 }",
+      "dst": "NodeIn { node: NodeId(10), port: 0 }",
       "hops": 0
     }
   ]
