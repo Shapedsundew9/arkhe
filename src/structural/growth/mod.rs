@@ -1112,6 +1112,7 @@ pub enum CandidateMotif {
     // 3. Constant-Loop & Shifted/Scaled Motifs
     ConstLoop(u64),
     AddConst(SourceFeature, u64),
+    Affine(SourceFeature, u64, u64),
     EqzAddConst(SourceFeature, u64),
     NegAddConst(SourceFeature, u64),
     Neg(SourceFeature),

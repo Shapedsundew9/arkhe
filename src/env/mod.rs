@@ -5,6 +5,7 @@ pub mod generator;
 pub mod noise;
 pub mod reeds_sloane;
 pub mod tiers;
+pub mod w1_streams;
 
 pub use epsilon_machine::{
     EpsilonMachineSummary, MspSyncStatus, channel_substitution_entropy_bits,
@@ -23,6 +24,11 @@ pub use tiers::{
     CrossLinearOp, CrossNonlinearOp, GeneratorConfig, GeneratorError, LfsrStage,
     MultiChannelProductGenerator, MultiViewDriver, MultiViewTarget, MultiViewTransform,
     TargetChannelGenerator, TierGenerator,
+};
+pub use w1_streams::{
+    CoupledWordStream, W1NoiseSpec, W1NoiseTelemetry, W1Yardstick, build_coupled_w1_stream,
+    compute_w1_noise_telemetry, compute_w1_yardstick, digest_word_stream, repack_word_frame,
+    slice_word_frame, to_word_noise_model,
 };
 
 #[cfg(test)]

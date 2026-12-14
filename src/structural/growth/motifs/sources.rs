@@ -39,6 +39,7 @@ pub(super) fn motif_any_source(
         | CandidateMotif::Eqz(u)
         | CandidateMotif::AddSelf(u)
         | CandidateMotif::AddConst(u, _)
+        | CandidateMotif::Affine(u, _, _)
         | CandidateMotif::EqzAddConst(u, _)
         | CandidateMotif::NegAddConst(u, _)
         | CandidateMotif::Neg(u)
@@ -91,6 +92,30 @@ pub fn generate_candidate_motifs(
     constant_offset: Option<(u64, usize)>,
     is_epoch_1: bool,
     num_channels: u16,
+) -> Vec<CandidateMotif> {
+    generate_candidate_motifs_with_affine(
+        u1,
+        u2,
+        width,
+        constant_offset,
+        is_epoch_1,
+        num_channels,
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub(in crate::structural::growth) fn generate_candidate_motifs_with_affine(
+    u1: &SourceFeature,
+    u2: Option<&SourceFeature>,
+    width: Width,
+    constant_offset: Option<(u64, usize)>,
+    is_epoch_1: bool,
+    num_channels: u16,
+    affine_u1: Option<(u64, u64)>,
+    affine_u2: Option<(u64, u64)>,
 ) -> Vec<CandidateMotif> {
     let mut candidates = Vec::new();
 
@@ -157,6 +182,30 @@ pub fn generate_candidate_motifs(
         }
     }
     candidates.push(CandidateMotif::Neg(u1.clone()));
+    if width.bits() >= 3 {
+        if let Some((a1, b1)) = affine_u1 {
+            let norm_a = width.normalize(a1);
+            let norm_b = width.normalize(b1);
+            if norm_a != 0 {
+                let cand = CandidateMotif::Affine(u1.clone(), norm_a, norm_b);
+                if !candidates.contains(&cand) {
+                    candidates.push(cand);
+                }
+            }
+        }
+        if let (Some(u2_f), Some((a2, b2))) = (u2, affine_u2)
+            && u2_f != u1
+        {
+            let norm_a = width.normalize(a2);
+            let norm_b = width.normalize(b2);
+            if norm_a != 0 {
+                let cand = CandidateMotif::Affine(u2_f.clone(), norm_a, norm_b);
+                if !candidates.contains(&cand) {
+                    candidates.push(cand);
+                }
+            }
+        }
+    }
 
     // 4. Nonlinear Interaction Motifs
     if let Some(u2_f) = u2
@@ -447,6 +496,25 @@ pub(in crate::structural::growth) fn materialize_motif_with_stack(
         CandidateMotif::ConstLoop(c) => materialize_const_loop(circuit, *c),
         CandidateMotif::AddConst(u, c) => {
             materialize_add_const_with_hops(circuit, u, *c, out_port, arm_hops(1))
+        }
+        CandidateMotif::Affine(u, a, b) => {
+            let mul = circuit.add_node(Primitive::Mul);
+            let h = arm_hops(if *b == 0 { 1 } else { 2 });
+            let u_src = materialize_source_aligned(circuit, u, out_port, h, false);
+            let u_tap = tap_source(circuit, u_src);
+            circuit.connect(u_tap, SignalSink::NodeIn { node: mul, port: 0 });
+            let a_src = materialize_const_loop(circuit, *a);
+            circuit.connect(a_src, SignalSink::NodeIn { node: mul, port: 1 });
+            let mul_out = SignalSource::NodeOut { node: mul, port: 0 };
+            if *b == 0 {
+                mul_out
+            } else {
+                let add = circuit.add_node(Primitive::Add);
+                circuit.connect(mul_out, SignalSink::NodeIn { node: add, port: 0 });
+                let b_src = materialize_const_loop(circuit, *b);
+                circuit.connect(b_src, SignalSink::NodeIn { node: add, port: 1 });
+                SignalSource::NodeOut { node: add, port: 0 }
+            }
         }
         CandidateMotif::EqzAddConst(u, c) => {
             let eqz = circuit.add_node(Primitive::Eqz);

@@ -412,6 +412,144 @@ fn log_sum_exp_mixture(channels: &[f64]) -> f64 {
     l_min + (c as f64).log2() - sum_exp.ln() * std::f64::consts::LOG2_E
 }
 
+/// Exact $O(W)$ 2-adic Newton-Hensel modal ring slope estimator over $\mathbb{Z}/2^k\mathbb{Z}$
+/// (`DR #66e`, `UMQ-2`, active strictly for $k \ge 3$).
+#[must_use]
+pub(in crate::structural::growth) fn infer_modal_ring_slope(
+    width: Width,
+    f0: &[u64],
+    r_tilde: &[u64],
+) -> Option<u64> {
+    let k = width.bits();
+    let n = f0.len().min(r_tilde.len());
+    if k < 3 || n < 3 {
+        return None;
+    }
+    let mask = width.mask();
+    let mut candidates: Vec<(u8, u64)> = Vec::with_capacity(n - 1);
+    for t in 1..n {
+        let df = width.sub(f0[t], f0[t - 1]);
+        if df == 0 {
+            continue;
+        }
+        let v = df.trailing_zeros() as u8;
+        if v >= k {
+            continue;
+        }
+        let dr = width.sub(r_tilde[t], r_tilde[t - 1]);
+        if v > 0 {
+            let v_mask = (1u64 << v) - 1;
+            if (dr & v_mask) != 0 {
+                continue;
+            }
+        }
+        let u = df >> v;
+        let sub_bits = k - v;
+        let sub_mask = if sub_bits == 64 {
+            u64::MAX
+        } else {
+            (1u64 << sub_bits) - 1
+        };
+        let mut inv = 1u64;
+        for _ in 0..6 {
+            inv = inv.wrapping_mul(2u64.wrapping_sub(u.wrapping_mul(inv)));
+        }
+        inv &= sub_mask;
+        let a_t = ((dr >> v).wrapping_mul(inv)) & sub_mask;
+        if v == 0 && (a_t == 0 || a_t == 1 || a_t == mask) {
+            continue;
+        }
+        if v > 0 && a_t == 0 {
+            continue;
+        }
+        candidates.push((v, a_t));
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    candidates.sort_unstable();
+    let mut best_pair: Option<(u8, u64)> = None;
+    let mut best_count = 0usize;
+    let mut i = 0usize;
+    while i < candidates.len() {
+        let pair = candidates[i];
+        let mut j = i + 1;
+        while j < candidates.len() && candidates[j] == pair {
+            j += 1;
+        }
+        let count = j - i;
+        if count > best_count {
+            best_count = count;
+            best_pair = Some(pair);
+        }
+        i = j;
+    }
+    if best_count >= 2 {
+        best_pair.map(|(_, a_hat)| a_hat)
+    } else {
+        None
+    }
+}
+
+/// Infers the modal affine law `(a_hat, b_hat)` such that `r_tilde[t] == a_hat * f0[t] + b_hat mod 2^k`
+/// (`DR #66e`, `k >= 3`).
+#[must_use]
+pub(in crate::structural::growth) fn infer_modal_ring_affine(
+    width: Width,
+    f0: &[u64],
+    r_tilde: &[u64],
+) -> Option<(u64, u64)> {
+    let a_hat = infer_modal_ring_slope(width, f0, r_tilde)?;
+    let n = f0.len().min(r_tilde.len());
+    let mut intercepts: Vec<u64> = (0..n)
+        .map(|t| width.sub(r_tilde[t], width.mul(a_hat, f0[t])))
+        .collect();
+    intercepts.sort_unstable();
+    let mut best_b = intercepts[0];
+    let mut best_count = 0usize;
+    let mut i = 0usize;
+    while i < intercepts.len() {
+        let b = intercepts[i];
+        let mut j = i + 1;
+        while j < intercepts.len() && intercepts[j] == b {
+            j += 1;
+        }
+        let count = j - i;
+        if count > best_count {
+            best_count = count;
+            best_b = b;
+        }
+        i = j;
+    }
+    Some((a_hat, best_b))
+}
+
+fn score_singleton_affine_kt(
+    width: Width,
+    kt: &PrequentialKtContext,
+    f0: &[u64],
+    scratch: &mut DiagnosticScratch,
+) -> (f64, usize) {
+    let Some(a_hat) = infer_modal_ring_slope(width, f0, &kt.r_tilde) else {
+        return (f64::INFINITY, 0);
+    };
+    scratch.z_buf.clear();
+    scratch.z_buf.extend(
+        kt.r_tilde
+            .iter()
+            .zip(f0)
+            .map(|(&rt, &fv)| width.sub(rt, width.mul(a_hat, fv))),
+    );
+    let (l_z, mg_z) = kt.l_kt_stream_with_mg(&scratch.z_buf, &mut scratch.z_work);
+    let l_aff = f64::from(width.bits()) + l_z;
+    let mg_aff = if l_aff < kt.l_base - kt.shift_penalty {
+        mg_z
+    } else {
+        0
+    };
+    (l_aff, mg_aff)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn score_singleton_kt_with_context(
     res_ctx: &ResidualContext,
@@ -434,7 +572,7 @@ pub(super) fn score_singleton_kt_with_context(
         let (l_xor, xor_mg) = kt.l_kt_stream_with_mg(&scratch.z_buf, &mut scratch.z_work);
         (log_sum_exp_mixture(&[l_cond, l_xor]), cond_mg.max(xor_mg))
     } else if res_ctx.mode == ResidualFeedbackMode::Graded {
-        if bits <= 4 && len <= u16::MAX as usize {
+        let (channels_5, mg_5) = if bits <= 4 && len <= u16::MAX as usize {
             score_singleton_kt_graded_small(kt, bits, f0)
         } else {
             let w = res_ctx.width;
@@ -468,13 +606,29 @@ pub(super) fn score_singleton_kt_with_context(
             let (l_add_eqz, mg_add_eqz) =
                 kt.l_kt_stream_with_mg(&scratch.z_buf, &mut scratch.z_work);
             (
-                log_sum_exp_mixture(&[l_cond, l_sub, l_add, l_sub_eqz, l_add_eqz]),
+                [l_cond, l_sub, l_add, l_sub_eqz, l_add_eqz],
                 cond_mg
                     .max(mg_sub)
                     .max(mg_add)
                     .max(mg_sub_eqz)
                     .max(mg_add_eqz),
             )
+        };
+        if bits >= 3 {
+            let (l_affine, mg_affine) = score_singleton_affine_kt(res_ctx.width, kt, f0, scratch);
+            (
+                log_sum_exp_mixture(&[
+                    channels_5[0],
+                    channels_5[1],
+                    channels_5[2],
+                    channels_5[3],
+                    channels_5[4],
+                    l_affine,
+                ]),
+                mg_5.max(mg_affine),
+            )
+        } else {
+            (log_sum_exp_mixture(&channels_5), mg_5)
         }
     } else {
         let (l_cond, cond_mg) = kt.l_cond_1d_with_bits(f0, bits, &mut scratch.kt_1);
@@ -504,7 +658,7 @@ fn score_singleton_kt_graded_small(
     kt: &PrequentialKtContext,
     bits: u8,
     f0: &[u64],
-) -> (f64, usize) {
+) -> ([f64; 5], usize) {
     let r_card = 1usize << bits;
     let mask = r_card - 1;
     let mut ctx_n = [0u16; 16];
@@ -553,7 +707,7 @@ fn score_singleton_kt_graded_small(
     let (l_sub_eqz, mg_sub_eqz) = kt.l_kt_from_small_hist_with_mg(&hist_sub_eqz[..r_card]);
     let (l_add_eqz, mg_add_eqz) = kt.l_kt_from_small_hist_with_mg(&hist_add_eqz[..r_card]);
     (
-        log_sum_exp_mixture(&[l_cond, l_sub, l_add, l_sub_eqz, l_add_eqz]),
+        [l_cond, l_sub, l_add, l_sub_eqz, l_add_eqz],
         cond_mg
             .max(mg_sub)
             .max(mg_add)
@@ -977,7 +1131,8 @@ impl ResidualContext {
         let kt = self.kt.as_ref().expect("PrequentialKt context required");
         let bits = self.width.bits();
         let w = self.width;
-        let fast = score_singleton_kt_graded_small(kt, bits, f0);
+        let (fast_ch, fast_mg) = score_singleton_kt_graded_small(kt, bits, f0);
+        let fast = (log_sum_exp_mixture(&fast_ch), fast_mg);
         let mut scratch = DiagnosticScratch::default();
         let (l_cond, cond_mg) = kt.l_cond_1d_sorted(f0, &mut scratch.kt_1);
         scratch.z_buf.clear();

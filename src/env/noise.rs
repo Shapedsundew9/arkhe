@@ -286,7 +286,7 @@ impl NoiseModel {
 
 /// Samples a uniform `f64` in `[0.0, 1.0)` using 53 high bits of `next_u64()` (portable across platforms).
 #[inline]
-fn uniform_f64_01(rng: &mut ChaCha8Rng) -> f64 {
+pub(crate) fn uniform_f64_01(rng: &mut ChaCha8Rng) -> f64 {
     const SCALE: f64 = 1.0 / ((1u64 << 53) as f64);
     ((rng.next_u64() >> 11) as f64) * SCALE
 }

@@ -53,6 +53,30 @@ fn for_each_u1_deeper_motif(
     f(CandidateMotif::Neg(u1.clone()))
 }
 
+type ModalAffinePair = (Option<(u64, u64)>, Option<(u64, u64)>);
+
+fn infer_pair_affines(
+    width: Width,
+    growth_config: &GrowthConfig,
+    features: &[ResidualFeature],
+    residuals: &[u64],
+    u1_feat: &SourceFeature,
+    u2_feat: Option<&SourceFeature>,
+) -> ModalAffinePair {
+    if width.bits() < 3
+        || growth_config.diagnostic_law != DiagnosticLaw::PrequentialKt
+        || growth_config.residual_feedback_mode != ResidualFeedbackMode::Graded
+    {
+        return (None, None);
+    }
+    let infer_for = |sf: &SourceFeature| -> Option<(u64, u64)> {
+        let name = sf.name();
+        let feat = features.iter().find(|f| f.name == name)?;
+        super::diagnostics::infer_modal_ring_affine(width, &feat.values, residuals)
+    };
+    (infer_for(u1_feat), u2_feat.and_then(infer_for))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn has_admissible_deeper_lag(
     editable: &EditableCircuit,
@@ -464,13 +488,23 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             }
         } else {
             for (u1_feat, u2_feat) in &feature_pairs {
-                let cands = generate_candidate_motifs(
+                let (aff1, aff2) = infer_pair_affines(
+                    editable.circuit().width(),
+                    growth_config,
+                    &features,
+                    &residuals,
+                    u1_feat,
+                    u2_feat.as_ref(),
+                );
+                let cands = super::motifs::generate_candidate_motifs_with_affine(
                     u1_feat,
                     u2_feat.as_ref(),
                     editable.circuit().width(),
                     diagnostics.constant_offset,
                     is_epoch_1,
                     num_channels,
+                    aff1,
+                    aff2,
                 );
                 for c in cands {
                     if min_tau > 1 && !motif_has_band_cross_feature(&c, out_port, min_tau, max_tau)
@@ -711,13 +745,23 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             }
             let mut next_cands = Vec::new();
             for (u1_feat, u2_feat) in &next_pairs {
-                for c in generate_candidate_motifs(
+                let (aff1, aff2) = infer_pair_affines(
+                    editable.circuit().width(),
+                    growth_config,
+                    &features,
+                    &residuals,
+                    u1_feat,
+                    u2_feat.as_ref(),
+                );
+                for c in super::motifs::generate_candidate_motifs_with_affine(
                     u1_feat,
                     u2_feat.as_ref(),
                     editable.circuit().width(),
                     next_diag.constant_offset,
                     is_epoch_1,
                     num_channels,
+                    aff1,
+                    aff2,
                 ) {
                     if min_tau > 1 && !motif_has_band_cross_feature(&c, out_port, min_tau, max_tau)
                     {

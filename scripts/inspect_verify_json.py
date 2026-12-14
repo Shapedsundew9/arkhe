@@ -343,6 +343,92 @@ def summarize_artifact(
                 if k != "task_id" and not isinstance(v, (dict, list))
             )
             lines.append(f"  ROW {tid}: {preview}")
+    elif "mode" in doc and "accounting_audit" in doc and "t_20_seconds" in doc:
+        # Case 2d: M5 explore-m5 JSON report
+        wall = doc.get("wall_clock_seconds")
+        t20 = doc.get("t_20_seconds")
+        wall_s = f" wall={wall:.2f}s" if isinstance(wall, (int, float)) else ""
+        t20_s = f" t_20={t20:.2f}s" if isinstance(t20, (int, float)) else ""
+        cc = doc.get("cliff_counters")
+        blk = _counter(cc, "sprout_blocked_max_nodes")
+        bex = _counter(cc, "sprout_budget_exhausted")
+        mce = doc.get("max_conservation_err")
+        mce_s = f"{mce:.2e}" if isinstance(mce, (int, float)) else str(mce)
+        audit = doc.get("accounting_audit") or {}
+        lines.append(
+            f"EXPLORE_M5: mode={doc.get('mode')} seeds={doc.get('seed_offset')}+"
+            f"{doc.get('banks', '?')}x{doc.get('seeds_per_bank', '?')}{wall_s}{t20_s} "
+            f"digest_ok={doc.get('common_stream_digest_all_identical')} "
+            f"max_tick_diff={doc.get('max_tick_diff')} max_cons_err={mce_s} "
+            f"blocked_max_nodes={blk} budget_exhausted={bex} audit={audit.get('status', '?')}"
+        )
+        lines.append(f"BOUNDS: {_fmt_bound_counters(cc)}")
+        if isinstance(doc.get("before_after"), dict):
+            ba = doc["before_after"]
+            wtl = ba.get("total_lock_wtl_preq_vs_legacy") or {}
+            lines.append(
+                f"  BEFORE_AFTER: cells={ba.get('cells')} preq_vs_legacy_wtl="
+                f"{wtl.get('a_wins', 0)}/{wtl.get('ties', 0)}/{wtl.get('b_wins', 0)} "
+                f"(both_never={wtl.get('both_never_locked', 0)})"
+            )
+            if task_filter:
+                for row in ba.get("rows") or []:
+                    if task_filter.lower() in str(row.get("task_id") or "").lower():
+                        lines.append(
+                            f"    BA {row.get('task_id')}: leg={row.get('legacy_lock_rate'):.2f}"
+                            f"({row.get('legacy_median_t_lock')}) preq={row.get('prequential_lock_rate'):.2f}"
+                            f"({row.get('prequential_median_t_lock')})"
+                        )
+        if isinstance(doc.get("w1_factorial"), dict):
+            w1 = doc["w1_factorial"]
+            cw = w1.get("clean_lock_wtl_native_vs_bitsliced") or {}
+            nw = w1.get("noisy_lock_wtl_native_vs_bitsliced") or {}
+            cm = w1.get("clean_mdl_wtl_native_vs_bitsliced") or {}
+            nm = w1.get("noisy_mdl_wtl_native_vs_bitsliced") or {}
+            lines.append(
+                f"  W1_FACTORIAL: cells={w1.get('cells')} "
+                f"clean_lock_wtl={cw.get('a_wins', 0)}/{cw.get('ties', 0)}/{cw.get('b_wins', 0)} "
+                f"noisy_lock_wtl={nw.get('a_wins', 0)}/{nw.get('ties', 0)}/{nw.get('b_wins', 0)} "
+                f"clean_mdl_wtl={cm.get('a_wins', 0)}/{cm.get('ties', 0)}/{cm.get('b_wins', 0)} "
+                f"noisy_mdl_wtl={nm.get('a_wins', 0)}/{nm.get('ties', 0)}/{nm.get('b_wins', 0)}"
+            )
+            if task_filter:
+                for row in w1.get("rows") or []:
+                    if task_filter.lower() in str(row.get("task_id") or "").lower():
+                        lines.append(
+                            f"    W1 {row.get('task_id')}: nat={row.get('native_lock_rate'):.2f}"
+                            f"({row.get('native_median_t_lock')}) bit={row.get('bitsliced_lock_rate'):.2f}"
+                            f"({row.get('bitsliced_median_t_lock')}) "
+                            f"mdl={row.get('native_mean_l_total_ext_bits'):.1f}vs{row.get('bitsliced_mean_l_total_ext_bits'):.1f}"
+                        )
+        if isinstance(doc.get("g53b_ablation"), dict):
+            g53b = doc["g53b_ablation"]
+            lw = g53b.get("total_lock_wtl_graded_vs_binary") or {}
+            mw = g53b.get("total_mdl_wtl_graded_vs_binary") or {}
+            lines.append(
+                f"  G53B_ABLATION: cells={g53b.get('cells')} "
+                f"lock_wtl={lw.get('a_wins', 0)}/{lw.get('ties', 0)}/{lw.get('b_wins', 0)} "
+                f"mdl_wtl={mw.get('a_wins', 0)}/{mw.get('ties', 0)}/{mw.get('b_wins', 0)}"
+            )
+            if task_filter:
+                for row in g53b.get("rows") or []:
+                    if task_filter.lower() in str(row.get("task_id") or "").lower():
+                        lines.append(
+                            f"    G53B {row.get('task_id')}: gr={row.get('graded_lock_rate'):.2f}"
+                            f"({row.get('graded_median_t_lock')}) bin={row.get('binary_lock_rate'):.2f}"
+                            f"({row.get('binary_median_t_lock')})"
+                        )
+        if isinstance(doc.get("k8_audit"), dict):
+            k8 = doc["k8_audit"]
+            k8_cons = k8.get("max_learner_conservation_err")
+            k8_cons_s = f"{k8_cons:.2e}" if isinstance(k8_cons, (int, float)) else str(k8_cons)
+            lines.append(
+                f"  K8_AUDIT: tasks={k8.get('tasks')} exact_det={k8.get('exact_all_deterministic')} "
+                f"sampled_det={k8.get('sampled_all_deterministic')} cons_err={k8_cons_s} "
+                f"probe_exact_err={k8.get('max_probe_exact_eqz_err'):.2e} "
+                f"probe_sampled_err={k8.get('max_probe_sampled_eqz_err'):.2e} "
+                f"exact_us={k8.get('total_exact_runtime_us')} sampled_us={k8.get('total_sampled_runtime_us')}"
+            )
     else:
         # Case 2: verify_* / explore_* / census_* / pilot_* JSON artifact
         verdict = next(

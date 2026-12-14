@@ -599,3 +599,108 @@ fn prequential_kt_shattering_proof_match_gain_and_repeat_free_conservation() {
         "candidate_passes_diagnostic must reject positive-CMI feature below derived_min_match_gain"
     );
 }
+
+#[test]
+fn dr66e_k8_modal_ring_slope_recovers_unit_zerodiv_coset_and_noisy_affine() {
+    use crate::structural::growth::diagnostics::{infer_modal_ring_affine, infer_modal_ring_slope};
+
+    let w8 = Width::new(8).unwrap();
+    let cfg = GrowthConfig::default();
+
+    // 1. k=8 unit slope (a=5, b=17), period-256 stream, W=256 (n_x == 1 everywhere).
+    let mut x_unit = Vec::with_capacity(256);
+    let mut curr = 1u64;
+    for _ in 0..256 {
+        x_unit.push(curr);
+        curr = w8.add(w8.mul(5, curr), 3);
+    }
+    let r_unit: Vec<u64> = x_unit.iter().map(|&x| w8.add(w8.mul(5, x), 17)).collect();
+    assert_eq!(infer_modal_ring_slope(w8, &x_unit, &r_unit), Some(5));
+    assert_eq!(infer_modal_ring_affine(w8, &x_unit, &r_unit), Some((5, 17)));
+    let diag_unit = diagnose_residual(
+        w8,
+        &r_unit,
+        &[ResidualFeature {
+            name: "in:0".to_owned(),
+            values: x_unit.clone(),
+        }],
+        cfg,
+    )
+    .unwrap();
+    assert!(diag_unit.growth_criterion_met);
+    assert!(diag_unit.best_feature.unwrap().corrected_mutual_information_bits > 0.0);
+
+    // 2. k=8 even zero-divisor slope (a=6, b=13) on stride-1 and stride-2 coset input f_t = 2t + 1.
+    let r_zd: Vec<u64> = x_unit.iter().map(|&x| w8.add(w8.mul(6, x), 13)).collect();
+    assert_eq!(infer_modal_ring_affine(w8, &x_unit, &r_zd), Some((6, 13)));
+    let x_coset: Vec<u64> = (0..256u64).map(|t| w8.normalize(2 * t + 1)).collect();
+    let r_coset: Vec<u64> = x_coset
+        .iter()
+        .map(|&x| w8.add(w8.mul(5, x), 17))
+        .collect();
+    let slope_coset = infer_modal_ring_slope(w8, &x_coset, &r_coset).expect("coset slope");
+    assert_eq!(slope_coset, 5);
+    let diag_coset = diagnose_residual(
+        w8,
+        &r_coset,
+        &[ResidualFeature {
+            name: "in:0".to_owned(),
+            values: x_coset,
+        }],
+        cfg,
+    )
+    .unwrap();
+    assert!(diag_coset.growth_criterion_met);
+
+    // 3. k=8 noisy affine (q=0.02 -> eps_sym ~ 0.0398) robust slope recovery.
+    let mut r_noisy = r_unit.clone();
+    for (t, slot) in r_noisy.iter_mut().enumerate() {
+        if t % 25 == 7 {
+            *slot = w8.add(*slot, (t as u64) * 19 + 3);
+        }
+    }
+    assert_eq!(infer_modal_ring_affine(w8, &x_unit, &r_noisy), Some((5, 17)));
+    let diag_noisy = diagnose_residual(
+        w8,
+        &r_noisy,
+        &[ResidualFeature {
+            name: "in:0".to_owned(),
+            values: x_unit,
+        }],
+        cfg,
+    )
+    .unwrap();
+    assert!(diag_noisy.growth_criterion_met);
+}
+
+#[test]
+fn dr66e_k8_uniform_random_noise_zero_false_positive_and_k1_k2_unchanged() {
+    use crate::rng::{SeedBank, StreamDomain};
+    use crate::structural::growth::diagnostics::infer_modal_ring_slope;
+    use rand_core::Rng;
+
+    let w8 = Width::new(8).unwrap();
+    let cfg = GrowthConfig::default();
+    let mut rng_f = SeedBank::new(77).stream(StreamDomain::ChannelNoise { channel: 0 });
+    let mut rng_r = SeedBank::new(88).stream(StreamDomain::ChannelNoise { channel: 1 });
+    let f_rand: Vec<u64> = (0..256).map(|_| rng_f.next_u64() & 0xff).collect();
+    let r_rand: Vec<u64> = (0..256).map(|_| rng_r.next_u64() & 0xff).collect();
+    let diag_rand = diagnose_residual(
+        w8,
+        &r_rand,
+        &[ResidualFeature {
+            name: "in:0".to_owned(),
+            values: f_rand,
+        }],
+        cfg,
+    )
+    .unwrap();
+    assert!(
+        !diag_rand.growth_criterion_met,
+        "pure uniform random k=8 stream must not trigger affine false positive"
+    );
+
+    // k=1 and k=2 remain strictly inactive in infer_modal_ring_slope.
+    assert_eq!(infer_modal_ring_slope(Width::BITS_1, &[0, 1, 0, 1], &[1, 0, 1, 0]), None);
+    assert_eq!(infer_modal_ring_slope(Width::BITS_2, &[0, 1, 2, 3], &[1, 3, 1, 3]), None);
+}

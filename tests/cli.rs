@@ -1062,3 +1062,59 @@ fn cli_study_overrides_refuse_holdout_on_all_suites() {
         }
     }
 }
+
+#[test]
+fn explore_m5_cli_parses_and_enforces_seed_guards() {
+    for refused in [
+        vec!["explore-m5", "--seed-offset", "4200", "--seeds", "1"],
+        vec!["explore-m5", "--seed-offset", "20700", "--seeds", "1"],
+        vec!["explore-m5", "--seed-offset", "60300", "--seeds", "1"],
+        vec!["explore-m5", "--seed-offset", "4199", "--seeds", "2"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+            .args(&refused)
+            .output()
+            .expect("spawn arkhe explore-m5 with protected seed range");
+        assert!(
+            !output.status.success(),
+            "explore-m5 must refuse protected seed range {refused:?}"
+        );
+    }
+
+    let tmp_dir = std::env::temp_dir();
+    let json_out = tmp_dir.join("arkhe_cli_explore_m5_smoke_test.json");
+    let trace_out = tmp_dir.join("arkhe_cli_explore_m5_smoke_test.jsonl");
+    let _ = std::fs::remove_file(&json_out);
+    let _ = std::fs::remove_file(&trace_out);
+
+    let ok_output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+        .args([
+            "explore-m5",
+            "--mode",
+            "k8-audit",
+            "--seed-offset",
+            "0",
+            "--seeds",
+            "1",
+            "--banks",
+            "1",
+            "--threads",
+            "1",
+            "--output",
+            json_out.to_str().unwrap(),
+            "--binding-trace",
+            trace_out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("spawn arkhe explore-m5 k8-audit 1-seed smoke");
+    assert!(
+        ok_output.status.success(),
+        "explore-m5 smoke failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&ok_output.stdout),
+        String::from_utf8_lossy(&ok_output.stderr)
+    );
+    assert!(json_out.exists());
+    assert!(trace_out.exists());
+    let _ = std::fs::remove_file(&json_out);
+    let _ = std::fs::remove_file(&trace_out);
+}

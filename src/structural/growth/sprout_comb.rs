@@ -117,6 +117,7 @@ enum FastCombKind {
     Eqz(CombSourceSpec),
     AddSelf(CombSourceSpec),
     AddConst(CombSourceSpec, u64),
+    Affine(CombSourceSpec, u64, u64),
     EqzAddConst(CombSourceSpec, u64),
     NegAddConst(CombSourceSpec, u64),
     Neg(CombSourceSpec),
@@ -137,6 +138,7 @@ impl FastCombKind {
             | Self::Eqz(s)
             | Self::AddSelf(s)
             | Self::AddConst(s, _)
+            | Self::Affine(s, _, _)
             | Self::EqzAddConst(s, _)
             | Self::NegAddConst(s, _)
             | Self::Neg(s)
@@ -198,6 +200,9 @@ fn comb_motif_min_added_nodes(
         CandidateMotif::AddSelf(u) => comb_source_min_nodes(u) + 2 + stack,
         CandidateMotif::AddConst(u, _) | CandidateMotif::NegAddConst(u, _) => {
             comb_source_min_nodes(u) + 3 + stack
+        }
+        CandidateMotif::Affine(u, _, b) => {
+            comb_source_min_nodes(u) + (if *b == 0 { 3 } else { 6 }) + stack
         }
         CandidateMotif::EqzAddConst(u, _) => comb_source_min_nodes(u) + 4 + stack,
         CandidateMotif::Neg(u) => comb_source_min_nodes(u) + if !is_epoch_1 { 1 } else { 3 },
@@ -306,6 +311,14 @@ impl FastCombPlan {
                 (
                     FastCombKind::AddConst(s, width.normalize(*c)),
                     s.max_added_nodes() + 4 + stack_max,
+                )
+            }),
+            CandidateMotif::Affine(u, a, b) => src(u).map(|s| {
+                let norm_b = width.normalize(*b);
+                let extra = if norm_b == 0 { 4 } else { 7 };
+                (
+                    FastCombKind::Affine(s, width.normalize(*a), norm_b),
+                    s.max_added_nodes() + extra + stack_max,
                 )
             }),
             CandidateMotif::EqzAddConst(u, c) => src(u).map(|s| {
@@ -435,6 +448,14 @@ impl FastCombPlan {
                 }
                 FastCombKind::AddConst(u, c) => {
                     let v = width.add(u.eval_at(i, width, baseline), c);
+                    if self.is_epoch_1 {
+                        v
+                    } else {
+                        width.add(baseline.out_pred_trace[i], v)
+                    }
+                }
+                FastCombKind::Affine(u, a, b) => {
+                    let v = width.add(width.mul(a, u.eval_at(i, width, baseline)), b);
                     if self.is_epoch_1 {
                         v
                     } else {

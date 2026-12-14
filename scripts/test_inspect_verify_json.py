@@ -357,6 +357,86 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("SP:Period6_LagRedundancy:k2:clean", out_tf)
             self.assertNotIn("SP:MV_Periodic:k2:noisy", out_tf)
 
+    def test_summarizes_explore_m5_report(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m5_path = Path(td) / "explore_m5.json"
+            m5_path.write_text(
+                json.dumps(
+                    {
+                        "provenance": {
+                            "git_commit_sha": "0699f94abcdef0",
+                            "git_dirty": False,
+                            "source_tree_fnv1a128": "12345678",
+                            "cargo_lock_fnv1a128": "87654321",
+                        },
+                        "mode": "all",
+                        "seed_offset": 0,
+                        "banks": 1,
+                        "seeds_per_bank": 20,
+                        "wall_clock_seconds": 15.0,
+                        "t_20_seconds": 15.0,
+                        "common_stream_digest_all_identical": True,
+                        "max_tick_diff": 0,
+                        "max_conservation_err": 1.2e-14,
+                        "cliff_counters": {
+                            "sprout_blocked_max_nodes": 0,
+                            "sprout_budget_exhausted": 0,
+                        },
+                        "accounting_audit": {"status": "Clear"},
+                        "before_after": {
+                            "cells": 2,
+                            "total_lock_wtl_preq_vs_legacy": {
+                                "a_wins": 10,
+                                "ties": 8,
+                                "b_wins": 2,
+                                "both_never_locked": 1,
+                            },
+                            "rows": [
+                                {
+                                    "task_id": "BA:M4cCounter:k4:q=0.01",
+                                    "legacy_lock_rate": 0.5,
+                                    "legacy_median_t_lock": 300,
+                                    "prequential_lock_rate": 1.0,
+                                    "prequential_median_t_lock": 210,
+                                }
+                            ],
+                        },
+                        "w1_factorial": {
+                            "cells": 2,
+                            "clean_lock_wtl_native_vs_bitsliced": {"a_wins": 18, "ties": 2, "b_wins": 0},
+                            "noisy_lock_wtl_native_vs_bitsliced": {"a_wins": 15, "ties": 4, "b_wins": 1},
+                            "clean_mdl_wtl_native_vs_bitsliced": {"a_wins": 19, "ties": 1, "b_wins": 0},
+                            "noisy_mdl_wtl_native_vs_bitsliced": {"a_wins": 16, "ties": 3, "b_wins": 1},
+                            "rows": [],
+                        },
+                        "g53b_ablation": {
+                            "cells": 1,
+                            "total_lock_wtl_graded_vs_binary": {"a_wins": 7, "ties": 10, "b_wins": 3},
+                            "total_mdl_wtl_graded_vs_binary": {"a_wins": 9, "ties": 9, "b_wins": 2},
+                            "rows": [],
+                        },
+                        "k8_audit": {
+                            "tasks": 4,
+                            "exact_all_deterministic": True,
+                            "sampled_all_deterministic": True,
+                            "max_learner_conservation_err": 2.0e-15,
+                            "max_probe_exact_eqz_err": 1.0e-16,
+                            "max_probe_sampled_eqz_err": 0.12,
+                            "total_exact_runtime_us": 400,
+                            "total_sampled_runtime_us": 250,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = ivj.summarize_artifact(m5_path, task_filter="M4cCounter")
+            self.assertIn("EXPLORE_M5: mode=all seeds=0+1x20 wall=15.00s t_20=15.00s digest_ok=True", out)
+            self.assertIn("BEFORE_AFTER: cells=2 preq_vs_legacy_wtl=10/8/2 (both_never=1)", out)
+            self.assertIn("BA BA:M4cCounter:k4:q=0.01: leg=0.50(300) preq=1.00(210)", out)
+            self.assertIn("W1_FACTORIAL: cells=2 clean_lock_wtl=18/2/0", out)
+            self.assertIn("G53B_ABLATION: cells=1 lock_wtl=7/10/3", out)
+            self.assertIn("K8_AUDIT: tasks=4 exact_det=True sampled_det=True", out)
+
 
 if __name__ == "__main__":
     unittest.main()

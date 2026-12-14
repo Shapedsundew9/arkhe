@@ -1,6 +1,9 @@
 use super::*;
 
 mod kt;
+pub(in crate::structural::growth) use kt::infer_modal_ring_affine;
+#[cfg(test)]
+pub(in crate::structural::growth) use kt::infer_modal_ring_slope;
 use kt::{PrequentialKtContext, score_pair_kt_with_context, score_singleton_kt_with_context};
 
 pub(in crate::structural::growth) fn feature_lag(feature: &ResidualFeature) -> u8 {

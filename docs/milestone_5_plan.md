@@ -60,6 +60,22 @@ Executed via the dedicated runnable exploratory CLI `arkhe explore-m5` ([Executi
 3. **`k = 8` sensitivity & runtime audit (`UMQ-4`, Phase 2):** Algebraic/exhaustive vs sampled (`8`) sensitivity on conservation, variance, determinism, and `t_20 <= 30 min`.
 4. **`TRUNC` lifting & `W2` census (`4_100..=4_199`, Phases 3 & 4b):** Ring-fragment yield at $k' \in \{4, 8\}$, `TRUNC` transfer speedup at $k \in \{1, 2, 4\}$, and `W2` mixed-width ($k_{\text{lo}} \in \{1, 2\} + k_{\text{hi}} \in \{4, 8\}$) comparable external MDL breakdown (`L_struct`, `L_data`, `L_total`) vs homogeneous $k_{\text{hi}}$-only circuits, with `SourceAccountingAudit` and `--binding-trace`.
 
+#### Phase 2 Measured Exploratory Summary (`4_000..=4_099`, `5 × 20`, Post-`DR #66e`, Non-Gating)
+
+Smoke `0..=19` (`t_20 = 768.47s <= 30m`, `blocked_max_nodes = 0`, `budget_exhausted = 0`, `digest_ok = true`, `max_tick_diff = 0`, `max_cons_err = 1.78e-13`) and `4_000..=4_099` (`wall = 3788.56s`, `t_20 = 757.71s`, `digest_ok = true`, `max_tick_diff = 0`, `max_cons_err = 2.33e-13 <= 1e-11`, `budget_exhausted = 0`) ran in `/tmp/` (`explore-m5 --mode all`):
+
+| Sub-Sweep (`4_000..=4_099`, `N = 100`) | Cells | Paired `t_lock` W/T/L (`both_never`) | Paired External MDL W/T/L | Key Measured Findings |
+| :--- | :---: | :---: | :---: | :--- |
+| **(a) Before/After (`PrequentialKt` vs `Legacy`)** | `60` | `2069 / 3909 / 22` (`0`) | — | `BA:M4cMemoryless:k4` (`0.00..0.01 -> 1.00`, `t=128..265`), `BA:M4cMemoryless:k8` (`0.00 -> 1.00`, `t=128..270`), `BA:M4cCounter:k8` (`0.00 -> 1.00`, `t=128..270`); `k=1,2` `1.00` across `q <= 0.02`. |
+| **(b) `W1` Factorial (`G5.3a`, Native vs Bit-Sliced)** | `63` | Clean `1400 / 200 / 500`; Noisy `2268 / 1013 / 919` | Clean `1700 / 0 / 400`; Noisy `3514 / 0 / 686` | Native `1.00` Clean & `0.99–1.00` coupled-Noisy on `T1_Affine`, `T2_DelayedAffine`, `T2_CrossLinear`, `T3b_CounterPow2`, `T3a_SpatialCA` across `k=2,4,8` (bit-sliced `0.00` on all `k=8` and `T3a_SpatialCA`). Indep-bit flip drops `k=8` native (`0.49` on `T1`/`T2`/`T3bPow2`, `0.33` on `T3a`). |
+| **(c) `G5.3b` Ablation (`Graded` vs `Binary`)** | `20` | `1402 / 566 / 32` | `1555 / 180 / 265` | `k=4`: Graded locks faster (`T1` `128 vs 353`, `T2` `128 vs 140`, `T3a` `130 vs 411`) & higher coupled-Noisy lock (`1.00 vs 0.64–0.76`). `k=8`: Graded `1.00` on `T1`, `T2_Del`, `T2_MV`, `T3a` vs Binary `0.00` (`0.04` on `T2_MV` noisy). |
+| **(d) `k = 8` Audit (`UMQ-4`)** | `4` | — | — | `exact_det = true`, `sampled_det = true`, `max_cons_err = 5.09e-14`, probe `EQZ` err `0.00e0` (exact) vs `1.21e-01` (sampled `8`), `exact_us = 34621` vs `sampled_us = 5088`. |
+
+- **Honest `T3b_CounterModN` / `T3c_LFSR` Boundaries & Rule-5 Bindings Flagged for Phase 5 `DR #67`:**
+  - `T3b_CounterModN` (`k=4` `mod 10`, `k=8` `mod 13`) locked `0/100` native (`ring_bound` at `max_ring_period = 6` + missing conditional wrap `x+1 - N*Eqz(x-(N-1))`; bit-sliced `k=1` locked `1.00` Clean / `0.89` coupled-Noisy at `k=4`, `0.00` at `k=8`).
+  - `T3c_LFSR` (`taps=[1,3]`) locked `1.00` at `k=2`, `0.00` Clean / `0.21` coupled-Noisy at `k=4`, `0.00` at `k=8` (lacks 2-tap weighted `x(t-1)+3*x(t-2)` motif; `cand_trunc = 527086`, `lag_bound = 7000`, `ring_bound = 2391` aggregate).
+  - **Compute guardrail (`SproutBlockedMaxNodes`):** `0` on `0..=19` smoke; `5 / 29,000` runs on `4_000..=4_099`, all on `W1:T3c_LFSR:k4` noisy `native_k` (`4061, 4070, 4085` coupled_noisy `solved=false`; `4059, 4086` indep_bit_noisy `solved=true` post-lock sprout hitting `max_nodes = 32`), queued for Phase 5 `DR #67` disposition so `verify-m5` maintains `excluded_cases == 0`.
+
 ---
 
 ## 3. Cross-Width Comparison Contract (Streams, Compute & Comparable MDL)
