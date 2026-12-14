@@ -245,30 +245,6 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Run Milestone 5 Phase 2 exploratory W1, before/after, `G5.3b`, and `k = 8` audit sweeps (`4_000..=4_199`).
-    ExploreM5 {
-        /// Exploratory sub-sweep to execute (`all`, `before-after`, `w1-factorial`, `g53b-ablation`, `k8-audit`).
-        #[arg(long, value_enum, default_value_t = harness::width_tasks::WidthSweepMode::All)]
-        mode: harness::width_tasks::WidthSweepMode,
-        /// Starting master seed offset (`0..=19` smoke or `4_000..=4_199` exploratory).
-        #[arg(long, default_value_t = 0)]
-        seed_offset: u64,
-        /// Number of master seeds evaluated per bank.
-        #[arg(long, default_value_t = 20)]
-        seeds: usize,
-        /// Number of consecutive seed banks to evaluate.
-        #[arg(long, default_value_t = 1)]
-        banks: usize,
-        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
-        #[arg(long)]
-        threads: Option<usize>,
-        /// Optional path to write the JSON `M5ExploreReport` (prints to stdout when omitted).
-        #[arg(long)]
-        output: Option<PathBuf>,
-        /// Optional path to write per-arm binding counter JSONL traces.
-        #[arg(long)]
-        binding_trace: Option<PathBuf>,
-    },
 }
 
 /// Returns the crate banner string.
@@ -633,36 +609,6 @@ where
                 }
             },
         ),
-        Some(Commands::ExploreM5 {
-            mode,
-            seed_offset,
-            seeds,
-            banks,
-            threads,
-            output,
-            binding_trace,
-        }) => {
-            let report = harness::m5_explore::run_m5_explore(
-                mode,
-                seed_offset,
-                seeds,
-                banks,
-                threads,
-                binding_trace.as_deref(),
-            )?;
-            let json = serde_json::to_string_pretty(&report)?;
-            if let Some(out_path) = output {
-                if let Some(parent) = out_path.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(out_path, json)?;
-            } else {
-                println!("{json}");
-            }
-            Ok(())
-        }
     }
 }
 

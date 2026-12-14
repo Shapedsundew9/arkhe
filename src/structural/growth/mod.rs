@@ -180,25 +180,16 @@ pub fn derived_min_match_gain(width: Width, window_len: usize) -> usize {
     opcode_matches.max(sigma0_matches).max(1)
 }
 
-/// Returns `true` if `e_alt` beats `e_ref` by [`derived_min_match_gain`] under
-/// [`DiagnosticLaw::PrequentialKt`], or by `growth.min_match_gain` under
-/// [`DiagnosticLaw::LegacyFixedScaffolding`].
+/// Returns `true` if `e_alt` beats `e_ref` by [`derived_min_match_gain`].
 #[inline]
 pub(super) fn alt_errors_beat_ref(
     width: Width,
     window_len: usize,
     e_alt: usize,
     e_ref: usize,
-    growth: &GrowthConfig,
+    _growth: &GrowthConfig,
 ) -> bool {
-    match growth.diagnostic_law {
-        DiagnosticLaw::LegacyFixedScaffolding => {
-            e_alt.saturating_add(growth.min_match_gain) <= e_ref
-        }
-        DiagnosticLaw::PrequentialKt => {
-            e_alt.saturating_add(derived_min_match_gain(width, window_len)) <= e_ref
-        }
-    }
+    e_alt.saturating_add(derived_min_match_gain(width, window_len)) <= e_ref
 }
 
 /// Returns the largest integer `e_alt` (or `-1` if none exists) satisfying [`alt_errors_beat_ref`].
@@ -206,16 +197,9 @@ pub(super) fn max_admissible_alt_errors(
     width: Width,
     window_len: usize,
     e_ref: usize,
-    growth: &GrowthConfig,
+    _growth: &GrowthConfig,
 ) -> isize {
-    match growth.diagnostic_law {
-        DiagnosticLaw::LegacyFixedScaffolding => {
-            (e_ref as isize) - (growth.min_match_gain as isize)
-        }
-        DiagnosticLaw::PrequentialKt => {
-            (e_ref as isize) - (derived_min_match_gain(width, window_len) as isize)
-        }
-    }
+    (e_ref as isize) - (derived_min_match_gain(width, window_len) as isize)
 }
 
 /// Numerical tolerance for deterministic candidate $\Delta J$ tie-breaking.
@@ -248,18 +232,12 @@ pub(crate) const fn project_signal_to_width(v: u64, src_w: Width, out_w: Width) 
 ///
 /// Relative to the $k_0 = 2$ graded ring baseline ($W_{\text{diag},0} = \text{diagnostic\_window}$),
 /// scales proportionally to $\max(1, \lceil k / 2 \rceil)$ under [`DiagnosticLaw::PrequentialKt`]
-/// and reduces identically to `growth.diagnostic_window` at $k \in \{1, 2\}$ or under
-/// [`DiagnosticLaw::LegacyFixedScaffolding`].
+/// and reduces identically to `growth.diagnostic_window` at $k \in \{1, 2\}$.
 #[must_use]
 pub const fn effective_diagnostic_window(width: Width, growth: &GrowthConfig) -> usize {
-    match growth.diagnostic_law {
-        DiagnosticLaw::LegacyFixedScaffolding => growth.diagnostic_window,
-        DiagnosticLaw::PrequentialKt => {
-            let scale = (width.bits() as usize).div_ceil(2);
-            let scale = if scale == 0 { 1 } else { scale };
-            growth.diagnostic_window.saturating_mul(scale)
-        }
-    }
+    let scale = (width.bits() as usize).div_ceil(2);
+    let scale = if scale == 0 { 1 } else { scale };
+    growth.diagnostic_window.saturating_mul(scale)
 }
 
 /// Width-scaled unified observation horizon $W_{\text{obs}}(k) = t_{\text{juv}} + 2 W_{\text{diag}}(k)$ (`DR #66`).
@@ -433,19 +411,15 @@ pub(crate) fn ring_beats_reactive_mdl(
 
 /// Exact `1 × W_diag(k)` [`DiagnosticBuffer`] capacity for `width` (`DR #66b`).
 ///
-/// Under [`DiagnosticLaw::PrequentialKt`], returns `effective_diagnostic_window(width, growth)`
-/// (`64` at $k \in \{1, 2\}$, `128` at $k = 4$, `256` at $k = 8$), preserving
-/// `growth.diagnostic_window` under [`DiagnosticLaw::LegacyFixedScaffolding`].
+/// Returns `effective_diagnostic_window(width, growth)` (`64` at $k \in \{1, 2\}$, `128` at $k = 4$,
+/// `256` at $k = 8$).
 #[must_use]
 pub const fn diagnostic_buffer_capacity_for_width(
     width: Width,
     _economy: &EconomyConfig,
     growth: &GrowthConfig,
 ) -> usize {
-    match growth.diagnostic_law {
-        DiagnosticLaw::LegacyFixedScaffolding => growth.diagnostic_window,
-        DiagnosticLaw::PrequentialKt => effective_diagnostic_window(width, growth),
-    }
+    effective_diagnostic_window(width, growth)
 }
 
 /// Derived causal-depth-scaled statistical maturation floor (`d2-A`, §4.3; `M2B-B1`).
@@ -618,8 +592,6 @@ pub enum DiagnosticLaw {
     /// Width- & noise-consistent prequential KT / Dirichlet mixture test ($\Delta L_{\text{preq}} > 0$).
     #[default]
     PrequentialKt,
-    /// Temporary M1 fixed-threshold scaffolding retained solely for Phase 2 before/after comparison.
-    LegacyFixedScaffolding,
 }
 
 /// Residual representation exposed to the diagnostic coder (`G5.3b`, `DR #66`).
@@ -726,13 +698,8 @@ impl GrowthConfig {
     /// Returns whether all growth limits and search bounds are usable.
     #[must_use]
     pub fn is_valid(self) -> bool {
-        let legacy_thresholds_ok = self.diagnostic_law == DiagnosticLaw::PrequentialKt
-            || (self.mi_threshold_bits.is_finite()
-                && self.mi_threshold_bits >= 0.0
-                && self.min_match_gain > 0);
         self.diagnostic_window >= 2
             && self.sprout_interval > 0
-            && legacy_thresholds_ok
             && self.max_nodes > 0
             && self.max_reactive_lag >= 1
             && self.deepening_max_lag >= self.max_reactive_lag

@@ -214,10 +214,6 @@ fn prequential_kt_graded_vs_binary_match_mismatch_k1_identical_and_k_gt_1_distin
 fn prequential_kt_width_horizon_scaling_law_matches_dr66() {
     let econ = EconomyConfig::default();
     let preq = GrowthConfig::default();
-    let legacy = GrowthConfig {
-        diagnostic_law: DiagnosticLaw::LegacyFixedScaffolding,
-        ..GrowthConfig::default()
-    };
 
     for (width, exp_diag, exp_obs, exp_buf) in [
         (Width::BITS_1, 64, 256, 64),
@@ -230,12 +226,6 @@ fn prequential_kt_width_horizon_scaling_law_matches_dr66() {
         assert_eq!(
             diagnostic_buffer_capacity_for_width(width, &econ, &preq),
             exp_buf
-        );
-        assert_eq!(effective_diagnostic_window(width, &legacy), 64);
-        assert_eq!(observation_horizon_for_width(width, &econ, &legacy), 256);
-        assert_eq!(
-            diagnostic_buffer_capacity_for_width(width, &econ, &legacy),
-            64
         );
     }
 }

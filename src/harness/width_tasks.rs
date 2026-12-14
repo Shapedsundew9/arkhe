@@ -1,8 +1,6 @@
-//! Milestone M5 Phase W1 task registry for `explore-m5` (`docs/milestone_5_plan.md` §§2.2, 3).
+//! Milestone M5 W1/W2 task registry (`docs/milestone_5_plan.md` §§2.2, 3).
 //!
-//! Defines the four Phase 2 exploratory sub-sweeps:
-//! - **(a) `BeforeAfter`**: $q \in \{0, 0.002, 0.005, 0.01, 0.02\}$ across $k \in \{1, 2, 4, 8\}$ on
-//!   compact `M4c`-like memoryless and stateful motifs (`LegacyFixedScaffolding` vs `PrequentialKt`).
+//! Defines the retained W1 task families:
 //! - **(b) `W1Factorial` (`G5.3a`)**: `Clean`, coupled `Noisy`, and `IndependentBitFlip` sensitivity
 //!   check across $k \in \{2, 4, 8\}$ native vs deterministically bit-sliced $k = 1$, plus
 //!   equal-compute baselines (`RandomSearch`, `CGP`, `CrossChannelCtw`, `ReedsSloane`, `Rnn`).
@@ -27,19 +25,15 @@ pub const DEFAULT_W1_HORIZON: u64 = 2_000;
 pub const DEFAULT_W1_LOCK_WINDOW: usize = 64;
 /// Default equal-compute replay `TickBudget` per arm / baseline.
 pub const DEFAULT_W1_EVAL_BUDGET: u64 = 200_000;
-/// Low-noise grid $q$ for the before/after diagnostic-law sub-sweep (`§2.2.1`).
-pub const BEFORE_AFTER_Q_GRID: [f64; 5] = [0.0, 0.002, 0.005, 0.01, 0.02];
 /// Representative coupled per-bit noise rate $q$ for Phase 2 `W1Factorial` and `G53bAblation`.
 pub const DEFAULT_W1_NOISY_Q: f64 = 0.01;
 
-/// Sub-sweep selector for `arkhe explore-m5 --mode`.
+/// Sub-sweep selector for W1/W2 task registries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 pub enum WidthSweepMode {
-    /// Run all four Phase 2 sub-sweeps `(a)`, `(b)`, `(c)`, `(d)`.
+    /// All retained W1 task families (`W1Factorial`, `G53bAblation`, `K8Audit`).
     #[default]
     All,
-    /// `(a)` Before/after `LegacyFixedScaffolding` vs `PrequentialKt` low-noise sub-sweep.
-    BeforeAfter,
     /// `(b)` Principal W1 native-vs-bit-sliced factorial (`G5.3a`) + baselines.
     W1Factorial,
     /// `(c)` Same-width `G5.3b` graded vs binary match/mismatch residual ablation.
@@ -58,7 +52,6 @@ impl WidthSweepMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::All => "all",
-            Self::BeforeAfter => "before-after",
             Self::W1Factorial => "w1-factorial",
             Self::G53bAblation => "g53b-ablation",
             Self::K8Audit => "k8-audit",
@@ -71,12 +64,6 @@ impl WidthSweepMode {
 /// Canonical W1 task family label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum WidthTaskFamily {
-    /// `M4c`-like memoryless reactive affine lag-1 motif (`T2_DelayedAffine`, `lag=1`).
-    M4cMemorylessReactive,
-    /// `M4c`-like stateful periodic rhythm motif (`T1_PeriodicMotif`).
-    M4cStatefulPeriodic,
-    /// `M4c`-like stateful ring counter motif (`T3b_CounterPow2`).
-    M4cStatefulCounter,
     /// `T1`: single-register affine recurrence $x_{t+1} = a x_t + b \bmod 2^k$.
     T1Affine,
     /// `T2`: delayed cross-channel affine coupling from LFSR driver.
@@ -100,9 +87,6 @@ impl WidthTaskFamily {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::M4cMemorylessReactive => "M4cMemoryless",
-            Self::M4cStatefulPeriodic => "M4cPeriodic",
-            Self::M4cStatefulCounter => "M4cCounter",
             Self::T1Affine => "T1_Affine",
             Self::T2DelayedAffine => "T2_DelayedAffine",
             Self::T2CrossLinear => "T2_CrossLinear",
@@ -115,12 +99,12 @@ impl WidthTaskFamily {
     }
 }
 
-/// Complete specification for one Phase 2 W1 benchmark task cell.
+/// Complete specification for one W1 benchmark task cell.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WidthTaskSpec {
     /// Stable cell identifier.
     pub id: String,
-    /// Sub-sweep ownership (`BeforeAfter`, `W1Factorial`, `G53bAblation`, `K8Audit`).
+    /// Sub-sweep ownership (`W1Factorial`, `G53bAblation`, `K8Audit`).
     pub sweep_mode: WidthSweepMode,
     /// Benchmark family.
     pub family: WidthTaskFamily,
@@ -162,16 +146,6 @@ fn width_for_bits(bits: u8) -> Width {
     Width::new(bits).expect("W1 width bits in {1, 2, 4, 8}")
 }
 
-fn periodic_motif_for_width(bits: u8) -> Vec<u64> {
-    match bits {
-        1 => vec![1, 1, 0],
-        2 => vec![0, 1, 3],
-        4 => vec![1, 5, 11],
-        8 => vec![17, 85, 203],
-        _ => vec![1, 0, 1],
-    }
-}
-
 fn mod_n_for_width(bits: u8) -> u64 {
     match bits {
         2 => 3,
@@ -179,77 +153,6 @@ fn mod_n_for_width(bits: u8) -> u64 {
         8 => 13,
         _ => 3,
     }
-}
-
-/// Builds `(a)` Before/After diagnostic-law low-noise sub-sweep tasks ($q \in \{0..0.02\}$, $k \in \{1,2,4,8\}$).
-#[must_use]
-pub fn before_after_tasks() -> Vec<WidthTaskSpec> {
-    let mut tasks = Vec::new();
-    for &bits in &[1u8, 2, 4, 8] {
-        let width = width_for_bits(bits);
-        let motifs = [
-            (
-                WidthTaskFamily::M4cMemorylessReactive,
-                false,
-                GeneratorConfig::T2_DelayedAffine {
-                    driver: lfsr_driver_a(),
-                    lag: 1,
-                    mul_a: 3,
-                    add_b: 1,
-                },
-                vec![1u16],
-                1usize,
-            ),
-            (
-                WidthTaskFamily::M4cStatefulPeriodic,
-                true,
-                GeneratorConfig::T1_PeriodicMotif {
-                    motif: periodic_motif_for_width(bits),
-                },
-                vec![0u16],
-                1usize,
-            ),
-            (
-                WidthTaskFamily::M4cStatefulCounter,
-                true,
-                GeneratorConfig::T3b_CounterPow2 {
-                    log2_modulus: bits,
-                    init: 0,
-                },
-                vec![0u16],
-                1usize,
-            ),
-        ];
-        for (family, is_stateful, generator, target_ports, reactive_noisy_inputs) in motifs {
-            for &q in &BEFORE_AFTER_Q_GRID {
-                let noise = if q == 0.0 {
-                    W1NoiseSpec::Clean
-                } else {
-                    W1NoiseSpec::CoupledWordSubstitution { q_per_bit: q }
-                };
-                let regime = if noise.is_clean() {
-                    GateRegime::Clean
-                } else {
-                    GateRegime::Noisy
-                };
-                tasks.push(WidthTaskSpec {
-                    id: format!("BA:{}:k{bits}:q={q}", family.as_str()),
-                    sweep_mode: WidthSweepMode::BeforeAfter,
-                    family,
-                    is_stateful,
-                    width,
-                    generator: generator.clone(),
-                    target_ports: target_ports.clone(),
-                    reactive_noisy_inputs,
-                    noise,
-                    horizon: DEFAULT_W1_HORIZON,
-                    regime,
-                    include_baselines: false,
-                });
-            }
-        }
-    }
-    tasks
 }
 
 fn factorial_family_specs(
@@ -614,13 +517,11 @@ pub fn k8_audit_tasks() -> Vec<WidthTaskSpec> {
 pub fn width_task_registry(mode: WidthSweepMode) -> Vec<WidthTaskSpec> {
     match mode {
         WidthSweepMode::All => {
-            let mut all = before_after_tasks();
-            all.extend(w1_factorial_tasks());
+            let mut all = w1_factorial_tasks();
             all.extend(g53b_ablation_tasks());
             all.extend(k8_audit_tasks());
             all
         }
-        WidthSweepMode::BeforeAfter => before_after_tasks(),
         WidthSweepMode::W1Factorial => w1_factorial_tasks(),
         WidthSweepMode::G53bAblation => g53b_ablation_tasks(),
         WidthSweepMode::K8Audit => k8_audit_tasks(),

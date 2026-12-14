@@ -10,7 +10,9 @@ fn closed_pre_m5_banks_reject_every_entry_point_and_boundary() {
     for (label, start, end) in [
         ("PreM5_Budget", 3_400u64, 3_499u64),
         ("PreM5_Noise", 3_500, 3_519),
+        ("M5_Exploratory", 4_000, 4_199),
         ("M5_Confirmation", 20_700, 20_799),
+        ("M5", 60_300, 60_399),
     ] {
         let spec = HOLDOUT_BANKS
             .iter()
@@ -65,29 +67,16 @@ fn closed_pre_m5_banks_reject_every_entry_point_and_boundary() {
 }
 
 #[test]
-fn m5_holdout_is_open_strictly_for_verify_m5_with_holdout_flag() {
+fn m5_holdout_is_permanently_unconditionally_closed_across_all_suites() {
     let (label, start, end) = ("M5", 60_300u64, 60_399u64);
     let spec = HOLDOUT_BANKS
         .iter()
         .find(|bank| bank.label == label)
         .expect("M5 holdout bank must be registered in HOLDOUT_BANKS");
     assert_eq!((spec.start, spec.end_inclusive), (start, end));
-    assert!(spec.allow_with_flag);
+    assert!(!spec.allow_with_flag);
 
-    // Accepted ONLY by verify-m5 with allow_holdout == true.
-    assert!(check_milestone_seed_range("verify-m5", start, 100, true).is_ok());
-    assert!(check_milestone_seed_range("verify-m5", start, 1, true).is_ok());
-    assert!(check_milestone_seed_range("verify-m5", end, 1, true).is_ok());
-    assert!(check_milestone_seed_range("verify-m5", start, 0, true).is_ok());
-    // Refused by verify-m5 without --holdout, and refused when crossing closed M4c (60_299).
-    for (offset, count) in [(start - 1, 2), (start, 0), (start, 1), (end, 1), (end, 2)] {
-        assert!(check_milestone_seed_range("verify-m5", offset, count, false).is_err());
-        assert!(check_study_seed_range("verify-m5", offset, count, false).is_err());
-        assert!(check_study_seed_range("verify-m5", offset, count, true).is_err());
-    }
-    assert!(check_milestone_seed_range("verify-m5", start - 1, 2, true).is_err());
-
-    // Refused unconditionally by every other suite regardless of allow_holdout.
+    // Refused unconditionally by every suite (including verify-m5) regardless of allow_holdout.
     for suite in [
         "verify-m2a",
         "verify-m2b",
@@ -95,6 +84,7 @@ fn m5_holdout_is_open_strictly_for_verify_m5_with_holdout_flag() {
         "verify-m4a",
         "verify-m4b",
         "verify-m4c",
+        "verify-m5",
         "explore-m4a",
         "census-m4b",
         "explore-m4c",
@@ -126,10 +116,7 @@ fn m5_holdout_is_open_strictly_for_verify_m5_with_holdout_flag() {
 
 #[test]
 fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
-    let expected = [
-        ("explore-m5", 4_000u64, 4_199u64),
-        ("verify-m5", 4_200, 4_399),
-    ];
+    let expected = [("verify-m5", 4_200u64, 4_399u64)];
     assert_eq!(RESERVED_SEED_RANGES.len(), expected.len());
     for (owner, start, end) in expected {
         let spec = RESERVED_SEED_RANGES
@@ -162,11 +149,7 @@ fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
             "census-m4b",
             "explore-m4a",
             "explore-m4c",
-            if owner == "explore-m5" {
-                "verify-m5"
-            } else {
-                "explore-m5"
-            },
+            "explore-m5",
         ] {
             for holdout in [false, true] {
                 for (offset, count) in [(start - 1, 2), (start, 0), (start, 1), (end, 1), (end, 2)]
@@ -190,10 +173,8 @@ fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
         }
     }
 
-    // Boundary between explore-m5 (4000..=4199) and verify-m5 (4200..=4399).
-    assert!(check_milestone_seed_range("explore-m5", 4_199, 2, false).is_err());
+    // Boundary between retired M5_Exploratory (4000..=4199) and verify-m5 (4200..=4399).
     assert!(check_milestone_seed_range("verify-m5", 4_199, 2, false).is_err());
-    assert!(check_milestone_seed_range("explore-m5", 3_999, 1, false).is_ok());
     assert!(check_milestone_seed_range("verify-m5", 4_400, 1, false).is_ok());
 }
 

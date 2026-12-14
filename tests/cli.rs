@@ -10,7 +10,13 @@ fn test_greeting() {
 
 #[test]
 fn retired_exploratory_commands_are_not_available() {
-    for command in ["explore-m4a", "census-m4b", "pilot-m4b", "explore-m4b"] {
+    for command in [
+        "explore-m4a",
+        "census-m4b",
+        "pilot-m4b",
+        "explore-m4b",
+        "explore-m5",
+    ] {
         let error = arkhe::Cli::try_parse_from(["arkhe", command]).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidSubcommand, "{command}");
     }
@@ -217,11 +223,12 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         .find(|b| b.label == "M5")
         .expect("M5 holdout bank registered under DR #67");
     assert_eq!((m5_spec.start, m5_spec.end_inclusive), (60_300, 60_399));
-    assert!(m5_spec.allow_with_flag);
+    assert!(!m5_spec.allow_with_flag);
     assert!(arkhe::verify_m5::check_verify_m5_seed_range(60_300, 20, 5, false).is_err());
-    assert!(arkhe::verify_m5::check_verify_m5_seed_range(60_300, 20, 5, true).is_ok());
+    assert!(arkhe::verify_m5::check_verify_m5_seed_range(60_300, 20, 5, true).is_err());
     assert!(arkhe::verify_m5::check_verify_m5_seed_range(60_300, 20, 1, true).is_err());
     assert!(arkhe::verify_m5::check_verify_m5_seed_range(4_000, 20, 1, false).is_err());
+    assert!(arkhe::verify_m5::check_verify_m5_seed_range(4_000, 20, 1, true).is_err());
     assert!(arkhe::verify_m5::check_verify_m5_seed_range(60_200, 20, 5, true).is_err());
 }
 
@@ -1078,62 +1085,6 @@ fn cli_study_overrides_refuse_holdout_on_all_suites() {
 }
 
 #[test]
-fn explore_m5_cli_parses_and_enforces_seed_guards() {
-    for refused in [
-        vec!["explore-m5", "--seed-offset", "4200", "--seeds", "1"],
-        vec!["explore-m5", "--seed-offset", "20700", "--seeds", "1"],
-        vec!["explore-m5", "--seed-offset", "60300", "--seeds", "1"],
-        vec!["explore-m5", "--seed-offset", "4199", "--seeds", "2"],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-            .args(&refused)
-            .output()
-            .expect("spawn arkhe explore-m5 with protected seed range");
-        assert!(
-            !output.status.success(),
-            "explore-m5 must refuse protected seed range {refused:?}"
-        );
-    }
-
-    let tmp_dir = std::env::temp_dir();
-    let json_out = tmp_dir.join("arkhe_cli_explore_m5_smoke_test.json");
-    let trace_out = tmp_dir.join("arkhe_cli_explore_m5_smoke_test.jsonl");
-    let _ = std::fs::remove_file(&json_out);
-    let _ = std::fs::remove_file(&trace_out);
-
-    let ok_output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
-        .args([
-            "explore-m5",
-            "--mode",
-            "k8-audit",
-            "--seed-offset",
-            "0",
-            "--seeds",
-            "1",
-            "--banks",
-            "1",
-            "--threads",
-            "1",
-            "--output",
-            json_out.to_str().unwrap(),
-            "--binding-trace",
-            trace_out.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn arkhe explore-m5 k8-audit 1-seed smoke");
-    assert!(
-        ok_output.status.success(),
-        "explore-m5 smoke failed:\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&ok_output.stdout),
-        String::from_utf8_lossy(&ok_output.stderr)
-    );
-    assert!(json_out.exists());
-    assert!(trace_out.exists());
-    let _ = std::fs::remove_file(&json_out);
-    let _ = std::fs::remove_file(&trace_out);
-}
-
-#[test]
 fn cli_verify_m5_refuses_holdout_and_partial_ranges() {
     for seed_offset in [
         "3400", "3500", "4000", "10000", "20600", "20700", "30000", "40000", "50000", "60000",
@@ -1149,7 +1100,7 @@ fn cli_verify_m5_refuses_holdout_and_partial_ranges() {
         );
     }
 
-    for seed_offset in ["4200", "20700", "60200"] {
+    for seed_offset in ["4000", "4200", "20700", "60200", "60300"] {
         for flag in ["--holdout", "--allow-holdout"] {
             let output = Command::new(env!("CARGO_BIN_EXE_arkhe"))
                 .args([

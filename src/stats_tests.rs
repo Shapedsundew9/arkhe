@@ -481,12 +481,15 @@ fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
     assert!(check_milestone_seed_range("verify-m5", 20_700, 100, false).is_err());
     assert!(check_milestone_seed_range("verify-m5", 20_700, 100, true).is_err());
     assert!(check_study_seed_range("verify-m5", 20_700, 100, false).is_err());
-    // Phase 5 DR #67: M5_HOLDOUT (60_300..=60_399) opens strictly for verify-m5 --holdout.
-    assert!(check_milestone_seed_range("verify-m5", 60_300, 100, false).is_err());
-    assert!(check_milestone_seed_range("verify-m5", 60_300, 100, true).is_ok());
-    assert!(check_milestone_seed_range("verify-m4c", 60_300, 100, true).is_err());
-    assert!(check_milestone_seed_range("explore-m5", 60_300, 100, true).is_err());
-    assert!(check_study_seed_range("verify-m5", 60_300, 100, true).is_err());
+    // Phase 7 immediate seal: M5_HOLDOUT (60_300..=60_399) and retired M5_Exploratory (4_000..=4_199)
+    // are permanently unconditionally closed for every suite even with --holdout.
+    for (start, len) in [(4_000u64, 200), (60_300, 100)] {
+        assert!(check_milestone_seed_range("verify-m5", start, len, false).is_err());
+        assert!(check_milestone_seed_range("verify-m5", start, len, true).is_err());
+        assert!(check_milestone_seed_range("verify-m4c", start, len, true).is_err());
+        assert!(check_milestone_seed_range("explore-m5", start, len, true).is_err());
+        assert!(check_study_seed_range("verify-m5", start, len, true).is_err());
+    }
 }
 
 #[test]

@@ -1,7 +1,6 @@
 //! Shared task registries, oracle instrumentation, and paired verification runners.
 
 pub mod bank_exec;
-pub mod m5_explore;
 pub mod oracle;
 pub mod paired_runner;
 pub mod sleep_runner;

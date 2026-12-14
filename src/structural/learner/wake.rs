@@ -899,25 +899,14 @@ impl ArkheLearner {
                     && !growth_audit.budget_cap_hit
                     && port_budget.remaining() > 0;
 
-                let is_legacy = self.growth_config.diagnostic_law
-                    == crate::structural::growth::DiagnosticLaw::LegacyFixedScaffolding;
                 let mut deferred_best: Option<DeferredProposal> = match stage0_res {
-                    Ok(Some(prop)) if is_legacy && (prop.e_cand == 0 || !can_deepen_eligible) => {
-                        sprouted = self.try_commit_sprout_within_envelope(
-                            p,
-                            prop,
-                            growth_audit.total_evals(),
-                        );
-                        None
-                    }
                     Ok(Some(prop)) => Some(DeferredProposal::Sprout(prop)),
                     _ => None,
                 };
 
                 // 2b. Autonomous delay ring proposal under noise (checked BEFORE lag deepening per C2-a)
                 let mut ring_tel = SproutTelemetry::default();
-                let had_no_stage0 = deferred_best.is_none();
-                if !sprouted && !growth_audit.budget_cap_hit {
+                if !growth_audit.budget_cap_hit {
                     let candidate_2b = if let Some((comp_idx, e_comp_diag, j_comp_diag)) =
                         evaluate_comparator_ring_promotion_audited(
                             &self.editable,
@@ -953,13 +942,12 @@ impl ArkheLearner {
                         let beats_prev = deferred_best.as_ref().is_none_or(|prev| {
                             let (cand_e, _) = cand.err_and_is_ring();
                             let (prev_e, _) = prev.err_and_is_ring();
-                            (is_legacy && cand_e == 0)
-                                || crate::structural::growth::ring_beats_reactive_mdl(
-                                    cand_e,
-                                    cand.j_score(),
-                                    prev_e,
-                                    prev.j_score(),
-                                )
+                            crate::structural::growth::ring_beats_reactive_mdl(
+                                cand_e,
+                                cand.j_score(),
+                                prev_e,
+                                prev.j_score(),
+                            )
                         });
                         if beats_prev {
                             deferred_best = Some(cand);
@@ -968,9 +956,7 @@ impl ArkheLearner {
                 }
                 let commit_before_deepen = deferred_best.as_ref().is_some_and(|winner| {
                     let (e_diag, is_ring) = winner.err_and_is_ring();
-                    e_diag == 0
-                        || !can_deepen_eligible
-                        || (is_ring && (!is_legacy || had_no_stage0))
+                    e_diag == 0 || !can_deepen_eligible || is_ring
                 });
 
                 // 2c. Progressive lag-deepening incremental bands (3..=6], (6..=12] per C2-a
@@ -978,11 +964,7 @@ impl ArkheLearner {
                 let mut band_observations = SproutTelemetry::default();
                 let mut band_blocked = 0u64;
                 let mut band_exhausted = SproutTelemetry::default();
-                if !sprouted
-                    && !commit_before_deepen
-                    && can_deepen_eligible
-                    && !growth_audit.budget_cap_hit
-                {
+                if !commit_before_deepen && can_deepen_eligible && !growth_audit.budget_cap_hit {
                     let bands =
                         crate::structural::growth::progressive_lag_bands(&self.growth_config);
 

@@ -13,7 +13,6 @@ use arkhe::stats::{
     HOLDOUT_BANKS, M4C_EXPLORATORY_BLOCKED_BANKS, check_m4c_exploratory_seed_range,
     check_milestone_seed_range,
 };
-use arkhe::structural::DiagnosticLaw;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -77,12 +76,7 @@ fn m4c_transfer_single_seed_smoke_and_seed_range_guard() {
         assert_eq!(ep.arm_b.ticks_total, ep.horizon);
         assert_eq!(ep.arm_c.ticks_total, ep.horizon);
         assert!(ep.zero_subsidy_contained);
-        let e_floor = match growth_target.diagnostic_law {
-            DiagnosticLaw::PrequentialKt => {
-                derived_active_target_eval_floor(&task.target, &growth_target)
-            }
-            DiagnosticLaw::LegacyFixedScaffolding => 0,
-        };
+        let e_floor = derived_active_target_eval_floor(&task.target, &growth_target);
         let ref_ab = ep
             .arm_a
             .raw_total_node_evals

@@ -1933,6 +1933,10 @@ def run_self_test() -> int:
         ),
     )
 
+    from m5_baseline_self_tests import run_m5_self_tests
+
+    run_m5_self_tests(expect_pass, expect_reject, manifest_req_tails, _SELF_TEST_PROV_A)
+
     passed_count = sum(1 for _, ok, _ in checks if ok)
     total_count = len(checks)
     for name, ok, detail in checks:

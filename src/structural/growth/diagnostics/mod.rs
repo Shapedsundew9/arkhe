@@ -200,18 +200,10 @@ pub(in crate::structural::growth) fn candidate_passes_diagnostic(
     score: &FeatureScore,
     width: Width,
     len: usize,
-    config: GrowthConfig,
+    _config: GrowthConfig,
 ) -> bool {
-    match config.diagnostic_law {
-        DiagnosticLaw::PrequentialKt => {
-            score.corrected_mutual_information_bits > 0.0
-                && score.match_gain >= derived_min_match_gain(width, len)
-        }
-        DiagnosticLaw::LegacyFixedScaffolding => {
-            score.corrected_mutual_information_bits > config.mi_threshold_bits
-                && score.match_gain >= config.min_match_gain
-        }
-    }
+    score.corrected_mutual_information_bits > 0.0
+        && score.match_gain >= derived_min_match_gain(width, len)
 }
 
 pub(in crate::structural::growth) fn score_feature_pool(
@@ -343,51 +335,35 @@ impl ResidualContext {
             zero_count = zc;
         }
 
-        let constant_offset = match config.diagnostic_law {
-            DiagnosticLaw::LegacyFixedScaffolding => best_const.and_then(|(symbol, count)| {
+        let constant_offset = if config.residual_feedback_mode
+            == ResidualFeedbackMode::BinaryMatchMismatch
+            && width.bits() > 1
+        {
+            None
+        } else {
+            best_const.and_then(|(symbol, count)| {
                 let gain = count.saturating_sub(zero_count);
-                (gain >= config.min_match_gain).then_some((symbol, gain))
-            }),
-            DiagnosticLaw::PrequentialKt => {
-                if config.residual_feedback_mode == ResidualFeedbackMode::BinaryMatchMismatch
-                    && width.bits() > 1
-                {
-                    None
-                } else {
-                    best_const.and_then(|(symbol, count)| {
-                        let gain = count.saturating_sub(zero_count);
-                        if gain < derived_min_match_gain(width, len) {
-                            return None;
-                        }
-                        if width.bits() == 1 {
-                            return Some((symbol, gain));
-                        }
-                        let const_cost = f64::from(width.bits())
-                            + (crate::substrate::Primitive::PALETTE_SIZE as f64).log2();
-                        let zero_facts = crate::metrics::facts_code_bits(
-                            width,
-                            len as u64,
-                            (len - zero_count) as u64,
-                        );
-                        let const_facts = crate::metrics::facts_code_bits(
-                            width,
-                            len as u64,
-                            (len - count) as u64,
-                        );
-                        (zero_facts > const_facts + const_cost).then_some((symbol, gain))
-                    })
+                if gain < derived_min_match_gain(width, len) {
+                    return None;
                 }
-            }
+                if width.bits() == 1 {
+                    return Some((symbol, gain));
+                }
+                let const_cost = f64::from(width.bits())
+                    + (crate::substrate::Primitive::PALETTE_SIZE as f64).log2();
+                let zero_facts =
+                    crate::metrics::facts_code_bits(width, len as u64, (len - zero_count) as u64);
+                let const_facts =
+                    crate::metrics::facts_code_bits(width, len as u64, (len - count) as u64);
+                (zero_facts > const_facts + const_cost).then_some((symbol, gain))
+            })
         };
 
-        let kt = match config.diagnostic_law {
-            DiagnosticLaw::LegacyFixedScaffolding => None,
-            DiagnosticLaw::PrequentialKt => Some(PrequentialKtContext::new(
-                residuals,
-                width,
-                config.residual_feedback_mode,
-            )),
-        };
+        let kt = Some(PrequentialKtContext::new(
+            residuals,
+            width,
+            config.residual_feedback_mode,
+        ));
 
         Self {
             width,

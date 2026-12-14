@@ -783,8 +783,8 @@ const M5_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     label: "M5",
     start: 60_300,
     end_inclusive: 60_399,
-    allow_with_flag: true,
-    status_note: "Phase 5 DR #67: open strictly for verify-m5 --holdout; executing requires Phase 6 confirmation + Level-2 S3 sign-off",
+    allow_with_flag: false,
+    status_note: "consumed once at 2b8d9eb under DR #68 (S3) and permanently closed",
 };
 
 const M4A_CONF: HoldoutRangeSpec = HoldoutRangeSpec {
@@ -877,6 +877,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     M4B_HOLDOUT,
     M4C_CONF,
     M4C_HOLDOUT,
+    HoldoutRangeSpec {
+        label: "M5_Exploratory",
+        start: 4_000,
+        end_inclusive: 4_199,
+        allow_with_flag: false,
+        status_note: "retired M5 exploratory bank (W1 + W2); permanently closed",
+    },
     M5_CONF,
     M5_HOLDOUT,
 ];
@@ -955,22 +962,13 @@ pub struct ReservedSeedRangeSpec {
 }
 
 /// Central, owner-scoped non-holdout seed reservations checked globally across commands and studies.
-pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
-    ReservedSeedRangeSpec {
-        label: "M5_Exploratory",
-        owner: "explore-m5",
-        start: 4_000,
-        end_inclusive: 4_199,
-        status_note: "reserved M5 exploratory bank (W1 + W2); owned strictly by explore-m5",
-    },
-    ReservedSeedRangeSpec {
-        label: "M5_LockedDev",
-        owner: "verify-m5",
-        start: 4_200,
-        end_inclusive: 4_399,
-        status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
-    },
-];
+pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[ReservedSeedRangeSpec {
+    label: "M5_LockedDev",
+    owner: "verify-m5",
+    start: 4_200,
+    end_inclusive: 4_399,
+    status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
+}];
 
 fn checked_seed_end(command_name: &str, seed_offset: u64, seeds: u64) -> Result<u128, String> {
     let end = u128::from(seed_offset) + u128::from(seeds.max(1));

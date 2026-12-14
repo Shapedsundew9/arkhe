@@ -6,12 +6,12 @@ use arkhe::env::{
     compute_w1_noise_telemetry, compute_w1_yardstick, repack_word_frame, slice_word_frame,
 };
 use arkhe::harness::width_runner::{
-    PairedOutcomeKind, audit_w1_arms, compare_paired_locks, run_before_after_case,
-    run_g53b_ablation_case, run_k8_audit_case, run_w1_factorial_case,
+    PairedOutcomeKind, audit_w1_arms, compare_paired_locks, run_g53b_ablation_case,
+    run_k8_audit_case, run_w1_factorial_case,
 };
 use arkhe::harness::width_tasks::{
-    WidthSweepMode, WidthTaskSpec, before_after_tasks, g53b_ablation_tasks, k8_audit_tasks,
-    w1_factorial_tasks, width_task_registry,
+    WidthSweepMode, WidthTaskSpec, g53b_ablation_tasks, k8_audit_tasks, w1_factorial_tasks,
+    width_task_registry,
 };
 use arkhe::rng::SeedBank;
 use arkhe::stats::GateRegime;
@@ -124,18 +124,17 @@ fn right_censored_lock_comparison_enforces_conservative_ties() {
 
 #[test]
 fn task_registries_and_short_paired_episodes_satisfy_invariants() {
-    assert_eq!(before_after_tasks().len(), 60);
     assert_eq!(w1_factorial_tasks().len(), 63);
     assert_eq!(g53b_ablation_tasks().len(), 20);
     assert_eq!(k8_audit_tasks().len(), 4);
-    assert_eq!(width_task_registry(WidthSweepMode::All).len(), 147);
+    assert_eq!(width_task_registry(WidthSweepMode::All).len(), 87);
 
-    // Compact short-horizon check for all four runner paths on k=4.
+    // Compact short-horizon check for all runner paths on k=4.
     let w4 = Width::new(4).unwrap();
-    let ba_task = WidthTaskSpec {
-        id: "TEST:BA:k4".to_owned(),
-        sweep_mode: WidthSweepMode::BeforeAfter,
-        family: arkhe::harness::width_tasks::WidthTaskFamily::M4cStatefulCounter,
+    let w1_task = WidthTaskSpec {
+        id: "TEST:W1:k4".to_owned(),
+        sweep_mode: WidthSweepMode::W1Factorial,
+        family: arkhe::harness::width_tasks::WidthTaskFamily::T3bCounterPow2,
         is_stateful: true,
         width: w4,
         generator: GeneratorConfig::T3b_CounterPow2 {
@@ -147,21 +146,8 @@ fn task_registries_and_short_paired_episodes_satisfy_invariants() {
         noise: W1NoiseSpec::Clean,
         horizon: 400,
         regime: GateRegime::Clean,
-        include_baselines: false,
+        include_baselines: true,
     };
-    let ba = run_before_after_case(&ba_task, 1).expect("before/after case");
-    assert!(ba.common_stream_digest_identical);
-    assert_eq!(ba.legacy.tick_diff, 0);
-    assert_eq!(ba.prequential.tick_diff, 0);
-    assert!(ba.legacy.max_abs_conservation_err <= 1e-11);
-    assert!(ba.prequential.max_abs_conservation_err <= 1e-11);
-    assert_eq!(ba.legacy.cliff.sprout_blocked_max_nodes, 0);
-    assert_eq!(ba.prequential.cliff.sprout_blocked_max_nodes, 0);
-
-    let mut w1_task = ba_task.clone();
-    w1_task.id = "TEST:W1:k4".to_owned();
-    w1_task.sweep_mode = WidthSweepMode::W1Factorial;
-    w1_task.include_baselines = true;
     let w1 = run_w1_factorial_case(&w1_task, 1).expect("w1 factorial case");
     assert!(w1.common_stream_digest_identical);
     assert_eq!(w1.baselines.len(), 5);
@@ -173,9 +159,10 @@ fn task_registries_and_short_paired_episodes_satisfy_invariants() {
     assert!(w1.native.l_total_ext_bits.is_finite());
     assert!(w1.bitsliced.l_total_ext_bits.is_finite());
 
-    let mut g53b_task = ba_task;
+    let mut g53b_task = w1_task.clone();
     g53b_task.id = "TEST:G53b:k4".to_owned();
     g53b_task.sweep_mode = WidthSweepMode::G53bAblation;
+    g53b_task.include_baselines = false;
     let g53b = run_g53b_ablation_case(&g53b_task, 1).expect("g53b ablation case");
     assert!(g53b.common_stream_digest_identical);
     assert!(g53b.graded.max_abs_conservation_err <= 1e-11);
@@ -183,8 +170,6 @@ fn task_registries_and_short_paired_episodes_satisfy_invariants() {
 
     let audit = audit_w1_arms(
         &[
-            &ba.legacy,
-            &ba.prequential,
             &w1.native,
             &w1.bitsliced,
             &g53b.graded,
@@ -194,8 +179,8 @@ fn task_registries_and_short_paired_episodes_satisfy_invariants() {
     );
     assert!(!audit.stop);
     assert_eq!(audit.cases_excluded, 0);
-    assert_eq!(audit.cases_conservation_ok, 6);
-    assert_eq!(audit.cases_tick_parity_ok, 6);
+    assert_eq!(audit.cases_conservation_ok, 4);
+    assert_eq!(audit.cases_tick_parity_ok, 4);
 }
 
 #[test]

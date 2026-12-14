@@ -213,6 +213,42 @@
           "artifact_name": "m4c_dev20.json"
         }
       }
+    },
+    "m5": {
+      "subcommand": "verify-m5",
+      "expected_gates": [
+        "G5.1",
+        "G5.2",
+        "G5.3a",
+        "G5.3b",
+        "G5.4",
+        "G5.5"
+      ],
+      "require_overall_passed": true,
+      "tiers": {
+        "standard": {
+          "args": [
+            "--banks",
+            "5",
+            "--seed-offset",
+            "4200",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m5_dev100.json"
+        },
+        "fast": {
+          "args": [
+            "--banks",
+            "1",
+            "--seed-offset",
+            "0",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m5_dev20.json"
+        }
+      }
     }
   },
   "requirements": {
@@ -491,6 +527,86 @@
           "g4c5_arm_b_retired_episodes",
           "g4c5_arm_c_retired_episodes",
           "g4c5_unrelated_max_t_lock_regression"
+        ]
+      }
+    },
+    "m5": {
+      "G5.1": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "consolidation_budget_exhausted",
+          "g51_max_tick_diff",
+          "g51_max_conservation_err",
+          "g51_raw_ratio_c_max",
+          "g51_raw_ratio_c_p95",
+          "g51_excess_over_max_ab_max",
+          "g51_max_width_type_violations",
+          "g51_k8_sensitivity_max_drift",
+          "g51_stream_digest_mismatches"
+        ]
+      },
+      "G5.2": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "consolidation_budget_exhausted",
+          "g52_max_cert_failures",
+          "g52_max_atomic_mismatches",
+          "g52_max_resat_steps",
+          "g52_eqz_ext_rejections_missed",
+          "g52_lifted_axioms_verified"
+        ]
+      },
+      "G5.3a": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g53a_lock_rate_native",
+          "g53a_lock_rate_k1_sliced",
+          "g53a_speedup_frames_hl_lcb",
+          "g53a_delta_l_total_ext_hl_lcb",
+          "g53a_regret_vs_oracle_p95",
+          "g53a_wins_ties_losses_rate",
+          "g53a_bitops_ratio_median",
+          "g53a_delta_l_struct_median",
+          "g53a_delta_l_data_ext_median",
+          "g53a_h_ch_bits",
+          "g53a_h_react_port_bits"
+        ]
+      },
+      "G5.3b": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g53b_lock_rate_graded",
+          "g53b_lock_rate_binary_res",
+          "g53b_speedup_frames_hl_lcb",
+          "g53b_regret_diff_p95",
+          "g53b_paired_p_value",
+          "g53b_wins_ties_losses_rate",
+          "g53b_delta_l_total_ext_median"
+        ]
+      },
+      "G5.4": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "consolidation_budget_exhausted",
+          "g54_source_ring_promoted_episodes",
+          "g54_trunc_lifted_calls_episodes",
+          "g54_beat_ab_clusters",
+          "g54_speedup_ac_hl_lcb",
+          "g54_speedup_bc_hl_lcb",
+          "g54_regret_ca_p95",
+          "g54_unrelated_retired_episodes"
+        ]
+      },
+      "G5.5": {
+        "default": [
+          "sprout_blocked_max_nodes",
+          "g55_delta_l_total_ext_hl_lcb",
+          "g55_kt_regret_het_vs_hom_p95",
+          "g55_kt_regret_het_vs_hom_max",
+          "g55_width_tag_and_conv_bits_max",
+          "g55_trunc_ext_nodes_max",
+          "g55_delta_l_struct_het_vs_hom_median",
+          "g55_delta_l_data_ext_het_vs_hom_median"
         ]
       }
     }

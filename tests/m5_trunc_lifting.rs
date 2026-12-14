@@ -1107,3 +1107,80 @@ fn trunc_transfer_harness_short_pair_satisfies_accounting_and_parity() {
     assert!(summary.max_conservation_err <= 1e-11);
     assert_eq!(summary.max_tick_diff, 0);
 }
+
+#[test]
+fn archived_m5_trunc_witness_replays_and_verifies_independently() {
+    use arkhe::metrics::mdl::lift_ring_fragment_trunc;
+    use arkhe::structural::proof_checker::{
+        ProofBudget, check_equivalence_certificate, verify_axiom_library,
+    };
+    use arkhe::verify_m5::{M5TruncWitnessExport, verify_m5_trunc_witness};
+
+    let raw = include_str!("../docs/evidence/m5/reusable_axiom_m5_trunc_witness.json");
+    let w: M5TruncWitnessExport =
+        serde_json::from_str(raw).expect("valid archived M5 TRUNC witness");
+    assert_eq!(w.schema_version, 1);
+    assert_eq!(w.task_id, "TRUNC:RhythmRecombination:k4->k1:clean");
+    assert_eq!(w.seed, 60_300);
+    assert_eq!(w.src_width_bits, 4);
+    assert_eq!(w.dst_width_bits, 1);
+    assert_eq!(w.provenance.git_dirty, Some(false));
+    assert_eq!(w.egraph_resaturation_steps, 0);
+    assert!(w.lift_counters.trunc_lifts_verified >= 1);
+    assert_eq!(w.lift_counters.trunc_lifts_rejected_non_ring, 0);
+    assert!(w.speedup_ac_ticks.is_some_and(|s| s > 0));
+    assert!(w.speedup_bc_ticks.is_some_and(|s| s > 0));
+
+    verify_m5_trunc_witness(&w).expect("archived M5 TRUNC witness independently verifies");
+
+    verify_axiom_library(&w.source_library, ProofBudget::default())
+        .expect("source_library re-verifies");
+    verify_axiom_library(&w.lifted_library, ProofBudget::default())
+        .expect("lifted_library re-verifies");
+    assert!(!w.source_certificates.is_empty());
+    assert!(!w.lifted_certificates.is_empty());
+    for cert in w.source_certificates.iter().chain(&w.lifted_certificates) {
+        let (out, _, _, _) = check_equivalence_certificate(cert, ProofBudget::default());
+        assert!(out.is_proven(), "witness certificate failed: {out:?}");
+    }
+
+    let dst_w = Width::new(w.dst_width_bits).expect("valid dst width");
+    assert_eq!(
+        w.source_library.entries.len(),
+        w.lifted_library.entries.len()
+    );
+    for (src_entry, dst_entry) in w
+        .source_library
+        .entries
+        .iter()
+        .zip(&w.lifted_library.entries)
+    {
+        let relifted_body = lift_ring_fragment_trunc(&src_entry.def.body, dst_w)
+            .expect("ring fragment trunc-lifts");
+        assert_eq!(relifted_body, dst_entry.def.body);
+        assert_eq!(dst_entry.def.body.width(), dst_w);
+        let src_compiled = src_entry.def.body.compile().expect("src body compiles");
+        let dst_compiled = dst_entry.def.body.compile().expect("dst body compiles");
+
+        let mut src_sim = ScalarState::new(&src_compiled);
+        let mut dst_sim = ScalarState::new(&dst_compiled);
+        let mut src_out = vec![0u64; usize::from(src_entry.def.output_arity)];
+        let mut dst_out = vec![0u64; usize::from(dst_entry.def.output_arity)];
+        for t in 0..32u64 {
+            let inp: Vec<u64> = (0..src_entry.def.input_arity)
+                .map(|c| {
+                    (t.wrapping_mul(3).wrapping_add(u64::from(c) + 1))
+                        & src_entry.def.body.width().mask()
+                })
+                .collect();
+            let dst_inp: Vec<u64> = inp.iter().map(|&v| dst_w.normalize(v)).collect();
+            src_sim.step(&src_compiled, &inp, &mut src_out).unwrap();
+            dst_sim.step(&dst_compiled, &dst_inp, &mut dst_out).unwrap();
+            let expected: Vec<u64> = src_out.iter().map(|&v| dst_w.normalize(v)).collect();
+            assert_eq!(
+                dst_out, expected,
+                "TRUNC rollout homomorphism failed at t={t}"
+            );
+        }
+    }
+}

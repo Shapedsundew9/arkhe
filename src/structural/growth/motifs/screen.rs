@@ -527,11 +527,7 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
         let e_ref = if req.baseline.e_curr > 0 {
             req.baseline.e_curr as u64
         } else {
-            match req.growth_config.diagnostic_law {
-                DiagnosticLaw::PrequentialKt => return -1,
-                DiagnosticLaw::LegacyFixedScaffolding => (req.e_cand_upper as u64)
-                    .saturating_add(req.growth_config.min_match_gain as u64),
-            }
+            return -1;
         };
         let facts_ref = crate::metrics::facts_code_bits(width, w_diag as u64, e_ref);
         let juv_ticks = f64::from(req.editable.economy().config().juvenile_ticks);

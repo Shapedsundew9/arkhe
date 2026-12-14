@@ -1,12 +1,11 @@
 //! Milestone M5 Phase 4b tests for heterogeneous W2 growth, surgery, pruning, learner locking,
-//! ExternalStreamMdlScorer accounting, conservation, `explore-m5 --mode w2-heterogeneous`,
+//! ExternalStreamMdlScorer accounting, conservation, `run_w2_heterogeneous_case`,
 //! and adversarial suites `adv_w2_1..adv_w2_4`.
 
 use std::collections::BTreeSet;
 
 use arkhe::baselines::{PredictorBaseline, TickBudget};
 use arkhe::env::W1NoiseSpec;
-use arkhe::harness::m5_explore::run_m5_explore;
 use arkhe::harness::transfer_runner::AuditStatus;
 use arkhe::harness::width_runner::{W1_CONSERVATION_TOL, run_w2_heterogeneous_case};
 use arkhe::harness::width_tasks::{
@@ -34,7 +33,7 @@ use arkhe::substrate::{
 #[test]
 fn w2_task_registry_and_coupled_streams_preserve_digest_and_backward_defaults() {
     assert!(!GrowthConfig::default().heterogeneous_width_enabled);
-    assert_eq!(width_task_registry(WidthSweepMode::All).len(), 147);
+    assert_eq!(width_task_registry(WidthSweepMode::All).len(), 87);
     assert!(width_task_registry(WidthSweepMode::W2Heterogeneous).is_empty());
 
     let w2_tasks = w2_heterogeneous_tasks();
@@ -118,17 +117,25 @@ fn w2_end_to_end_heterogeneous_learner_and_explore_sweep_clean_and_noisy() {
         }
     }
 
-    // Smoke run_m5_explore across all 24 cells for seed 0.
-    let rep = run_m5_explore(WidthSweepMode::W2Heterogeneous, 0, 1, 1, None, None)
-        .expect("explore-m5 w2-heterogeneous smoke");
-    assert!(rep.common_stream_digest_all_identical);
-    assert_eq!(rep.max_tick_diff, 0);
-    assert!(rep.max_conservation_err <= W1_CONSERVATION_TOL);
-    let w2 = rep.w2_heterogeneous.expect("w2 summary present");
-    assert_eq!(w2.cells, 24);
-    assert_eq!(w2.typing_errors_total, 0);
-    assert_eq!(w2.proof_errors_total, 0);
-    assert!(w2.max_conservation_err <= W1_CONSERVATION_TOL);
+    // Smoke run_w2_heterogeneous_case directly across all 24 cells for seed 0.
+    assert_eq!(w2_tasks.len(), 24);
+    let mut typing_errors_total = 0u64;
+    let mut proof_errors_total = 0u64;
+    let mut max_conservation_err = 0.0f64;
+    for task in &w2_tasks {
+        let res = run_w2_heterogeneous_case(task, 0).expect("w2-heterogeneous smoke");
+        assert!(res.common_stream_digest_identical, "{} digest", task.id);
+        assert_eq!(res.het.arm.tick_diff, 0, "{} het tick diff", task.id);
+        assert_eq!(res.hom.arm.tick_diff, 0, "{} hom tick diff", task.id);
+        typing_errors_total += res.het.typing_errors + res.hom.typing_errors;
+        proof_errors_total += res.het.proof_errors + res.hom.proof_errors;
+        max_conservation_err = max_conservation_err
+            .max(res.het.arm.max_abs_conservation_err)
+            .max(res.hom.arm.max_abs_conservation_err);
+    }
+    assert_eq!(typing_errors_total, 0);
+    assert_eq!(proof_errors_total, 0);
+    assert!(max_conservation_err <= W1_CONSERVATION_TOL);
 }
 
 #[test]

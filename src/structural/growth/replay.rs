@@ -96,19 +96,12 @@ pub(super) fn replay_current_baseline_with_diag_len(
     audit: &mut GrowthEvalAudit,
 ) -> BaselineReplayMetrics {
     let width = editable.circuit().output_width(out_port);
-    let w_diag = match growth_config.diagnostic_law {
-        DiagnosticLaw::LegacyFixedScaffolding => {
-            growth_config.diagnostic_window.min(obs_window.len())
-        }
-        DiagnosticLaw::PrequentialKt => {
-            let w_diag_cap = effective_diagnostic_window(width, growth_config);
-            diag_len
-                .unwrap_or(w_diag_cap)
-                .min(w_diag_cap)
-                .max(growth_config.diagnostic_window)
-                .min(obs_window.len())
-        }
-    };
+    let w_diag_cap = effective_diagnostic_window(width, growth_config);
+    let w_diag = diag_len
+        .unwrap_or(w_diag_cap)
+        .min(w_diag_cap)
+        .max(growth_config.diagnostic_window)
+        .min(obs_window.len());
     let max_w_replay = obs_window.len().min(w_diag.saturating_mul(2));
     let raw_start_idx = obs_window.len() - max_w_replay;
     let eval_start_idx = obs_window.len() - w_diag;

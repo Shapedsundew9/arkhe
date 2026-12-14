@@ -1227,8 +1227,7 @@ fn evaluate_sprout_motif_inner(
     }
 
     let allow_eqz_scaffold_zero_flux = is_1_op
-        && (growth_config.diagnostic_law == DiagnosticLaw::LegacyFixedScaffolding
-            || allow_epoch1_1op_bypass)
+        && allow_epoch1_1op_bypass
         && out_w == Width::BITS_1
         && matches!(motif, CandidateMotif::Eqz(SourceFeature::BoundaryIn(c)) if *c == out_port)
         && pos_flux_cand > delta_l_sprout;

@@ -26,13 +26,15 @@ preserve behaviour; intentional design changes may update them with a written de
   persistent verified `AxiomLibrary` across wake sprouting, Markov-blanket + port-canonicalized interface
   filtering, `1:1` expanded Level-0 eval parity (`Option 1`) on atomic wake macro-sprouting, acyclic
   Level-2 hierarchical MDL composition (`reuse_depth >= 2`), and usage-based palette retirement.
+- **M5 — Variable & heterogeneous width scaling ($k \in \{1, 2, 4, 8\}$, `TRUNC`/`EXT`, `H9`, `DR #66`–`#68`):**
+  preserve the width-consistent prequential KT diagnostic law ($\Delta L_{\text{preq}} > 0$, $W_{\text{diag}}(k)$
+  scaling, 2-adic Newton-Hensel affine channel for $k \ge 3$), exact algebraic sensitivity for $k > 4$,
+  ring-fragment `TRUNC` theorem lifting strictly over `{ADD, SUB, MUL, DELAY, SPLIT}` (unconditionally
+  rejecting `EQZ`/`EXT`, `init & dst.mask()`), strict heterogeneous port/edge width typing, and comparable
+  external-MDL accounting charging width tags and `TRUNC`/`EXT` conversions explicitly.
 
 ## Horizon radar (open milestones)
 
-- **M5 — Variable & heterogeneous width scaling ($k \in \{1, 2, 4, 8\}$, `TRUNC`/`EXT`, `H9`):** replace
-  fixed `W_diag = 64`, Miller–Madow plug-in bias, `mi_threshold_bits`, and `min_match_gain` with a
-  width-consistent prequential code-length test; restrict `TRUNC` theorem lifting strictly to the ring
-  fragment (`ADD, SUB, MUL, DELAY, SPLIT`), never across `EQZ` or `EXT`.
 - **M6 & §10 — Interventional action (`H10`) & closing the meta-level:** keep interventional queries on
   `BoundaryOut` separated from passive observational baselines, and keep meta-rules minimal and
   parameter-free for eventual substrate representation.

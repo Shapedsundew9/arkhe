@@ -75,12 +75,13 @@ fn verify_m5_seed_guard_enforces_exact_holdout_and_closed_ranges() {
     assert_eq!(VERIFY_M5_HOLDOUT_BANKS, HOLDOUT_BANKS);
     assert!(check_verify_m5_seed_range(0, 20, 1, false).is_ok());
     assert!(check_verify_m5_seed_range(4_200, 20, 10, false).is_ok());
-    // Refuses sealed M5_Confirmation (20_700..=20_799), exploratory M5 range (4_000..=4_199), and holdout without --holdout.
+    // Refuses sealed M5_Confirmation (20_700..=20_799), retired exploratory M5 range (4_000..=4_199),
+    // and consumed M5 holdout (60_300..=60_399) both with and without --holdout.
     assert!(check_verify_m5_seed_range(20_700, 20, 5, false).is_err());
     assert!(check_verify_m5_seed_range(4_000, 20, 1, false).is_err());
+    assert!(check_verify_m5_seed_range(4_000, 20, 1, true).is_err());
     assert!(check_verify_m5_seed_range(60_300, 20, 5, false).is_err());
-    // Refuses --holdout on non-exact slices or non-holdout ranges.
-    assert!(check_verify_m5_seed_range(60_300, 20, 5, true).is_ok());
+    assert!(check_verify_m5_seed_range(60_300, 20, 5, true).is_err());
     assert!(check_verify_m5_seed_range(60_300, 20, 1, true).is_err());
     assert!(check_verify_m5_seed_range(60_300, 100, 1, true).is_err());
     assert!(check_verify_m5_seed_range(60_301, 20, 5, true).is_err());

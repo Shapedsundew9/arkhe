@@ -63,10 +63,7 @@ fn infer_pair_affines(
     u1_feat: &SourceFeature,
     u2_feat: Option<&SourceFeature>,
 ) -> ModalAffinePair {
-    if width.bits() < 3
-        || growth_config.diagnostic_law != DiagnosticLaw::PrequentialKt
-        || growth_config.residual_feedback_mode != ResidualFeedbackMode::Graded
-    {
+    if width.bits() < 3 || growth_config.residual_feedback_mode != ResidualFeedbackMode::Graded {
         return (None, None);
     }
     let infer_for = |sf: &SourceFeature| -> Option<(u64, u64)> {

@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--suite",
-        choices=("all", "m2a", "m2b", "m3", "m4a", "m4b", "m4c"),
+        choices=("all", "m2a", "m2b", "m3", "m4a", "m4b", "m4c", "m5"),
         default="all",
         help="Suite(s) to run and validate (default: all)",
     )

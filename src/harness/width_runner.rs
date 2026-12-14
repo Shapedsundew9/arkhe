@@ -32,7 +32,7 @@ use crate::metrics::{
     elias_gamma_bits, facts_code_bits, palette_circuit_code_bits_with_tax,
 };
 use crate::rng::SeedBank;
-use crate::structural::growth::{DiagnosticLaw, GrowthConfig, ResidualFeedbackMode};
+use crate::structural::growth::{GrowthConfig, ResidualFeedbackMode};
 use crate::structural::sensitivity::{
     ComparatorTarget, SensitivityEvaluationMode, counterfactual_sensitivity_with_mode_audited,
 };
@@ -171,21 +171,6 @@ pub struct W1AccountingAudit {
     pub cliff_totals: CliffCountersSummary,
     pub status: AuditStatus,
     pub stop: bool,
-}
-
-/// `(a)` Before/after diagnostic-law comparison outcome on identical streams.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BeforeAfterCaseResult {
-    pub task_id: String,
-    pub family: String,
-    pub is_stateful: bool,
-    pub width_bits: u8,
-    pub q_per_bit: f64,
-    pub seed: u64,
-    pub common_stream_digest_identical: bool,
-    pub noise_telemetry: W1NoiseTelemetry,
-    pub legacy: ArmW1Metrics,
-    pub prequential: ArmW1Metrics,
 }
 
 /// `(b)` Principal W1 native vs bit-sliced $k=1$ factorial case outcome (`G5.3a`).
@@ -687,69 +672,6 @@ fn build_stream_for_task(task: &WidthTaskSpec, seed: u64) -> Result<CoupledWordS
         task.horizon,
         SeedBank::new(seed),
     )
-}
-
-/// Runs `(a)` Before/After diagnostic-law comparison (`LegacyFixedScaffolding` vs `PrequentialKt`)
-/// on the identical coupled stream.
-///
-/// # Errors
-///
-/// Returns an error if stream construction or learner execution fails.
-pub fn run_before_after_case(
-    task: &WidthTaskSpec,
-    seed: u64,
-) -> Result<BeforeAfterCaseResult, String> {
-    let stream = build_stream_for_task(task, seed)?;
-    let sb = SeedBank::new(seed);
-    let legacy_cfg = GrowthConfig {
-        diagnostic_law: DiagnosticLaw::LegacyFixedScaffolding,
-        ..GrowthConfig::default()
-    };
-    let preq_cfg = GrowthConfig {
-        diagnostic_law: DiagnosticLaw::PrequentialKt,
-        ..GrowthConfig::default()
-    };
-    let legacy = run_learner_arm(
-        "legacy_fixed_scaffolding",
-        stream.width,
-        stream.word_channels,
-        stream.width,
-        stream.word_channels,
-        false,
-        &task.target_ports,
-        &stream.clean_words,
-        &stream.observed_words,
-        &stream.observed_words,
-        legacy_cfg,
-        sb,
-    )?;
-    let prequential = run_learner_arm(
-        "prequential_kt",
-        stream.width,
-        stream.word_channels,
-        stream.width,
-        stream.word_channels,
-        false,
-        &task.target_ports,
-        &stream.clean_words,
-        &stream.observed_words,
-        &stream.observed_words,
-        preq_cfg,
-        sb,
-    )?;
-
-    Ok(BeforeAfterCaseResult {
-        task_id: task.id.clone(),
-        family: task.family.as_str().to_owned(),
-        is_stateful: task.is_stateful,
-        width_bits: task.width.bits(),
-        q_per_bit: task.noise.q_per_bit(),
-        seed,
-        common_stream_digest_identical: stream.common_stream_digest_identical,
-        noise_telemetry: stream.noise_telemetry,
-        legacy,
-        prequential,
-    })
 }
 
 /// Runs `(b)` principal W1 native vs bit-sliced $k = 1$ factorial case (`G5.3a`) + baselines.

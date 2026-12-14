@@ -20,7 +20,7 @@ use crate::structural::growth::{
 use crate::structural::sensitivity::{
     SensitivityEvaluationMode, sensitivity_cone_perturbation_factor_with_mode,
 };
-use crate::structural::{DiagnosticLaw, EconomyConfig, GrowthConfig, SleepSchedule};
+use crate::structural::{EconomyConfig, GrowthConfig, SleepSchedule};
 
 /// Derived width-aware active-target live-stepping + wake-sensitivity + `R3` warmup + search
 /// conservation floor (`DR #66d`, Rule-9 yardstick).
@@ -157,12 +157,7 @@ pub(super) fn run_paired_transfer_case_with_caps(
     };
 
     let growth_target = target_envelope_growth_config();
-    let e_floor = match growth_target.diagnostic_law {
-        DiagnosticLaw::PrequentialKt => {
-            derived_active_target_eval_floor(&task.target, &growth_target)
-        }
-        DiagnosticLaw::LegacyFixedScaffolding => 0,
-    };
+    let e_floor = derived_active_target_eval_floor(&task.target, &growth_target);
 
     let src_a_entry = &source_cache[&SourceCacheKey::from_subtask(&task.source_a, seed)];
     let src_b_entry = task
