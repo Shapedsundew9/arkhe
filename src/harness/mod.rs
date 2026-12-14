@@ -9,5 +9,6 @@ pub mod study;
 pub mod t4_tasks;
 pub mod tasks;
 pub mod transfer_runner;
+pub mod trunc_transfer;
 pub mod width_runner;
 pub mod width_tasks;

@@ -222,6 +222,7 @@ pub struct EquivalenceProofCertificate {
 
 mod isomorphism;
 mod symbolic;
+pub mod trunc_lift;
 mod verify_calls;
 
 use isomorphism::*;
@@ -232,6 +233,10 @@ pub use isomorphism::{
 pub use symbolic::{
     check_equivalence_certificate, compute_io_register_latencies, compute_latency_spec,
     verify_subcircuit_equivalence,
+};
+pub use trunc_lift::{
+    CertTruncLiftError, LiftedAxiomLibrary, lift_axiom_library_trunc,
+    lift_equivalence_certificate_trunc,
 };
 pub use verify_calls::{
     BodyHostRegisterMap, RegisterOrigin, compiled_register_layout, extract_reset_registers,

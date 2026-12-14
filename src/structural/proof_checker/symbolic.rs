@@ -310,6 +310,36 @@ pub fn verify_subcircuit_equivalence(
             );
         }
     };
+    for (idx, &prim) in lhs_body.nodes().iter().enumerate() {
+        if prim != prim.normalized(width) {
+            return (
+                ProofOutcome::Incompatible {
+                    detail: format!(
+                        "lhs_body node {idx} ({prim:?}) has unmasked state for width k={}",
+                        width.bits()
+                    ),
+                },
+                0,
+                0,
+                0,
+            );
+        }
+    }
+    for (idx, &prim) in rhs_body.nodes().iter().enumerate() {
+        if prim != prim.normalized(width) {
+            return (
+                ProofOutcome::Incompatible {
+                    detail: format!(
+                        "rhs_body node {idx} ({prim:?}) has unmasked state for width k={}",
+                        width.bits()
+                    ),
+                },
+                0,
+                0,
+                0,
+            );
+        }
+    }
 
     let (actual_lhs_min, actual_lhs_max) = compute_io_register_latencies(lhs_body);
     let (actual_rhs_min, actual_rhs_max) = compute_io_register_latencies(rhs_body);

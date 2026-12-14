@@ -1218,10 +1218,12 @@ impl Palette {
 
 mod epistemic;
 mod palette;
+pub mod trunc_lift;
 
 pub use epistemic::*;
 pub use palette::*;
 use palette::{expand_hierarchical_body_to_level0, hierarchical_body_code_bits};
+pub use trunc_lift::*;
 
 #[cfg(test)]
 #[path = "../mdl_tests.rs"]

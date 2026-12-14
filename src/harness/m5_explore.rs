@@ -15,7 +15,13 @@ use serde::{Deserialize, Serialize};
 use crate::config::{BuildProvenance, CliffCountersSummary};
 use crate::env::W1NoiseTelemetry;
 use crate::harness::study::{BindingCounters, BindingTraceRecord};
-use crate::harness::transfer_runner::AuditStatus;
+use crate::harness::transfer_runner::{
+    AuditStatus, HoistedSourceEntry, SourceCacheKey, run_hoisted_source,
+};
+use crate::harness::trunc_transfer::{
+    TruncTransferSummary, TruncTransferTaskSpec, run_trunc_transfer_case, summarize_trunc_transfer,
+    trunc_transfer_tasks, unique_trunc_source_specs,
+};
 use crate::harness::width_runner::{
     ArmW1Metrics, BeforeAfterCaseResult, G53bAblationCaseResult, K8SensitivityAuditResult,
     PairedWinTieLoss, W1AccountingAudit, W1FactorialCaseResult, audit_w1_arms,
@@ -187,7 +193,7 @@ pub struct K8AuditSummary {
 }
 
 /// Complete JSON report emitted by `arkhe explore-m5`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct M5ExploreReport {
     pub provenance: BuildProvenance,
     pub mode: String,
@@ -210,6 +216,8 @@ pub struct M5ExploreReport {
     pub g53b_ablation: Option<G53bAblationSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub k8_audit: Option<K8AuditSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trunc_transfer: Option<TruncTransferSummary>,
 }
 
 /// Validates `explore-m5` seed ranges against `src/stats.rs` (`0..=19` and `4_000..=4_199` allowed).
@@ -709,6 +717,7 @@ pub fn run_m5_explore(
     let run_w1 = matches!(mode, WidthSweepMode::All | WidthSweepMode::W1Factorial);
     let run_g53b = matches!(mode, WidthSweepMode::All | WidthSweepMode::G53bAblation);
     let run_k8 = matches!(mode, WidthSweepMode::All | WidthSweepMode::K8Audit);
+    let run_trunc = matches!(mode, WidthSweepMode::TruncTransfer);
 
     let ba_tasks = if run_ba {
         before_after_tasks()
@@ -750,6 +759,26 @@ pub fn run_m5_explore(
         .flat_map(|t| seed_list.iter().map(move |&s| (t, s)))
         .collect();
     let k8_cases = run_parallel(k8_items, threads, |&(t, s)| run_k8_audit_case(t, s))?;
+
+    let (trunc_tasks, trunc_cache, trunc_cases) = if run_trunc {
+        let tasks = trunc_transfer_tasks();
+        let source_specs = unique_trunc_source_specs(&tasks, &seed_list);
+        let hoisted_pairs = run_parallel(source_specs, threads, |(key, sub)| {
+            Ok((key.clone(), run_hoisted_source(sub, key.seed)))
+        })?;
+        let cache: BTreeMap<SourceCacheKey, HoistedSourceEntry> =
+            hoisted_pairs.into_iter().collect();
+        let items: Vec<(&TruncTransferTaskSpec, u64)> = tasks
+            .iter()
+            .flat_map(|t| seed_list.iter().map(move |&s| (t, s)))
+            .collect();
+        let cases = run_parallel(items, threads, |&(t, s)| {
+            run_trunc_transfer_case(t, s, &cache)
+        })?;
+        (tasks, cache, cases)
+    } else {
+        (Vec::new(), BTreeMap::new(), Vec::new())
+    };
 
     let mut all_digests_ok = true;
     let mut arms: Vec<&ArmW1Metrics> = Vec::new();
@@ -835,6 +864,25 @@ pub fn run_m5_explore(
         }
     }
 
+    for c in &trunc_cases {
+        all_digests_ok &= c.common_stream_digest_identical;
+        arms.push(&c.arm_a.arm);
+        arms.push(&c.arm_b.arm);
+        arms.push(&c.arm_c.arm);
+        if collect_traces {
+            let reg = c.regime.to_gate_regime();
+            for arm_out in [&c.arm_a, &c.arm_b, &c.arm_c] {
+                traces.push(arm_trace_record(
+                    "trunc_transfer",
+                    &c.task_id,
+                    reg,
+                    c.seed,
+                    &arm_out.arm,
+                ));
+            }
+        }
+    }
+
     let accounting_audit = audit_w1_arms(&arms, all_digests_ok);
     let mut cliff_counters = accounting_audit.cliff_totals;
     let mut max_tick_diff = accounting_audit.max_tick_diff;
@@ -914,5 +962,7 @@ pub fn run_m5_explore(
         w1_factorial: run_w1.then(|| summarize_w1_factorial(&w1_tasks, &w1_cases)),
         g53b_ablation: run_g53b.then(|| summarize_g53b_ablation(&g53b_tasks, &g53b_cases)),
         k8_audit: run_k8.then(|| summarize_k8_audit(&k8_tasks, &k8_cases)),
+        trunc_transfer: run_trunc
+            .then(|| summarize_trunc_transfer(&trunc_tasks, &trunc_cache, &trunc_cases)),
     })
 }

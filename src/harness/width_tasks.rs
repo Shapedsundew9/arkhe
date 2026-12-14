@@ -46,6 +46,8 @@ pub enum WidthSweepMode {
     G53bAblation,
     /// `(d)` $k = 8$ exact vs sampled sensitivity & runtime audit (`UMQ-4`).
     K8Audit,
+    /// Cross-width ring-fragment `TRUNC` transfer ($k' \in \{4, 8\} \to k \in \{1, 2, 4\}$).
+    TruncTransfer,
 }
 
 impl WidthSweepMode {
@@ -58,6 +60,7 @@ impl WidthSweepMode {
             Self::W1Factorial => "w1-factorial",
             Self::G53bAblation => "g53b-ablation",
             Self::K8Audit => "k8-audit",
+            Self::TruncTransfer => "trunc-transfer",
         }
     }
 }
@@ -618,5 +621,6 @@ pub fn width_task_registry(mode: WidthSweepMode) -> Vec<WidthTaskSpec> {
         WidthSweepMode::W1Factorial => w1_factorial_tasks(),
         WidthSweepMode::G53bAblation => g53b_ablation_tasks(),
         WidthSweepMode::K8Audit => k8_audit_tasks(),
+        WidthSweepMode::TruncTransfer => Vec::new(),
     }
 }
