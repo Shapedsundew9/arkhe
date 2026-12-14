@@ -504,6 +504,7 @@ Change a value only with the reasoned governance required by
 - **M4a verification constants (`DR #50`):** Closed task/oracle constants, gate thresholds, and seed-bank details are preserved in the [M4a verification archive](archive/parameter_changelog_m2_m4c.md#m4a-verification-constants).
 - **M4c (`T4` / `H8`) derived rules:** Transfer-specific behavior remains gated by `palette_transfer_enabled`; grounded-cone and comparator-free sleep constraints, 1:1 source accounting and target parity, proof-certificate validation, and the linear Level-2 reserve are detailed in the [M4c derivation archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
 - **M4c pre-registered gates (`DR #62`):** The closed `G4C.1`–`G4C.5` thresholds and their evidence are preserved in the same [archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
+- **M5 `PairedEffectTest` & `M5_HOLDOUT` thresholds (`DR #67`):** `alpha_FWER = 0.01` per stratum (`M_Clean = 38`, `M_Noisy = 32`, worst-case `k_crit = 68/100`), `delta_0 = 0.0`, `WILCOXON_EXACT_DP_MAX_N = 200`; KT non-inferiority `Clean` `delta_NI = 1e-9, pi_max = 0.10` (`M = 24`), `Noisy` `delta_NI = 0.05, pi_max = 0.15` (`M = 20`); `M5_HOLDOUT` (`60_300..=60_399`) set `allow_with_flag: true` strictly for `verify-m5 --holdout` (execution gated on Phase 6 + `S3`). Class: Pre-registered (`Charter §2.8`, `DR #67`). Telemetry: `PairedEffectSuiteAudit`, `Option D` finite tails.
 
 ## 2. Structural Mechanics & Retired Baseline Items
 

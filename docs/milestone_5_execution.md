@@ -50,8 +50,17 @@ Populate from `bindings_requiring_disposition` in `check_retained_baselines.py -
 
 | Suite / bank | Counter | Total | Attribution (task × port × arm; solved/unsolved) | Disposition | Rationale or Derived Scaling Law owner + milestone |
 | :--- | :--- | ---: | :--- | :---: | :--- |
+| `explore-m5` (`4_000..=4_199`) | `sprout_blocked_max_nodes` | `5` | `W1:T3c_LFSR:k4` noisy only (`5/29,000` runs; plus post-lock on `2` indep-bit seeds) | **(a)** | Learner pathology on unsolved/noisy 2-tap weighted LFSR outside native motif family (`DR #67`); retain `max_nodes = 32`, exclude `T3c_LFSR:k4/k8` from `verify-m5` (fix post-lock stop if hit on `4_200..=4_399`). |
+| `explore-m5` (`4_100..=4_199`) | `eval_cap_exhausted` | `146,222` | `trunc-transfer` unsolved multi-width (`k4->k2`, `k8->k2`, `k8->k4`, `SharedTapLfsr`) & noisy `RhythmRecombination` | **(a)** | Derived compute cap binding strictly on infeasible/noisy transfer targets under `1:1` parity (`DR #67`); retain cap, scope `G5.4` to feasible Clean `k4->k1`/`k8->k1` (`0` bindings). |
+| `explore-m5` (`4_100..=4_199`) | `episode_envelope_exhausted` | `11,638` | Same unsolved/noisy `trunc-transfer` cells as `eval_cap_exhausted` | **(a)** | Same boundary cells; retain derived envelope and `G5.4` scope (`DR #67`). |
+| `explore-m5` (`4_000..=4_199`) | `candidate_list_truncated` | `840,881` | `W1` / `TRUNC` / `W2` | **(a)** | Bounded `candidate_feature_cap = 6` (`DR #66d` L1-A ranking) preserves `1.00` lock on feasible tasks (`DR #59`/`#63`/`#67`). |
+| `explore-m5` (`4_000..=4_099`) | `lag_horizon_bound` | `7,000` | `W1` unsolved `T3b_CounterModN` / `T3c_LFSR` (`k=4,8`) | **(a)** | Search bound (`deepening_max_lag`) halting futile lag search on boundary tasks (`DR #67`); retain bound. |
+| `explore-m5` (`4_000..=4_099`) | `ring_period_bound` | `2,391` | `W1:T3b_CounterModN:k4,k8` (`mod 10`/`mod 13`) | **(b)** | Genuine fixed-scalar bound (`max_ring_period = 6`) exceeded alongside missing conditional wrap motif (`DR #67`). **Owner: Chief/Senior Scientist, milestone: `M6+`**. |
+| `explore-m5` (`4_000..=4_199`) | `candidate_undecidable` | `635,168` | `W1` / `TRUNC` / `W2` | **(a)** | Expected prequential/MDL statistical abstention (`DR #59`/`#63`/`#67`). |
+| `explore-m5` (`4_000..=4_199`) | `reserve_clipped_count` | `253,498,476` | `W1` / `TRUNC` / `W2` (`reserve_mismatch_floored == 0`) | **(a)** | Expected per-step reserve floor/ceiling clipping with `<= 2.33e-13` conservation (`DR #59`/`#63`/`#67`). |
+| `explore-m5` (`4_000..=4_199`) | `replay_budget_exhausted` / `surgery_cap_exhausted` / `consolidation_budget_exhausted` | `0` / `0` / `0` | Zero bindings across `4_000..=4_199` | **(a)** | Zero bindings; `verify-m5` must emit `consolidation_budget_exhausted` explicitly (`DR #67`). |
 | `m2a`–`m4c` retained suites | *(Phase 6/7)* | — | *(from `check_retained_baselines.py --require-clean`)* | Pending `S4` | Confirm `DR #59`/`DR #63` dispositions and `DR #63(b)`/`#64` discharge. |
-| `verify-m5` dev + conf + holdout | *(Phase 6/7)* | — | *(from `binding_attribution.py --by task`)* | Pending `S4` | Chief Scientist records `(a)` or `(b)` per counter prior to `S4`. |
+| `verify-m5` dev + conf + holdout | *(Phase 6/7)* | — | *(from `binding_attribution.py --by task`)* | Pending `S4` | Chief Scientist confirms zero new unattributed bindings prior to `S4`. |
 
 ---
 

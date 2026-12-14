@@ -776,8 +776,8 @@ const M5_HOLDOUT: HoldoutRangeSpec = HoldoutRangeSpec {
     label: "M5",
     start: 60_300,
     end_inclusive: 60_399,
-    allow_with_flag: false,
-    status_note: "reserved M5 single-shot holdout bank; globally closed until Phase 5 (DR #66)",
+    allow_with_flag: true,
+    status_note: "Phase 5 DR #67: open strictly for verify-m5 --holdout; executing requires Phase 6 confirmation + Level-2 S3 sign-off",
 };
 
 const M4A_CONF: HoldoutRangeSpec = HoldoutRangeSpec {
@@ -1130,7 +1130,7 @@ pub fn check_milestone_seed_range(
         suite_id,
         seed_offset,
         total_seeds,
-        allow_holdout && suite_id == "verify-m4c",
+        allow_holdout && suite_id == "verify-m5",
         HOLDOUT_BANKS,
     )?;
     if m4a_exploratory {
@@ -1366,6 +1366,10 @@ fn conditional_permutation_chi2_p_value(
 
     (ge_count as f64) / (CONDITIONAL_PERMUTATION_REPLICATES as f64)
 }
+
+#[path = "stats_paired.rs"]
+mod stats_paired;
+pub use stats_paired::*;
 
 #[cfg(test)]
 #[path = "stats_tests.rs"]

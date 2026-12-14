@@ -6,11 +6,10 @@ use arkhe::stats::{
 };
 
 #[test]
-fn closed_pre_m5_and_m5_holdout_banks_reject_every_entry_point_and_boundary() {
+fn closed_pre_m5_banks_reject_every_entry_point_and_boundary() {
     for (label, start, end) in [
         ("PreM5_Budget", 3_400u64, 3_499u64),
         ("PreM5_Noise", 3_500, 3_519),
-        ("M5", 60_300, 60_399),
     ] {
         let spec = HOLDOUT_BANKS
             .iter()
@@ -62,6 +61,66 @@ fn closed_pre_m5_and_m5_holdout_banks_reject_every_entry_point_and_boundary() {
     assert!(check_milestone_seed_range("verify-m5", 60_400, 1, false).is_ok());
     assert!(check_m4b_exploratory_seed_range("custom-explorer", 3_520, 1).is_ok());
     assert!(check_m4c_exploratory_seed_range("custom-explorer", 60_400, 1).is_ok());
+}
+
+#[test]
+fn m5_holdout_is_open_strictly_for_verify_m5_with_holdout_flag() {
+    let (label, start, end) = ("M5", 60_300u64, 60_399u64);
+    let spec = HOLDOUT_BANKS
+        .iter()
+        .find(|bank| bank.label == label)
+        .expect("M5 holdout bank must be registered in HOLDOUT_BANKS");
+    assert_eq!((spec.start, spec.end_inclusive), (start, end));
+    assert!(spec.allow_with_flag);
+
+    // Accepted ONLY by verify-m5 with allow_holdout == true.
+    assert!(check_milestone_seed_range("verify-m5", start, 100, true).is_ok());
+    assert!(check_milestone_seed_range("verify-m5", start, 1, true).is_ok());
+    assert!(check_milestone_seed_range("verify-m5", end, 1, true).is_ok());
+    assert!(check_milestone_seed_range("verify-m5", start, 0, true).is_ok());
+    // Refused by verify-m5 without --holdout, and refused when crossing closed M4c (60_299).
+    for (offset, count) in [(start - 1, 2), (start, 0), (start, 1), (end, 1), (end, 2)] {
+        assert!(check_milestone_seed_range("verify-m5", offset, count, false).is_err());
+        assert!(check_study_seed_range("verify-m5", offset, count, false).is_err());
+        assert!(check_study_seed_range("verify-m5", offset, count, true).is_err());
+    }
+    assert!(check_milestone_seed_range("verify-m5", start - 1, 2, true).is_err());
+
+    // Refused unconditionally by every other suite regardless of allow_holdout.
+    for suite in [
+        "verify-m2a",
+        "verify-m2b",
+        "verify-m3",
+        "verify-m4a",
+        "verify-m4b",
+        "verify-m4c",
+        "explore-m4a",
+        "census-m4b",
+        "explore-m4c",
+        "explore-m5",
+    ] {
+        for holdout in [false, true] {
+            for (offset, count) in [(start - 1, 2), (start, 0), (start, 1), (end, 1), (end, 2)] {
+                assert!(
+                    check_milestone_seed_range(suite, offset, count, holdout).is_err(),
+                    "{suite} must refuse {offset}..+{count} (holdout={holdout}) overlapping M5"
+                );
+                assert!(
+                    check_study_seed_range(suite, offset, count, holdout).is_err(),
+                    "study({suite}) must refuse {offset}..+{count} (holdout={holdout}) overlapping M5"
+                );
+            }
+        }
+    }
+
+    for check in [
+        check_m4b_exploratory_seed_range,
+        check_m4c_exploratory_seed_range,
+    ] {
+        assert!(check("custom-explorer", start - 1, 2).is_err());
+        assert!(check("custom-explorer", start, 1).is_err());
+        assert!(check("custom-explorer", end, 1).is_err());
+    }
 }
 
 #[test]

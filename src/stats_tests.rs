@@ -477,4 +477,274 @@ fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
     assert!(check_seed_range_holdouts("verify-m4b", 20_300, 100, true, HOLDOUT_BANKS).is_err());
     assert!(check_seed_range_holdouts("verify-m4b", 20_400, 100, true, HOLDOUT_BANKS).is_err());
     assert!(check_seed_range_holdouts("verify-m4b", 20_500, 100, true, HOLDOUT_BANKS).is_err());
+    // Phase 5 DR #67: M5_HOLDOUT (60_300..=60_399) opens strictly for verify-m5 --holdout.
+    assert!(check_milestone_seed_range("verify-m5", 60_300, 100, false).is_err());
+    assert!(check_milestone_seed_range("verify-m5", 60_300, 100, true).is_ok());
+    assert!(check_milestone_seed_range("verify-m4c", 60_300, 100, true).is_err());
+    assert!(check_milestone_seed_range("explore-m5", 60_300, 100, true).is_err());
+    assert!(check_study_seed_range("verify-m5", 60_300, 100, true).is_err());
+}
+
+#[test]
+fn paired_effect_sign_test_critical_boundary_and_tie_retention() {
+    let alpha_clean = 0.01 / 38.0;
+    let p68 = sign_test_upper_p_value(68, 100);
+    let p67 = sign_test_upper_p_value(67, 100);
+    assert!((p68 - 0.000204388).abs() < 1e-6, "p68={p68}");
+    assert!(p68 <= alpha_clean);
+    assert!(p67 > alpha_clean);
+
+    // 20 wins, 80 ties, 0 losses must NOT pass superiority (ties retained in N).
+    let mut pairs = vec![(Some(100), Some(200)); 20];
+    pairs.extend(vec![(Some(100), Some(100)); 80]);
+    let spec = PairedSuperioritySpec {
+        hypothesis_id: "adversarial_ties".to_owned(),
+        regime: GateRegime::Clean,
+        delta_0: 0.0,
+        alpha_fwer: 0.01,
+    };
+    let res = PairedEffectTest::evaluate_t_lock(&spec, &pairs, 2000);
+    assert_eq!(res.n_units, 100);
+    assert_eq!((res.wins, res.ties, res.losses), (20, 80, 0));
+    assert!(res.sign_test_p_value > 0.99);
+    assert!(!res.holm_rejected);
+    assert!(!res.passed);
+    assert!(res.hl_lcb <= 0.0);
+}
+
+#[test]
+fn paired_effect_right_censored_t_lock_and_all_none_ties() {
+    let (out_win, d_win) = classify_t_lock_pair(Some(128), None, 2000, 0.0);
+    assert_eq!(out_win, PairedOutcome::Win);
+    assert!((d_win - 1872.0).abs() < 1e-12);
+
+    let (out_loss, d_loss) = classify_t_lock_pair(None, Some(128), 2000, 0.0);
+    assert_eq!(out_loss, PairedOutcome::Loss);
+    assert!((d_loss + 1872.0).abs() < 1e-12);
+
+    let (out_tie, d_tie) = classify_t_lock_pair(None, None, 2000, 0.0);
+    assert_eq!(out_tie, PairedOutcome::Tie);
+    assert!((d_tie - 0.0).abs() < 1e-12);
+
+    let spec = PairedSuperioritySpec {
+        hypothesis_id: "censored_ctrl".to_owned(),
+        regime: GateRegime::Clean,
+        delta_0: 0.0,
+        alpha_fwer: 0.01 / 38.0,
+    };
+    let all_win_vs_none = vec![(Some(128), None); 100];
+    let res_win = PairedEffectTest::evaluate_t_lock(&spec, &all_win_vs_none, 2000);
+    assert_eq!(res_win.wins, 100);
+    assert_eq!(res_win.both_never_locked, 0);
+    assert!(res_win.hl_lcb.is_finite() && res_win.hl_lcb > 0.0);
+    assert!((res_win.lock_rate_diff - 1.0).abs() < 1e-12);
+    assert!(res_win.passed);
+
+    let all_none = vec![(None, None); 100];
+    let res_none = PairedEffectTest::evaluate_t_lock(&spec, &all_none, 2000);
+    assert_eq!((res_none.ties, res_none.both_never_locked), (100, 100));
+    assert!(res_none.hl_estimate.is_finite() && res_none.hl_lcb.is_finite());
+    assert!((res_none.hl_lcb - 0.0).abs() < 1e-12);
+    assert!(!res_none.passed);
+}
+
+#[test]
+fn wilcoxon_dp_hodges_lehmann_accuracy_monotonicity_and_speed() {
+    // Exact N = 4 sanity: max sum = 10, P(W^+ >= 10) = 1/16 = 0.0625.
+    let upper4 = wilcoxon_signed_rank_upper_tail(4);
+    assert!((upper4[0] - 1.0).abs() < 1e-12);
+    assert!((upper4[10] - 0.0625).abs() < 1e-12);
+    let small = [10.0, 20.0, 30.0, 40.0];
+    let (est4, lcb4) = hodges_lehmann_estimate_and_lcb(&small, 0.07);
+    assert!((est4 - 25.0).abs() < 1e-12);
+    assert!((lcb4 - 10.0).abs() < 1e-12);
+
+    // All-equal positive deltas and all-zero ties.
+    let pos = vec![5.0; 100];
+    let (est_pos, lcb_pos) = hodges_lehmann_estimate_and_lcb(&pos, 0.01 / 38.0);
+    assert!((est_pos - 5.0).abs() < 1e-12);
+    assert!((lcb_pos - 5.0).abs() < 1e-12);
+
+    let zeros = vec![0.0; 100];
+    let (est_z, lcb_z) = hodges_lehmann_estimate_and_lcb(&zeros, 0.01 / 38.0);
+    assert!((est_z - 0.0).abs() < 1e-12);
+    assert!((lcb_z - 0.0).abs() < 1e-12);
+
+    // Empty input remains finite.
+    assert_eq!(hodges_lehmann_estimate_and_lcb(&[], 0.01), (0.0, 0.0));
+
+    // Mixed sign deltas + monotonicity in alpha & shift + N=100 latency < 5 ms.
+    let mixed: Vec<f64> = (0..100)
+        .map(|i| if i < 10 { -3.0 } else { (i as f64) * 0.5 })
+        .collect();
+    let shifted: Vec<f64> = mixed.iter().map(|&d| d + 2.0).collect();
+
+    let t0 = std::time::Instant::now();
+    let (est_m, lcb_strict) = hodges_lehmann_estimate_and_lcb(&mixed, 0.01 / 38.0);
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let (_, lcb_loose) = hodges_lehmann_estimate_and_lcb(&mixed, 0.05);
+    let (est_s, lcb_shifted) = hodges_lehmann_estimate_and_lcb(&shifted, 0.01 / 38.0);
+    assert!(lcb_strict.is_finite() && lcb_strict <= lcb_loose && lcb_loose <= est_m);
+    assert!((est_s - (est_m + 2.0)).abs() < 1e-12);
+    assert!((lcb_shifted - (lcb_strict + 2.0)).abs() < 1e-12);
+    assert!(
+        elapsed_ms < 5.0,
+        "N=100 exact Wilcoxon DP + HL LCB took {elapsed_ms:.3} ms (limit 5 ms)"
+    );
+}
+
+#[test]
+fn holm_bonferroni_step_down_propagates_failure_and_never_pools_strata() {
+    let mut clean_results = vec![
+        PairedEffectTest::evaluate_continuous(
+            &PairedSuperioritySpec {
+                hypothesis_id: "h1_strong".to_owned(),
+                regime: GateRegime::Clean,
+                delta_0: 0.0,
+                alpha_fwer: 0.01 / 3.0,
+            },
+            &vec![10.0; 100],
+        ),
+        PairedEffectTest::evaluate_continuous(
+            &PairedSuperioritySpec {
+                hypothesis_id: "h2_fail".to_owned(),
+                regime: GateRegime::Clean,
+                delta_0: 0.0,
+                alpha_fwer: 0.01 / 3.0,
+            },
+            &[vec![10.0; 60], vec![-1.0; 40]].concat(),
+        ),
+        PairedEffectTest::evaluate_continuous(
+            &PairedSuperioritySpec {
+                hypothesis_id: "h3_blocked".to_owned(),
+                regime: GateRegime::Clean,
+                delta_0: 0.0,
+                alpha_fwer: 0.01 / 3.0,
+            },
+            &[vec![10.0; 62], vec![-1.0; 38]].concat(),
+        ),
+    ];
+    // Force h3 to appear after h2 in p-value order while still checking step-down propagation.
+    apply_holm_bonferroni_superiority(&mut clean_results, 0.01);
+    assert!(clean_results[0].holm_rejected && clean_results[0].passed);
+    assert!(!clean_results[1].holm_rejected && !clean_results[1].passed);
+    assert!(!clean_results[2].holm_rejected && !clean_results[2].passed);
+
+    // Clean passes while Noisy fails -> strata remain separate and suite fails.
+    let mut sup = vec![
+        PairedEffectTest::evaluate_continuous(
+            &PairedSuperioritySpec {
+                hypothesis_id: "clean_ok".to_owned(),
+                regime: GateRegime::Clean,
+                delta_0: 0.0,
+                alpha_fwer: 0.01,
+            },
+            &vec![5.0; 100],
+        ),
+        PairedEffectTest::evaluate_continuous(
+            &PairedSuperioritySpec {
+                hypothesis_id: "noisy_fail".to_owned(),
+                regime: GateRegime::Noisy,
+                delta_0: 0.0,
+                alpha_fwer: 0.01,
+            },
+            &[vec![5.0; 50], vec![-5.0; 50]].concat(),
+        ),
+    ];
+    let mut ni = vec![PairedEffectTest::evaluate_non_inferiority(
+        "clean_ni",
+        GateRegime::Clean,
+        &vec![0.0; 100],
+        1e-9,
+        0.10,
+        0.01,
+    )];
+    let suite = evaluate_paired_effect_suite(0.01, &mut sup, &mut ni);
+    assert!(suite.clean.as_ref().is_some_and(|c| c.passed));
+    assert!(suite.noisy.as_ref().is_some_and(|n| !n.passed));
+    assert!(!suite.passed);
+}
+
+#[test]
+fn non_inferiority_clopper_pearson_upper_bounds_match_dr67() {
+    let alpha_clean = 0.01 / 24.0;
+    let cp_f0 = clopper_pearson_upper_bound(0, 100, 1.0 - alpha_clean);
+    let cp_f1_m24 = clopper_pearson_upper_bound(1, 100, 1.0 - alpha_clean);
+    let cp_f1_m38 = clopper_pearson_upper_bound(1, 100, 1.0 - 0.01 / 38.0);
+    let cp_f2_m24 = clopper_pearson_upper_bound(2, 100, 1.0 - alpha_clean);
+    assert!((cp_f0 - 0.07493).abs() < 5e-4, "cp_f0={cp_f0}");
+    assert!(cp_f0 < 0.10);
+    assert!((0.097..0.10).contains(&cp_f1_m24), "cp_f1_m24={cp_f1_m24}");
+    assert!(cp_f1_m38 > 0.10, "cp_f1_m38={cp_f1_m38}");
+    assert!(cp_f2_m24 > 0.10);
+
+    let alpha_noisy_m20 = 0.01 / 20.0;
+    let cp_n3_m20 = clopper_pearson_upper_bound(3, 100, 1.0 - alpha_noisy_m20);
+    let cp_n4_m20 = clopper_pearson_upper_bound(4, 100, 1.0 - alpha_noisy_m20);
+    let cp_n5_m20 = clopper_pearson_upper_bound(5, 100, 1.0 - alpha_noisy_m20);
+    assert!(cp_n3_m20 < 0.15, "cp_n3_m20={cp_n3_m20}");
+    assert!(cp_n4_m20 < 0.15, "cp_n4_m20={cp_n4_m20}");
+    assert!(cp_n5_m20 > 0.15, "cp_n5_m20={cp_n5_m20}");
+
+    let alpha_noisy_m32 = 0.01 / 32.0;
+    let cp_n3_m32 = clopper_pearson_upper_bound(3, 100, 1.0 - alpha_noisy_m32);
+    let cp_n4_m32 = clopper_pearson_upper_bound(4, 100, 1.0 - alpha_noisy_m32);
+    assert!(cp_n3_m32 < 0.15, "cp_n3_m32={cp_n3_m32}");
+    assert!(cp_n4_m32 > 0.15, "cp_n4_m32={cp_n4_m32}");
+
+    let mut noisy_f4: Vec<PairedNonInferiorityResult> = (0..20)
+        .map(|i| {
+            let mut diffs = vec![0.0; 100];
+            for d in diffs.iter_mut().take(4) {
+                *d = 0.06;
+            }
+            PairedEffectTest::evaluate_non_inferiority(
+                &format!("n_{i}"),
+                GateRegime::Noisy,
+                &diffs,
+                0.05,
+                0.15,
+                alpha_noisy_m20,
+            )
+        })
+        .collect();
+    apply_holm_bonferroni_non_inferiority(&mut noisy_f4, 0.01);
+    assert!(noisy_f4.iter().all(|r| r.passed));
+
+    let mut noisy_f5 = noisy_f4;
+    for r in &mut noisy_f5 {
+        r.failures = 5;
+    }
+    apply_holm_bonferroni_non_inferiority(&mut noisy_f5, 0.01);
+    assert!(noisy_f5.iter().all(|r| !r.passed));
+}
+
+#[test]
+fn source_cluster_aggregation_prevents_shared_source_n_inflation() {
+    // 100 target episodes sharing only 10 source seeds must aggregate to N_s = 10,
+    // which cannot pass the 0.01/38 threshold even at 10/10 wins (2^-10 = 0.0009766 > 0.000263).
+    let mut obs = Vec::with_capacity(100);
+    for ep in 0..100u64 {
+        let source_id = ep % 10;
+        obs.push((source_id, Some(100), Some(200)));
+    }
+    let spec = PairedSuperioritySpec {
+        hypothesis_id: "g54_clustered".to_owned(),
+        regime: GateRegime::Clean,
+        delta_0: 0.0,
+        alpha_fwer: 0.01 / 38.0,
+    };
+    let clustered = evaluate_clustered_t_lock_superiority(&spec, &obs, 2000);
+    assert_eq!(clustered.n_units, 10);
+    assert_eq!(clustered.wins, 10);
+    assert!(!clustered.holm_rejected);
+    assert!(!clustered.passed);
+
+    // With 100 independent source seeds (N_s = 100), 100/100 wins passes cleanly.
+    let indep_obs: Vec<(u64, Option<usize>, Option<usize>)> =
+        (0..100u64).map(|s| (s, Some(100), Some(200))).collect();
+    let indep = evaluate_clustered_t_lock_superiority(&spec, &indep_obs, 2000);
+    assert_eq!(indep.n_units, 100);
+    assert_eq!(indep.wins, 100);
+    assert!(indep.passed);
 }
