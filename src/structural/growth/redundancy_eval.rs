@@ -160,13 +160,13 @@ pub(super) fn diagnose_stage3_values(
 
     let passing_count = scores
         .iter()
-        .filter(|s| candidate_passes_diagnostic(s, config))
+        .filter(|s| candidate_passes_diagnostic(s, width, len, config))
         .count();
     let cap = config.candidate_feature_cap.max(1);
     let candidate_list_truncated = passing_count > cap;
     let candidate_features: Vec<FeatureScore> = scores
         .into_iter()
-        .filter(|s| candidate_passes_diagnostic(s, config))
+        .filter(|s| candidate_passes_diagnostic(s, width, len, config))
         .take(cap)
         .collect();
     let best_feature = candidate_features.first().cloned();

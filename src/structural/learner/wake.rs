@@ -556,6 +556,7 @@ impl ArkheLearner {
             }
         }
 
+        let mut tick_macro_cache = MacroScreenCache::default();
         for p in 0..num_ports {
             let port_u16 = p as u16;
             let diag_mature =
@@ -858,7 +859,16 @@ impl ArkheLearner {
                             .tick
                             .saturating_sub(self.port_states[p].last_stage2_macro_screen_tick)
                             >= screen_interval);
-                let mut stage2_macro_cache = MacroScreenCache::default();
+                let remaining_unlocked_ports = (offset..num_ports)
+                    .filter(|&off| {
+                        let q = (start_port + off) % num_ports;
+                        !self.is_port_zero_error(q) && !self.port_states[q].stage2_exhausted
+                    })
+                    .count()
+                    .max(1) as u64;
+                tick_macro_cache.reset_port_prepop_budget(
+                    stage2_eval_cap.map(|rem_cap| rem_cap / remaining_unlocked_ports),
+                );
                 let mut growth_audit = GrowthEvalAudit {
                     max_additional_node_evals: stage2_eval_cap,
                     ..GrowthEvalAudit::default()
@@ -868,9 +878,8 @@ impl ArkheLearner {
                     && !port_zero_error
                     && self.growth_config.deepening_max_lag > self.growth_config.max_reactive_lag
                     && port_budget.remaining() > 0;
-                let mut deferred_lag_bound_tau: Option<u8> = None;
                 let (stage0_res, stage0_pending_bound) =
-                    match propose_sprout_band_scored_internal_audited_with_macro_cache(
+                    propose_sprout_band_scored_internal_audited_with_macro_cache(
                         &self.editable,
                         &self.obs_window,
                         &self.port_states[p].diagnostic_buffer,
@@ -884,17 +893,12 @@ impl ArkheLearner {
                         !can_potentially_deepen,
                         &mut growth_audit,
                         allow_stage2_macro_screen,
-                        Some(&mut stage2_macro_cache),
-                    ) {
-                        Ok((prop, pending)) => (Ok(prop), pending),
-                        Err(e) => (Err(e), false),
-                    };
-                if stage0_pending_bound {
-                    deferred_lag_bound_tau = Some(self.growth_config.max_reactive_lag);
-                }
-                let can_deepen_eligible = num_ports > 1
-                    && !port_zero_error
-                    && self.growth_config.deepening_max_lag > self.growth_config.max_reactive_lag
+                        Some(&mut tick_macro_cache),
+                    )
+                    .map_or_else(|e| (Err(e), false), |(prop, pending)| (Ok(prop), pending));
+                let mut deferred_lag_bound_tau =
+                    stage0_pending_bound.then_some(self.growth_config.max_reactive_lag);
+                let can_deepen_eligible = can_potentially_deepen
                     && stage0_tel.sprout_blocked_max_nodes == 0
                     && stage0_tel.sprout_budget_exhausted == 0
                     && !growth_audit.budget_cap_hit
@@ -1010,7 +1014,7 @@ impl ArkheLearner {
                                 is_last_band,
                                 &mut growth_audit,
                                 allow_stage2_macro_screen,
-                                Some(&mut stage2_macro_cache),
+                                Some(&mut tick_macro_cache),
                             ) {
                                 Ok((prop, pending)) => (Ok(prop), pending),
                                 Err(e) => (Err(e), false),

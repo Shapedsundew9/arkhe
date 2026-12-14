@@ -5,13 +5,14 @@ use std::time::Instant;
 
 use arkhe::harness::t4_tasks::{T4Family, T4Regime, t4_task_registry};
 use arkhe::harness::transfer_runner::{
-    M4C_CONSERVATION_TOL, PairedTransferCaseOutcome, T4TaskCharSummary, run_t4_seed_batch,
-    summarize_and_trace,
+    M4C_CONSERVATION_TOL, PairedTransferCaseOutcome, T4TaskCharSummary,
+    derived_active_target_eval_floor, run_t4_seed_batch, summarize_and_trace,
 };
 use arkhe::stats::{
     HOLDOUT_BANKS, M4C_EXPLORATORY_BLOCKED_BANKS, check_m4c_exploratory_seed_range,
     check_milestone_seed_range,
 };
+use arkhe::structural::{DiagnosticLaw, GrowthConfig};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -68,19 +69,25 @@ fn m4c_transfer_single_seed_smoke_and_seed_range_guard() {
     assert_eq!(source_cache.len(), 1);
     assert_eq!(outcomes.len(), 2);
 
-    for ep in &outcomes {
+    let growth_default = GrowthConfig::default();
+    for (task, ep) in sample_tasks.iter().zip(&outcomes) {
         assert_eq!(ep.max_tick_diff, 0);
         assert_eq!(ep.arm_a.ticks_total, ep.horizon);
         assert_eq!(ep.arm_b.ticks_total, ep.horizon);
         assert_eq!(ep.arm_c.ticks_total, ep.horizon);
         assert!(ep.zero_subsidy_contained);
-        assert!(
-            ep.arm_c.raw_total_node_evals
-                <= ep
-                    .arm_a
-                    .raw_total_node_evals
-                    .max(ep.arm_b.raw_total_node_evals)
-        );
+        let e_floor = match growth_default.diagnostic_law {
+            DiagnosticLaw::PrequentialKt => {
+                derived_active_target_eval_floor(&task.target, &growth_default)
+            }
+            DiagnosticLaw::LegacyFixedScaffolding => 0,
+        };
+        let ref_ab = ep
+            .arm_a
+            .raw_total_node_evals
+            .max(ep.arm_b.raw_total_node_evals)
+            .max(e_floor);
+        assert!(ep.arm_c.raw_total_node_evals <= ref_ab);
         assert!(ep.arm_a.conservation_err <= M4C_CONSERVATION_TOL);
         assert!(ep.arm_b.conservation_err <= M4C_CONSERVATION_TOL);
         assert!(ep.arm_c.conservation_err <= M4C_CONSERVATION_TOL);

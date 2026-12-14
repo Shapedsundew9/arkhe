@@ -88,7 +88,7 @@ fn has_admissible_deeper_lag(
     let tau_count = probe_max.saturating_sub(start_tau) + 1;
     let chan_count = usize::from(num_channels)
         .saturating_sub(usize::from(cross_only && out_port < num_channels));
-    let delta_l_index = 0.5 * pool_index_code_bits(tau_count * chan_count, 0).0;
+    let delta_l_index = pool_index_code_bits(tau_count * chan_count, 0).0;
     for tau in start_tau..=probe_max {
         if audit.budget_cap_hit {
             return false;
@@ -112,7 +112,7 @@ fn has_admissible_deeper_lag(
                 delta_l_index,
                 &mut scratch,
             );
-            if candidate_passes_diagnostic(&score, *growth_config) {
+            if candidate_passes_diagnostic(&score, width, len, *growth_config) {
                 let u1 = SourceFeature::LagIn {
                     channel: c as u16,
                     tau: tau as u8,

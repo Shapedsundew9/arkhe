@@ -542,7 +542,7 @@ fn s2_per_port_tick_budget_fairness_prevents_starvation_and_redistributes_idle_s
         SeedBank::new(79),
     )
     .unwrap();
-    let total_budget = 20_000u64;
+    let total_budget = 6_000u64;
     let mut idle_budget = TickBudget::new(total_budget);
     let mut f0 = [0u64];
     let mut f_deep = [0u64; 2];
@@ -694,7 +694,7 @@ fn redundancy_sprouting_disabled_is_bit_identical_to_all_golden_fixtures() {
             WireDelayMode::Combinational,
             22u64,
             500u64,
-            Some("9f5f36700c870eb5826ab0843f701618"),
+            Some("d2268bc3dd78fc545a533ac2522e9850"),
         ),
         (
             "affine_k2_comb_s23",

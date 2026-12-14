@@ -1,4 +1,5 @@
 use super::*;
+use crate::structural::GrowthConfig;
 use crate::structural::growth::SproutTelemetry;
 
 fn fixed_spatial_seed0() -> (
@@ -77,6 +78,12 @@ fn wp1_exit_accepted_target_macro_with_failed_lock() {
     target_spec.target_ports = vec![1, 2];
     let stream = build_common_eval_stream(&target_spec, 0, COMMON_EVAL_WINDOW_TICKS);
     let arm_a = run_arm_a_target(&target_spec, &spec, &oracle, &stream, 0);
+    let cap = arm_a
+        .raw_total_node_evals
+        .max(derived_active_target_eval_floor(
+            &target_spec,
+            &GrowthConfig::default(),
+        ));
     let detail = run_transferred_target_arm_detailed(
         &target_spec,
         &spec,
@@ -84,7 +91,7 @@ fn wp1_exit_accepted_target_macro_with_failed_lock() {
         &stream,
         0,
         source.library,
-        arm_a.raw_total_node_evals,
+        cap,
     );
     let target = detail
         .outcome
@@ -116,6 +123,12 @@ fn wp1_exit_accepted_target_macro_with_failed_lock() {
 fn wp1_exit_accepted_target_macro_with_successful_lock() {
     let (task, spec, oracle, stream, source) = fixed_spatial_seed0();
     let arm_a = run_arm_a_target(&task.target, &spec, &oracle, &stream, 0);
+    let cap = arm_a
+        .raw_total_node_evals
+        .max(derived_active_target_eval_floor(
+            &task.target,
+            &GrowthConfig::default(),
+        ));
     let detail = run_transferred_target_arm_detailed(
         &task.target,
         &spec,
@@ -123,7 +136,7 @@ fn wp1_exit_accepted_target_macro_with_successful_lock() {
         &stream,
         0,
         source.library,
-        arm_a.raw_total_node_evals,
+        cap,
     );
     let target = detail
         .outcome

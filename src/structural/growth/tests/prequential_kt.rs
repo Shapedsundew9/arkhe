@@ -444,6 +444,158 @@ fn prequential_kt_fast_paths_match_sorted_reference_across_widths() {
                 "k={} {mode:?} pair score drift: fast={p_fast}, ref={p_ref}",
                 width.bits()
             );
+            if mode == ResidualFeedbackMode::Graded && matches!(width.bits(), 2 | 4) {
+                let ((s_fast_val, s_fast_mg), (s_gen_val, s_gen_mg)) =
+                    ctx.kt_singleton_fast_vs_general(&f0);
+                assert!(
+                    (s_fast_val - s_gen_val).abs() <= 1e-12 && s_fast_mg == s_gen_mg,
+                    "k={} singleton fast vs general drift: fast=({s_fast_val}, {s_fast_mg}), gen=({s_gen_val}, {s_gen_mg})",
+                    width.bits()
+                );
+            }
         }
     }
+}
+
+#[test]
+fn prequential_kt_1d_eqz_channel_symmetry_graded_and_binary_match_mismatch() {
+    // 1. k = 2 and k = 4 Graded: r_t = (Eqz(f0_t) + 1) mod 2^k must trigger 1D detection.
+    for (width, n) in [(Width::BITS_2, 64usize), (Width::new(4).unwrap(), 128)] {
+        let f0: Vec<u64> = (0..n).map(|t| (t % 4) as u64).collect();
+        let res: Vec<u64> = f0
+            .iter()
+            .map(|&v| width.add(u64::from(v == 0), 1))
+            .collect();
+        let cfg = GrowthConfig {
+            residual_feedback_mode: ResidualFeedbackMode::Graded,
+            ..GrowthConfig::default()
+        };
+        let diag = diagnose_residual(
+            width,
+            &res,
+            &[ResidualFeature {
+                name: "in(0)".to_owned(),
+                values: f0,
+            }],
+            cfg,
+        )
+        .unwrap();
+        assert!(
+            diag.growth_criterion_met,
+            "k={} Graded 1D Eqz(f0) + 1 must trigger PrequentialKt",
+            width.bits()
+        );
+        let best = diag.best_feature.expect("best feature present");
+        assert!(
+            best.match_gain >= derived_min_match_gain(width, n),
+            "k={} best match_gain {} must clear derived_min_match_gain {}",
+            width.bits(),
+            best.match_gain,
+            derived_min_match_gain(width, n)
+        );
+    }
+
+    // 2. k = 8 BinaryMatchMismatch: non-zero values of f0 are all distinct singletons (n_x = 1),
+    // so l_cond(r_tilde | f0) == l_base, whereas 1D l_cond(r_tilde | Eqz(f0)) collapses all
+    // f0 != 0 into one repeatable cell and detects Eqz(f0) cleanly.
+    let w8 = Width::new(8).unwrap();
+    let n8 = 256usize;
+    let f0_k8: Vec<u64> = (0..n8)
+        .map(|t| if t % 8 == 0 { 0 } else { (t as u64) | 1 })
+        .collect();
+    let res_k8: Vec<u64> = f0_k8
+        .iter()
+        .enumerate()
+        .map(|(t, &v)| if v == 0 { 0 } else { ((t % 255) + 1) as u64 })
+        .collect();
+    let bin_cfg = GrowthConfig {
+        residual_feedback_mode: ResidualFeedbackMode::BinaryMatchMismatch,
+        ..GrowthConfig::default()
+    };
+    let diag_k8 = diagnose_residual(
+        w8,
+        &res_k8,
+        &[ResidualFeature {
+            name: "in(0)".to_owned(),
+            values: f0_k8,
+        }],
+        bin_cfg,
+    )
+    .unwrap();
+    assert!(
+        diag_k8.growth_criterion_met,
+        "k=8 BinaryMatchMismatch must detect unary Eqz(f0) via l_cond_eqz without cell shattering"
+    );
+}
+
+#[test]
+fn prequential_kt_shattering_proof_match_gain_and_repeat_free_conservation() {
+    let cfg = GrowthConfig::default();
+    let w8 = Width::new(8).unwrap();
+    let n = 64usize;
+
+    // 1. Singleton conditioning cells (n_x == 1) contribute 0 to cond_mg.
+    let unique_x: Vec<u64> = (0..n as u64).collect();
+    let distinct_res: Vec<u64> = (0..n as u64).map(|t| t + 1).collect();
+    let ctx_single = ResidualContext::new_with_config(&distinct_res, w8, cfg);
+    let (l_cond_single, mg_single) = ctx_single.kt_cond_1d_with_mg(&unique_x, 8);
+    assert_eq!(mg_single, 0, "n_x == 1 cells must contribute 0 to cond_mg");
+    assert!(
+        (l_cond_single - ctx_single.kt_base_and_cond_1d(&unique_x).0).abs() <= 1e-12,
+        "n_x == 1 cells must conserve l_cond == l_base"
+    );
+
+    // 2. Multi-visit repeat-free cells (n_x == 2, every symbol appears once inside each cell)
+    // must conserve l_cond == l_base identically.
+    let pair_cells_x: Vec<u64> = (0..n as u64).map(|t| t / 2).collect();
+    let (l_cond_repfree, _) = ctx_single.kt_cond_1d_with_mg(&pair_cells_x, 8);
+    let (l_base_repfree, _) = ctx_single.kt_base_and_cond_1d(&pair_cells_x);
+    assert!(
+        (l_cond_repfree - l_base_repfree).abs() <= 1e-12,
+        "repeat-free multi-visit cells must conserve l_cond == l_base: cond={l_cond_repfree}, base={l_base_repfree}"
+    );
+
+    // 3. Point-forecast solvency gate rejects positive-CMI feature with match_gain < derived_min_match_gain.
+    // f0 == 2 (6 occurrences) takes symbols {1, 2, 3} twice each (match_gain = 2 < 4),
+    // while all other cells emit 0.
+    let mut f0_low_mg = Vec::with_capacity(n);
+    let mut r_low_mg = Vec::with_capacity(n);
+    for t in 0..n {
+        if t < 6 {
+            f0_low_mg.push(2);
+            r_low_mg.push((t % 3 + 1) as u64);
+        } else {
+            f0_low_mg.push((t % 3) as u64);
+            if f0_low_mg[t] == 2 {
+                // Keep all non-zero emissions strictly inside the first 6 ticks.
+                *f0_low_mg.last_mut().unwrap() = (t % 2) as u64;
+            }
+            r_low_mg.push(0);
+        }
+    }
+    let diag_low = diagnose_residual(
+        Width::BITS_2,
+        &r_low_mg,
+        &[ResidualFeature {
+            name: "in(0)".to_owned(),
+            values: f0_low_mg,
+        }],
+        cfg,
+    )
+    .unwrap();
+    let score = diag_low.best_feature.expect("feature scored");
+    assert!(
+        score.corrected_mutual_information_bits > 0.0,
+        "test fixture must have positive CMI, got {}",
+        score.corrected_mutual_information_bits
+    );
+    assert!(
+        score.match_gain < derived_min_match_gain(Width::BITS_2, n),
+        "expected match_gain < 4, got {}",
+        score.match_gain
+    );
+    assert!(
+        !diag_low.growth_criterion_met,
+        "candidate_passes_diagnostic must reject positive-CMI feature below derived_min_match_gain"
+    );
 }

@@ -12,7 +12,83 @@ use super::{
 };
 use crate::env::FiniteStateSpec;
 use crate::harness::oracle::PortLanguageOracle;
-use crate::harness::t4_tasks::T4TaskPairSpec;
+use crate::harness::t4_tasks::{T4SubTaskSpec, T4TaskPairSpec};
+use crate::structural::{DiagnosticLaw, GrowthConfig};
+
+/// Derived active-target live-stepping + sensitivity reference floor (`DR #66c`, Rule-9 yardstick).
+///
+/// Prevents abstaining `Arm A` (`0` nodes under `PrequentialKt`) from collapsing `Arm B`/`Arm C`
+/// target envelopes below the minimal active-circuit live-stepping cost on valid transfer tasks.
+#[must_use]
+pub fn derived_active_target_eval_floor(sub: &T4SubTaskSpec, growth: &GrowthConfig) -> u64 {
+    let target_ports = sub.target_ports.len().max(1);
+    let min_active_nodes = growth
+        .max_nodes
+        .min(target_ports.saturating_mul(usize::from(growth.deepening_max_lag) + 2))
+        as u64;
+    // 1 live step + 2 exact sensitivity perturbation cones per active node across horizon.
+    sub.horizon
+        .saturating_mul(min_active_nodes)
+        .saturating_mul(3)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AbstentionSafeEnvelopeMetrics {
+    cap_b: u64,
+    cap_c: u64,
+    ref_ab: u64,
+    ref_a: u64,
+    raw_ratio_b: f64,
+    raw_ratio_c: f64,
+    transfer_excess_over_max_ab: u64,
+    zero_subsidy_contained: bool,
+    hindsight_wake_parity_ok: bool,
+}
+
+fn compute_abstention_safe_caps(
+    arm_a_evals: u64,
+    e_floor: u64,
+    frozen_caps: Option<(u64, u64)>,
+) -> u64 {
+    frozen_caps.map_or(arm_a_evals.max(e_floor), |(cap_b, _)| cap_b)
+}
+
+fn finalize_abstention_safe_metrics(
+    arm_a_evals: u64,
+    arm_b_evals: u64,
+    arm_c_evals: u64,
+    e_floor: u64,
+    frozen_caps: Option<(u64, u64)>,
+) -> AbstentionSafeEnvelopeMetrics {
+    let cap_b = compute_abstention_safe_caps(arm_a_evals, e_floor, frozen_caps);
+    let cap_c = frozen_caps.map_or_else(
+        || arm_a_evals.max(arm_b_evals).max(e_floor),
+        |(_, cap_c)| cap_c,
+    );
+    let denom_a = arm_a_evals.max(1) as f64;
+    let raw_ratio_b = arm_b_evals as f64 / denom_a;
+    let ref_ab = arm_a_evals.max(arm_b_evals).max(e_floor);
+    let raw_ratio_c = arm_c_evals as f64 / ref_ab.max(1) as f64;
+    let transfer_excess_over_max_ab = arm_c_evals.saturating_sub(ref_ab);
+    let zero_subsidy_contained = arm_c_evals <= ref_ab;
+    let ref_a = if frozen_caps.is_some() {
+        arm_a_evals
+    } else {
+        arm_a_evals.max(e_floor)
+    };
+    let hindsight_wake_parity_ok = arm_b_evals <= ref_a && arm_c_evals <= ref_a;
+    AbstentionSafeEnvelopeMetrics {
+        cap_b,
+        cap_c,
+        ref_ab,
+        ref_a,
+        raw_ratio_b,
+        raw_ratio_c,
+        transfer_excess_over_max_ab,
+        zero_subsidy_contained,
+        hindsight_wake_parity_ok,
+    }
+}
 
 pub(super) fn run_paired_transfer_case_with_caps(
     task: &T4TaskPairSpec,
@@ -34,6 +110,14 @@ pub(super) fn run_paired_transfer_case_with_caps(
         None => run_arm_a_target(&task.target, spec, oracle, &common_stream, seed),
     };
 
+    let growth_default = GrowthConfig::default();
+    let e_floor = match growth_default.diagnostic_law {
+        DiagnosticLaw::PrequentialKt => {
+            derived_active_target_eval_floor(&task.target, &growth_default)
+        }
+        DiagnosticLaw::LegacyFixedScaffolding => 0,
+    };
+
     let src_a_entry = &source_cache[&SourceCacheKey::from_subtask(&task.source_a, seed)];
     let src_b_entry = task
         .source_b
@@ -42,6 +126,7 @@ pub(super) fn run_paired_transfer_case_with_caps(
 
     let (lib_b, arm_b_sources, arm_b_consulted) =
         select_unrelated_library_with_sources(task, source_cache, seed);
+    let cap_b = compute_abstention_safe_caps(arm_a.raw_total_node_evals, e_floor, frozen_caps);
     let arm_b = run_transferred_target_arm(
         &task.target,
         spec,
@@ -49,7 +134,7 @@ pub(super) fn run_paired_transfer_case_with_caps(
         &common_stream,
         seed,
         lib_b,
-        frozen_caps.map_or(arm_a.raw_total_node_evals, |(cap_b, _)| cap_b),
+        cap_b,
     );
 
     let lib_c = if let Some(sb) = src_b_entry {
@@ -62,7 +147,12 @@ pub(super) fn run_paired_transfer_case_with_caps(
         src_a_entry.library.clone()
     };
     let cap_c = frozen_caps.map_or_else(
-        || arm_a.raw_total_node_evals.max(arm_b.raw_total_node_evals),
+        || {
+            arm_a
+                .raw_total_node_evals
+                .max(arm_b.raw_total_node_evals)
+                .max(e_floor)
+        },
         |(_, cap_c)| cap_c,
     );
     let arm_c = run_transferred_target_arm(
@@ -81,14 +171,18 @@ pub(super) fn run_paired_transfer_case_with_caps(
         .max(arm_a.ticks_total.abs_diff(arm_c.ticks_total))
         .max(arm_a.ticks_total.abs_diff(task.target.horizon));
 
-    let denom_a = arm_a.raw_total_node_evals.max(1) as f64;
-    let raw_ratio_b = arm_b.raw_total_node_evals as f64 / denom_a;
-    let raw_ratio_c = arm_c.raw_total_node_evals as f64 / denom_a;
-    let max_ab_raw = arm_a.raw_total_node_evals.max(arm_b.raw_total_node_evals);
-    let transfer_excess_over_max_ab = arm_c.raw_total_node_evals.saturating_sub(max_ab_raw);
-    let zero_subsidy_contained = arm_c.raw_total_node_evals <= max_ab_raw;
-    let hindsight_wake_parity_ok = arm_b.raw_total_node_evals <= arm_a.raw_total_node_evals
-        && arm_c.raw_total_node_evals <= arm_a.raw_total_node_evals;
+    let metrics = finalize_abstention_safe_metrics(
+        arm_a.raw_total_node_evals,
+        arm_b.raw_total_node_evals,
+        arm_c.raw_total_node_evals,
+        e_floor,
+        frozen_caps,
+    );
+    let raw_ratio_b = metrics.raw_ratio_b;
+    let raw_ratio_c = metrics.raw_ratio_c;
+    let transfer_excess_over_max_ab = metrics.transfer_excess_over_max_ab;
+    let zero_subsidy_contained = metrics.zero_subsidy_contained;
+    let hindsight_wake_parity_ok = metrics.hindsight_wake_parity_ok;
 
     let source_raw_sum = src_a_entry
         .outcome
@@ -489,5 +583,67 @@ mod tests {
             derive_frozen_target_envelope_caps(7, 0, TargetEnvelopeFactor::Double).unwrap();
         assert_eq!(zero_b.arm_c_reference, 7);
         assert_eq!(zero_b.arm_c_cap, 14);
+    }
+
+    #[test]
+    fn derived_active_target_eval_floor_and_abstention_safe_envelope_behave_per_dr66c() {
+        let tasks = crate::harness::t4_tasks::t4_task_registry();
+        let spatial = tasks
+            .iter()
+            .find(|t| t.id == "T4:SpatialCA:k1:clean")
+            .unwrap();
+        let l2 = tasks
+            .iter()
+            .find(|t| t.id == "T4:Level2Composite:k2:clean")
+            .unwrap();
+
+        let growth = GrowthConfig::default();
+        assert_eq!(
+            derived_active_target_eval_floor(&spatial.target, &growth),
+            spatial.target.horizon * 14 * 3
+        );
+        assert_eq!(
+            derived_active_target_eval_floor(&l2.target, &growth),
+            l2.target.horizon * (growth.max_nodes as u64) * 3
+        );
+
+        let clamped = GrowthConfig {
+            max_nodes: 8,
+            ..growth
+        };
+        assert_eq!(
+            derived_active_target_eval_floor(&spatial.target, &clamped),
+            spatial.target.horizon * 8 * 3
+        );
+
+        // Arm A abstains (0 evals), Arm B/C operate within e_floor = 172_032.
+        let abstain = finalize_abstention_safe_caps_check(0, 90_000, 120_000, 172_032, None);
+        assert_eq!(abstain.cap_b, 172_032);
+        assert_eq!(abstain.cap_c, 172_032);
+        assert_eq!(abstain.ref_ab, 172_032);
+        assert_eq!(abstain.ref_a, 172_032);
+        assert!(abstain.zero_subsidy_contained);
+        assert_eq!(abstain.transfer_excess_over_max_ab, 0);
+        assert!(abstain.hindsight_wake_parity_ok);
+        assert!((abstain.raw_ratio_c - (120_000.0 / 172_032.0)).abs() <= 1e-12);
+
+        // Active Arm A above e_floor collapses identically to max(raw_A, raw_B).
+        let active = finalize_abstention_safe_caps_check(300_000, 250_000, 220_000, 172_032, None);
+        assert_eq!(active.cap_b, 300_000);
+        assert_eq!(active.cap_c, 300_000);
+        assert_eq!(active.ref_ab, 300_000);
+        assert_eq!(active.ref_a, 300_000);
+        assert!(active.zero_subsidy_contained);
+        assert!(active.hindsight_wake_parity_ok);
+    }
+
+    fn finalize_abstention_safe_caps_check(
+        a: u64,
+        b: u64,
+        c: u64,
+        e_floor: u64,
+        frozen: Option<(u64, u64)>,
+    ) -> AbstentionSafeEnvelopeMetrics {
+        finalize_abstention_safe_metrics(a, b, c, e_floor, frozen)
     }
 }

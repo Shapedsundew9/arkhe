@@ -840,15 +840,14 @@ pub fn verify_palette_entry_expansion(
                 None
             }
         });
-    let allow_iso = entry.hierarchical_body.is_some()
-        && match (est_states, total_inputs) {
-            (Some(states), Some(inputs)) => {
-                states > budget.max_product_states
-                    || states.saturating_mul(inputs).saturating_mul(2) >= budget.max_transitions
-                    || inputs > budget.max_sequential_input_valuations
-            }
-            _ => true,
-        };
+    let allow_iso = match (est_states, total_inputs) {
+        (Some(states), Some(inputs)) => {
+            states > budget.max_product_states
+                || states.saturating_mul(inputs).saturating_mul(2) >= budget.max_transitions
+                || inputs > budget.max_sequential_input_valuations
+        }
+        _ => true,
+    };
     let live_pairs = if is_stateful {
         let (lhs_live_opt, _, _) = search_compatible_live_state_for_lhs_metered_with_isomorphism(
             &entry.def.body,

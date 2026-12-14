@@ -171,9 +171,12 @@ pub(super) fn push_unique_binding(
     }
 }
 
-type MacroTraceKey = (usize, Vec<SourceFeature>);
+type MacroTraceKey = (usize, usize, usize, usize, Vec<SourceFeature>);
 type MacroTraceOuts = Vec<(Vec<u64>, Vec<u64>)>;
 type SeqScreenKey = (
+    usize,
+    usize,
+    usize,
     usize,
     usize,
     u16,
@@ -186,6 +189,15 @@ type SeqScreenKey = (
 pub(crate) struct MacroScreenCache {
     traces: BTreeMap<MacroTraceKey, MacroTraceOuts>,
     seq_traces: BTreeMap<SeqScreenKey, Vec<Vec<u64>>>,
+    port_prepop_cap: Option<u64>,
+    port_prepop_spent: u64,
+}
+
+impl MacroScreenCache {
+    pub(crate) fn reset_port_prepop_budget(&mut self, cap: Option<u64>) {
+        self.port_prepop_cap = cap;
+        self.port_prepop_spent = 0;
+    }
 }
 
 pub(in crate::structural::growth) fn screen_macro_candidates_cached(
@@ -343,6 +355,7 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
         eval_trace: Vec<u64>,
     }
     let mut cached_traces: Vec<CachedTrace> = Vec::new();
+    let mut hit_global_prepop_limit = false;
 
     for (macro_id, entry) in library.entries.iter().enumerate() {
         if entry.def.body.width() != width || entry.def.wire_delay != circuit.wire_delay() {
@@ -462,9 +475,14 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
             if !ok_inputs {
                 continue;
             }
-            let outs = if let Some(cached) = cache
-                .as_deref()
-                .and_then(|c| c.traces.get(&(macro_id, binding.clone())))
+            let trace_key = (
+                req.baseline.start_idx,
+                req.baseline.w_replay,
+                w_diag,
+                macro_id,
+                binding.clone(),
+            );
+            let outs = if let Some(cached) = cache.as_deref().and_then(|c| c.traces.get(&trace_key))
             {
                 cached.clone()
             } else {
@@ -473,14 +491,36 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
                     .max(entry.def.body.node_count())
                     .max(1) as u64;
                 let needed_evals = macro_nodes.saturating_mul(req.baseline.w_replay as u64);
+                let prepop_exhausted = cache.as_deref().is_some_and(|c| {
+                    c.port_prepop_cap
+                        .is_some_and(|cap| c.port_prepop_spent.saturating_add(needed_evals) > cap)
+                });
+                if prepop_exhausted {
+                    if cache.is_some() {
+                        continue;
+                    }
+                    break;
+                }
                 if let Some(cap) = audit.max_additional_node_evals {
                     let rem = cap.saturating_sub(audit.total_evals());
-                    if rem < needed_evals.saturating_add(host_reserve) {
+                    if rem < host_reserve {
                         audit.budget_cap_hit = true;
                         telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
                         break;
                     }
+                    if rem < needed_evals.saturating_add(host_reserve) {
+                        hit_global_prepop_limit = true;
+                        if cache.is_some() {
+                            continue;
+                        }
+                        if cached_traces.is_empty() {
+                            audit.budget_cap_hit = true;
+                            telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
+                        }
+                        break;
+                    }
                 }
+                let evals_before = audit.total_evals();
                 let Some(computed) = step_macro_def_metered(
                     &entry.def,
                     entry.expanded_node_count as u64,
@@ -495,9 +535,10 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
                 ) else {
                     break;
                 };
+                let spent_now = audit.total_evals().saturating_sub(evals_before);
                 if let Some(c) = cache.as_deref_mut() {
-                    c.traces
-                        .insert((macro_id, binding.clone()), computed.clone());
+                    c.port_prepop_spent = c.port_prepop_spent.saturating_add(spent_now);
+                    c.traces.insert(trace_key, computed.clone());
                 }
                 computed
             };
@@ -519,6 +560,10 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
     }
 
     if cached_traces.is_empty() {
+        if hit_global_prepop_limit && !audit.budget_cap_hit {
+            audit.budget_cap_hit = true;
+            telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
+        }
         return Vec::new();
     }
 
@@ -939,6 +984,9 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
                             }
                             seq_budget_per_outer -= 1;
                             let seq_key = (
+                                req.baseline.start_idx,
+                                req.baseline.w_replay,
+                                w_diag,
                                 outer_macro_id,
                                 inner_spec.macro_id,
                                 inner_spec.output_idx,
@@ -958,16 +1006,28 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
                                     as u64;
                                 let needed_evals =
                                     macro_nodes.saturating_mul(req.baseline.w_replay as u64);
+                                let prepop_exhausted = cache.as_deref().is_some_and(|c| {
+                                    c.port_prepop_cap.is_some_and(|cap| {
+                                        c.port_prepop_spent.saturating_add(needed_evals) > cap
+                                    })
+                                });
+                                if prepop_exhausted {
+                                    break 'outer_seq;
+                                }
                                 if let Some(cap) = audit.max_additional_node_evals {
                                     let rem = cap.saturating_sub(audit.total_evals());
-                                    if rem < needed_evals.saturating_add(host_reserve) {
+                                    if rem < host_reserve {
                                         audit.budget_cap_hit = true;
                                         telemetry.record_budget_exhausted(
                                             BudgetExhaustionSource::EvalCap,
                                         );
                                         break 'outer_seq;
                                     }
+                                    if rem < needed_evals.saturating_add(host_reserve) {
+                                        break 'outer_seq;
+                                    }
                                 }
+                                let evals_before = audit.total_evals();
                                 let Some(outs) = step_macro_def_metered(
                                     &outer_entry.def,
                                     outer_entry.expanded_node_count as u64,
@@ -982,9 +1042,12 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
                                 ) else {
                                     break 'outer_seq;
                                 };
+                                let spent_now = audit.total_evals().saturating_sub(evals_before);
                                 let collected: Vec<Vec<u64>> =
                                     outs.into_iter().map(|(_, eval_tr)| eval_tr).collect();
                                 if let Some(c) = cache.as_deref_mut() {
+                                    c.port_prepop_spent =
+                                        c.port_prepop_spent.saturating_add(spent_now);
                                     c.seq_traces.insert(seq_key, collected.clone());
                                 }
                                 collected

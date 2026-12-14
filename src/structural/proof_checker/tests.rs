@@ -1109,4 +1109,66 @@ mod dr61_isomorphism_tests {
         assert!(!out_empty.is_proven());
         assert!(matches!(out_empty, ProofOutcome::Incompatible { .. }));
     }
+
+    #[test]
+    fn dr66c_level1_large_state_palette_entry_certifies_via_structural_isomorphism() {
+        use crate::metrics::MacroDef;
+        use crate::metrics::mdl::AxiomLibrary;
+
+        let width = Width::BITS_2;
+        let wire_delay = WireDelayMode::Combinational;
+        let mut body = Circuit::new(width, 1, 1, wire_delay);
+        let split = body.add_node(Primitive::Split);
+        body.connect(
+            SignalSource::BoundaryIn(0),
+            SignalSink::NodeIn {
+                node: split,
+                port: 0,
+            },
+        );
+        let mut prev = SignalSource::NodeOut {
+            node: split,
+            port: 0,
+        };
+        for _ in 0..7 {
+            let d = body.add_node(Primitive::delay_zero());
+            body.connect(prev, SignalSink::NodeIn { node: d, port: 0 });
+            prev = SignalSource::NodeOut { node: d, port: 0 };
+        }
+        let add = body.add_node(Primitive::Add);
+        body.connect(
+            SignalSource::NodeOut {
+                node: split,
+                port: 1,
+            },
+            SignalSink::NodeIn { node: add, port: 0 },
+        );
+        body.connect(prev, SignalSink::NodeIn { node: add, port: 1 });
+        body.connect(
+            SignalSource::NodeOut { node: add, port: 0 },
+            SignalSink::BoundaryOut(0),
+        );
+
+        let def = MacroDef {
+            name: "deep_lag7_l1".to_owned(),
+            input_arity: 1,
+            output_arity: 1,
+            wire_delay,
+            body,
+        };
+        let mut lib = AxiomLibrary::new(true);
+        let id = lib
+            .push_verified_level1(def, Some("src_l1_large".to_owned()), 10)
+            .expect("Level-1 entry accepted");
+        assert!(lib.entries[id].hierarchical_body.is_none());
+
+        let certs = verify_axiom_library(&lib, ProofBudget::default())
+            .expect("Level-1 entry with 2^(2*7) > 4096 states must certify via isomorphism");
+        assert_eq!(certs.len(), 1);
+        assert!(
+            matches!(certs[0].outcome, ProofOutcome::ProvenIsomorphic { .. }),
+            "expected ProvenIsomorphic for Level-1 entry exceeding ProofBudget, got {:?}",
+            certs[0].outcome
+        );
+    }
 }
