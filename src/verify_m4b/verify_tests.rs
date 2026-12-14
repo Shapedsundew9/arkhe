@@ -331,16 +331,30 @@ fn synthetic_m4b_gates_evaluate_stratified_fwer_and_detect_violations() {
     assert!(!rep_cert.gates[1].passed);
     assert!(!rep_cert.overall_passed);
 
-    // 4. Missing SP:MV_Periodic:k2:noisy fails G4B.3 even if Period6:k1:noisy passes.
-    let mut no_mv_k2 = mock_passing_outcomes(&tasks, 100);
+    // 4. SP:MV_Periodic:k2:noisy is re-scoped out of G4B.3 positive-H7 gating (DR #66d Ruling 2b):
+    // 0/100 promotions passes G4B.3, valid G4B.2-passing promotions also pass G4B.3, while
+    // missing SP:Period6_LagRedundancy:k1:noisy still fails G4B.3.
+    let mut mv_valid_promo = mock_passing_outcomes(&tasks, 100);
     let mvk2_idx = tasks
         .iter()
         .position(|t| t.id == "SP:MV_Periodic:k2:noisy")
         .unwrap();
-    for ep in &mut no_mv_k2[mvk2_idx] {
+    mv_valid_promo[mvk2_idx][0].c = mock_arm(202.0, 900, true);
+    let rep_mv_ok =
+        evaluate_all_gates_from_outcomes(&tasks, &mv_valid_promo, mock_controls_ok(), conf_meta);
+    assert!(rep_mv_ok.gates[2].passed);
+    assert!(rep_mv_ok.overall_passed);
+
+    let mut no_p6_noisy = mock_passing_outcomes(&tasks, 100);
+    let p6_noisy_idx = tasks
+        .iter()
+        .position(|t| t.id == "SP:Period6_LagRedundancy:k1:noisy")
+        .unwrap();
+    for ep in &mut no_p6_noisy[p6_noisy_idx] {
         ep.c = mock_arm(240.0, 900, false);
     }
-    let rep_mv = evaluate_all_gates_from_outcomes(&tasks, &no_mv_k2, mock_controls_ok(), conf_meta);
+    let rep_mv =
+        evaluate_all_gates_from_outcomes(&tasks, &no_p6_noisy, mock_controls_ok(), conf_meta);
     assert!(!rep_mv.gates[2].passed);
     assert!(!rep_mv.overall_passed);
 

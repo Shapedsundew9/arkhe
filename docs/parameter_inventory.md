@@ -96,10 +96,10 @@ Change a value only with the reasoned governance required by
   - Telemetry: N/A (per-node countdown floor)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-013).
 
-- **`DiagnosticLaw`, `ResidualFeedbackMode`, `derived_min_match_gain`, & `derived_active_target_eval_floor` (`DR #66`/`#66b`/`#66c`, `UMQ-2`)**
-  - Value: `DiagnosticLaw::PrequentialKt` (default; `LegacyFixedScaffolding` Phase 2-only, deleted Phase 7a); `ResidualFeedbackMode::Graded` (default; `BinaryMatchMismatch` for `G5.3b` ablation); `derived_min_match_gain(W, k)` $= \max(\lceil \log_2 |\mathcal{P}| / k \rceil, \lceil \sqrt{W \cdot 2^{-k}(1 - 2^{-k})} \rceil, 1)$ (`4` at $k\in\{1,2\}, W=64$; `3` at $k=4, W=128$; `1` at $k=8, W=256$, enforced via `candidate_passes_diagnostic` across `diagnostics.rs`/`sprout.rs`/`redundancy_eval.rs` with `match_gain = max(cond_mg, best_shift_mg)` computed strictly from `r_tilde` with `n_x == 1` contributing `0`, plus `const_facts + k + log2|P|` guard on `constant_offset` at $k>1$); uniform baseline $L_{\text{eff,base}} = L_{\text{base}} - \text{shift\_penalty} = \min(L_{\text{base}}, N k_{\text{eff}})$ with repeat-free multi-visit cell conservation (`!cell_has_repeat` $\implies \sum_{t \in T_x} \text{marg\_surprisal}[t]$); `1.0 ×` Kraft-valid universal `delta_l_index = pool_index_code_bits(...)`; 1D `Eqz` singleton channels (`[l_cond, l_sub, l_add, l_sub_eqz, l_add_eqz]` in `Graded`, `[l_cond, l_cond_eqz]` in `BinaryMatchMismatch`); and `derived_active_target_eval_floor(sub, growth) = horizon * min(max_nodes, target_ports * (deepening_max_lag + 2)) * 3` (`172,032` for `T=4096`, `1` target port) flooring `Arm B`/`Arm C` containment & parity (`cap_b`, `cap_c`, `ref_ab`, `ref_a`) under `PrequentialKt`
-  - Class: Derived (`ln_1p` sequential KT over $1 \le k \le 64$, shattering-proof hierarchical conditional KT martingale with repeat-free invariance, uniform Bayesian mixture + 1D/2D `Eqz` projections + exact `1.0×` Kraft-valid $\Delta L_{\text{index}}(X)$ with $\Delta L_{\text{preq}} > 0$ and discrete Bayes point-forecast solvency $\ge \Delta m_{\min}(W, k)$, plus task-only active-circuit target envelope floor)
-  - Telemetry: `ResidualDiagnostics` (`src/structural/growth/diagnostics/`, `src/structural/growth/mod.rs`), `PairedTransferCaseOutcome` (`src/harness/transfer_runner/envelope.rs`)
+- **`DiagnosticLaw`, `ResidualFeedbackMode`, `derived_min_match_gain`, & `derived_active_target_eval_floor` (`DR #66`–`#66d`, `UMQ-2`)**
+  - Value: `DiagnosticLaw::PrequentialKt` (default; `LegacyFixedScaffolding` deleted Phase 7a); `ResidualFeedbackMode::Graded` (default; `BinaryMatchMismatch` for `G5.3b`); `derived_min_match_gain(W, k)` $= \max(\lceil \log_2 |\mathcal{P}| / k \rceil, \lceil \sqrt{W \cdot 2^{-k}(1 - 2^{-k})} \rceil, 1)$ (`4` at $k\in\{1,2\}, W=64$; `3` at $k=4, W=128$; `1` at $k=8, W=256$; `candidate_passes_diagnostic`, `match_gain = max(cond_mg, best_shift_mg)` from `r_tilde`, `const_facts + k + log2|P|` at $k>1$); $L_{\text{eff,base}} = \min(L_{\text{base}}, N k_{\text{eff}})$ (`!cell_has_repeat` $\implies \sum_{t \in T_x} \text{marg\_surprisal}[t]$); `1.0 ×` Kraft-valid `pool_index_code_bits`; 1D `Eqz` channels; Stage-2 Joint MDL tie-break (`ring_beats_reactive_mdl`); multi-port `rank_macro_binding_features` (`candidate_feature_cap = 6`); and width-aware `derived_active_target_eval_floor` $= T N_{\text{act}} (1 + 2 C(k)) + R_3(T, N_{\text{act}}) + P_{\text{search}} E_{\text{search,port}}(k)$ (`N_act = min(max_nodes, target_ports * (deepening_max_lag + 2))`, `P_search = max(channels, target_ports)`, `target_envelope_growth_config()` `SleepSchedule::ConsistencyOnly`) flooring `Arm B`/`C` (`cap_b`, `cap_c`, `ref_ab`, `ref_a`)
+  - Class: Derived (sequential KT over $1 \le k \le 64$, uniform mixture + 1D/2D `Eqz`, `1.0×` $\Delta L_{\text{index}}(X)$, discrete Bayes solvency, Joint MDL arbitration, and width-aware envelope floor)
+  - Telemetry: `ResidualDiagnostics` (`diagnostics/`, `growth/mod.rs`), `PairedTransferCaseOutcome` (`envelope.rs`)
 
 - **`diagnostic_window` ($W_{\text{diag}}(k)$, `effective_diagnostic_window`) & `DiagnosticBuffer` capacity**
   - Value: `diagnostic_window = 64` baseline at $k \in \{1, 2\}$; $W_{\text{diag}}(k) = 64 \cdot \max(1, \lceil k / 2 \rceil)$ (`128` at $k = 4$, `256` at $k = 8$); `DiagnosticBuffer` capacity `diagnostic_buffer_capacity_for_width` $= W_{\text{diag}}(k)$ (`64`/`64`/`128`/`256`, exact `1 × W_diag(k)`) under `PrequentialKt`
@@ -433,11 +433,13 @@ Change a value only with the reasoned governance required by
   - Telemetry: `common_stream_digest_all_identical`, `eval_horizon_sensitivity`
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-062).
 
-- **`G4B.1`–`G4B.4b` Pre-Registered Gate Thresholds (`DR #53` / `DR #55`)**
+- **`G4B.1`–`G4B.4b` Pre-Registered Gate Thresholds (`DR #53` / `DR #55` / `DR #66d`)**
   - Value: `G4B.1`: universal exact construction & `raw_C <= max(raw_A, raw_B)` containment `1.0` (`max_i4_err <= 1e-11`, `dt/i2/i6/i7/floored == 0`,
     `3/3 CT`), hindsight wake parity `G4B1_CLEAN_TARGET_RATE = 1.0` (`Clean`, `exact_mode = true`) & `G4B1_NOISY_TARGET_RATE = 0.98` (`Noisy`,
-    `g4b1_raw_ratio_c_p95 <= 1.0`, `DR #55`); `G4B.2`: `1.0`; `G4B.3`: `clean = 0.90` (`Period6:k1`), `noisy = 0.010` (`MV_Periodic:k2` +
-    `Period6:k1`, plus `MV_Periodic:k2 >= 1` & specificity `0`); `G4B.4a`: `clean = 1.0`, `noisy = 0.90` (`1e-9` IEEE guard, `p05 >= -1e-9`);
+    `g4b1_raw_ratio_c_p95 <= 1.0`, `DR #55`); `G4B.2`: `1.0`; `G4B.3`: `clean = 0.90` (`Period6:k1`), `noisy = 0.010` (`Period6:k1`, `M_noisy = 1`;
+    `SP:MV_Periodic:k2:noisy` removed from `G4B3_NOISY_GATED_TASKS` & `>= 1` H7 assertion per `DR #66d` Ruling 2b while remaining executed and
+    strictly gated under `G4B.1`, `G4B.2`, `G4B.4`, NOT in `G4B3_SPECIFICITY_ZERO_TASKS` [`SP:MV_Lfsr:k2:clean`, `SP:Period6_LagRedundancy:k2:clean`]);
+    `G4B.4a`: `clean = 1.0`, `noisy = 0.90` (`1e-9` IEEE guard, `p05 >= -1e-9`);
     `G4B.4b`: `clean = 0.90` (`Period6:k1`)
   - Class: Pre-registered (`Charter §2.8`, Rule 9, `DR #53` kept verbatim under `DR #54`; `G4B.1` causal online split + `Plan §2` noisy `R2`
     qualification under `DR #55`)
@@ -489,7 +491,7 @@ Change a value only with the reasoned governance required by
   `M3_SPONTANEOUS_WARMUP = 500`, `G31_CONSERVATION_TOL_BITS_PER_SYMBOL = 1e-11`, `G32_CLEAN_EXCESS_MAX = 0.005`, `G32_CLEAN_RAW_KT_MAX = 0.0075`,
   `G32_NOISY_KT_DIFF_MAX = 0.040`, `G33_D2_TRANSIENT_KT_EXCESS_MAX = 0.020`, `G33_D2_PAIRED_KT_DIFF_MAX = 0.015`, `G35B_MIN_SPLIT_TAX_BITS = 6.58`,
   `G31_TARGET_RATE = 1.0`, `G32_TARGET_RATE = 0.90`, `G33_TARGET_RATE = 0.90`, `G34_TARGET_RATE = 0.90`, `G35A_TARGET_RATE = 0.95`,
-  `G35B_TARGET_RATE = 1.0`; Option B confirmation & holdout ranges: M3 v2 confirmation `20100..=20199` (`100` seeds, `5 × 20`) and M3 v2 holdout
+  `G35B_TARGET_RATE = 1.0`; `DR #66d` Ruling 3: `M3BayesOracle::MultiView` uses valid-view regret `kt_learner - max(kt_v0, kt_v1)` and `g34_primary_cone_nodes` excludes only multi-port shared `Split`s; Option B confirmation & holdout ranges: M3 v2 confirmation `20100..=20199` (`100` seeds, `5 × 20`) and M3 v2 holdout
   `50_100..=50_199` (`100` seeds, consumed once at `2b62140` under `S3` `#32` / `S4` `#36`), plus M4a confirmation `20200..=20299` (`100` seeds,
   `5 × 20`) and M4a holdout `60_000..=60_099` (`100` seeds, consumed once at `0f62e2f` under `S3` `#65`). Holdout guards unconditionally reject
   (`allow_with_flag: false`, even with `--holdout`) all ranges in [`HOLDOUT_BANKS`](../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`,

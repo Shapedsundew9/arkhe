@@ -11,25 +11,71 @@ use super::{
     run_transferred_target_arm, select_unrelated_library_with_sources,
 };
 use crate::env::FiniteStateSpec;
+use crate::env::generator::FiniteStateGenerator;
 use crate::harness::oracle::PortLanguageOracle;
 use crate::harness::t4_tasks::{T4SubTaskSpec, T4TaskPairSpec};
-use crate::structural::{DiagnosticLaw, GrowthConfig};
+use crate::structural::growth::{
+    derived_port_search_eval_allowance_with_mode, derived_r3_warmup_eval_reserve,
+};
+use crate::structural::sensitivity::{
+    SensitivityEvaluationMode, sensitivity_cone_perturbation_factor_with_mode,
+};
+use crate::structural::{DiagnosticLaw, EconomyConfig, GrowthConfig, SleepSchedule};
 
-/// Derived active-target live-stepping + sensitivity reference floor (`DR #66c`, Rule-9 yardstick).
+/// Derived width-aware active-target live-stepping + wake-sensitivity + `R3` warmup + search
+/// conservation floor (`DR #66d`, Rule-9 yardstick).
 ///
 /// Prevents abstaining `Arm A` (`0` nodes under `PrequentialKt`) from collapsing `Arm B`/`Arm C`
-/// target envelopes below the minimal active-circuit live-stepping cost on valid transfer tasks.
+/// target envelopes below the minimal active-circuit conservation cost on valid transfer tasks.
 #[must_use]
-pub fn derived_active_target_eval_floor(sub: &T4SubTaskSpec, growth: &GrowthConfig) -> u64 {
+pub fn derived_active_target_eval_floor_with_mode(
+    sub: &T4SubTaskSpec,
+    growth: &GrowthConfig,
+    mode: SensitivityEvaluationMode,
+) -> u64 {
     let target_ports = sub.target_ports.len().max(1);
-    let min_active_nodes = growth
+    let search_ports = sub.build_clean_generator().map_or(target_ports, |gen_| {
+        usize::from(gen_.channels()).max(target_ports)
+    });
+    let n_act = growth
         .max_nodes
         .min(target_ports.saturating_mul(usize::from(growth.deepening_max_lag) + 2))
         as u64;
-    // 1 live step + 2 exact sensitivity perturbation cones per active node across horizon.
-    sub.horizon
-        .saturating_mul(min_active_nodes)
-        .saturating_mul(3)
+    let c_k = sensitivity_cone_perturbation_factor_with_mode(
+        sub.width,
+        growth.sensitivity_sample_count,
+        mode,
+    );
+    let rate = 1u64.saturating_add(2u64.saturating_mul(c_k));
+    let live_and_sens = sub.horizon.saturating_mul(n_act).saturating_mul(rate);
+    let econ_default = EconomyConfig::default();
+    let r3_warmup =
+        derived_r3_warmup_eval_reserve(sub.horizon, n_act, n_act, &econ_default, growth);
+    let e_search = (search_ports as u64).saturating_mul(
+        derived_port_search_eval_allowance_with_mode(growth, sub.width, mode),
+    );
+    live_and_sens
+        .saturating_add(r3_warmup)
+        .saturating_add(e_search)
+}
+
+/// Canonical target-arm `GrowthConfig` used when computing equal-compute `E_floor` (`DR #66d`).
+#[must_use]
+pub fn target_envelope_growth_config() -> GrowthConfig {
+    GrowthConfig {
+        sleep_schedule: SleepSchedule::ConsistencyOnly,
+        ..GrowthConfig::default()
+    }
+}
+
+/// Production-mode width-aware conservation floor (`DR #66d`).
+#[must_use]
+pub fn derived_active_target_eval_floor(sub: &T4SubTaskSpec, growth: &GrowthConfig) -> u64 {
+    derived_active_target_eval_floor_with_mode(
+        sub,
+        growth,
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,10 +156,10 @@ pub(super) fn run_paired_transfer_case_with_caps(
         None => run_arm_a_target(&task.target, spec, oracle, &common_stream, seed),
     };
 
-    let growth_default = GrowthConfig::default();
-    let e_floor = match growth_default.diagnostic_law {
+    let growth_target = target_envelope_growth_config();
+    let e_floor = match growth_target.diagnostic_law {
         DiagnosticLaw::PrequentialKt => {
-            derived_active_target_eval_floor(&task.target, &growth_default)
+            derived_active_target_eval_floor(&task.target, &growth_target)
         }
         DiagnosticLaw::LegacyFixedScaffolding => 0,
     };
@@ -586,34 +632,112 @@ mod tests {
     }
 
     #[test]
-    fn derived_active_target_eval_floor_and_abstention_safe_envelope_behave_per_dr66c() {
+    fn derived_active_target_eval_floor_and_abstention_safe_envelope_behave_per_dr66d() {
         let tasks = crate::harness::t4_tasks::t4_task_registry();
-        let spatial = tasks
+        let spatial_k1 = tasks
             .iter()
             .find(|t| t.id == "T4:SpatialCA:k1:clean")
             .unwrap();
-        let l2 = tasks
+        let spatial_k2 = tasks
+            .iter()
+            .find(|t| t.id == "T4:SpatialCA:k2:clean")
+            .unwrap();
+        let l2_k1 = tasks
+            .iter()
+            .find(|t| t.id == "T4:Level2Composite:k1:clean")
+            .unwrap();
+        let l2_k2 = tasks
             .iter()
             .find(|t| t.id == "T4:Level2Composite:k2:clean")
             .unwrap();
 
-        let growth = GrowthConfig::default();
+        let growth_none = GrowthConfig::default();
+        let growth_cons = GrowthConfig {
+            sleep_schedule: SleepSchedule::ConsistencyOnly,
+            ..growth_none
+        };
+        let expected_search_k1 = 3 * 128 * 14 * (6 + 5 + 2 * 3);
+        let expected_search_k2 = 3 * 128 * 14 * (6 + 5 + 2 * 7);
+        let expected_r3_p1 = (1 + spatial_k1.target.horizon / 512) * 15 * 14;
+        let expected_r3_p3 = (1 + l2_k1.target.horizon / 512) * 33 * 32;
+
+        let spatial_search_ports = usize::from(
+            spatial_k1
+                .target
+                .build_clean_generator()
+                .unwrap()
+                .channels(),
+        )
+        .max(spatial_k1.target.target_ports.len()) as u64;
+        let l2_search_ports = usize::from(l2_k1.target.build_clean_generator().unwrap().channels())
+            .max(l2_k1.target.target_ports.len()) as u64;
+        assert!(spatial_search_ports > 1);
+
+        // k = 1, P_act = 1, P_search = channels: rate(1) = 1 + 2*1 = 3.
         assert_eq!(
-            derived_active_target_eval_floor(&spatial.target, &growth),
-            spatial.target.horizon * 14 * 3
+            derived_active_target_eval_floor(&spatial_k1.target, &growth_none),
+            spatial_k1.target.horizon * 14 * 3 + spatial_search_ports * expected_search_k1
         );
         assert_eq!(
-            derived_active_target_eval_floor(&l2.target, &growth),
-            l2.target.horizon * (growth.max_nodes as u64) * 3
+            derived_active_target_eval_floor(&spatial_k1.target, &growth_cons),
+            spatial_k1.target.horizon * 14 * 3
+                + expected_r3_p1
+                + spatial_search_ports * expected_search_k1
+        );
+        // k = 2, P_act = 1: C(2) = 3 -> rate(2) = 7.
+        assert_eq!(
+            derived_active_target_eval_floor(&spatial_k2.target, &growth_cons),
+            spatial_k2.target.horizon * 14 * 7
+                + expected_r3_p1
+                + spatial_search_ports * expected_search_k2
+        );
+        // k = 1, P_act = 3 and k = 2, P_act = 3: N_act = max_nodes = 32, E_search scales by search_ports.
+        assert_eq!(
+            derived_active_target_eval_floor(&l2_k1.target, &growth_cons),
+            l2_k1.target.horizon * 32 * 3 + expected_r3_p3 + l2_search_ports * expected_search_k1
+        );
+        assert_eq!(
+            derived_active_target_eval_floor(&l2_k2.target, &growth_cons),
+            l2_k2.target.horizon * 32 * 7 + expected_r3_p3 + l2_search_ports * expected_search_k2
+        );
+
+        // k = 4 (C=15, W_diag=128) and k = 8 (C=1 algebraic vs C=8 sampled override, W_diag=256).
+        let mut sub_k4 = spatial_k1.target.clone();
+        sub_k4.width = crate::substrate::Width::new(4).unwrap();
+        let search_k4 = spatial_search_ports * (3 * 256 * 14 * (6 + 5 + 2 * 31));
+        assert_eq!(
+            derived_active_target_eval_floor(&sub_k4, &growth_cons),
+            sub_k4.horizon * 14 * 31 + expected_r3_p1 + search_k4
+        );
+        let mut sub_k8 = spatial_k1.target.clone();
+        sub_k8.width = crate::substrate::Width::new(8).unwrap();
+        let search_k8_alg = spatial_search_ports * (3 * 512 * 14 * (6 + 5 + 2 * 3));
+        assert_eq!(
+            derived_active_target_eval_floor_with_mode(
+                &sub_k8,
+                &growth_cons,
+                SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+            ),
+            sub_k8.horizon * 14 * 3 + expected_r3_p1 + search_k8_alg
+        );
+        let search_k8_sampled = spatial_search_ports * (3 * 512 * 14 * (6 + 5 + 2 * 17));
+        assert_eq!(
+            derived_active_target_eval_floor_with_mode(
+                &sub_k8,
+                &growth_cons,
+                SensitivityEvaluationMode::SampledAboveMaxBitsOverride,
+            ),
+            sub_k8.horizon * 14 * 17 + expected_r3_p1 + search_k8_sampled
         );
 
         let clamped = GrowthConfig {
             max_nodes: 8,
-            ..growth
+            ..growth_none
         };
+        let clamped_search = spatial_search_ports * (3 * 128 * 8 * (6 + 5 + 2 * 3));
         assert_eq!(
-            derived_active_target_eval_floor(&spatial.target, &clamped),
-            spatial.target.horizon * 8 * 3
+            derived_active_target_eval_floor(&spatial_k1.target, &clamped),
+            spatial_k1.target.horizon * 8 * 3 + clamped_search
         );
 
         // Arm A abstains (0 evals), Arm B/C operate within e_floor = 172_032.

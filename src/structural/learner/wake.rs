@@ -813,19 +813,7 @@ impl ArkheLearner {
                 let port_budget_before = port_budget.consumed();
 
                 // 2a. Stage 0 candidate motif sprouting (up to GrowthConfig::max_reactive_lag)
-                enum DeferredProposal {
-                    Sprout(ScoredSproutProposal),
-                    Ring(AutonomousRingProposal, f64),
-                    ComparatorHandoff(usize, f64),
-                }
-                impl DeferredProposal {
-                    fn j_score(&self) -> f64 {
-                        match self {
-                            Self::Sprout(prop) => prop.j_cand,
-                            Self::Ring(_, j) | Self::ComparatorHandoff(_, j) => *j,
-                        }
-                    }
-                }
+                use crate::structural::growth::DeferredStage2Proposal as DeferredProposal;
 
                 let w_obs = self.obs_horizon();
                 let obs_full = self.obs_window.len() >= w_obs;
@@ -904,8 +892,10 @@ impl ArkheLearner {
                     && !growth_audit.budget_cap_hit
                     && port_budget.remaining() > 0;
 
+                let is_legacy = self.growth_config.diagnostic_law
+                    == crate::structural::growth::DiagnosticLaw::LegacyFixedScaffolding;
                 let mut deferred_best: Option<DeferredProposal> = match stage0_res {
-                    Ok(Some(prop)) if prop.e_cand == 0 || !can_deepen_eligible => {
+                    Ok(Some(prop)) if is_legacy && (prop.e_cand == 0 || !can_deepen_eligible) => {
                         sprouted = self.try_commit_sprout_within_envelope(
                             p,
                             prop,
@@ -919,8 +909,9 @@ impl ArkheLearner {
 
                 // 2b. Autonomous delay ring proposal under noise (checked BEFORE lag deepening per C2-a)
                 let mut ring_tel = SproutTelemetry::default();
+                let had_no_stage0 = deferred_best.is_none();
                 if !sprouted && !growth_audit.budget_cap_hit {
-                    if let Some((comp_idx, e_comp_diag, j_comp_diag)) =
+                    let candidate_2b = if let Some((comp_idx, e_comp_diag, j_comp_diag)) =
                         evaluate_comparator_ring_promotion_audited(
                             &self.editable,
                             &self.obs_window,
@@ -930,21 +921,13 @@ impl ArkheLearner {
                             port_u16,
                             &mut ring_tel,
                             &mut growth_audit,
-                        )
-                    {
-                        if deferred_best.is_none() || e_comp_diag == 0 {
-                            sprouted = self.try_commit_handoff_within_envelope(
-                                comp_idx,
-                                growth_audit.total_evals(),
-                            );
-                        } else if deferred_best
-                            .as_ref()
-                            .is_none_or(|prev| j_comp_diag < prev.j_score())
-                        {
-                            deferred_best =
-                                Some(DeferredProposal::ComparatorHandoff(comp_idx, j_comp_diag));
-                        }
-                    } else if let Some((ring_prop, e_ring_diag, j_ring_diag)) =
+                        ) {
+                        Some(DeferredProposal::ComparatorHandoff(
+                            comp_idx,
+                            e_comp_diag,
+                            j_comp_diag,
+                        ))
+                    } else {
                         propose_autonomous_delay_ring_scored_audited(
                             &self.editable,
                             &self.obs_window,
@@ -955,40 +938,46 @@ impl ArkheLearner {
                             &mut ring_tel,
                             &mut growth_audit,
                         )
-                    {
-                        if deferred_best.is_none() || e_ring_diag == 0 {
-                            sprouted = self.try_commit_ring_within_envelope(
-                                p,
-                                ring_prop,
-                                growth_audit.total_evals(),
-                            );
-                        } else if deferred_best
-                            .as_ref()
-                            .is_none_or(|prev| j_ring_diag < prev.j_score())
-                        {
-                            deferred_best = Some(DeferredProposal::Ring(ring_prop, j_ring_diag));
+                        .map(|(ring_prop, e_ring_diag, j_ring_diag)| {
+                            DeferredProposal::Ring(ring_prop, e_ring_diag, j_ring_diag)
+                        })
+                    };
+                    if let Some(cand) = candidate_2b {
+                        let beats_prev = deferred_best.as_ref().is_none_or(|prev| {
+                            let (cand_e, _) = cand.err_and_is_ring();
+                            let (prev_e, _) = prev.err_and_is_ring();
+                            (is_legacy && cand_e == 0)
+                                || crate::structural::growth::ring_beats_reactive_mdl(
+                                    cand_e,
+                                    cand.j_score(),
+                                    prev_e,
+                                    prev.j_score(),
+                                )
+                        });
+                        if beats_prev {
+                            deferred_best = Some(cand);
                         }
                     }
                 }
+                let commit_before_deepen = deferred_best.as_ref().is_some_and(|winner| {
+                    let (e_diag, is_ring) = winner.err_and_is_ring();
+                    e_diag == 0
+                        || !can_deepen_eligible
+                        || (is_ring && (!is_legacy || had_no_stage0))
+                });
 
                 // 2c. Progressive lag-deepening incremental bands (3..=6], (6..=12] per C2-a
                 let mut last_band_tel: Option<SproutTelemetry> = None;
                 let mut band_observations = SproutTelemetry::default();
                 let mut band_blocked = 0u64;
                 let mut band_exhausted = SproutTelemetry::default();
-                if !sprouted && can_deepen_eligible && !growth_audit.budget_cap_hit {
-                    let mut bands = Vec::new();
-                    let mut prev_max = self.growth_config.max_reactive_lag;
-                    for &cap in &[6u8, 12u8] {
-                        let band_max = cap.min(self.growth_config.deepening_max_lag);
-                        if band_max > prev_max {
-                            bands.push((prev_max + 1, band_max));
-                            prev_max = band_max;
-                        }
-                    }
-                    if self.growth_config.deepening_max_lag > prev_max {
-                        bands.push((prev_max + 1, self.growth_config.deepening_max_lag));
-                    }
+                if !sprouted
+                    && !commit_before_deepen
+                    && can_deepen_eligible
+                    && !growth_audit.budget_cap_hit
+                {
+                    let bands =
+                        crate::structural::growth::progressive_lag_bands(&self.growth_config);
 
                     let num_bands = bands.len();
                     for (band_idx, &(min_tau, max_tau)) in bands.iter().enumerate() {
@@ -1067,13 +1056,13 @@ impl ArkheLearner {
                             prop,
                             growth_audit.total_evals(),
                         ),
-                        DeferredProposal::Ring(ring_prop, _) => self
+                        DeferredProposal::Ring(ring_prop, _, _) => self
                             .try_commit_ring_within_envelope(
                                 p,
                                 ring_prop,
                                 growth_audit.total_evals(),
                             ),
-                        DeferredProposal::ComparatorHandoff(comp_idx, _) => self
+                        DeferredProposal::ComparatorHandoff(comp_idx, _, _) => self
                             .try_commit_handoff_within_envelope(
                                 comp_idx,
                                 growth_audit.total_evals(),

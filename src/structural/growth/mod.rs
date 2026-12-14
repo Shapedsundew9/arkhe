@@ -21,11 +21,12 @@ use crate::structural::graph_edit::{
 use crate::structural::live::node_output_values;
 use crate::structural::proof_checker::verify_palette_circuit_disjoint_call_registers;
 use crate::structural::sensitivity::{
-    ComparatorTarget, assemble_causal_ancestry, assemble_causal_ancestry_with_comparators,
-    counterfactual_sensitivity_audited, counterfactual_sensitivity_with_comparators_audited,
-    exact_wake_sensitivity_node_evals,
+    ComparatorTarget, SensitivityEvaluationMode, assemble_causal_ancestry,
+    assemble_causal_ancestry_with_comparators, counterfactual_sensitivity_audited,
+    counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
+    sensitivity_cone_perturbation_factor_with_mode,
 };
-use crate::structural::sleep::SleepSchedule;
+use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
 use crate::structural::surgery::{
     EditableCircuit, MarginalDebtLedger, explicit_delay_register_index, port_cone_changed,
     port_upstream_cone_and_edges, port_uses_boundary_in, register_mapping,
@@ -260,6 +261,164 @@ pub const fn observation_horizon_for_width(
 ) -> usize {
     (economy.juvenile_ticks as usize)
         .saturating_add(effective_diagnostic_window(width, growth).saturating_mul(2))
+}
+
+/// Derives progressive lag-deepening bands beyond `growth.max_reactive_lag` up to
+/// `growth.deepening_max_lag` (`C2-a`).
+#[must_use]
+pub(crate) fn progressive_lag_bands(growth: &GrowthConfig) -> Vec<(u8, u8)> {
+    let mut bands = Vec::new();
+    let mut prev_max = growth.max_reactive_lag;
+    for &cap in &[6u8, 12u8] {
+        let band_max = cap.min(growth.deepening_max_lag);
+        if band_max > prev_max {
+            bands.push((prev_max + 1, band_max));
+            prev_max = band_max;
+        }
+    }
+    if growth.deepening_max_lag > prev_max {
+        bands.push((prev_max + 1, growth.deepening_max_lag));
+    }
+    bands
+}
+
+/// Counts Stage-0 plus progressive lag-deepening stages per port (`DR #66d`).
+#[must_use]
+pub const fn derived_port_lag_stage_count(growth: &GrowthConfig) -> u64 {
+    let mut stages = 1u64;
+    let mut prev_max = growth.max_reactive_lag;
+    if growth.deepening_max_lag > prev_max {
+        let b1 = if 6 < growth.deepening_max_lag {
+            6
+        } else {
+            growth.deepening_max_lag
+        };
+        if b1 > prev_max {
+            stages += 1;
+            prev_max = b1;
+        }
+        let b2 = if 12 < growth.deepening_max_lag {
+            12
+        } else {
+            growth.deepening_max_lag
+        };
+        if b2 > prev_max {
+            stages += 1;
+            prev_max = b2;
+        }
+        if growth.deepening_max_lag > prev_max {
+            stages += 1;
+        }
+    }
+    stages
+}
+
+/// Derived `R3` warmup reservation across remaining substrate ticks (`DR #66d`, shared with
+/// `ArkheLearner::max_remaining_r3_warmup_evals` and `derived_active_target_eval_floor`).
+#[must_use]
+pub fn derived_r3_warmup_eval_reserve(
+    rem_ticks: u64,
+    node_count: u64,
+    total_registers: u64,
+    economy: &EconomyConfig,
+    growth: &GrowthConfig,
+) -> u64 {
+    if matches!(growth.sleep_schedule, SleepSchedule::None) || rem_ticks == 0 {
+        return 0;
+    }
+    let (w_wake, w_sleep) = derived_wake_sleep_windows(economy, growth);
+    let period = w_wake.saturating_add(w_sleep).max(1);
+    let max_segs = 1u64.saturating_add(rem_ticks / period);
+    let max_steps = total_registers.saturating_add(1);
+    max_segs
+        .saturating_mul(max_steps)
+        .saturating_mul(node_count)
+}
+
+/// Derived per-port developmental search evaluation allowance from `GrowthConfig` bounds (`DR #66d`).
+#[must_use]
+pub const fn derived_port_search_eval_allowance_with_mode(
+    growth: &GrowthConfig,
+    width: Width,
+    mode: SensitivityEvaluationMode,
+) -> u64 {
+    let w_diag = effective_diagnostic_window(width, growth) as u64;
+    let w_replay = w_diag.saturating_mul(2);
+    let max_lag_nodes = (growth.deepening_max_lag as usize).saturating_add(2);
+    let port_nodes = if growth.max_nodes < max_lag_nodes {
+        growth.max_nodes
+    } else {
+        max_lag_nodes
+    } as u64;
+    let stages = derived_port_lag_stage_count(growth);
+    let feature_groups = growth.candidate_feature_cap as u64;
+    let ring_periods = growth
+        .max_ring_period
+        .saturating_sub(growth.min_ring_period)
+        .saturating_add(1) as u64;
+    let c_k = sensitivity_cone_perturbation_factor_with_mode(
+        width,
+        growth.sensitivity_sample_count,
+        mode,
+    );
+    let rate = 1u64.saturating_add(2u64.saturating_mul(c_k));
+    let per_stage_factor = feature_groups
+        .saturating_add(ring_periods)
+        .saturating_add(2u64.saturating_mul(rate));
+    stages
+        .saturating_mul(w_replay)
+        .saturating_mul(port_nodes)
+        .saturating_mul(per_stage_factor)
+}
+
+/// Production-mode per-port developmental search evaluation allowance (`DR #66d`).
+#[must_use]
+pub const fn derived_port_search_eval_allowance(growth: &GrowthConfig, width: Width) -> u64 {
+    derived_port_search_eval_allowance_with_mode(
+        growth,
+        width,
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+    )
+}
+
+/// Stage-2 candidate deferred until Stage-0 reactive vs Stage-3 autonomous-ring joint MDL
+/// selection completes (`DR #66d`).
+pub(crate) enum DeferredStage2Proposal {
+    Sprout(ScoredSproutProposal),
+    Ring(AutonomousRingProposal, usize, f64),
+    ComparatorHandoff(usize, usize, f64),
+}
+
+impl DeferredStage2Proposal {
+    pub(crate) fn j_score(&self) -> f64 {
+        match self {
+            Self::Sprout(p) => p.j_cand,
+            Self::Ring(_, _, j) | Self::ComparatorHandoff(_, _, j) => *j,
+        }
+    }
+
+    pub(crate) fn err_and_is_ring(&self) -> (usize, bool) {
+        match self {
+            Self::Sprout(p) => (p.e_cand, false),
+            Self::Ring(_, e, _) | Self::ComparatorHandoff(_, e, _) => (*e, true),
+        }
+    }
+}
+
+/// Joint MDL selection between an autonomous ring / handoff (`C_ring`) and a reactive primary
+/// (`C_react`) over the same diagnostic observation window (`DR #66d`).
+///
+/// Selects `C_ring` iff `(e_ring == 0 && e_react == 0 && j_ring <= j_react + MDL_TIE_BREAK_EPS)`
+/// (ties break in favor of the zero-input autonomous ring) OR `j_ring < j_react` (strictly lower
+/// total epistemic MDL).
+#[must_use]
+pub(crate) fn ring_beats_reactive_mdl(
+    e_ring: usize,
+    j_ring: f64,
+    e_react: usize,
+    j_react: f64,
+) -> bool {
+    (e_ring == 0 && e_react == 0 && j_ring <= j_react + MDL_TIE_BREAK_EPS) || j_ring < j_react
 }
 
 /// Exact `1 × W_diag(k)` [`DiagnosticBuffer`] capacity for `width` (`DR #66b`).

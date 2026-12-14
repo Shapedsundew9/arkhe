@@ -13,49 +13,47 @@
     },
     {
       "tick": 254,
-      "kind": "Sprout",
+      "kind": "RingClosure",
       "node_count": 4,
-      "details": "sprout_events=2"
+      "details": "ring_events=1"
     }
   ],
-  "trajectory_digest_fnv1a": "a89d4b0a761e697d53df25af302ddabc",
+  "trajectory_digest_fnv1a": "3e8e910350fcd80b324ce63bab908785",
   "final_circuit_nodes": [
-    "Eqz",
-    "Split",
-    "Delay { init: 0 }",
-    "Add",
     "Delay { init: 1 }",
     "Delay { init: 1 }",
     "Delay { init: 0 }",
     "Split",
+    "Delay { init: 0 }",
+    "Delay { init: 0 }",
     "Split",
     "Sub",
     "Eqz"
   ],
   "final_circuit_edges": [
     {
-      "src": "BoundaryIn(0)",
-      "dst": "NodeIn { node: NodeId(0), port: 0 }",
-      "hops": 0
-    },
-    {
       "src": "NodeOut { node: NodeId(0), port: 0 }",
       "dst": "NodeIn { node: NodeId(1), port: 0 }",
       "hops": 0
     },
     {
-      "src": "NodeOut { node: NodeId(1), port: 1 }",
+      "src": "NodeOut { node: NodeId(1), port: 0 }",
       "dst": "NodeIn { node: NodeId(2), port: 0 }",
       "hops": 0
     },
     {
-      "src": "NodeOut { node: NodeId(1), port: 0 }",
+      "src": "NodeOut { node: NodeId(2), port: 0 }",
       "dst": "NodeIn { node: NodeId(3), port: 0 }",
       "hops": 0
     },
     {
-      "src": "NodeOut { node: NodeId(2), port: 0 }",
-      "dst": "NodeIn { node: NodeId(3), port: 1 }",
+      "src": "NodeOut { node: NodeId(3), port: 0 }",
+      "dst": "NodeIn { node: NodeId(0), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "BoundaryIn(0)",
+      "dst": "NodeIn { node: NodeId(4), port: 0 }",
       "hops": 0
     },
     {
@@ -64,43 +62,28 @@
       "hops": 0
     },
     {
-      "src": "NodeOut { node: NodeId(5), port: 0 }",
-      "dst": "NodeIn { node: NodeId(6), port: 0 }",
-      "hops": 0
-    },
-    {
       "src": "NodeOut { node: NodeId(6), port: 0 }",
-      "dst": "NodeIn { node: NodeId(7), port: 0 }",
-      "hops": 0
-    },
-    {
-      "src": "NodeOut { node: NodeId(7), port: 0 }",
-      "dst": "NodeIn { node: NodeId(4), port: 0 }",
-      "hops": 0
-    },
-    {
-      "src": "NodeOut { node: NodeId(8), port: 0 }",
       "dst": "BoundaryOut(0)",
       "hops": 0
     },
     {
-      "src": "NodeOut { node: NodeId(3), port: 0 }",
+      "src": "NodeOut { node: NodeId(3), port: 1 }",
+      "dst": "NodeIn { node: NodeId(6), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(6), port: 1 }",
+      "dst": "NodeIn { node: NodeId(7), port: 0 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(5), port: 0 }",
+      "dst": "NodeIn { node: NodeId(7), port: 1 }",
+      "hops": 0
+    },
+    {
+      "src": "NodeOut { node: NodeId(7), port: 0 }",
       "dst": "NodeIn { node: NodeId(8), port: 0 }",
-      "hops": 0
-    },
-    {
-      "src": "NodeOut { node: NodeId(8), port: 1 }",
-      "dst": "NodeIn { node: NodeId(9), port: 0 }",
-      "hops": 0
-    },
-    {
-      "src": "NodeOut { node: NodeId(7), port: 1 }",
-      "dst": "NodeIn { node: NodeId(9), port: 1 }",
-      "hops": 0
-    },
-    {
-      "src": "NodeOut { node: NodeId(9), port: 0 }",
-      "dst": "NodeIn { node: NodeId(10), port: 0 }",
       "hops": 0
     }
   ]

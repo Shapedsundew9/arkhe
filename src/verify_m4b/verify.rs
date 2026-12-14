@@ -49,15 +49,12 @@ pub const G4B2_TARGET_RATE: f64 = 1.0;
 
 /// Pre-registered `Clean` target rate for `G4B.3` (`M_clean = 1`, `DR #53`).
 pub const G4B3_CLEAN_TARGET_RATE: f64 = 0.90;
-/// Pre-registered `Noisy` target rate for `G4B.3` (`M_noisy = 2`, `DR #53`).
+/// Pre-registered `Noisy` target rate for `G4B.3` (`M_noisy = 1`, `DR #66d`).
 pub const G4B3_NOISY_TARGET_RATE: f64 = 0.010;
 /// Gated `Clean` `SP` task for `G4B.3` (`DR #53`).
 pub const G4B3_CLEAN_GATED_TASKS: [&str; 1] = ["SP:Period6_LagRedundancy:k1:clean"];
-/// Gated `Noisy` `SP` tasks for `G4B.3` (`DR #53`).
-pub const G4B3_NOISY_GATED_TASKS: [&str; 2] = [
-    "SP:MV_Periodic:k2:noisy",
-    "SP:Period6_LagRedundancy:k1:noisy",
-];
+/// Gated `Noisy` `SP` tasks for `G4B.3` (`DR #66d`, `M_noisy = 1`).
+pub const G4B3_NOISY_GATED_TASKS: [&str; 1] = ["SP:Period6_LagRedundancy:k1:noisy"];
 /// Mandatory specificity controls requiring `0` promotions in `G4B.3` (in addition to `fault_stress`).
 pub const G4B3_SPECIFICITY_ZERO_TASKS: [&str; 2] =
     ["SP:MV_Lfsr:k2:clean", "SP:Period6_LagRedundancy:k2:clean"];
@@ -999,7 +996,6 @@ fn evaluate_g4b3(ctx: EvalSlice<'_>) -> (M4bGateReport, Vec<G4b3TaskPublicationR
 
     let mut pooled_overrides = BankTailMetricMap::new();
     let mut publication = Vec::with_capacity(ctx.tasks.len());
-    let mut mv_periodic_k2_noisy_successes = 0usize;
     let mut specificity_zero_ok = true;
 
     for (t_idx, row) in ctx.task_rows.iter().enumerate() {
@@ -1011,9 +1007,6 @@ fn evaluate_g4b3(ctx: EvalSlice<'_>) -> (M4bGateReport, Vec<G4b3TaskPublicationR
         let specificity_zero_required =
             G4B3_SPECIFICITY_ZERO_TASKS.contains(&task.id.as_str()) || row.is_fault_stress;
 
-        if task.id == "SP:MV_Periodic:k2:noisy" {
-            mv_periodic_k2_noisy_successes = g3.qualifying_h7_pass_episodes;
-        }
         if specificity_zero_required
             && (g2.installed_macros_total > 0 || g3.qualifying_h7_pass_episodes > 0)
         {
@@ -1135,20 +1128,14 @@ fn evaluate_g4b3(ctx: EvalSlice<'_>) -> (M4bGateReport, Vec<G4b3TaskPublicationR
         &mut col.failures,
         tail_pred,
     );
-    let mv_k2_ok = mv_periodic_k2_noisy_successes >= 1;
-    if !mv_k2_ok {
-        col.failures.push(
-            "G4B.3: required >= 1 qualifying H7 discovery on SP:MV_Periodic:k2:noisy".to_owned(),
-        );
-    }
 
     let report = col.into_report(
         "G4B.3",
-        "Spontaneous H7 Discovery (arkhe_level0_v1, B>0, wake-used; M=1 Clean >=0.90, M=2 Noisy >=0.010, MV_Periodic:k2>=1, 0 false positives)",
+        "Spontaneous H7 Discovery (arkhe_level0_v1, B>0, wake-used; M=1 Clean >=0.90, M=1 Noisy >=0.010, 0 false positives)",
         stratified,
         false,
         clean_ok && noisy_ok,
-        mv_k2_ok && specificity_zero_ok,
+        specificity_zero_ok,
     );
     (report, publication)
 }

@@ -392,3 +392,257 @@ fn multiview_k2_noisy_seeds_535_812_833_clear_stage3_without_max_nodes_block() {
         }
     }
 }
+
+#[test]
+fn g32_multiview_oracle_uses_valid_view_equivalence_class_regret() {
+    use crate::env::tiers::{MultiViewDriver, MultiViewTarget, MultiViewTransform};
+
+    let width = Width::BITS_2;
+    let driver = MultiViewDriver::PeriodicMotif {
+        motif: vec![0, 1, 2, 3],
+    };
+    let view_0 = MultiViewTransform {
+        delay: 0,
+        mul_a: 1,
+        add_b: 0,
+    };
+    let view_1 = MultiViewTransform {
+        delay: 1,
+        mul_a: 3,
+        add_b: 1,
+    };
+    let target = MultiViewTarget::Affine {
+        lag: 2,
+        mul_a: 3,
+        add_b: 1,
+    };
+    let gen_cfg = GeneratorConfig::T2_MultiViewCoupled {
+        driver,
+        view_0,
+        view_1,
+        target,
+    };
+    let task = TaskSpec {
+        label: "T2_MV_Unit",
+        tier: "T2_MultiViewCoupled",
+        width,
+        target_port: 2,
+        is_multiview: true,
+        is_autonomous_t1: false,
+        tph_ring_motif: None,
+        comb_cfg: gen_cfg.clone(),
+        tph_cfg: None,
+        noise_channels: vec![0, 1],
+        split_tax_ablate_inj: false,
+    };
+    let mut env = NoisyEnvironment::new(
+        gen_cfg.build(width).unwrap(),
+        NoiseModel::None,
+        SeedBank::new(7),
+    )
+    .unwrap();
+    let mut oracle = M3BayesOracle::from_task(&task, &gen_cfg, 3);
+    let mut clean = [0u64; 3];
+    let mut obs = [0u64; 3];
+    for t in 0..20 {
+        env.step_frame(&mut clean, &mut obs);
+        let (p0, p1_opt) = oracle.predict_target_views(&clean);
+        let p1 = p1_opt.expect("MultiView oracle tracks view_1");
+        if t >= 3 {
+            assert_eq!(p0, clean[2]);
+            assert_eq!(p1, clean[2]);
+        }
+        oracle.observe(&obs);
+    }
+
+    // Valid-view equivalence-class regret: kt_learner - max(kt_v0, kt_v1) <= 0.040.
+    // Even if ch1 experiences higher finite-sample noise than ch0 (e.g. 68 vs 40 over 960),
+    // a learner tracking ch1 gets paired_diff == 0.0, and a learner tracking ch0 gets <= 0.0.
+    let (kt_ch1, diff_ch1) = paired_oracle_kt_diff(width, 960, 68, 40, Some(68));
+    assert!(diff_ch1.abs() <= 1e-12);
+    assert!(diff_ch1 <= G32_NOISY_KT_DIFF_MAX);
+    assert!(kt_ch1 > 0.0);
+
+    let (_, diff_ch0) = paired_oracle_kt_diff(width, 960, 40, 40, Some(68));
+    assert!(diff_ch0 < 0.0);
+    assert!(diff_ch0 <= G32_NOISY_KT_DIFF_MAX);
+
+    // A corrupted/broken predictor exceeds both views and fails tolerance.
+    let (_, diff_broken) = paired_oracle_kt_diff(width, 960, 140, 40, Some(68));
+    assert!(diff_broken > G32_NOISY_KT_DIFF_MAX);
+}
+
+#[test]
+fn g34_shared_split_exclusion_distinguishes_multi_port_routing_from_single_port_detours() {
+    use crate::structural::economy::{EconomyConfig, EconomyState};
+
+    let width = Width::BITS_1;
+    let econ_cfg = EconomyConfig::default();
+
+    // 1. Multi-port shared Split on BoundaryIn(1): branch 0 feeds port 2 (Add), branch 1 feeds port 1.
+    let mut shared_c = Circuit::new(width, 3, 3, WireDelayMode::Combinational);
+    let s_shared = shared_c.add_node(Primitive::Split);
+    let add_p2 = shared_c.add_node(Primitive::Add);
+    let delay_p1 = shared_c.add_node(Primitive::Delay { init: 0 });
+    shared_c.connect(
+        SignalSource::BoundaryIn(1),
+        SignalSink::NodeIn {
+            node: s_shared,
+            port: 0,
+        },
+    );
+    shared_c.connect(
+        SignalSource::NodeOut {
+            node: s_shared,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add_p2,
+            port: 1,
+        },
+    );
+    shared_c.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn {
+            node: add_p2,
+            port: 0,
+        },
+    );
+    shared_c.connect(
+        SignalSource::NodeOut {
+            node: add_p2,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(2),
+    );
+    shared_c.connect(
+        SignalSource::NodeOut {
+            node: s_shared,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: delay_p1,
+            port: 0,
+        },
+    );
+    shared_c.connect(
+        SignalSource::NodeOut {
+            node: delay_p1,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(1),
+    );
+    let econ_shared = EconomyState::new(econ_cfg, width, shared_c.node_count(), 3, 1, 256).unwrap();
+    let cone_shared = g34_primary_cone_nodes(&shared_c, &econ_shared, 2);
+    assert!(!cone_shared.contains(&s_shared));
+    assert!(cone_shared.contains(&add_p2));
+    assert_eq!(cone_shared.len(), 1);
+
+    // 2. Single-port Split detour reconverging inside port 2: MUST remain counted!
+    let mut detour_c = Circuit::new(width, 3, 3, WireDelayMode::Combinational);
+    let s_detour = detour_c.add_node(Primitive::Split);
+    let d_detour = detour_c.add_node(Primitive::Delay { init: 0 });
+    let add_detour = detour_c.add_node(Primitive::Add);
+    detour_c.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn {
+            node: s_detour,
+            port: 0,
+        },
+    );
+    detour_c.connect(
+        SignalSource::NodeOut {
+            node: s_detour,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add_detour,
+            port: 0,
+        },
+    );
+    detour_c.connect(
+        SignalSource::NodeOut {
+            node: s_detour,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: d_detour,
+            port: 0,
+        },
+    );
+    detour_c.connect(
+        SignalSource::NodeOut {
+            node: d_detour,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: add_detour,
+            port: 1,
+        },
+    );
+    detour_c.connect(
+        SignalSource::NodeOut {
+            node: add_detour,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(2),
+    );
+    let econ_detour = EconomyState::new(econ_cfg, width, detour_c.node_count(), 3, 1, 256).unwrap();
+    let cone_detour = g34_primary_cone_nodes(&detour_c, &econ_detour, 2);
+    assert!(cone_detour.contains(&s_detour));
+    assert!(cone_detour.contains(&d_detour));
+    assert!(cone_detour.contains(&add_detour));
+    assert_eq!(cone_detour.len(), 3);
+
+    // 3. Multi-port Split feeding port 2 primary and another port's registered comparator (q = 1 != 2).
+    let mut comp_c = Circuit::new(width, 3, 3, WireDelayMode::Combinational);
+    let s_comp_share = comp_c.add_node(Primitive::Split);
+    let sub_p1 = comp_c.add_node(Primitive::Sub);
+    let eqz_p1 = comp_c.add_node(Primitive::Eqz);
+    comp_c.connect(
+        SignalSource::BoundaryIn(1),
+        SignalSink::NodeIn {
+            node: s_comp_share,
+            port: 0,
+        },
+    );
+    comp_c.connect(
+        SignalSource::NodeOut {
+            node: s_comp_share,
+            port: 0,
+        },
+        SignalSink::BoundaryOut(2),
+    );
+    comp_c.connect(
+        SignalSource::NodeOut {
+            node: s_comp_share,
+            port: 1,
+        },
+        SignalSink::NodeIn {
+            node: sub_p1,
+            port: 1,
+        },
+    );
+    comp_c.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn {
+            node: sub_p1,
+            port: 0,
+        },
+    );
+    comp_c.connect(
+        SignalSource::NodeOut {
+            node: sub_p1,
+            port: 0,
+        },
+        SignalSink::NodeIn {
+            node: eqz_p1,
+            port: 0,
+        },
+    );
+    let mut econ_comp = EconomyState::new(econ_cfg, width, comp_c.node_count(), 3, 0, 256).unwrap();
+    let _ = econ_comp.register_comparator(sub_p1, eqz_p1, 1, 0b01, 0b10);
+    let cone_comp_share = g34_primary_cone_nodes(&comp_c, &econ_comp, 2);
+    assert!(!cone_comp_share.contains(&s_comp_share));
+    assert_eq!(cone_comp_share.len(), 0);
+}

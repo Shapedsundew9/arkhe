@@ -683,7 +683,7 @@ fn redundancy_sprouting_disabled_is_bit_identical_to_all_golden_fixtures() {
             WireDelayMode::Combinational,
             22u64,
             500u64,
-            Some("bf33dc95e006382067d40ee87ce2dded"),
+            Some("b08c8033caaa77a60fb6e1aefa5144c7"),
         ),
         (
             "motif013_k2_comb_s22",
@@ -694,7 +694,7 @@ fn redundancy_sprouting_disabled_is_bit_identical_to_all_golden_fixtures() {
             WireDelayMode::Combinational,
             22u64,
             500u64,
-            Some("d2268bc3dd78fc545a533ac2522e9850"),
+            Some("9043490d712741f41307391cfe20fec6"),
         ),
         (
             "affine_k2_comb_s23",
@@ -707,7 +707,7 @@ fn redundancy_sprouting_disabled_is_bit_identical_to_all_golden_fixtures() {
             WireDelayMode::Combinational,
             23u64,
             500u64,
-            Some("0bc8774428ff3a39aa4cf1a384953df1"),
+            Some("2c877c12201c0b3ff82b5054377b853e"),
         ),
         (
             "affine_k2_tph_s23",

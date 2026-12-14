@@ -446,4 +446,66 @@ mod phase2a_tests {
             "can_afford_extra_node_evals must reserve max_remaining_r3_warmup_evals just like remaining_candidate_node_eval_budget"
         );
     }
+
+    #[test]
+    fn can_afford_circuit_edit_conserves_width_aware_r3_and_sensitivity_per_dr66d() {
+        use crate::structural::growth::derived_r3_warmup_eval_reserve;
+        use crate::structural::sensitivity::{
+            exact_wake_sensitivity_node_evals, sensitivity_cone_perturbation_factor,
+        };
+
+        for width in [Width::BITS_1, Width::BITS_2] {
+            let growth = GrowthConfig {
+                sleep_schedule: SleepSchedule::ConsistencyOnly,
+                ..GrowthConfig::default()
+            };
+            let econ = EconomyConfig::default();
+            let mut learner = ArkheLearner::new_with_config(
+                width,
+                1,
+                WireDelayMode::Combinational,
+                econ,
+                growth,
+                SeedBank::new(1),
+            )
+            .unwrap();
+            let mut post_circuit = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+            let n0 = post_circuit.add_node(Primitive::Delay { init: 0 });
+            let n1 = post_circuit.add_node(Primitive::Eqz);
+            post_circuit.connect(
+                SignalSource::BoundaryIn(0),
+                SignalSink::NodeIn { node: n0, port: 0 },
+            );
+            post_circuit.connect(
+                SignalSource::NodeOut { node: n0, port: 0 },
+                SignalSink::NodeIn { node: n1, port: 0 },
+            );
+            post_circuit.connect(
+                SignalSource::NodeOut { node: n1, port: 0 },
+                SignalSink::BoundaryOut(0),
+            );
+            let post_compiled = post_circuit.compile().unwrap();
+            let post_sens = exact_wake_sensitivity_node_evals(
+                &post_circuit,
+                &post_compiled,
+                growth.sensitivity_sample_count,
+                &[],
+            );
+            let c_k = sensitivity_cone_perturbation_factor(width, growth.sensitivity_sample_count);
+            assert_eq!(post_sens, 3 * c_k);
+
+            let horizon = 512u64;
+            let r3 = derived_r3_warmup_eval_reserve(
+                horizon,
+                post_circuit.node_count() as u64,
+                post_compiled.total_registers() as u64,
+                &econ,
+                &growth,
+            );
+            let exact_cap = horizon * (post_circuit.node_count() as u64 + post_sens) + r3;
+            learner.set_episode_node_eval_envelope(Some(exact_cap), Some(horizon));
+            assert!(learner.can_afford_circuit_edit(0, &post_circuit, &[], 0));
+            assert!(!learner.can_afford_circuit_edit(0, &post_circuit, &[], 1));
+        }
+    }
 }

@@ -430,3 +430,90 @@ pub(crate) fn wp1_no_macro_attempt_fixture() -> ArkheLearner {
     }
     learner
 }
+
+#[test]
+fn joint_mdl_selects_lower_mdl_autonomous_ring_and_preserves_lower_mdl_reactive_primary() {
+    use crate::env::{GeneratorConfig, NoiseModel, NoisyEnvironment};
+    use crate::structural::growth::ring_beats_reactive_mdl;
+
+    assert!(ring_beats_reactive_mdl(0, 20.0, 0, 20.0));
+    assert!(ring_beats_reactive_mdl(0, 18.0, 0, 25.0));
+    assert!(!ring_beats_reactive_mdl(0, 22.0, 0, 10.0));
+    assert!(ring_beats_reactive_mdl(3, 30.0, 4, 35.0));
+    assert!(!ring_beats_reactive_mdl(3, 30.0, 3, 30.0));
+
+    let run_clean_t1 = |width: Width, gen_cfg: GeneratorConfig, ticks: u64, seed: u64| {
+        let sb = SeedBank::new(seed);
+        let generator = gen_cfg.build(width).unwrap();
+        let mut env = NoisyEnvironment::new(generator, NoiseModel::None, sb).unwrap();
+        let mut learner = ArkheLearner::new_with_config(
+            width,
+            1,
+            WireDelayMode::Combinational,
+            EconomyConfig::default(),
+            GrowthConfig::default(),
+            sb,
+        )
+        .unwrap();
+        let mut budget = TickBudget::new(u64::MAX);
+        let mut clean = [0u64; 1];
+        let mut obs = [0u64; 1];
+        let mut tail_err = 0usize;
+        for t in 0..ticks {
+            env.step_frame(&mut clean, &mut obs);
+            let pred = learner.predict(&mut budget);
+            if t + 64 >= ticks && pred[0] != clean[0] {
+                tail_err += 1;
+            }
+            learner.observe(&obs, &mut budget);
+        }
+        assert_eq!(tail_err, 0);
+        learner
+    };
+
+    // Period-6 k=2 ([0, 1, 3, 0, 1, 2]): 7-node 6-ring beats 11-node reactive via Joint MDL.
+    let period6 = run_clean_t1(
+        Width::BITS_2,
+        GeneratorConfig::T1_PeriodicMotif {
+            motif: vec![0, 1, 3, 0, 1, 2],
+        },
+        400,
+        0,
+    );
+    assert!(period6.ring_closure_events() >= 1);
+    assert_eq!(period6.editable().economy().comparators().len(), 0);
+    assert_eq!(period6.editable().circuit().node_count(), 7);
+    assert_eq!(
+        crate::structural::graph_edit::cone_channel_mask(
+            period6.editable().circuit(),
+            SignalSource::NodeOut {
+                node: NodeId(0),
+                port: 0
+            },
+        ),
+        0
+    );
+
+    // Alt_k1 ([0, 1]): 1-node Eqz(in0) beats 3-node 2-ring on clean-window MDL
+    // (Stage 3 later adds the 2-ring as a backup comparator, keeping primary cone == 1 node).
+    let alt = run_clean_t1(
+        Width::BITS_1,
+        GeneratorConfig::T1_Alternating { a: 0, b: 1 },
+        400,
+        20,
+    );
+    assert_eq!(alt.ring_closure_events(), 0);
+    assert_eq!(
+        crate::structural::surgery::primary_cone_nodes_without_comparator_taps(
+            alt.editable().circuit(),
+            alt.editable().economy(),
+            0,
+        )
+        .len(),
+        1
+    );
+    assert!(crate::structural::surgery::port_uses_boundary_in(
+        alt.editable().circuit(),
+        0
+    ));
+}

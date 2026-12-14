@@ -30,19 +30,13 @@ impl ArkheLearner {
         compiled: &crate::substrate::CompiledCircuit,
         rem_ticks: u64,
     ) -> u64 {
-        if matches!(self.growth_config.sleep_schedule, SleepSchedule::None) || rem_ticks == 0 {
-            return 0;
-        }
-        let (w_wake, w_sleep) = crate::structural::sleep::derived_wake_sleep_windows(
+        crate::structural::growth::derived_r3_warmup_eval_reserve(
+            rem_ticks,
+            circuit.node_count() as u64,
+            compiled.total_registers() as u64,
             &self.economy_config,
             &self.growth_config,
-        );
-        let period = w_wake.saturating_add(w_sleep).max(1);
-        let max_segs = 1u64.saturating_add(rem_ticks / period);
-        let max_steps = (compiled.total_registers() as u64).saturating_add(1);
-        max_segs
-            .saturating_mul(max_steps)
-            .saturating_mul(circuit.node_count() as u64)
+        )
     }
 
     pub(super) fn current_wake_sensitivity_evals(&self) -> u64 {
@@ -228,7 +222,7 @@ impl ArkheLearner {
                 .record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
             return false;
         }
-        self.commit_ring_proposal(ring_prop)
+        self.commit_ring_proposal(port_idx, ring_prop)
     }
 
     pub(super) fn try_commit_redundancy_within_envelope(
@@ -631,11 +625,15 @@ impl ArkheLearner {
             .min(global_budget.remaining())
     }
 
-    pub(super) fn commit_sprout(&mut self, port_idx: usize, prop: ScoredSproutProposal) -> bool {
+    fn record_pre_sprout_epoch_snapshot(&mut self, port_idx: usize) {
         let port_sprouts = self.port_states[port_idx].port_sprout_events;
         if port_sprouts == 0 || port_sprouts == 1 {
             self.record_epoch_snapshot(port_idx, port_sprouts as usize, true);
         }
+    }
+
+    pub(super) fn commit_sprout(&mut self, port_idx: usize, prop: ScoredSproutProposal) -> bool {
+        self.record_pre_sprout_epoch_snapshot(port_idx);
         let pre_sprout_circuit = self.editable.circuit().clone();
         let pre_energies: Vec<f64> = self
             .editable
@@ -735,7 +733,12 @@ impl ArkheLearner {
         }
     }
 
-    pub(super) fn commit_ring_proposal(&mut self, ring_prop: AutonomousRingProposal) -> bool {
+    pub(super) fn commit_ring_proposal(
+        &mut self,
+        port_idx: usize,
+        ring_prop: AutonomousRingProposal,
+    ) -> bool {
+        self.record_pre_sprout_epoch_snapshot(port_idx);
         let pre_ring_circuit = self.editable.circuit().clone();
         let pre_energies: Vec<f64> = self
             .editable
@@ -803,6 +806,12 @@ impl ArkheLearner {
                 let _ = self.editable.set_registers(&regs);
             }
             self.reset_changed_ports(&pre_ring_circuit, &old_to_new);
+            self.port_states[port_idx].stage2_mature_at_tick = self
+                .tick
+                .saturating_add(u64::from(self.economy_config.juvenile_ticks));
+            self.port_states[port_idx].stage2_exhausted = false;
+            self.port_states[port_idx].stage3_exhausted = false;
+            self.port_states[port_idx].port_sprout_events += 1;
             self.ring_closure_events += 1;
             true
         } else {

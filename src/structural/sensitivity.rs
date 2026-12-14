@@ -304,6 +304,43 @@ pub fn counterfactual_sensitivity_sleep_masked_audited(
     )
 }
 
+/// Returns the per-node counterfactual perturbation factor $C(k)$ used by wake sensitivity and
+/// the `M4c` width-aware conservation floor (`DR #66d`).
+#[must_use]
+pub const fn sensitivity_cone_perturbation_factor_with_mode(
+    width: Width,
+    sample_count: usize,
+    mode: SensitivityEvaluationMode,
+) -> u64 {
+    let bits = width.bits();
+    let max_distinct = if bits == 64 {
+        u64::MAX
+    } else {
+        (1u64 << bits) - 1
+    };
+    if bits <= EXACT_SENSITIVITY_MAX_BITS {
+        max_distinct
+    } else {
+        match mode {
+            SensitivityEvaluationMode::SampledAboveMaxBitsOverride => {
+                let sc = sample_count as u64;
+                if sc < max_distinct { sc } else { max_distinct }
+            }
+            SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8 => 1,
+        }
+    }
+}
+
+/// Production-mode counterfactual perturbation factor $C(k)$ (`DR #66d`).
+#[must_use]
+pub const fn sensitivity_cone_perturbation_factor(width: Width, sample_count: usize) -> u64 {
+    sensitivity_cone_perturbation_factor_with_mode(
+        width,
+        sample_count,
+        SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+    )
+}
+
 /// Computes the exact topological wake counterfactual sensitivity node evaluations per tick for
 /// `circuit` without performing counterfactual substitutions (`R2` wake-envelope reservation).
 #[must_use]
@@ -348,11 +385,8 @@ pub fn exact_wake_sensitivity_node_evals_with_mode(
     } else {
         ((1u64 << width.bits()) - 1) as usize
     };
-    let cand_len_legacy = if width.bits() <= EXACT_SENSITIVITY_MAX_BITS {
-        ((1u64 << width.bits()) - 1) as usize
-    } else {
-        sample_count.min(max_distinct)
-    };
+    let cand_len_legacy =
+        sensitivity_cone_perturbation_factor_with_mode(width, sample_count, mode) as usize;
     if width.bits() <= EXACT_SENSITIVITY_MAX_BITS && cand_len_legacy == 0 {
         return 0;
     }

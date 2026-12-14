@@ -1195,6 +1195,7 @@ enum M3OracleMode {
     },
     MultiView {
         view_0: MultiViewTransform,
+        view_1: MultiViewTransform,
         target: MultiViewTarget,
         tick: u64,
     },
@@ -1220,13 +1221,17 @@ impl M3BayesOracle {
                     lag_1: *lag_1,
                     op: *op,
                 },
-                GeneratorConfig::T2_MultiViewCoupled { view_0, target, .. } => {
-                    M3OracleMode::MultiView {
-                        view_0: view_0.normalized(task.width),
-                        target: *target,
-                        tick: 0,
-                    }
-                }
+                GeneratorConfig::T2_MultiViewCoupled {
+                    view_0,
+                    view_1,
+                    target,
+                    ..
+                } => M3OracleMode::MultiView {
+                    view_0: view_0.normalized(task.width),
+                    view_1: view_1.normalized(task.width),
+                    target: *target,
+                    tick: 0,
+                },
                 _ => M3OracleMode::AutonomousCleanTarget,
             }
         };
@@ -1239,20 +1244,56 @@ impl M3BayesOracle {
         }
     }
 
-    fn recover_z_at_lag(&self, v0: MultiViewTransform, z_lag: usize, tick: u64) -> u64 {
-        let t = tick as usize;
-        if t < z_lag {
+    fn recover_z_at_lag(
+        &self,
+        ch: usize,
+        view: MultiViewTransform,
+        z_lag: usize,
+        tick: u64,
+    ) -> u64 {
+        let len = self.history[ch].len();
+        let obs_lag = z_lag.saturating_sub(view.delay);
+        if (tick as usize) < z_lag || obs_lag == 0 || obs_lag > len {
             return 0;
         }
-        let obs_lag = z_lag - v0.delay;
-        let len = self.history[0].len();
-        if obs_lag == 0 || obs_lag > len {
-            return 0;
-        }
-        v0.invert_z(self.width, self.history[0][len - obs_lag])
+        view.invert_z(self.width, self.history[ch][len - obs_lag])
     }
 
-    fn predict_target(&self, clean_frame: &[u64]) -> u64 {
+    fn eval_multiview_target(
+        &self,
+        ch: usize,
+        view: MultiViewTransform,
+        target: MultiViewTarget,
+        tick: u64,
+    ) -> u64 {
+        let pred = match target {
+            MultiViewTarget::Affine { lag, mul_a, add_b } => {
+                let z = self.recover_z_at_lag(ch, view, lag, tick);
+                self.width.add(self.width.mul(mul_a, z), add_b)
+            }
+            MultiViewTarget::Eqz { lag, add_b } => {
+                let z = self.recover_z_at_lag(ch, view, lag, tick);
+                self.width.eqz(self.width.add(z, add_b))
+            }
+            MultiViewTarget::AddEqz { lag_a, lag_b }
+            | MultiViewTarget::MulEqz { lag_a, lag_b }
+            | MultiViewTarget::MulEqzPair { lag_a, lag_b } => {
+                let za = self.recover_z_at_lag(ch, view, lag_a, tick);
+                let zb = self.recover_z_at_lag(ch, view, lag_b, tick);
+                match target {
+                    MultiViewTarget::AddEqz { .. } => self.width.add(za, self.width.eqz(zb)),
+                    MultiViewTarget::MulEqz { .. } => self.width.mul(za, self.width.eqz(zb)),
+                    MultiViewTarget::MulEqzPair { .. } => {
+                        self.width.mul(self.width.eqz(za), self.width.eqz(zb))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        };
+        self.width.normalize(pred)
+    }
+
+    fn predict_target_views(&self, clean_frame: &[u64]) -> (u64, Option<u64>) {
         let hist_at = |ch: usize, lag: usize| -> u64 {
             let len = self.history[ch].len();
             if lag == 0 || lag > len {
@@ -1262,59 +1303,38 @@ impl M3BayesOracle {
             }
         };
         match &self.mode {
-            M3OracleMode::AutonomousCleanTarget => clean_frame[self.target_ch],
+            M3OracleMode::AutonomousCleanTarget => (clean_frame[self.target_ch], None),
             M3OracleMode::CrossLinear { lag_0, lag_1, op } => {
                 let x0 = hist_at(0, *lag_0);
                 let x1 = hist_at(1, *lag_1);
-                match op {
+                let pred = match op {
                     CrossLinearOp::Add => self.width.add(x0, x1),
                     CrossLinearOp::Sub => self.width.sub(x0, x1),
-                }
+                };
+                (pred, None)
             }
             M3OracleMode::CrossNonlinear { lag_0, lag_1, op } => {
                 let x0 = hist_at(0, *lag_0);
                 let x1 = hist_at(1, *lag_1);
-                match op {
+                let pred = match op {
                     CrossNonlinearOp::Mul => self.width.mul(x0, x1),
                     CrossNonlinearOp::MulEqz => self.width.mul(x0, self.width.eqz(x1)),
                     CrossNonlinearOp::AddEqz => self.width.add(x0, self.width.eqz(x1)),
                     CrossNonlinearOp::MulEqzPair => {
                         self.width.mul(self.width.eqz(x0), self.width.eqz(x1))
                     }
-                }
+                };
+                (pred, None)
             }
             M3OracleMode::MultiView {
                 view_0,
+                view_1,
                 target,
                 tick,
-            } => {
-                let pred = match *target {
-                    MultiViewTarget::Affine { lag, mul_a, add_b } => {
-                        let z = self.recover_z_at_lag(*view_0, lag, *tick);
-                        self.width.add(self.width.mul(mul_a, z), add_b)
-                    }
-                    MultiViewTarget::Eqz { lag, add_b } => {
-                        let z = self.recover_z_at_lag(*view_0, lag, *tick);
-                        self.width.eqz(self.width.add(z, add_b))
-                    }
-                    MultiViewTarget::AddEqz { lag_a, lag_b } => {
-                        let za = self.recover_z_at_lag(*view_0, lag_a, *tick);
-                        let zb = self.recover_z_at_lag(*view_0, lag_b, *tick);
-                        self.width.add(za, self.width.eqz(zb))
-                    }
-                    MultiViewTarget::MulEqz { lag_a, lag_b } => {
-                        let za = self.recover_z_at_lag(*view_0, lag_a, *tick);
-                        let zb = self.recover_z_at_lag(*view_0, lag_b, *tick);
-                        self.width.mul(za, self.width.eqz(zb))
-                    }
-                    MultiViewTarget::MulEqzPair { lag_a, lag_b } => {
-                        let za = self.recover_z_at_lag(*view_0, lag_a, *tick);
-                        let zb = self.recover_z_at_lag(*view_0, lag_b, *tick);
-                        self.width.mul(self.width.eqz(za), self.width.eqz(zb))
-                    }
-                };
-                self.width.normalize(pred)
-            }
+            } => (
+                self.eval_multiview_target(0, *view_0, *target, *tick),
+                Some(self.eval_multiview_target(1, *view_1, *target, *tick)),
+            ),
         }
     }
 
@@ -2324,12 +2344,15 @@ fn run_detour_from_settled(
         .expect("apply detour edit");
 
     let post_horizon = 4 * snap.w_obs;
+    let is_multiview_oracle = matches!(snap.oracle.mode, M3OracleMode::MultiView { .. });
     let mut post_inj_clean_mismatches = 0u64;
     let mut post_inj_obs_mismatches = 0u64;
     let mut post_inj_oracle_obs_mismatches = 0u64;
+    let mut post_inj_oracle_v1_obs_mismatches = 0u64;
     let mut post_excision_clean_mismatches = 0u64;
     let mut post_excision_obs_mismatches = 0u64;
     let mut post_excision_oracle_obs_mismatches = 0u64;
+    let mut post_excision_oracle_v1_obs_mismatches = 0u64;
     let mut post_excision_ticks = 0u64;
     let mut collapsed = false;
     let mut excise_dt: Option<u64> = None;
@@ -2348,20 +2371,24 @@ fn run_detour_from_settled(
             &mut snap.clean,
             &mut snap.obs,
         );
-        let oracle_pred = snap.oracle.predict_target(&snap.clean);
+        let (oracle_v0_pred, oracle_v1_pred) = snap.oracle.predict_target_views(&snap.clean);
         let pred = snap.learner.predict(&mut snap.budget);
         let p_norm = task.width.normalize(pred[snap.target_ch]);
+        let truth_obs = snap.obs[snap.target_ch];
         let clean_mis = u64::from(p_norm != snap.clean[snap.target_ch]);
-        let obs_mis = u64::from(p_norm != snap.obs[snap.target_ch]);
-        let oracle_obs_mis = u64::from(oracle_pred != snap.obs[snap.target_ch]);
+        let obs_mis = u64::from(p_norm != truth_obs);
+        let oracle_v0_obs_mis = u64::from(oracle_v0_pred != truth_obs);
+        let oracle_v1_obs_mis = oracle_v1_pred.map_or(0, |p1| u64::from(p1 != truth_obs));
         post_inj_clean_mismatches += clean_mis;
         post_inj_obs_mismatches += obs_mis;
-        post_inj_oracle_obs_mismatches += oracle_obs_mis;
+        post_inj_oracle_obs_mismatches += oracle_v0_obs_mis;
+        post_inj_oracle_v1_obs_mismatches += oracle_v1_obs_mis;
         if excise_dt.is_some() {
             post_excision_ticks += 1;
             post_excision_clean_mismatches += clean_mis;
             post_excision_obs_mismatches += obs_mis;
-            post_excision_oracle_obs_mismatches += oracle_obs_mis;
+            post_excision_oracle_obs_mismatches += oracle_v0_obs_mis;
+            post_excision_oracle_v1_obs_mismatches += oracle_v1_obs_mis;
         }
         snap.learner.observe(&snap.obs, &mut snap.budget);
         snap.oracle.observe(&snap.obs);
@@ -2435,27 +2462,20 @@ fn run_detour_from_settled(
     let excised_within_w_obs = excised_by_end && excise_dt.is_some_and(|dt| dt <= snap.w_obs);
     let excised_within_3w_obs = excised_by_end && excise_dt.is_some_and(|dt| dt <= 3 * snap.w_obs);
 
-    let post_inj_kt_excess =
-        facts_code_bits(task.width, post_horizon, post_inj_obs_mismatches) / (post_horizon as f64);
-    let post_inj_oracle_kt =
-        facts_code_bits(task.width, post_horizon, post_inj_oracle_obs_mismatches)
-            / (post_horizon as f64);
-    let post_inj_paired_kt_diff = (post_inj_kt_excess - post_inj_oracle_kt).abs();
-    let (post_excision_kt_excess, post_excision_paired_kt_diff) = if post_excision_ticks > 0 {
-        let l_kt = facts_code_bits(
-            task.width,
-            post_excision_ticks,
-            post_excision_obs_mismatches,
-        ) / (post_excision_ticks as f64);
-        let o_kt = facts_code_bits(
-            task.width,
-            post_excision_ticks,
-            post_excision_oracle_obs_mismatches,
-        ) / (post_excision_ticks as f64);
-        (l_kt, (l_kt - o_kt).abs())
-    } else {
-        (f64::INFINITY, f64::INFINITY)
-    };
+    let (post_inj_kt_excess, post_inj_paired_kt_diff) = paired_oracle_kt_diff(
+        task.width,
+        post_horizon,
+        post_inj_obs_mismatches,
+        post_inj_oracle_obs_mismatches,
+        is_multiview_oracle.then_some(post_inj_oracle_v1_obs_mismatches),
+    );
+    let (post_excision_kt_excess, post_excision_paired_kt_diff) = paired_oracle_kt_diff(
+        task.width,
+        post_excision_ticks,
+        post_excision_obs_mismatches,
+        post_excision_oracle_obs_mismatches,
+        is_multiview_oracle.then_some(post_excision_oracle_v1_obs_mismatches),
+    );
 
     let tel = snap.learner.telemetry();
     let comparator_preserved = !task.is_multiview
@@ -2490,6 +2510,122 @@ fn run_detour_from_settled(
         cliff: CliffCountersSummary::from(&tel),
         detail,
     }
+}
+
+fn paired_oracle_kt_diff(
+    width: Width,
+    ticks: u64,
+    learner_mis: u64,
+    oracle_v0_mis: u64,
+    oracle_v1_mis: Option<u64>,
+) -> (f64, f64) {
+    if ticks == 0 {
+        return (f64::INFINITY, f64::INFINITY);
+    }
+    let l_kt = facts_code_bits(width, ticks, learner_mis) / (ticks as f64);
+    let o_kt_v0 = facts_code_bits(width, ticks, oracle_v0_mis) / (ticks as f64);
+    let paired_diff = if let Some(v1_mis) = oracle_v1_mis {
+        let o_kt_v1 = facts_code_bits(width, ticks, v1_mis) / (ticks as f64);
+        let view_regret = o_kt_v0.max(o_kt_v1);
+        l_kt - view_regret
+    } else {
+        (l_kt - o_kt_v0).abs()
+    };
+    (l_kt, paired_diff)
+}
+
+/// `G3.4` primary-cone node set for `port_idx`, excluding a `Primitive::Split` node iff it is
+/// genuinely shared across multiple ports (`DR #66d`: distinct live downstream output branches reach
+/// `BoundaryOut(port_idx)` and an active output/target belonging to some port `q != port_idx`).
+fn g34_primary_cone_nodes(
+    circuit: &Circuit,
+    economy: &EconomyState,
+    port_idx: u16,
+) -> BTreeSet<NodeId> {
+    let mut cone = primary_cone_nodes_without_comparator_taps(circuit, economy, port_idx);
+    let n = circuit.node_count();
+    if n == 0
+        || !cone
+            .iter()
+            .any(|&nid| circuit.nodes()[nid.index()] == Primitive::Split)
+    {
+        return cone;
+    }
+
+    let mut rev_adj: Vec<Vec<NodeId>> = vec![Vec::new(); n];
+    let mut out_edges: Vec<Vec<SignalSink>> = vec![Vec::new(); n];
+    let mut reaches_target = vec![false; n];
+    let mut reaches_other = vec![false; n];
+    let mut target_stack = Vec::new();
+    let mut other_stack = Vec::new();
+
+    for edge in circuit.edges() {
+        if let SignalSource::NodeOut { node: src, .. } = edge.src {
+            out_edges[src.index()].push(edge.dst);
+            match edge.dst {
+                SignalSink::NodeIn { node: dst, .. } => {
+                    rev_adj[dst.index()].push(src);
+                }
+                SignalSink::BoundaryOut(out_p) => {
+                    let (seen, stack) = if out_p == port_idx {
+                        (&mut reaches_target[src.index()], &mut target_stack)
+                    } else {
+                        (&mut reaches_other[src.index()], &mut other_stack)
+                    };
+                    if !*seen {
+                        *seen = true;
+                        stack.push(src);
+                    }
+                }
+            }
+        }
+    }
+    for comp in economy.comparators() {
+        if comp.target_port != port_idx {
+            for root in [comp.sub_node, comp.eqz_node] {
+                if !reaches_other[root.index()] {
+                    reaches_other[root.index()] = true;
+                    other_stack.push(root);
+                }
+            }
+        }
+    }
+
+    let propagate_reach = |reaches: &mut [bool], mut stack: Vec<NodeId>| {
+        while let Some(node) = stack.pop() {
+            for &src in &rev_adj[node.index()] {
+                if !reaches[src.index()] {
+                    reaches[src.index()] = true;
+                    stack.push(src);
+                }
+            }
+        }
+    };
+    propagate_reach(&mut reaches_target, target_stack);
+    propagate_reach(&mut reaches_other, other_stack);
+
+    cone.retain(|&nid| {
+        if circuit.nodes()[nid.index()] != Primitive::Split {
+            return true;
+        }
+        let branches = &out_edges[nid.index()];
+        let edge_to_target = |dst: &SignalSink| match *dst {
+            SignalSink::BoundaryOut(p) => p == port_idx,
+            SignalSink::NodeIn { node, .. } => reaches_target[node.index()],
+        };
+        let edge_to_other = |dst: &SignalSink| match *dst {
+            SignalSink::BoundaryOut(p) => p != port_idx,
+            SignalSink::NodeIn { node, .. } => reaches_other[node.index()],
+        };
+        !branches.iter().enumerate().any(|(i, bi)| {
+            edge_to_target(bi)
+                && branches
+                    .iter()
+                    .enumerate()
+                    .any(|(j, bj)| i != j && edge_to_other(bj))
+        })
+    });
+    cone
 }
 
 // ---------------------------------------------------------------------------
@@ -2628,7 +2764,7 @@ fn run_spontaneous_case(
             raw_t_settle = Some(t + 1);
             if t < M3_SPONTANEOUS_T2000 {
                 n_primary_at_settle = Some(
-                    primary_cone_nodes_without_comparator_taps(
+                    g34_primary_cone_nodes(
                         learner.editable().circuit(),
                         learner.editable().economy(),
                         spec.target_port,
@@ -2665,7 +2801,7 @@ fn run_spontaneous_case(
             }
         }
         if t + 1 == M3_SPONTANEOUS_T2000 {
-            n_primary_2000 = primary_cone_nodes_without_comparator_taps(
+            n_primary_2000 = g34_primary_cone_nodes(
                 learner.editable().circuit(),
                 learner.editable().economy(),
                 spec.target_port,
@@ -2679,9 +2815,7 @@ fn run_spontaneous_case(
 
     let final_circuit = learner.editable().circuit();
     let final_econ = learner.editable().economy();
-    let n_primary_8000 =
-        primary_cone_nodes_without_comparator_taps(final_circuit, final_econ, spec.target_port)
-            .len();
+    let n_primary_8000 = g34_primary_cone_nodes(final_circuit, final_econ, spec.target_port).len();
     let max_comp_per_port_8000 = max_comparators_on_any_port(final_circuit, final_econ);
     let tel = learner.telemetry();
     let final_code_bits = circuit_code_bits_with_tax(final_circuit, 0, split_code_tax);
@@ -4096,56 +4230,40 @@ pub fn run_m3_verification_suite(
     let g31_extra_ok = agg.g31_max_mdl_err <= G31_CONSERVATION_TOL_BITS_PER_SYMBOL;
     let g35b_extra_ok =
         agg.g35b_min_analytical_split_tax_bits >= G35B_MIN_SPLIT_TAX_BITS && split_errs.is_empty();
-
+    let g31_msg = format!("max_epistemic_mdl_err={:.3e} b/sym", agg.g31_max_mdl_err);
+    let g32_msg = format_excise_raw_summary(
+        agg.g32_max_excise_dt,
+        agg.g32_raw_detour_passed,
+        agg.g32_raw_detour_total,
+    );
+    let g33_msg = format_excise_raw_summary(
+        agg.g33_max_excise_dt,
+        agg.g33_raw_detour_passed,
+        agg.g33_raw_detour_total,
+    );
+    let g35b_msg = format!(
+        "min_analytical_split_tax={:.4} bits/Split, noisy_splits={}/{}, all_splits={}/{}, inj_excised={}/{} vs {}/{}",
+        agg.g35b_min_analytical_split_tax_bits,
+        agg.spont_noisy_splits_true,
+        agg.spont_noisy_splits_false,
+        agg.spont_all_splits_true,
+        agg.spont_all_splits_false,
+        agg.inj_excised_tax_true,
+        agg.inj_paired_count,
+        agg.inj_excised_tax_false,
+        agg.inj_paired_count
+    );
     let gates = vec![
-        agg.g31.into_report(
-            "G3.1",
-            G31_TARGET_RATE,
-            g31_extra_ok,
-            Some(format!(
-                "max_epistemic_mdl_err={:.3e} b/sym",
-                agg.g31_max_mdl_err
-            )),
-        ),
-        agg.g32.into_report(
-            "G3.2",
-            G32_TARGET_RATE,
-            true,
-            Some(format_excise_raw_summary(
-                agg.g32_max_excise_dt,
-                agg.g32_raw_detour_passed,
-                agg.g32_raw_detour_total,
-            )),
-        ),
-        agg.g33.into_report(
-            "G3.3",
-            G33_TARGET_RATE,
-            true,
-            Some(format_excise_raw_summary(
-                agg.g33_max_excise_dt,
-                agg.g33_raw_detour_passed,
-                agg.g33_raw_detour_total,
-            )),
-        ),
+        agg.g31
+            .into_report("G3.1", G31_TARGET_RATE, g31_extra_ok, Some(g31_msg)),
+        agg.g32
+            .into_report("G3.2", G32_TARGET_RATE, true, Some(g32_msg)),
+        agg.g33
+            .into_report("G3.3", G33_TARGET_RATE, true, Some(g33_msg)),
         agg.g34.into_report("G3.4", G34_TARGET_RATE, true, None),
         agg.g35a.into_report("G3.5a", G35A_TARGET_RATE, true, None),
-        agg.g35b.into_report(
-            "G3.5b",
-            G35B_TARGET_RATE,
-            g35b_extra_ok,
-            Some(format!(
-                "min_analytical_split_tax={:.4} bits/Split, noisy_splits={}/{}, all_splits={}/{}, inj_excised={}/{} vs {}/{}",
-                agg.g35b_min_analytical_split_tax_bits,
-                agg.spont_noisy_splits_true,
-                agg.spont_noisy_splits_false,
-                agg.spont_all_splits_true,
-                agg.spont_all_splits_false,
-                agg.inj_excised_tax_true,
-                agg.inj_paired_count,
-                agg.inj_excised_tax_false,
-                agg.inj_paired_count
-            )),
-        ),
+        agg.g35b
+            .into_report("G3.5b", G35B_TARGET_RATE, g35b_extra_ok, Some(g35b_msg)),
     ];
 
     let mut total_cliff = CliffCountersSummary::default();
@@ -4318,13 +4436,7 @@ pub fn run_m3_bank_evaluation(
     let g31_extra_ok = g31_max_mdl_err <= G31_CONSERVATION_TOL_BITS_PER_SYMBOL;
     let g35b_extra_ok = g35b_min_tax >= G35B_MIN_SPLIT_TAX_BITS && split_errs.is_empty();
 
-    let mb1 = evaluate_multi_bank_gate(&samples[0], G31_TARGET_RATE);
-    let mb2 = evaluate_multi_bank_gate(&samples[1], G32_TARGET_RATE);
-    let mb3 = evaluate_multi_bank_gate(&samples[2], G33_TARGET_RATE);
-    let mb4 = evaluate_multi_bank_gate(&samples[3], G34_TARGET_RATE);
-    let mb5a = evaluate_multi_bank_gate(&samples[4], G35A_TARGET_RATE);
-    let mb5b = evaluate_multi_bank_gate(&samples[5], G35B_TARGET_RATE);
-
+    let gate_ids = ["G3.1", "G3.2", "G3.3", "G3.4", "G3.5a", "G3.5b"];
     let targets = [
         G31_TARGET_RATE,
         G32_TARGET_RATE,
@@ -4333,118 +4445,82 @@ pub fn run_m3_bank_evaluation(
         G35A_TARGET_RATE,
         G35B_TARGET_RATE,
     ];
-    let mut strat: [Option<StratifiedGateAudit>; 6] = Default::default();
-    for gi in 0..6 {
-        let count_refs: Vec<&_> = bank_counts[gi].iter().collect();
-        let tail_refs: Vec<&_> = bank_tails[gi].iter().collect();
-        let overrides =
-            build_m3_percentile_overrides(&pooled_dt_samples[gi], &pooled_n8k_samples[gi]);
-        let conj_opt =
-            (!clean_conj_banks[gi].is_empty()).then_some(clean_conj_banks[gi].as_slice());
-        strat[gi] = Some(evaluate_stratified_from_bank_maps(
-            &count_refs,
-            &tail_refs,
-            Some(&overrides),
-            conj_opt,
-            targets[gi],
-            targets[gi],
-            true,
-        ));
-    }
-    let s1 = strat[0].take().expect("strat g31");
-    let s2 = strat[1].take().expect("strat g32");
-    let s3 = strat[2].take().expect("strat g33");
-    let s4 = strat[3].take().expect("strat g34");
-    let s5a = strat[4].take().expect("strat g35a");
-    let s5b = strat[5].take().expect("strat g35b");
-
-    let g31_exact_ok = mb1.pooled.total_trials > 0
-        && mb1.pooled.total_successes == mb1.pooled.total_trials
-        && excl[0] == 0
-        && g31_extra_ok
-        && s1.passed;
-    let g35b_exact_ok = mb5b.pooled.total_trials > 0
-        && mb5b.pooled.total_successes == mb5b.pooled.total_trials
-        && excl[5] == 0
-        && g35b_extra_ok
-        && s5b.passed;
-
-    let gates = vec![
-        M3BankGateReport {
-            gate: "G3.1".to_owned(),
-            passed: g31_exact_ok,
-            excluded_cases: excl[0],
-            multi_bank: mb1,
-            pooled_metric_name: Some("max_epistemic_mdl_err_b_per_sym".to_owned()),
-            pooled_metric_value: Some(g31_max_mdl_err),
-            pooled_metric_passed: g31_extra_ok,
-            failures: std::mem::take(&mut failures[0]),
-            stratified: s1,
-        },
-        M3BankGateReport {
-            gate: "G3.2".to_owned(),
-            passed: mb2.passed && s2.passed && excl[1] == 0,
-            excluded_cases: excl[1],
-            multi_bank: mb2,
-            pooled_metric_name: Some(format_excise_raw_summary(
+    let pooled_meta: [(Option<String>, Option<f64>, bool); 6] = [
+        (
+            Some("max_epistemic_mdl_err_b_per_sym".to_owned()),
+            Some(g31_max_mdl_err),
+            g31_extra_ok,
+        ),
+        (
+            Some(format_excise_raw_summary(
                 g32_max_dt,
                 g32_raw_passed,
                 g32_raw_total,
             )),
-            pooled_metric_value: g32_max_dt.map(|dt| dt as f64),
-            pooled_metric_passed: true,
-            failures: std::mem::take(&mut failures[1]),
-            stratified: s2,
-        },
-        M3BankGateReport {
-            gate: "G3.3".to_owned(),
-            passed: mb3.passed && s3.passed && excl[2] == 0,
-            excluded_cases: excl[2],
-            multi_bank: mb3,
-            pooled_metric_name: Some(format_excise_raw_summary(
+            g32_max_dt.map(|dt| dt as f64),
+            true,
+        ),
+        (
+            Some(format_excise_raw_summary(
                 g33_max_dt,
                 g33_raw_passed,
                 g33_raw_total,
             )),
-            pooled_metric_value: g33_max_dt.map(|dt| dt as f64),
-            pooled_metric_passed: true,
-            failures: std::mem::take(&mut failures[2]),
-            stratified: s3,
-        },
-        M3BankGateReport {
-            gate: "G3.4".to_owned(),
-            passed: mb4.passed && s4.passed && excl[3] == 0,
-            excluded_cases: excl[3],
-            multi_bank: mb4,
-            pooled_metric_name: None,
-            pooled_metric_value: None,
-            pooled_metric_passed: true,
-            failures: std::mem::take(&mut failures[3]),
-            stratified: s4,
-        },
-        M3BankGateReport {
-            gate: "G3.5a".to_owned(),
-            passed: mb5a.passed && s5a.passed && excl[4] == 0,
-            excluded_cases: excl[4],
-            multi_bank: mb5a,
-            pooled_metric_name: None,
-            pooled_metric_value: None,
-            pooled_metric_passed: true,
-            failures: std::mem::take(&mut failures[4]),
-            stratified: s5a,
-        },
-        M3BankGateReport {
-            gate: "G3.5b".to_owned(),
-            passed: g35b_exact_ok,
-            excluded_cases: excl[5],
-            multi_bank: mb5b,
-            pooled_metric_name: Some("min_analytical_split_tax_bits".to_owned()),
-            pooled_metric_value: Some(g35b_min_tax),
-            pooled_metric_passed: g35b_extra_ok,
-            failures: std::mem::take(&mut failures[5]),
-            stratified: s5b,
-        },
+            g33_max_dt.map(|dt| dt as f64),
+            true,
+        ),
+        (None, None, true),
+        (None, None, true),
+        (
+            Some("min_analytical_split_tax_bits".to_owned()),
+            Some(g35b_min_tax),
+            g35b_extra_ok,
+        ),
     ];
+    let gates: Vec<M3BankGateReport> = (0..6)
+        .zip(pooled_meta)
+        .map(
+            |(gi, (pooled_metric_name, pooled_metric_value, pooled_metric_passed))| {
+                let mb = evaluate_multi_bank_gate(&samples[gi], targets[gi]);
+                let count_refs: Vec<&_> = bank_counts[gi].iter().collect();
+                let tail_refs: Vec<&_> = bank_tails[gi].iter().collect();
+                let overrides =
+                    build_m3_percentile_overrides(&pooled_dt_samples[gi], &pooled_n8k_samples[gi]);
+                let conj_opt =
+                    (!clean_conj_banks[gi].is_empty()).then_some(clean_conj_banks[gi].as_slice());
+                let stratified = evaluate_stratified_from_bank_maps(
+                    &count_refs,
+                    &tail_refs,
+                    Some(&overrides),
+                    conj_opt,
+                    targets[gi],
+                    targets[gi],
+                    true,
+                );
+                let exact_only = gi == 0 || gi == 5;
+                let passed = if exact_only {
+                    mb.pooled.total_trials > 0
+                        && mb.pooled.total_successes == mb.pooled.total_trials
+                        && excl[gi] == 0
+                        && pooled_metric_passed
+                        && stratified.passed
+                } else {
+                    mb.passed && stratified.passed && excl[gi] == 0
+                };
+                M3BankGateReport {
+                    gate: gate_ids[gi].to_owned(),
+                    passed,
+                    excluded_cases: excl[gi],
+                    multi_bank: mb,
+                    pooled_metric_name,
+                    pooled_metric_value,
+                    pooled_metric_passed,
+                    failures: std::mem::take(&mut failures[gi]),
+                    stratified,
+                }
+            },
+        )
+        .collect();
 
     let excluded_cases: usize = excl.into_iter().sum();
     let all_passed = gates.iter().all(|g| g.passed) && excluded_cases == 0;

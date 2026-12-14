@@ -7,12 +7,13 @@ use arkhe::harness::t4_tasks::{T4Family, T4Regime, t4_task_registry};
 use arkhe::harness::transfer_runner::{
     M4C_CONSERVATION_TOL, PairedTransferCaseOutcome, T4TaskCharSummary,
     derived_active_target_eval_floor, run_t4_seed_batch, summarize_and_trace,
+    target_envelope_growth_config,
 };
 use arkhe::stats::{
     HOLDOUT_BANKS, M4C_EXPLORATORY_BLOCKED_BANKS, check_m4c_exploratory_seed_range,
     check_milestone_seed_range,
 };
-use arkhe::structural::{DiagnosticLaw, GrowthConfig};
+use arkhe::structural::DiagnosticLaw;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -69,16 +70,16 @@ fn m4c_transfer_single_seed_smoke_and_seed_range_guard() {
     assert_eq!(source_cache.len(), 1);
     assert_eq!(outcomes.len(), 2);
 
-    let growth_default = GrowthConfig::default();
+    let growth_target = target_envelope_growth_config();
     for (task, ep) in sample_tasks.iter().zip(&outcomes) {
         assert_eq!(ep.max_tick_diff, 0);
         assert_eq!(ep.arm_a.ticks_total, ep.horizon);
         assert_eq!(ep.arm_b.ticks_total, ep.horizon);
         assert_eq!(ep.arm_c.ticks_total, ep.horizon);
         assert!(ep.zero_subsidy_contained);
-        let e_floor = match growth_default.diagnostic_law {
+        let e_floor = match growth_target.diagnostic_law {
             DiagnosticLaw::PrequentialKt => {
-                derived_active_target_eval_floor(&task.target, &growth_default)
+                derived_active_target_eval_floor(&task.target, &growth_target)
             }
             DiagnosticLaw::LegacyFixedScaffolding => 0,
         };

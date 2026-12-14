@@ -365,11 +365,26 @@ fn legacy_fixed_scaffolding_golden_traces_are_bit_identical() {
         diagnostic_law: DiagnosticLaw::LegacyFixedScaffolding,
         ..GrowthConfig::default()
     };
+    let legacy_reblessed: &[(&str, &str, usize)] = &[
+        (
+            "motif011_k1_comb_s22",
+            "a89d4b0a761e697d53df25af302ddabc",
+            4,
+        ),
+        (
+            "motif013_k2_comb_s22",
+            "594d8816b9ceffc91cba04108dff8867",
+            5,
+        ),
+        ("affine_k2_comb_s23", "66aaf7da3b1074cf9a626df90af7ccef", 6),
+    ];
     for cfg in &test_cases() {
         let (actual_fixture, _) = execute_trace_with_growth(cfg, legacy_growth);
-        if cfg.name == "motif013_k2_comb_s22" {
+        if let Some(&(_, expected_digest, sprout2_nodes)) =
+            legacy_reblessed.iter().find(|&&(n, _, _)| n == cfg.name)
+        {
             assert_eq!(
-                actual_fixture.trajectory_digest_fnv1a, "594d8816b9ceffc91cba04108dff8867",
+                actual_fixture.trajectory_digest_fnv1a, expected_digest,
                 "LegacyFixedScaffolding must match pre-Phase-1 golden digest on {}",
                 cfg.name
             );
@@ -385,7 +400,7 @@ fn legacy_fixed_scaffolding_golden_traces_are_bit_identical() {
                     TraceEvent {
                         tick: 254,
                         kind: "Sprout".to_owned(),
-                        node_count: 5,
+                        node_count: sprout2_nodes,
                         details: "sprout_events=2".to_owned(),
                     },
                 ],

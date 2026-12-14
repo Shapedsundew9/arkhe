@@ -275,77 +275,19 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
     };
 
     // Rank candidate binding features up to `candidate_feature_cap` (`6`).
-    let mut ranked_all: Vec<SourceFeature> = Vec::new();
-    let mut push_ranked = |sf: SourceFeature| {
-        if !ranked_all.contains(&sf) {
-            ranked_all.push(sf);
-        }
-    };
-    for fs in &req.diagnostics.candidate_features {
-        for &idx in &fs.feature_indices {
-            if let Some(feat) = req.features.get(idx)
-                && let Some(sf) = SourceFeature::parse(&feat.name)
-                && feature_is_safe_for_macro_binding(&sf, num_channels, &exp_to_pal, req.is_epoch_1)
-            {
-                let lag_root = match sf {
-                    SourceFeature::LagIn { channel, .. } => {
-                        Some(SourceFeature::BoundaryIn(channel))
-                    }
-                    _ => None,
-                };
-                if let Some(root) = lag_root
-                    && feature_is_safe_for_macro_binding(
-                        &root,
-                        num_channels,
-                        &exp_to_pal,
-                        req.is_epoch_1,
-                    )
-                    && find_feat_traces(&root).is_some()
-                {
-                    push_ranked(root);
-                }
-                push_ranked(sf);
-            }
-        }
-    }
-    for (sf, _, _) in &feature_lookup {
-        if matches!(sf, SourceFeature::BoundaryIn(c) if *c != req.out_port) {
-            push_ranked(sf.clone());
-        }
-    }
-    for (sf, _, _) in &feature_lookup {
-        if matches!(sf, SourceFeature::NodeOut { .. }) {
-            push_ranked(sf.clone());
-        }
-    }
-    if num_channels == 1 {
-        for (sf, _, _) in &feature_lookup {
-            if matches!(sf, SourceFeature::BoundaryIn(c) if *c == req.out_port) {
-                push_ranked(sf.clone());
-            }
-        }
-    }
-    let mut lag_cross: Vec<(u8, SourceFeature)> = feature_lookup
-        .iter()
-        .filter_map(|(sf, _, _)| match sf {
-            SourceFeature::LagIn { channel, tau } if *channel != req.out_port => {
-                Some((*tau, sf.clone()))
-            }
-            _ => None,
-        })
-        .collect();
-    lag_cross.sort_by_key(|(tau, _)| *tau);
-    for (_, sf) in lag_cross {
-        push_ranked(sf);
-    }
-    for (sf, _, _) in &feature_lookup {
-        push_ranked(sf.clone());
-    }
-
-    if ranked_all.len() > cap {
+    let (binding_features, truncated) = rank_macro_binding_features(
+        req.features,
+        req.diagnostics,
+        &feature_lookup,
+        num_channels,
+        req.out_port,
+        &exp_to_pal,
+        req.is_epoch_1,
+        cap,
+    );
+    if truncated {
         telemetry.candidate_list_truncated = telemetry.candidate_list_truncated.saturating_add(1);
     }
-    let binding_features: Vec<SourceFeature> = ranked_all.into_iter().take(cap).collect();
 
     struct CachedTrace {
         macro_id: usize,
@@ -1113,4 +1055,237 @@ pub(in crate::structural::growth) fn screen_macro_candidates_cached(
         }
     }
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rank_macro_binding_features(
+    features: &[ResidualFeature],
+    diagnostics: &ResidualDiagnostics,
+    feature_lookup: &[(SourceFeature, Vec<u64>, Vec<u64>)],
+    num_channels: u16,
+    out_port: u16,
+    exp_to_pal: &[Option<SignalSource>],
+    is_epoch_1: bool,
+    cap: usize,
+) -> (Vec<SourceFeature>, bool) {
+    let mut ranked_all: Vec<SourceFeature> = Vec::new();
+    let mut push_ranked = |sf: SourceFeature| {
+        if !ranked_all.contains(&sf) {
+            ranked_all.push(sf);
+        }
+    };
+    let lookup_has = |target: &SourceFeature| feature_lookup.iter().any(|(s, _, _)| s == target);
+    for fs in &diagnostics.candidate_features {
+        for &idx in &fs.feature_indices {
+            if let Some(feat) = features.get(idx)
+                && let Some(sf) = SourceFeature::parse(&feat.name)
+                && feature_is_safe_for_macro_binding(&sf, num_channels, exp_to_pal, is_epoch_1)
+            {
+                push_ranked(sf.clone());
+                let lag_root = match sf {
+                    SourceFeature::LagIn { channel, .. }
+                        if channel != out_port || num_channels == 1 =>
+                    {
+                        Some(SourceFeature::BoundaryIn(channel))
+                    }
+                    _ => None,
+                };
+                if let Some(root) = lag_root
+                    && feature_is_safe_for_macro_binding(
+                        &root,
+                        num_channels,
+                        exp_to_pal,
+                        is_epoch_1,
+                    )
+                    && lookup_has(&root)
+                {
+                    push_ranked(root);
+                }
+            }
+        }
+    }
+    for (sf, _, _) in feature_lookup {
+        if matches!(sf, SourceFeature::BoundaryIn(c) if *c != out_port) {
+            push_ranked(sf.clone());
+        }
+    }
+    let mut lag_cross: Vec<(u8, SourceFeature)> = feature_lookup
+        .iter()
+        .filter_map(|(sf, _, _)| match sf {
+            SourceFeature::LagIn { channel, tau } if *channel != out_port => {
+                Some((*tau, sf.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    lag_cross.sort_by_key(|(tau, _)| *tau);
+    for (_, sf) in lag_cross {
+        push_ranked(sf);
+    }
+    for (sf, _, _) in feature_lookup {
+        if matches!(sf, SourceFeature::NodeOut { .. }) {
+            push_ranked(sf.clone());
+        }
+    }
+    if num_channels == 1 {
+        for (sf, _, _) in feature_lookup {
+            if matches!(sf, SourceFeature::BoundaryIn(c) if *c == out_port) {
+                push_ranked(sf.clone());
+            }
+        }
+    }
+    for (sf, _, _) in feature_lookup {
+        push_ranked(sf.clone());
+    }
+    let truncated = ranked_all.len() > cap;
+    (ranked_all.into_iter().take(cap).collect(), truncated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structural::growth::FeatureScore;
+
+    #[test]
+    fn rank_macro_binding_features_prevents_lag_root_and_nodeout_starvation() {
+        let names = [
+            "in:0",
+            "in:1",
+            "in:2",
+            "node:0:0",
+            "node:1:0",
+            "node:2:0",
+            "node:3:0",
+            "lag_in:0:1",
+            "lag_in:1:1",
+            "lag_in:1:3",
+            "lag_in:1:4",
+            "lag_in:1:6",
+            "lag_in:2:1",
+        ];
+        let features: Vec<ResidualFeature> = names
+            .iter()
+            .map(|&name| ResidualFeature {
+                name: name.to_string(),
+                values: vec![0; 4],
+            })
+            .collect();
+        let lookup: Vec<(SourceFeature, Vec<u64>, Vec<u64>)> = names
+            .iter()
+            .map(|&name| (SourceFeature::parse(name).unwrap(), vec![0; 4], vec![0; 4]))
+            .collect();
+        let idx = |n: &str| names.iter().position(|&s| s == n).unwrap();
+        let exp_to_pal = vec![None; 4];
+
+        // Case 1: diagnostic candidates match RhythmRecombination:k2:clean band(4..=6) at t=64.
+        // Passing `lag_in:0:1` must precede synthetic `in:0` so it fits within `cap = 6`.
+        let diag_cands = ResidualDiagnostics {
+            sample_count: 64,
+            residual_entropy_bits: 1.0,
+            constant_offset: None,
+            zero_error: false,
+            lagged_mutual_information_bits: vec![],
+            best_feature: None,
+            secondary_feature: None,
+            candidate_features: [
+                vec!["lag_in:1:4"],
+                vec!["lag_in:1:1", "lag_in:1:6"],
+                vec!["lag_in:1:3", "lag_in:1:4"],
+                vec!["lag_in:0:1", "lag_in:1:4"],
+            ]
+            .into_iter()
+            .map(|grp| FeatureScore {
+                feature_indices: grp.into_iter().map(idx).collect(),
+                mutual_information_bits: 0.5,
+                corrected_mutual_information_bits: 0.4,
+                match_gain: 20,
+                direct_matches: 20,
+            })
+            .collect(),
+            candidate_list_truncated: false,
+            growth_criterion_met: true,
+        };
+        let (ranked_1, trunc_1) = rank_macro_binding_features(
+            &features,
+            &diag_cands,
+            &lookup,
+            3,
+            2,
+            &exp_to_pal,
+            false,
+            6,
+        );
+        assert!(trunc_1);
+        assert_eq!(ranked_1.len(), 6);
+        assert!(ranked_1.contains(&SourceFeature::LagIn { channel: 0, tau: 1 }));
+
+        // Case 1b: `lag_in:2:1` (on `out_port = 2`) must not pull `in:2` into multi-port bindings.
+        let diag_self_lag = ResidualDiagnostics {
+            candidate_features: [vec!["lag_in:2:1"], vec!["lag_in:0:1"]]
+                .into_iter()
+                .map(|grp| FeatureScore {
+                    feature_indices: grp.into_iter().map(idx).collect(),
+                    mutual_information_bits: 0.5,
+                    corrected_mutual_information_bits: 0.4,
+                    match_gain: 20,
+                    direct_matches: 20,
+                })
+                .collect(),
+            ..diag_cands
+        };
+        let (ranked_1b, _) = rank_macro_binding_features(
+            &features,
+            &diag_self_lag,
+            &lookup,
+            3,
+            2,
+            &exp_to_pal,
+            true,
+            3,
+        );
+        assert!(!ranked_1b.contains(&SourceFeature::BoundaryIn(2)));
+        assert_eq!(
+            ranked_1b,
+            vec![
+                SourceFeature::LagIn { channel: 2, tau: 1 },
+                SourceFeature::LagIn { channel: 0, tau: 1 },
+                SourceFeature::BoundaryIn(0),
+            ]
+        );
+
+        // Case 2: driven port with empty candidate_features must prioritize cross-port
+        // low-tau lags (`lag_in:0:1`, `lag_in:1:1`) ahead of `NodeOut` nodes.
+        let empty_diag = ResidualDiagnostics {
+            sample_count: 64,
+            residual_entropy_bits: 1.0,
+            constant_offset: None,
+            zero_error: false,
+            lagged_mutual_information_bits: vec![],
+            best_feature: None,
+            secondary_feature: None,
+            candidate_features: vec![],
+            candidate_list_truncated: false,
+            growth_criterion_met: false,
+        };
+        let (ranked_2, trunc_2) = rank_macro_binding_features(
+            &features,
+            &empty_diag,
+            &lookup,
+            3,
+            2,
+            &exp_to_pal,
+            false,
+            6,
+        );
+        assert!(trunc_2);
+        assert_eq!(
+            ranked_2[..4],
+            [
+                SourceFeature::BoundaryIn(0),
+                SourceFeature::BoundaryIn(1),
+                SourceFeature::LagIn { channel: 0, tau: 1 },
+                SourceFeature::LagIn { channel: 1, tau: 1 },
+            ]
+        );
+    }
 }
