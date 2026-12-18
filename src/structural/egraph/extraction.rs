@@ -14,7 +14,7 @@ use crate::structural::proof_checker::{
 use crate::substrate::{Circuit, Edge, NodeId, Primitive, SignalSink, SignalSource};
 
 use super::cones::{HierarchicalSeededCone, PaletteExpansionMap, passes_markov_blanket_filter};
-use super::explorer::HierarchicalMacroProposal;
+use super::explorer_hierarchical::HierarchicalMacroProposal;
 use super::graph::{DeterministicEGraph, EClassId};
 use super::rubric::{all_permutations, canonicalize_body_up_to_ports};
 use super::{

@@ -23,6 +23,7 @@ use crate::substrate::{Circuit, NodeId, SignalSink, SignalSource};
 
 mod cones;
 mod explorer;
+mod explorer_hierarchical;
 mod extraction;
 mod graph;
 mod rubric;
@@ -34,10 +35,10 @@ mod tests_w2;
 
 pub use cones::extract_seeded_host_cones;
 pub(crate) use explorer::explore_h7_macro_proposals_budgeted_with_gate1;
-pub(crate) use explorer::{
+pub use explorer::{explore_h7_macro_proposals, explore_h7_macro_proposals_budgeted};
+pub(crate) use explorer_hierarchical::{
     HierarchicalMacroProposal, explore_level2_hierarchical_proposals_budgeted,
 };
-pub use explorer::{explore_h7_macro_proposals, explore_h7_macro_proposals_budgeted};
 pub use graph::DeterministicEGraph;
 pub use rubric::{canonicalize_body_up_to_ports, is_one_step_supplied_rewrite, is_trivial_h7};
 

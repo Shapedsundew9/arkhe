@@ -53,9 +53,6 @@
     "src/structural/egraph/cones.rs": {
       "lines": 1415
     },
-    "src/structural/egraph/explorer.rs": {
-      "lines": 1855
-    },
     "src/structural/egraph/extraction.rs": {
       "lines": 1505
     },
@@ -73,18 +70,6 @@
     },
     "src/verify_m4a/verify.rs": {
       "lines": 1852
-    },
-    "src/verify_m4b/explore.rs": {
-      "lines": 1462
-    },
-    "src/verify_m4b/verify.rs": {
-      "lines": 1736
-    },
-    "src/verify_m4c/controls.rs": {
-      "lines": 1958
-    },
-    "src/verify_m4c/verify.rs": {
-      "lines": 2102
     },
     "tests/m4a_sleep.rs": {
       "lines": 2928

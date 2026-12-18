@@ -6,18 +6,12 @@
 //! `consolidation_enabled = false`.
 
 pub mod controls;
-pub mod explore;
 pub mod pilot;
 pub mod proof;
+pub mod types;
 pub mod verify;
 
 pub use controls::{ControlVerdict, ControlsSuiteReport, run_phase1_controls};
-pub use explore::{
-    ConsolidationRawOpsTotals, ControlsOutsideSpSummary, CtPairedControlCheck,
-    EvalHorizonSensitivityRow, ExploreDistributionStats, ExploreRuntimeProjection,
-    G4b1AccountingTaskSummary, G4b2SoundnessTaskSummary, G4b3DiscoveryTaskSummary,
-    G4b4ComparisonTaskSummary, StratumExploreSummary, TaskExploreSummary,
-};
 pub use pilot::{
     AdversarialRejectionRow, PilotControlSummary, run_adversarial_rejection_checks,
     run_combinational_positive_control,
@@ -28,6 +22,12 @@ pub use proof::{
     HeldOriginArchive, LiveStatePairSpec, LoopbackGateEvidence, OriginCausalRole,
     PortBijectionSpec, PromotionArchive, ProofBudget, ProofOutcome, ProofPhase,
     check_equivalence_certificate, recheck_promotion_archive,
+};
+pub use types::{
+    ConsolidationRawOpsTotals, ControlsOutsideSpSummary, CtPairedControlCheck,
+    EvalHorizonSensitivityRow, ExploreDistributionStats, ExploreRuntimeProjection,
+    G4b1AccountingTaskSummary, G4b2SoundnessTaskSummary, G4b3DiscoveryTaskSummary,
+    G4b4ComparisonTaskSummary, StratumExploreSummary, TaskExploreSummary,
 };
 pub use verify::{
     CleanH5ScopeBoundary, CleanH5ScopeBoundaryCell, FaultStressIsolationRow,

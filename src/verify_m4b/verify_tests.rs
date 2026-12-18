@@ -2,9 +2,9 @@ use super::*;
 use crate::harness::tasks::m4a0_task_registry;
 use crate::structural::ConsolidationTelemetry;
 use crate::verify_m4b::controls::{ControlVerdict, ControlsSuiteReport};
-use crate::verify_m4b::explore::CtPairedControlCheck;
-use crate::verify_m4b::explore::{ArmOutcome, FrozenCommonHorizonEval, FrozenHistoricalEval};
 use crate::verify_m4b::pilot::{AdversarialRejectionRow, PilotControlSummary};
+use crate::verify_m4b::types::CtPairedControlCheck;
+use crate::verify_m4b::types::{ArmOutcome, FrozenCommonHorizonEval, FrozenHistoricalEval};
 
 fn mock_controls_ok() -> ControlsOutsideSpSummary {
     ControlsOutsideSpSummary {
