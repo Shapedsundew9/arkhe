@@ -50,9 +50,6 @@
     "scripts/test_check_retained_baselines.py": {
       "lines": 2222
     },
-    "src/harness/sleep_runner.rs": {
-      "lines": 2237
-    },
     "src/structural/egraph/cones.rs": {
       "lines": 1415
     },
@@ -68,14 +65,8 @@
     "src/structural/graph_edit.rs": {
       "lines": 1953
     },
-    "src/structural/learner/growth_bridge.rs": {
-      "lines": 1598
-    },
     "src/structural/learner/mod.rs": {
       "lines": 1575
-    },
-    "src/structural/learner/sleep_ops.rs": {
-      "lines": 1483
     },
     "src/structural/sensitivity.rs": {
       "lines": 1739
