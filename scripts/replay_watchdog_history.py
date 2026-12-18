@@ -24,7 +24,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swarm_watchdog as sw  # noqa: E402
-from swarm_common import DEFAULT_BRAIN_DIR, DEFAULT_REPO_DIR  # noqa: E402
+from swarm_common import DEFAULT_BRAIN_DIR, DEFAULT_REPO_DIR, resolve_swarm_id  # noqa: E402
 
 
 def _alert_tag(alert: str) -> str:
@@ -174,7 +174,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON report.")
     args = parser.parse_args(argv)
 
-    targets = args.swarm_id if args.swarm_id else discover_swarms(args.brain_dir)
+    targets = (
+        [resolve_swarm_id(args.brain_dir, sid, require_members=True) for sid in args.swarm_id]
+        if args.swarm_id
+        else discover_swarms(args.brain_dir)
+    )
     if not targets:
         print("NO_SWARMS_FOUND")
         return 0

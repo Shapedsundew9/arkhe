@@ -5,6 +5,7 @@ CLI:
   python3 scripts/agent_roles.py model <role> [--harness antigravity] [--effort xhigh] [--stage s2|s3|s4] [--opt-in]
   python3 scripts/agent_roles.py role-of <member-name>
   python3 scripts/agent_roles.py list [--harness copilot]
+  python3 scripts/agent_roles.py bounds <model> [--harness antigravity]
 """
 
 from __future__ import annotations
@@ -45,6 +46,36 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                     for fam, val in hspec[map_key].items():
                         if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
                             errors.append(f"harness {hname} {map_key}.{fam} must be positive number")
+        profiles = hspec.get("model_session_profiles")
+        if profiles is not None:
+            if not isinstance(profiles, dict):
+                errors.append(f"harness {hname} model_session_profiles must be an object")
+            else:
+                req_fields = (
+                    "quota_pts_per_mwtok",
+                    "target_warmup_ctx",
+                    "min_restart_ctx",
+                    "target_ctx",
+                    "max_ctx",
+                    "long_cmd_ctx_gate",
+                )
+                for m_id, prof in profiles.items():
+                    if not isinstance(prof, dict):
+                        errors.append(f"harness {hname} model_session_profiles.{m_id} must be an object")
+                        continue
+                    for fk in req_fields:
+                        val = prof.get(fk)
+                        if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
+                            errors.append(f"harness {hname} model_session_profiles.{m_id}.{fk} must be positive number")
+                    if (
+                        isinstance(prof.get("min_restart_ctx"), (int, float))
+                        and isinstance(prof.get("target_ctx"), (int, float))
+                        and isinstance(prof.get("max_ctx"), (int, float))
+                        and not (prof["min_restart_ctx"] <= prof["target_ctx"] <= prof["max_ctx"])
+                    ):
+                        errors.append(
+                            f"harness {hname} model_session_profiles.{m_id} must satisfy min_restart_ctx <= target_ctx <= max_ctx"
+                        )
     for tier_name, tier in tiers.items():
         for harness in harnesses:
             models = (tier.get("models") or {}).get(harness)
@@ -254,6 +285,30 @@ def projected_session_pts(model: str, harness: str = DEFAULT_HARNESS) -> int:
     return int(val)
 
 
+def session_bounds(model: str, harness: str = DEFAULT_HARNESS) -> dict[str, Any]:
+    """Return EOQ session token bounds and cost profile for ``model`` on ``harness``."""
+    profiles = load_registry()["harnesses"].get(harness, {}).get("model_session_profiles") or {}
+    if model in profiles:
+        return dict(profiles[model])
+    low = model.lower()
+    for key, val in profiles.items():
+        if key.lower() == low:
+            return dict(val)
+    # Fall back to the first profile sharing the same model family if effort suffix differs.
+    fam = model_family(model)
+    for key, val in profiles.items():
+        if fam in key.lower():
+            return dict(val)
+    return {
+        "quota_pts_per_mwtok": quota_pts_per_mwtok(model, harness),
+        "target_warmup_ctx": 60000,
+        "min_restart_ctx": 110000,
+        "target_ctx": 160000,
+        "max_ctx": 300000,
+        "long_cmd_ctx_gate": 80000,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -267,6 +322,9 @@ def main(argv: list[str] | None = None) -> int:
     p_role.add_argument("member")
     p_list = sub.add_parser("list", help="list roles with their tier and resolved model")
     p_list.add_argument("--harness", default=DEFAULT_HARNESS)
+    p_bounds = sub.add_parser("bounds", help="print EOQ session token bounds for a model")
+    p_bounds.add_argument("model")
+    p_bounds.add_argument("--harness", default=DEFAULT_HARNESS)
     args = parser.parse_args(argv)
 
     try:
@@ -274,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
             print(resolve_model(args.role, args.harness, args.effort, stage=args.stage, opt_in=args.opt_in))
         elif args.cmd == "role-of":
             print(role_for_member(args.member))
+        elif args.cmd == "bounds":
+            print(json.dumps(session_bounds(args.model, args.harness), sort_keys=True))
         else:
             for name, spec in load_registry()["roles"].items():
                 if args.harness not in spec.get("harnesses", []):

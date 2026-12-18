@@ -134,6 +134,63 @@ def _is_test_or_verify_cmd(cmd_lower: str) -> bool:
     return any(tok in cmd_lower for tok in ("cargo test", "verify-", "check_retained_baselines"))
 
 
+_FAST_VERIFY_FLAG_RE = re.compile(
+    r"(?:--fast\b|--help\b|-h\b|--task\s+\S+|--seeds\s+(?:[1-9]|1\d|20)\b)",
+    re.IGNORECASE,
+)
+_NON_EXEC_CMD_PREFIX_RE = re.compile(
+    r'^\s*"?(?:rg|grep|git|ls|cat|head|tail|wc|jq|sed|awk|find|stat|du|file|echo|printf)\b',
+    re.IGNORECASE,
+)
+_VERIFY_EXEC_RE = re.compile(
+    r"(?:^|[;&|]\s*)(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)"
+    r"(?:cargo\s+run\b[^;&|]*--\s+|\.?/?(?:target/(?:release|debug)/)?arkhe\s+)"
+    r"(?P<sub>verify[-_]m[a-z0-9_-]*)\b",
+    re.IGNORECASE,
+)
+_RETAINED_EXEC_RE = re.compile(
+    r"(?:^|[;&|]\s*)(?:python3?\s+)\S*check_retained_baselines\.py\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_cmd_key(cmd: str) -> str | None:
+    """Collapse a shell command into a stable family key for slow-command tracking (None for read-only/meta commands)."""
+    stripped = cmd.strip()
+    low = stripped.lower()
+    if not low or _NON_EXEC_CMD_PREFIX_RE.match(stripped) or "inspect_verify_json.py" in low:
+        return None
+    if _RETAINED_EXEC_RE.search(low):
+        return "check_retained_baselines"
+    m_ver = _VERIFY_EXEC_RE.search(low)
+    if m_ver:
+        return m_ver.group("sub").replace("_", "-")
+    if "cargo test" in low:
+        m_test = re.search(r"--test\s+([a-z0-9_-]+)", low)
+        if m_test:
+            return f"cargo test --test {m_test.group(1)}"
+        if "--lib" in low:
+            return "cargo test --lib"
+        return "cargo test"
+    if "cargo clippy" in low:
+        return "cargo clippy"
+    if "cargo build" in low:
+        return "cargo build"
+    return None
+
+
+def is_known_long_cmd(cmd_lower: str) -> bool:
+    """Return True for commands known to risk exceeding the ~5m prompt cache window."""
+    if _NON_EXEC_CMD_PREFIX_RE.match(cmd_lower) or "inspect_verify_json.py" in cmd_lower:
+        return False
+    if _RETAINED_EXEC_RE.search(cmd_lower):
+        return "--help" not in cmd_lower and "-h " not in cmd_lower
+    if _VERIFY_EXEC_RE.search(cmd_lower):
+        # Narrowed <=20-seed probes or single-task smoke checks stay fast (<2m).
+        return not bool(_FAST_VERIFY_FLAG_RE.search(cmd_lower))
+    return False
+
+
 def _evaluate_w10_progress(
     *,
     name: str,
@@ -408,6 +465,44 @@ def scan_member_transcripts(
                 )
 
                 p_dt = parse_iso_utc(created_at)
+                if (is_implementation_worker(name) or is_verifier(name)) and p_dt is not None:
+                    prev_turn = state["agent_last_turn"].get(cid)
+                    if isinstance(prev_turn, dict):
+                        prev_ts = float(prev_turn.get("ts") or 0.0)
+                        prev_ctx = int(prev_turn.get("ctx") or 0)
+                        prev_is_sleep = bool(prev_turn.get("is_sleep", False))
+                        prev_cmd_key = prev_turn.get("pending_cmd_key")
+                        gap_secs = p_dt.timestamp() - prev_ts if prev_ts > 0 else 0.0
+                        if (
+                            not prev_is_sleep
+                            and prev_cmd_key
+                            and prev_cmd_key != "cargo test --lib"
+                            and cfg.slow_cmd_runtime_secs <= gap_secs < 3600.0
+                        ):
+                            rec = state["slow_cmd_keys"].get(prev_cmd_key)
+                            if isinstance(rec, dict):
+                                rec["count"] = int(rec.get("count", 0)) + 1
+                                rec["max_secs"] = max(float(rec.get("max_secs", 0.0)), round(gap_secs, 1))
+                            else:
+                                state["slow_cmd_keys"][prev_cmd_key] = {
+                                    "count": 1,
+                                    "max_secs": round(gap_secs, 1),
+                                }
+                        if (
+                            not prev_is_sleep
+                            and 60.0 <= gap_secs < 3600.0
+                            and prev_ctx >= cfg.cache_miss_ctx_min
+                            and unc >= cfg.cache_miss_ctx_min
+                            and (cr / float(prev_ctx)) < cfg.cache_miss_retention_ratio
+                        ):
+                            cm_key = f"w9_cache_miss:{cid}:{step_idx}"
+                            if not state["alerted_keys"].get(cm_key):
+                                state["alerted_keys"][cm_key] = True
+                                ret_pct = int(round(100.0 * cr / float(prev_ctx)))
+                                cmd_hint = f" ({prev_cmd_key})" if prev_cmd_key else ""
+                                res.alerts.append(
+                                    f"[W9_CACHE_MISS] {name} active cache miss after {int(round(gap_secs))}s wait{cmd_hint} at {prev_ctx:,} ctx ({unc:,} unc re-ingested, {ret_pct}% retained); offload >=3m commands to Turn-1 fresh worker/verifier."
+                                )
                 pts = estimate_quota_pts(unc, cr, out, row_model)
                 if p_dt is None or p_dt.timestamp() >= float(state.get("last_quota_ts", 0.0)):
                     state["est_pts_spent_since_quota"] = float(state.get("est_pts_spent_since_quota", 0.0)) + pts
@@ -433,8 +528,11 @@ def scan_member_transcripts(
                                 f"[W10_CHIEF_CALLS] {name} reached {wcalls} calls in one wake (limit {cfg.chief_max_calls_per_wake}); synthesize ruling now or delegate probes to a read-only diag worker."
                             )
 
+                turn_tool_names: list[str] = []
+                turn_cmd_key: str | None = None
                 for tc in obj.get("tool_calls") or []:
                     tname = str(tc.get("name") or "")
+                    turn_tool_names.append(tname)
                     args = tool_arguments(tc)
                     if is_chief_scientist(name) and tname in ("swarm_wait", "post_message"):
                         ended_chief_wake = True
@@ -443,11 +541,30 @@ def scan_member_transcripts(
                     ):
                         state["worker_io_seen"][name] = True
 
+                    if tname == "codegraph_explore" or (
+                        tname == "call_mcp_tool"
+                        and "codegraph" in f"{args.get('ServerName', '')} {args.get('ToolName', '')}".lower()
+                    ):
+                        state["agent_cg_calls"][cid] = int(state["agent_cg_calls"].get(cid, 0)) + 1
+
                     if tname == "read_file":
                         raw_path = str(args.get("Path") or args.get("path") or args.get("file_path") or "")
                         normalized_path = normalize_read_path(raw_path, cfg.repo_dir)
                         phase_counts = state["read_counts_by_phase"].setdefault(cfg.phase_id, {})
                         phase_counts[normalized_path] = int(phase_counts.get(normalized_path, 0)) + 1
+                        if is_implementation_worker(name) and normalized_path.startswith("src/"):
+                            w_sreads = int(state["agent_src_reads"].get(cid, 0)) + 1
+                            state["agent_src_reads"][cid] = w_sreads
+                            if (
+                                w_sreads >= cfg.worker_no_cg_src_reads_warn
+                                and int(state["agent_cg_calls"].get(cid, 0)) == 0
+                            ):
+                                cgkey = f"w10_no_cg:{cid}"
+                                if not state["alerted_keys"].get(cgkey):
+                                    state["alerted_keys"][cgkey] = True
+                                    res.alerts.append(
+                                        f"[W10_NO_CODEGRAPH] {name} made {w_sreads} src/ read_file calls with 0 CodeGraph queries; use codegraph_explore or 'codegraph explore -p /workspaces/arkhe --max-files 3' to prevent warmup bloat."
+                                    )
                         if is_chief_scientist(name) and (
                             normalized_path.startswith("src/") or normalized_path.startswith("tests/")
                         ):
@@ -487,6 +604,25 @@ def scan_member_transcripts(
                     elif tname == "run_command":
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
                         command_lower = last_cmd_str.lower()
+                        if "codegraph explore" in command_lower:
+                            state["agent_cg_calls"][cid] = int(state["agent_cg_calls"].get(cid, 0)) + 1
+                        turn_cmd_key = normalize_cmd_key(last_cmd_str)
+                        slow_rec = state["slow_cmd_keys"].get(turn_cmd_key) if turn_cmd_key else None
+                        emp_slow = isinstance(slow_rec, dict) and int(slow_rec.get("count", 0)) >= 2
+                        if (
+                            (is_implementation_worker(name) or is_verifier(name))
+                            and turn_cmd_key is not None
+                            and tot_ctx >= cfg.long_cmd_ctx_gate
+                            and (is_known_long_cmd(command_lower) or emp_slow)
+                        ):
+                            lckey = f"w9_long_cmd:{cid}"
+                            if not state["alerted_keys"].get(lckey):
+                                state["alerted_keys"][lckey] = True
+                                obs = float(slow_rec["max_secs"]) if isinstance(slow_rec, dict) else 0.0
+                                reason = f"observed {int(round(obs))}s" if emp_slow else "known >=5m suite"
+                                res.alerts.append(
+                                    f"[W9_LONG_CMD] {name} launched slow command ({turn_cmd_key}, {reason}) at {tot_ctx:,} ctx (gate {cfg.long_cmd_ctx_gate:,}); stack >=5m sweeps to a clean checkpoint for Turn-1 fresh worker/verifier execution."
+                                )
                         if is_coordinator(name) and "swarm_merge.py" in command_lower:
                             progress_event = "swarm merge"
                         elif is_implementation_worker(name) and "git commit" in command_lower:
@@ -514,8 +650,28 @@ def scan_member_transcripts(
                         state["last_progress_event"][name] = progress_event
                 if ended_chief_wake:
                     state["chief_wake_calls"][cid] = 0
+                if (is_implementation_worker(name) or is_verifier(name)) and p_dt is not None:
+                    prev_turn = state["agent_last_turn"].get(cid)
+                    prev_pending = prev_turn.get("pending_cmd_key") if isinstance(prev_turn, dict) else None
+                    is_sleep_turn = any(t in ("swarm_wait", "schedule") for t in turn_tool_names)
+                    if is_sleep_turn:
+                        next_pending = None
+                    elif turn_cmd_key is not None:
+                        next_pending = turn_cmd_key
+                    elif not turn_tool_names:
+                        # No-tool wait turn while an async run_command completes in background.
+                        next_pending = prev_pending
+                    else:
+                        next_pending = None
+                    state["agent_last_turn"][cid] = {
+                        "ts": p_dt.timestamp(),
+                        "ctx": tot_ctx,
+                        "is_sleep": is_sleep_turn,
+                        "pending_cmd_key": next_pending,
+                    }
 
             elif rtype == "CHECKPOINT":
+                state["agent_last_turn"].pop(cid, None)
                 ws["compactions"] = int(ws.get("compactions", 0)) + 1
                 cp_unc = int(obj.get("input_tokens") or 0)
                 cp_cr = int(obj.get("cache_read_tokens") or 0)

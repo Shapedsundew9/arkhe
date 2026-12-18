@@ -23,6 +23,7 @@ from typing import Any
 from swarm_common import (
     discover_latest_swarm_id,
     load_json_file,
+    resolve_swarm_id,
     save_json_atomic,
     swarm_state_dir,
 )
@@ -159,7 +160,13 @@ def inspect_once(
     board_path = swarm_dir / "board.jsonl"
     msg_dir = cfg.brain_dir / cfg.swarm_id / ".system_generated" / "messages"
 
-    members_doc = load_json_file(members_path, {"members": {}})
+    members_doc = load_json_file(members_path, None)
+    if members_doc is None:
+        res.alerts.append(
+            f"[W11_SWARM_ID] members.json missing at {members_path}; pass full --swarm-id UUID (prefix resolution failed)."
+        )
+        res.alerts = [action_suffix(alert) for alert in res.alerts]
+        return res
     members: dict[str, dict[str, Any]] = members_doc.get("members") or {}
     live_members: dict[str, dict[str, Any]] = {
         name: info
@@ -284,9 +291,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     brain_dir = Path(args.brain_dir)
-    swarm_id = args.swarm_id or discover_latest_swarm_id(brain_dir)
-    if not swarm_id:
-        print("ERROR: no active swarm members.json found under brain dir.", file=sys.stderr)
+    try:
+        swarm_id = resolve_swarm_id(brain_dir, args.swarm_id, require_members=True)
+    except ValueError as exc:
+        print(f"WATCHDOG_FAIL swarm_id: {exc}", file=sys.stderr)
         return 2
 
     state_file = Path(args.state_file) if args.state_file else default_state_path(swarm_id)

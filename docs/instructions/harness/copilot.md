@@ -44,7 +44,12 @@ Without the Antigravity sidecar, the coordinator checks on every subagent return
 
 ## Lifecycle notes
 
-- One phase per worker invocation; the verifier is invoked only after the phase commit exists.
+- One phase per worker invocation; the verifier is invoked only after the phase commit exists and
+  runs the authoritative suite on Turn 1 before inspecting diffs (Test-First protocol).
+- Follow [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md) EOQ bounds: aim to
+  hand off cleanly in the `140–185K` band (staying strictly below the `200K` API long-context price
+  cliff), never restart with `<= 10` turns left, and never launch `>= 5 min` sweeps above `80K`
+  context (stack slow suites to a clean checkpoint for a fresh Turn-1 subagent).
 - Keep briefs and reports `<= 3 KB` — every byte returned lands in the coordinator's context.
 - When the milestone is complete, report `[done] Milestone <M> completed ...` to the User and stop any
   remaining background agents.

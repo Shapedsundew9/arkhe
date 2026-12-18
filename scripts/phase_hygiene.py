@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Callable
 
 from phase_ledger import ledger_path
-from swarm_common import DEFAULT_BRAIN_DIR, DEFAULT_REPO_DIR, load_json_file, watchdog_state_path
+from swarm_common import (
+    DEFAULT_BRAIN_DIR,
+    DEFAULT_REPO_DIR,
+    load_json_file,
+    resolve_swarm_id,
+    watchdog_state_path,
+)
 
 
 Runner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
@@ -162,13 +168,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--brain-dir", type=Path, default=DEFAULT_BRAIN_DIR)
     parser.add_argument("--root", type=Path, default=DEFAULT_REPO_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    path = ledger_path(args.brain_dir, args.swarm_id)
     try:
+        swarm_id = resolve_swarm_id(args.brain_dir, args.swarm_id, require_members=False)
+        path = ledger_path(args.brain_dir, swarm_id)
         ledger = _read_ledger(path)
         return run_hygiene(
             root=args.root.resolve(),
             brain_dir=args.brain_dir,
-            swarm_id=args.swarm_id,
+            swarm_id=swarm_id,
             phase=args.phase,
             ledger=ledger,
         )

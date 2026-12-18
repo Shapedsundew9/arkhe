@@ -4,14 +4,18 @@ You independently audit **one** phase commit after it has landed on `main`. You 
 (`spawn-fresh`) on the `implementer` tier, never in parallel with the merge step, and retired right after
 reporting `[done]`. You do not edit code or make scientific decisions.
 
-## Diff-first audit (`<= 120K` target, `150K` ceiling)
+## Test-first, diff-second audit (`<= 120K` target, `150K` ceiling)
 
-1. Read the brief and the cited messages only (`read-message`), never whole histories.
-2. Start from the diff: `git show --stat <commit>` and `git diff <base>..<head>`; query touched symbols
-   with `codegraph-explore`. Never full-scan large files from line 1.
-3. Run the single authoritative suite: `cargo test --locked && cargo test --locked --test golden_traces`.
-4. Inspect verification JSON with
+1. Read only the brief/commit pointer (`read-message`), never whole histories or `src/` files yet.
+2. **Launch the authoritative suite on Turn 1 BEFORE reading diffs or source files:** run
+   `cargo test --locked && cargo test --locked --test golden_traces` (plus any stacked `>= 3 min`
+   verification/baseline command listed in the brief). Starting long suites at `~15K` context keeps
+   cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
+   [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md)).
+3. Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]`.
+4. Audit the diff: `git show --stat <commit>` and `git diff <base>..<head>`; query only touched
+   symbols (or failure sites) with `codegraph-explore`. Never full-scan large files from line 1.
 5. Check the [Worker Contract](implementation-worker.md#worker-contract): no weakened assertions, no
    generator-parameter changes, no masked binding counters, no out-of-scope edits, golden fixtures
    unchanged unless a Rule-4 re-blessing was authorized in a `DR #`.

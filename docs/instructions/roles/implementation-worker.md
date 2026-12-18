@@ -32,33 +32,43 @@ decisions: anything outside the brief is escalated.
      - **Limit classification** (if a bound tripped): substantively suboptimal learner/harness behavior vs.
        genuine problem-class scale expansion.
    - Phase completion (`[done]`), context-ceiling handoffs (`[checkpoint]`), and quota pauses
-     (`[quota-checkpoint]`) go to `coordinator` so it can merge, retire, or respawn cleanly. When landing
-     a `[checkpoint]` for context handoff, write a `<= 2 KB` `scratch-dir/handoff_<phase>.md` listing
-     exact remaining `file:line` targets and failing test output so the replacement worker starts editing
-     within `<= 60K` tokens. If all edits are already committed and only tests, probes, or baseline runs
-     remain, set `verification-only: true (zero src/ reads)` at the top of the handoff so the successor
-     does not re-read source files.
+     (`[quota-checkpoint]`) go to `coordinator` so it can merge, retire, or respawn cleanly. Follow
+     the [EOQ & Finite-Horizon rules](../../token_efficiency_strategy.md): do **not** hand off
+     mid-edit or when `<= 10` turns remain to commit; **do** land a clean `[checkpoint]` when
+     approaching your model's target/ceiling context with substantial work remaining, or before
+     running any `>= 5 min` sweep/rebuild while above `80K` context. Write a `<= 2 KB`
+     `scratch-dir/handoff_<phase>.md` listing exact remaining `file:line` targets, stacked slow
+     commands, and failing test output so the replacement worker starts editing within `<= 60K`
+     tokens. If all edits are already committed and only tests, probes, or baseline runs remain,
+     set `verification-only: true (zero src/ reads)` at the top of the handoff so the successor
+     runs the stacked commands on **Turn 1** without reading source files first.
 
    Then `sleep-until-addressed`.
 3. **Runtime extrapolation gate.** Before any sweep with `seeds > 20`, measure the 20-seed wall-clock
    `t_20` and report the extrapolated runtime. If it exceeds **30 minutes**, stop and escalate so
    per-seed trajectory evaluations can be shared or hoisted first.
-4. **Deduplicated pre-commit gate.** Before committing `src/` changes run, **once**:
-   `cargo test --locked --lib`, the targeted `cargo test --locked --test <phase_target>`,
-   `cargo fmt --check`, and `cargo clippy --all-targets --all-features -- -D warnings`. Leave the single
-   authoritative full `cargo test --locked && cargo test --locked --test golden_traces` pass to the
-   [verifier](verifier.md); never run standalone `golden_traces` in worker loops or right after
+4. **Deduplicated pre-commit & Long-Command Context Gate.** Keep `< 2 min` fast tests
+   (`cargo test --locked --lib`, targeted `--test <phase_target>`, `cargo fmt --check`,
+   `cargo clippy --all-targets --all-features -- -D warnings`) tight inside your edit loop. Allow
+   `2–5 min` commands only while `ctx <= 150K`. **Never** launch `>= 5 min` sweeps or baseline
+   rebuilds (`check_retained_baselines.py`, multi-bank `verify-*` sweeps, or any command observed
+   taking `>= 180s`) while your context exceeds `80K`: commit clean code, stack the slow commands in
+   `scratch-dir/handoff_<phase>.md` (`verification-only: true`), and let a fresh Turn-1 worker or
+   [verifier](verifier.md) execute them before reading source files. Leave the single authoritative
+   full `cargo test --locked && cargo test --locked --test golden_traces` pass to the verifier;
+   never run standalone `golden_traces` in worker loops or right after
    `check_retained_baselines.py --require-clean` (which already runs it).
 5. **Deterministic evidence inspection.** Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--failed-gates] [--tails] [--task <substr>]`
    (covers `verify-*`, `retained_baselines_*`, and transfer/census JSON), never bespoke inline Python.
-6. **CodeGraph-first, bounded exploration (`<= 120K` pre-code) & zero wait-polling.** Use `codegraph-explore` before reading
-   large Rust modules (`src/structural/{learner,growth,egraph,surgery}/`, `src/harness/`). Keep
-   pre-implementation exploration **`<= 120K` context tokens**; never full-scan multi-thousand-line `.rs`
-   files from line 1. For wide-line Markdown (`docs/research_record.md`, the Charter,
-   `docs/parameter_inventory.md`), locate headings with `rg -n` and read `<= 40`-line slices. After
-   starting a finite build/test/sweep (`run-finite-job`), end the turn immediately and let the harness
-   wake you on exit—never poll task status or speculatively read unrelated files while it runs.
+6. **CodeGraph-first, bounded exploration (`<= 60K` target, `<= 120K` soft / `180K` halt pre-code) & zero wait-polling.**
+   Use `codegraph-explore` (anchored by the brief's `file:line` pointers) before reading large Rust
+   modules (`src/structural/{learner,growth,egraph,surgery}/`, `src/harness/`). Aim to start editing
+   within **`<= 60K` context tokens** (never full-scan multi-thousand-line `.rs` files from line 1).
+   For wide-line Markdown (`docs/research_record.md`, the Charter, `docs/parameter_inventory.md`),
+   locate headings with `rg -n` and read `<= 40`-line slices. After starting a finite build/test/sweep
+   (`run-finite-job`), end the turn immediately and let the harness wake you on exit—never poll task
+   status or speculatively read unrelated files while it runs.
 7. **Concise, correctly addressed messages.** Every `post` is `<= 3 KB` and addressed only to its intended
    recipient; long specs and tables go to `scratch-dir` or `docs/`.
 8. **Quota self-pause** where the harness has a shared quota pool (see your harness document).

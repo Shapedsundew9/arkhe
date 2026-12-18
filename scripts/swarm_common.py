@@ -22,6 +22,49 @@ def discover_latest_swarm_id(brain_dir: Path) -> str | None:
     return Path(latest).parents[2].name
 
 
+def resolve_swarm_id(
+    brain_dir: Path,
+    raw_swarm_id: str | None,
+    *,
+    require_members: bool = False,
+) -> str:
+    """Resolve a full or unique prefix swarm ID under ``brain_dir`` (never silently matching a missing dir)."""
+    if not raw_swarm_id:
+        discovered = discover_latest_swarm_id(brain_dir)
+        if not discovered:
+            raise ValueError(f"no active swarm members.json found under {brain_dir}")
+        return discovered
+
+    candidate = raw_swarm_id.strip()
+    exact_members = brain_dir / candidate / ".system_generated" / "swarm" / "members.json"
+    if exact_members.is_file():
+        return candidate
+
+    matches = sorted(
+        {
+            Path(p).parents[2].name
+            for p in glob.glob(str(brain_dir / f"{candidate}*" / ".system_generated" / "swarm" / "members.json"))
+        }
+    )
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValueError(f"ambiguous swarm_id prefix {candidate!r} matches: {', '.join(matches)}")
+
+    if require_members:
+        raise ValueError(
+            f"swarm_id {candidate!r} not found under {brain_dir} "
+            f"(missing .system_generated/swarm/members.json)"
+        )
+
+    dir_matches = sorted(
+        p.name for p in brain_dir.glob(f"{candidate}*") if p.is_dir()
+    ) if brain_dir.is_dir() else []
+    if len(dir_matches) == 1:
+        return dir_matches[0]
+    return candidate
+
+
 def swarm_state_dir(swarm_id: str) -> Path:
     return Path(f"/tmp/arkhe_swarm_{swarm_id[:8]}")
 

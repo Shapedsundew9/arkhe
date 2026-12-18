@@ -1019,6 +1019,220 @@ class SwarmWatchdogTests(unittest.TestCase):
         r2 = sw.inspect_once(self._cfg(), state_wk, procs_override=[], diff_files_override=[])
         self.assertFalse(any("[W8_WEEKLY_CAP]" in a for a in r2.alerts), r2.alerts)
 
+    def test_w9_long_cmd_gate_and_active_cache_miss_tracking(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+
+        # 1. Turn-1 long command at low context (18K < 80K) must NOT trigger W9_LONG_CMD.
+        #    Narrow <=20-seed verify probe and read-only rg/inspect at high context (120K) also stay clean.
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:00:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 18000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 400,
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "arguments": {"CommandLine": "python3 scripts/check_retained_baselines.py --require-clean"},
+                        }
+                    ],
+                },
+                {
+                    "step_index": 3,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:01:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 2000,
+                    "cache_read_tokens": 118000,
+                    "output_tokens": 400,
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "arguments": {"CommandLine": "cargo run --release -- verify-m5 --seeds 20"},
+                        },
+                        {
+                            "name": "run_command",
+                            "arguments": {"CommandLine": "rg -n verify-m5 src/"},
+                        },
+                        {
+                            "name": "run_command",
+                            "arguments": {"CommandLine": "python3 scripts/inspect_verify_json.py /tmp/verify_m5.json"},
+                        },
+                    ],
+                },
+            ],
+        )
+        res1 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("[W9_LONG_CMD]" in a for a in res1.alerts), res1.alerts)
+        self.assertFalse(any("[W9_CACHE_MISS]" in a for a in res1.alerts), res1.alerts)
+
+        # 2. Launching a full slow suite at >=80K context triggers W9_LONG_CMD (WARN_ONLY).
+        #    Waiting 600s and suffering a 0% cache hit triggers W9_CACHE_MISS (WARN_ONLY)
+        #    and records the empirically slow command key.
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 4,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:02:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 3000,
+                    "cache_read_tokens": 150000,
+                    "output_tokens": 500,
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "arguments": {"CommandLine": "cargo run --release -- verify-m5 --all-banks"},
+                        }
+                    ],
+                },
+                {
+                    "step_index": 5,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:02:12Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 153000,
+                    "output_tokens": 50,
+                    "tool_calls": [],
+                },
+                {
+                    "step_index": 6,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:12:12Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 156000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 600,
+                    "tool_calls": [],
+                },
+            ],
+        )
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        long_alerts = [a for a in res2.alerts if "[W9_LONG_CMD]" in a]
+        miss_alerts = [a for a in res2.alerts if "[W9_CACHE_MISS]" in a]
+        self.assertEqual(len(long_alerts), 1, res2.alerts)
+        self.assertIn("ACTION=WARN_ONLY", long_alerts[0])
+        self.assertEqual(len(miss_alerts), 1, res2.alerts)
+        self.assertIn("ACTION=WARN_ONLY", miss_alerts[0])
+        self.assertIn("verify-m5", state["slow_cmd_keys"])
+
+        # 3. Two empirical slow observations (>=180s) promote a custom cargo test suite into
+        #    W9_LONG_CMD for a fresh worker/verifier at >=80K, while swarm_wait sleep gaps never trigger W9_CACHE_MISS.
+        state["slow_cmd_keys"]["cargo test --test slow_suite"] = {"count": 2, "max_secs": 240.0}
+        state["alerted_keys"].pop("w9_long_cmd:w-0001", None)
+        self._append_transcript(
+            "w-0001",
+            [
+                {
+                    "step_index": 7,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:13:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 2000,
+                    "cache_read_tokens": 156000,
+                    "output_tokens": 200,
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "arguments": {"CommandLine": "cargo test --locked --test slow_suite"},
+                        }
+                    ],
+                },
+                {
+                    "step_index": 8,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:13:30Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 160000,
+                    "output_tokens": 100,
+                    "tool_calls": [{"name": "swarm_wait", "arguments": {"since": 1}}],
+                },
+                {
+                    "step_index": 9,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T22:40:00Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 162000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 100,
+                    "tool_calls": [],
+                },
+            ],
+        )
+        res3 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertTrue(
+            any("[W9_LONG_CMD]" in a and "slow_suite" in a for a in res3.alerts),
+            res3.alerts,
+        )
+        self.assertFalse(any("[W9_CACHE_MISS]" in a for a in res3.alerts), res3.alerts)
+
+    def test_swarm_id_prefix_resolution_and_fail_loudly(self) -> None:
+        # Unique 8-char prefix resolves to full UUID and succeeds on --init
+        full_id = "2f5b9ad5-036a-44bb-8931-94735273db5d"
+        mpath = self.brain / full_id / ".system_generated" / "swarm" / "members.json"
+        mpath.parent.mkdir(parents=True, exist_ok=True)
+        mpath.write_text(json.dumps({"members": {}}), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = sw.main(["--brain-dir", str(self.brain), "--repo", str(self.repo), "--swarm-id", "2f5b9ad5", "--init"])
+        self.assertEqual(rc, 0)
+        self.assertIn(f"INIT swarm={full_id}", out.getvalue())
+
+        # Missing swarm_id must fail loudly (exit code 2, WATCHDOG_FAIL) — never OK NO_ALERT
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc_miss = sw.main(["--brain-dir", str(self.brain), "--repo", str(self.repo), "--swarm-id", "deadbeef", "--init"])
+        self.assertEqual(rc_miss, 2)
+        self.assertIn("WATCHDOG_FAIL", err.getvalue())
+
+        # Ambiguous prefix fails loudly
+        dup_id = "2f5b9ad5-9999-44bb-8931-94735273db5d"
+        dmpath = self.brain / dup_id / ".system_generated" / "swarm" / "members.json"
+        dmpath.parent.mkdir(parents=True, exist_ok=True)
+        dmpath.write_text(json.dumps({"members": {}}), encoding="utf-8")
+        err2 = io.StringIO()
+        with contextlib.redirect_stderr(err2):
+            rc_amb = sw.main(["--brain-dir", str(self.brain), "--repo", str(self.repo), "--swarm-id", "2f5b9ad5", "--init"])
+        self.assertEqual(rc_amb, 2)
+        self.assertIn("ambiguous", err2.getvalue())
+
+    def test_w10_no_codegraph_warns_after_15_src_reads_without_cg(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        rows = []
+        for idx in range(15):
+            rows.append(
+                {
+                    "step_index": idx + 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": f"2026-11-25T22:00:{idx:02d}Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 20000 + idx * 1000,
+                    "output_tokens": 100,
+                    "tool_calls": [
+                        {
+                            "name": "read_file",
+                            "arguments": {"Path": str(self.repo / f"src/file_{idx}.rs"), "StartLine": 1, "EndLine": 50},
+                        }
+                    ],
+                }
+            )
+        self._append_transcript("w-0001", rows)
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        cg_alerts = [a for a in res.alerts if "[W10_NO_CODEGRAPH]" in a]
+        self.assertEqual(len(cg_alerts), 1, res.alerts)
+        self.assertIn("ACTION=WARN_ONLY", cg_alerts[0])
+
     def test_replay_watchdog_history_smoke(self) -> None:
         import replay_watchdog_history as rwh
 

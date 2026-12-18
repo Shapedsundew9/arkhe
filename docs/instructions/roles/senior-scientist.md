@@ -39,7 +39,9 @@ At the start of each phase (when spawned fresh by the Coordinator):
    - Exact scope, file allowlist, parameters/formulas, and acceptance tests;
    - **CodeGraph-verified `file:line` anchors** for every symbol the worker must edit so the worker starts
      editing within `<= 60K` tokens instead of full-scanning large modules;
-   - Recommended effort tier (`high` default; `xhigh` only for novel core-engine algorithms);
+   - Recommended effort tier (`high` default; `xhigh` opt-in **only** for novel core-engine
+     algorithmic design sub-phases — step back down to `high` for `--lifecycle w9` wiring/test
+     continuations, or `medium` when `verification-only: true`);
    - **Zero `@` tokens outside line 1** (use plain role names in brief prose; preflight lint rejects
      mid-body `@` tokens).
 3. `post(coordinator, [request-spawn])` with a `<= 5`-line pointer naming the worker role, effort,

@@ -97,19 +97,38 @@ sleep with `mentions_only: true`.
 **Parallelism gate.** Run file-disjoint `workspace: "share"` tracks in parallel **only when
 `quota_remaining >= 35%`**.
 
-## Lifecycle & context ceilings
+## Lifecycle, EOQ session bounds & context ceilings
 
-| Member | Ceiling | Action |
-| :--- | :--- | :--- |
-| Coordinator (root) | `< 120K` soft target over 15–20h | Stay purely mechanical on `sidecar` tier (`gemini-4-hydrogen-medium`), never read `src/`/`docs/`, skip `swarm{models}` above `40%`. |
-| Senior Scientist (Level 1) | Every phase boundary, `>= 150K`, and every quota pause | Kill and `spawn-fresh` (`~15K`) reading `phase_ledger.py show`, active milestone phase doc, and latest `DR #`. |
-| Chief Scientist (Level 2) | `150K` soft wrap (`[W9_CHIEF_WRAP]`), `220K` hard cap, `<= 10` calls/wake, `<= 12` `src/` reads, and every quota pause | At `150K`, post `[finish-ruling]` (never respawn mid-ruling unless entering cooldown); kill after ruling, at `220K`, or before cooldown; respect projected-cost gate (`>= 32%` Neon, `>= 52%` Carbon). |
-| Worker | compaction `#1` or `>= 300K` (`>= 200K` entering a quota pause) | Land a sub-phase checkpoint commit (`Phase Xa-1`) + `<= 2 KB` `scratch/handoff_<phase>.md` (set `verification-only: true` if no edits remain), kill, spawn fresh (`--lifecycle w9`, `~15K`). |
-| Read-only diag (`*-diag*`, `investigator*`) | `150K` ceiling (`W9_CTX`) | Write findings to `scratch/` and retire; never run unbounded exploration. |
-| Verifier | `<= 120K` target, `150K` ceiling | Spawn only after the phase commit is on `main`; kill right after `[done]`. |
-| Monitor | `>= 40K` (`[W9_MONITOR_RESET]` / `[monitor-reset]`) and every quota pause | Kill and respawn fresh; it resumes from its `/tmp` state file. |
+Derived from [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md) ($S^* = X + \sqrt{2 C F \Delta}$
+with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_roles.py bounds <model>`):
 
-- Update `plan.json` (`swarm_pane`) only at phase milestones, not every sub-checkpoint.
+| Model & Effort | Role | Rate (`pts/Mwtok`) | Warmup $X$ | Min $S_{\min}$ | Target $S^*$ | Hard Max $S_{\max}$ | Action |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| `gemini-4-hydrogen-medium` | Coordinator (root) | `4.9` | `15–25K` | — | `< 100K` | `120K` soft (`250K` W9) | Stay purely mechanical, never read `src/`/`docs/`, skip `swarm{models}` above `40%`. |
+| `gemini-4-hydrogen-medium` | Monitor (`@monitor`) | `4.9` | `12K` | `30K` | `40K` | `40K` (`W9_MONITOR_RESET`) | Kill and respawn fresh; resumes from `/tmp` state file. Also kill before quota pause. |
+| `gemini-4-hydrogen-medium` | Verifier (Test-First) | `4.9` | `45K` | `80K` | `115K` | `150K` | Spawn after merge; launch authoritative suite on **Turn 1** before reading diffs; kill right after `[done]`. |
+| `gemini-4-hydrogen-high` | Impl Worker (default) | `4.9` | `60K` | `110K` | `160K` | `300K` (`200K` pre-pause) | Land clean checkpoint commit (`Phase Xa-1`) + `<= 2 KB` `scratch/handoff_<phase>.md`, kill, respawn (`--lifecycle w9`). |
+| `gemini-4-hydrogen-xhigh` | Impl Worker (opt-in) | `4.9` | `75K` | `140K` | `200K` | `300K` (`200K` pre-pause) | Same checkpoint/handoff protocol; avoid restarts below `S_min` (`140K`). |
+| `gemini-4-neon-medium` | Senior Scientist (L1) | `9.7` | `60K` | `100K` | `145K` | `150K` | Kill & `spawn-fresh` (`~15K`) at every phase boundary, `>= 150K`, and every quota pause. |
+| `gemini-4-neon-high` / `xhigh` | Chief Scientist (`S2`/`S3`/`S4`) | `9.7` | `60–75K` | `110–130K` | `160–185K` | `150K` wrap / `220K` hard | At `150K`, post `[finish-ruling]`; `<= 10` calls/wake, `<= 12` `src/` reads; kill after ruling, at `220K`, or before cooldown; `est_q >= 32%`. |
+| `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `80K` | `150K` | `200K` | `150K` wrap / `220K` hard | Same wrap/cap discipline + `est_q >= 52%` spawn gate & `<= 30%` live freeze. |
+| `gemini-4-hydrogen-high` | Read-only diag (`*-diag*`, `investigator*`) | `4.9` | `45K` | `80K` | `120K` | `150K` (`W9_CTX`) | Write findings to `scratch/` and retire; never run unbounded exploration. |
+
+- **Finite-Horizon Finish Rule:** never restart a worker below $S_{\min}$ or with `<= 10` turns left
+  to commit unless it hits a hard ceiling, compaction (`CHECKPOINT`), or quota pause. Conversely,
+  when `>= 20` turns remain and context is at/above $S^*$, hand off at the next clean commit.
+- **Long-Command Context Gate (`W9_LONG_CMD` / `W9_CACHE_MISS`):** Antigravity Gemini-4's implicit
+  cache hit rate drops from `99.8%` (`< 1m`) to `80%` (`5–8m`) and `56%` (`10–15m`). Keep `< 2m`
+  tests in-session, allow `2–5m` runs only at `<= 150K`, and **never** launch `>= 5m` sweeps or
+  empirically slow (`>= 180s`) commands above `80K` context — stack them onto a clean checkpoint and
+  run them on **Turn 1** of a fresh worker/verifier (`~15K`) before reading `src/` or diffs.
+
+- Update `plan.json` (`swarm_pane`) only at phase milestones via
+  `python3 scripts/phase_ledger.py plan --swarm-id <full-id> ...` (never `read_file`/`write_file`
+  edits in coordinator context), not every sub-checkpoint.
+- Step down `gemini-4-hydrogen-xhigh` → `gemini-4-hydrogen-high` on `--lifecycle w9` continuations
+  (or `gemini-4-hydrogen-medium` when `verification-only: true`) unless `senior-scientist` explicitly
+  requests `xhigh` for remaining core-algorithm work.
 - At phase transitions and before quota pauses run `python3 scripts/phase_ledger.py set ...`; after
   verification and before the next phase `python3 scripts/phase_hygiene.py --phase <id> --swarm-id <id>`
   must pass or every `HYGIENE_ACTION` must be resolved.
@@ -129,8 +148,12 @@ guardrail masking; `W5` deadlock; `W6` runaway sweeps (`3600s` for baseline rebu
 pause (`22%` global pause, `30%` live-`carbon` freeze, `W8_WEEKLY_CAP` when reset `> 6h`) with `8`-pt
 (`4`-pt `<= 40%`) / adaptive-time heartbeat (`30m`/`10m`/`5m`) plus `carbon` cold-wake burst detection;
 `W9` context bloat (`40K` monitor*, `150K` verifier / `*-diag*` / `senior-scientist`, `150K` soft wrap
-`[W9_CHIEF_WRAP]` & `220K` hard cap `chief-scientist`, `300K` impl worker); `W10` pre-first-edit progress
+`[W9_CHIEF_WRAP]` & `220K` hard cap `chief-scientist`, `300K` impl worker) plus Long-Command Context
+Gate (`[W9_LONG_CMD]` when launching known `>= 5m` or empirically `>= 180s` sweeps above `80K` context,
+and `[W9_CACHE_MISS]` when an active mid-session wait drops cache retention `< 30%` at `>= 80K`); `W10` pre-first-edit progress
 (`120K` soft warn, `180K` halt, counting `cargo test` / `verify-m*` / `check_retained_baselines` as progress
 even before edits), Chief Scientist `W10_CHIEF_CALLS` (`> 10`/wake) & `W10_CHIEF_READS` (`> 12` `src/` reads),
-and repeated reads; `W11` preflight; `W12` budget. See the [watchdog role](../roles/watchdog.md) for the
+and repeated reads (`W10_REREAD`) plus zero-CodeGraph warmup drift (`W10_NO_CODEGRAPH` at `>= 15`
+`src/` reads with `0` CodeGraph queries); `W11` preflight & full `--swarm-id` validation
+(`W11_SWARM_ID` / fail-loudly prefix resolution); `W12` budget. See the [watchdog role](../roles/watchdog.md) for the
 alert → action table.

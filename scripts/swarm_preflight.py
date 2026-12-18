@@ -18,6 +18,7 @@ from swarm_common import (
     DEFAULT_REPO_DIR,
     discover_latest_swarm_id,
     load_json_file,
+    resolve_swarm_id,
     save_json_atomic,
     swarm_state_dir,
     watchdog_state_path,
@@ -511,6 +512,10 @@ def worker_preflight(
     record.update({"result": "OK", "spawn_record": str(spawn_path)})
     _record(record_path, record)
     print(f"PREFLIGHT_OK worker {name}")
+    if agent_roles.role_for_member(name) != "watchdog":
+        print(
+            f'CODEGRAPH_HINT use MCP codegraph_explore(maxFiles=3) or: codegraph explore -p {repo_path} --max-files 3 "<symbols>"'
+        )
     return 0
 
 
@@ -536,9 +541,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--stage {args.stage} requires --name")
     if args.stage == "spawn" and (not args.subphase or not args.model or args.brief is None):
         parser.error("--stage spawn requires --subphase, --model, and --brief")
-    swarm_id = args.swarm_id or discover_latest_swarm_id(args.brain_dir)
-    if not swarm_id:
-        print(f"PREFLIGHT_FAIL {args.stage} {args.name} swarm_id: no swarm found hint=pass --swarm-id or check --brain-dir")
+    try:
+        swarm_id = resolve_swarm_id(args.brain_dir, args.swarm_id, require_members=False)
+    except ValueError as exc:
+        print(f"PREFLIGHT_FAIL {args.stage} {args.name} swarm_id: {exc} hint=pass full --swarm-id or check --brain-dir")
         return 1
     state_dir = swarm_state_dir(swarm_id)
     if args.stage == "spawn":

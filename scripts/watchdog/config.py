@@ -79,9 +79,11 @@ GUARDRAIL_MASK_PATTERNS = (
 # Longer prefixes must precede shorter overlapping prefixes (e.g. W10_PROGRESS_WARN before W10_PROGRESS).
 ACTION_BY_PREFIX = {
     "W10_PROGRESS_WARN": "WARN_ONLY",
+    "W10_NO_CODEGRAPH": "WARN_ONLY",
     "W10_CHIEF_": "WARN_CHIEF",
     "W10_PROGRESS": "HALT_WORKER",
     "W2_": "HALT_WORKER",
+    "W11_SWARM_ID": "NOTIFY_COORDINATOR",
     "W11_PREFLIGHT": "KILL_WORKER",
     "W1_MODEL": "KILL_WORKER",
     "W8_WEEKLY_CAP": "PAUSE_SWARM",
@@ -89,6 +91,8 @@ ACTION_BY_PREFIX = {
     "W8_429": "PAUSE_SWARM",
     "W8_CARBON_FREEZE": "NOTIFY_COORDINATOR",
     "W12_BUDGET": "NOTIFY_COORDINATOR",
+    "W9_LONG_CMD": "WARN_ONLY",
+    "W9_CACHE_MISS": "WARN_ONLY",
     "W9_": "NOTIFY_COORDINATOR",
     "W10_REREAD": "WARN_ONLY",
     "W1_SIZE": "WARN_ONLY",
@@ -198,6 +202,10 @@ class WatchdogConfig:
     heartbeat_uncached_tokens: int = 2_500_000
     heartbeat_weighted_tokens: int = 2_500_000
     worker_ctx_warn: int = 300_000
+    long_cmd_ctx_gate: int = 80_000
+    slow_cmd_runtime_secs: float = 180.0
+    cache_miss_ctx_min: int = 80_000
+    cache_miss_retention_ratio: float = 0.30
     diag_ctx_warn: int = 150_000
     verifier_ctx_warn: int = 150_000
     senior_ctx_warn: int = 150_000
@@ -215,6 +223,7 @@ class WatchdogConfig:
     chief_progress_ctx_warn: int = 150_000
     coordinator_progress_ctx_warn: int = 150_000
     reread_warn_count: int = 5
+    worker_no_cg_src_reads_warn: int = 15
     w2_same_sig_token_unc: int = 45_000
     w2_same_sig_token_out: int = 15_000
     w2_thrash_fails: int = 4
@@ -277,6 +286,10 @@ def init_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("read_counts_by_agent", {})
     state.setdefault("read_slices_by_agent", {})
     state.setdefault("worker_io_seen", {})
+    state.setdefault("agent_last_turn", {})
+    state.setdefault("slow_cmd_keys", {})
+    state.setdefault("agent_cg_calls", {})
+    state.setdefault("agent_src_reads", {})
     state.setdefault("last_budget_head", None)
     return state
 

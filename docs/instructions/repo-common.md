@@ -74,6 +74,15 @@ runs). Harness-specific mechanics live in the [harness documents](harness/).
   worktree), locate targets with `rg -n`, read bounded slices (`<= 40` lines in wide docs such as the
   Charter, `research_record.md`, and `parameter_inventory.md`), and inspect reports with
   `python3 scripts/inspect_verify_json.py <path.json> [--failed-gates] [--tails] [--task <substr>]`. Batch independent read-only probes.
+- **Session sizing & Test-First long-command gate ([`token_efficiency_strategy.md`](../token_efficiency_strategy.md)):**
+  optimal worker session length follows the EOQ band $S^* = X + \sqrt{2 C F \Delta}$ (never wait to
+  $C X$ across multi-turn work, and never restart with `<= 10` turns left to commit — Finite-Horizon
+  Finish Rule). Keep fast tests (`< 2 min`, e.g., `cargo check`, `cargo test --lib`) inside the edit
+  loop; allow `2–5 min` runs only at `<= 150K` context; **never** launch `>= 5 min` sweeps or
+  baseline rebuilds (`verify-*` multi-bank sweeps, `check_retained_baselines.py`) at `> 80K`
+  context — commit clean code, stack the slow commands into a `<= 2 KB` handoff, and run them on
+  **Turn 1** of a fresh worker/verifier *before* reading source files (or pre-run deterministically)
+  so any cache timeout re-ingests `~15K` instead of `300K+` uncached tokens.
 - **Mechanical workflow safeguards:** never bypass `.githooks` with `--no-verify`; on any `*_FAIL` line
   from repository tooling, report it verbatim to your coordinator (or the User) and stop rather than
   working around the check.

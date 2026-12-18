@@ -45,6 +45,14 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(agent_roles.projected_session_pts("gemini-4-carbon-high"), 30)
         self.assertEqual(agent_roles.projected_session_pts("gemini-4-neon-high"), 10)
         self.assertEqual(agent_roles.projected_session_pts("gemini-4-hydrogen-high"), 6)
+        hb = agent_roles.session_bounds("gemini-4-hydrogen-high")
+        self.assertEqual(hb["min_restart_ctx"], 110000)
+        self.assertEqual(hb["target_ctx"], 160000)
+        self.assertEqual(hb["max_ctx"], 300000)
+        self.assertEqual(hb["long_cmd_ctx_gate"], 80000)
+        cb = agent_roles.session_bounds("gemini-4-carbon-high")
+        self.assertEqual(cb["min_restart_ctx"], 150000)
+        self.assertEqual(cb["max_ctx"], 220000)
 
     def test_workers_and_verifiers_need_implementer_tier(self) -> None:
         self.assertTrue(agent_roles.check_model("phase1", "gemini-4-hydrogen-xhigh")[0])

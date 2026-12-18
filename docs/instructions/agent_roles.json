@@ -16,6 +16,69 @@
         "hydrogen": 6,
         "neon": 10,
         "carbon": 30
+      },
+      "token_weights": {
+        "write": 1.0,
+        "cache_read": 0.05,
+        "output": 3.0
+      },
+      "model_session_profiles": {
+        "gemini-4-hydrogen-medium": {
+          "quota_pts_per_mwtok": 4.9,
+          "target_warmup_ctx": 25000,
+          "min_restart_ctx": 45000,
+          "target_ctx": 70000,
+          "max_ctx": 150000,
+          "long_cmd_ctx_gate": 80000
+        },
+        "gemini-4-hydrogen-high": {
+          "quota_pts_per_mwtok": 4.9,
+          "target_warmup_ctx": 60000,
+          "min_restart_ctx": 110000,
+          "target_ctx": 160000,
+          "max_ctx": 300000,
+          "long_cmd_ctx_gate": 80000
+        },
+        "gemini-4-hydrogen-xhigh": {
+          "quota_pts_per_mwtok": 4.9,
+          "target_warmup_ctx": 75000,
+          "min_restart_ctx": 140000,
+          "target_ctx": 200000,
+          "max_ctx": 300000,
+          "long_cmd_ctx_gate": 80000
+        },
+        "gemini-4-neon-medium": {
+          "quota_pts_per_mwtok": 9.7,
+          "target_warmup_ctx": 60000,
+          "min_restart_ctx": 100000,
+          "target_ctx": 145000,
+          "max_ctx": 150000,
+          "long_cmd_ctx_gate": 80000
+        },
+        "gemini-4-neon-high": {
+          "quota_pts_per_mwtok": 9.7,
+          "target_warmup_ctx": 60000,
+          "min_restart_ctx": 110000,
+          "target_ctx": 160000,
+          "max_ctx": 200000,
+          "long_cmd_ctx_gate": 80000
+        },
+        "gemini-4-neon-xhigh": {
+          "quota_pts_per_mwtok": 9.7,
+          "target_warmup_ctx": 75000,
+          "min_restart_ctx": 130000,
+          "target_ctx": 185000,
+          "max_ctx": 220000,
+          "long_cmd_ctx_gate": 80000
+        },
+        "gemini-4-carbon-high": {
+          "quota_pts_per_mwtok": 51.3,
+          "target_warmup_ctx": 80000,
+          "min_restart_ctx": 150000,
+          "target_ctx": 200000,
+          "max_ctx": 220000,
+          "long_cmd_ctx_gate": 80000
+        }
       }
     },
     "copilot": {

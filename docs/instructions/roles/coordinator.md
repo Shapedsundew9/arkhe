@@ -40,10 +40,13 @@ gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
    - On a clean phase `[done]` from an implementation worker, merge its branch via the harness
      `parallel-track` merge command (`--ff-only`), refresh `.codegraph/` when `src/` or `tests/` changed,
      `retire` the worker, and `spawn-fresh` one [Verifier](verifier.md) on the merged commit.
-   - On a `[checkpoint]` (from `W9_CTX` or sub-phase split), merge or record the checkpoint branch/patch
-     pointer, `retire` the old worker, and `spawn-fresh` the successor (`--lifecycle w9` for `W9_CTX`
-     continuations, exempt from the 3-attempt fix budget) pointing at its
-     `scratch-dir/handoff_<phase>.md`.
+   - On a `[checkpoint]` (from `W9_CTX`, sub-phase split, or Long-Command Context Gate offload),
+     merge or record the checkpoint branch/patch pointer, `retire` the old worker, and `spawn-fresh`
+     the successor (`--lifecycle w9` for `W9_CTX` / long-command continuations, exempt from the
+     3-attempt fix budget) pointing at its `scratch-dir/handoff_<phase>.md` (which instructs Turn-1
+     execution of any stacked slow commands before reading `src/`). Step effort down from `xhigh` to
+     `high` on `--lifecycle w9` continuations (or `medium` if `verification-only: true`) unless the
+     Senior Scientist explicitly keeps `xhigh`.
 3. **Verifier verdicts:**
    - On verifier `[done]` PASS: `retire` the verifier, run phase hygiene / ledger updates, **retire the
      completed phase's Senior Scientist**, and `spawn-fresh` a fresh Senior Scientist for the next phase.
@@ -54,11 +57,17 @@ gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
      only after correcting preflight/model.
    - `W9_CHIEF_WRAP` (`150K` soft wrap): post `[finish-ruling]` to Chief Scientist — do **not** kill or
      respawn mid-ruling unless entering a quota pause or hitting the `220K` hard cap (`W9_CTX`).
-   - `W9_CTX` / `W9_COMPACT` / `W9_MONITOR_RESET`: direct the worker to land a clean checkpoint (with a
-     `<= 2 KB` `scratch-dir/handoff_<phase>.md`), `retire` it, and `spawn-fresh` a replacement (using
-     `--lifecycle w9`). For `W9_MONITOR_RESET`, `retire` and respawn `monitor` immediately. For Senior
-     Scientist `>= 150K`, diagnostic worker `>= 150K`, or Chief Scientist `>= 220K`, `retire` and respawn
-     fresh on demand.
+   - `W9_CTX` / `W9_COMPACT` / `W9_MONITOR_RESET`: respect the
+     [Finite-Horizon Finish Rule](../../token_efficiency_strategy.md#22-finite-horizon-finish-rule-when-r-turns-remain)
+     — do not kill a worker with `<= 10` turns left to commit unless it hit a hard ceiling,
+     compaction, or quota pause; otherwise direct the worker to land a clean checkpoint (with a
+     `<= 2 KB` `scratch-dir/handoff_<phase>.md`), `retire` it, and `spawn-fresh` a replacement
+     (using `--lifecycle w9`). For `W9_MONITOR_RESET`, `retire` and respawn `monitor` immediately.
+     For Senior Scientist `>= 150K`, diagnostic worker `>= 150K`, or Chief Scientist `>= 220K`,
+     `retire` and respawn fresh on demand.
+   - `W9_LONG_CMD` / `W9_CACHE_MISS` (`WARN_ONLY`): note the slow command; ensure subsequent runs of
+     that command happen on Turn 1 of a fresh worker/verifier (`<= 80K` context) rather than at high
+     context.
    - `W2_GRIND` / `W2_THRASH` / `W2_COMPILE` / `W10_PROGRESS` (`HALT_WORKER`): if the Senior Scientist
      was not already addressed, forward a 1-line pointer to the Senior Scientist to triage; spawn a
      short-lived read-only investigator (`<= 150K` cap) **only** on a second `HALT_WORKER` in the same
@@ -67,8 +76,9 @@ gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
      immediately; on `W8_WEEKLY_CAP` (reset `> 6h` away), do **not** arm a resume timer — update the
      ledger, retire all members, and notify the User.
    - `W1_MENTION`: remove mid-body `@` tokens from your brief/post templates immediately.
-   - `WARN_ONLY` (`W10_REREAD`, `W1_SIZE`, `W10_PROGRESS_WARN`): log mentally and do not spawn or
-     interrupt healthy work unless repeated.
+   - `WARN_ONLY` (`W10_REREAD`, `W10_NO_CODEGRAPH`, `W1_SIZE`, `W10_PROGRESS_WARN`): log mentally and
+     do not spawn or interrupt healthy work unless repeated.
+   - `W11_SWARM_ID`: immediately fix `--swarm-id` to the full UUID and respawn `monitor`.
 
 ## 3. Lifecycle & hygiene rules
 

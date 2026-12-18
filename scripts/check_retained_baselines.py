@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -35,6 +37,8 @@ def validate_cli_args(args: argparse.Namespace) -> None:
         raise ValidationError("--require-clean forbids --fast (must run full 100-seed standard tier)")
     if args.require_clean and args.skip_golden:
         raise ValidationError("--require-clean forbids --skip-golden (must run golden_traces)")
+    if getattr(args, "jobs", None) is not None and int(args.jobs) < 1:
+        raise ValidationError(f"--jobs must be >= 1, got {args.jobs}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional path to write structured machine-readable verdict summary JSON",
+    )
+    parser.add_argument(
+        "--jobs",
+        "-j",
+        type=int,
+        default=None,
+        help="Max concurrent retained suites to run in parallel (default: min(suites, cpu_count))",
     )
     parser.add_argument(
         "--self-test",
@@ -207,26 +218,31 @@ def main(argv: list[str] | None = None) -> int:
     if args.artifacts_dir is not None:
         args.artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    for suite_name in selected_suites:
+    max_workers = (
+        int(args.jobs)
+        if args.jobs is not None
+        else min(len(selected_suites), max(1, os.cpu_count() or 1))
+    )
+    max_workers = max(1, min(max_workers, len(selected_suites)))
+
+    def _run_one_suite(suite_name: str) -> tuple[str, bool, dict[str, Any], str | None, list[str]]:
         suite_cfg = manifest["suites"][suite_name]
         tier_cfg = suite_cfg["tiers"][tier]
         cmd = [str(args.binary), suite_cfg["subcommand"], *tier_cfg["args"]]
-        print(f"[RUN] {suite_name} ({tier}): {' '.join(cmd)}")
+        logs: list[str] = [f"[RUN] {suite_name} ({tier}): {' '.join(cmd)}"]
         proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
         if proc.returncode != 0:
-            all_suites_ok = False
             msg = (
                 f"{suite_name} failed with exit code {proc.returncode}: "
                 f"{proc.stderr.strip() or proc.stdout.strip()}"
             )
-            verdict["errors"].append(msg)
-            verdict["suites"][suite_name] = {
-                "suite": suite_name,
-                "passed": False,
-                "error": msg,
-            }
-            print(f"[FAIL] {suite_name}: {msg}", file=sys.stderr)
-            continue
+            return (
+                suite_name,
+                False,
+                {"suite": suite_name, "passed": False, "error": msg},
+                msg,
+                logs,
+            )
 
         if args.artifacts_dir is not None:
             artifact_path = args.artifacts_dir / tier_cfg["artifact_name"]
@@ -246,22 +262,38 @@ def main(argv: list[str] | None = None) -> int:
                 require_overall_passed=bool(suite_cfg.get("require_overall_passed", False)),
                 require_h6_decision=bool(suite_cfg.get("require_h6_decision", False)),
             )
-            verdict["suites"][suite_name] = suite_summary
-            print(f"[PASS] {suite_name} ({len(suite_summary['gates'])} gates validated)")
+            logs.append(f"[PASS] {suite_name} ({len(suite_summary['gates'])} gates validated)")
             totals_str = " ".join(
                 f"{k}={v}" for k, v in suite_summary["binding_counter_totals"].items()
             )
-            print(f"[BINDINGS] {suite_name}: {totals_str}")
+            logs.append(f"[BINDINGS] {suite_name}: {totals_str}")
+            return (suite_name, True, suite_summary, None, logs)
         except Exception as exc:
-            all_suites_ok = False
             msg = f"{suite_name} validation failed: {exc}"
-            verdict["errors"].append(msg)
-            verdict["suites"][suite_name] = {
-                "suite": suite_name,
-                "passed": False,
-                "error": str(exc),
-            }
-            print(f"[FAIL] {suite_name}: {exc}", file=sys.stderr)
+            return (
+                suite_name,
+                False,
+                {"suite": suite_name, "passed": False, "error": str(exc)},
+                msg,
+                logs,
+            )
+
+    if max_workers > 1:
+        print(f"[PARALLEL] running {len(selected_suites)} retained suites with jobs={max_workers}")
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            results = list(pool.map(_run_one_suite, selected_suites))
+    else:
+        results = [_run_one_suite(name) for name in selected_suites]
+
+    for suite_name, ok, summary, err_msg, logs in results:
+        for line in logs:
+            print(line)
+        verdict["suites"][suite_name] = summary
+        if not ok:
+            all_suites_ok = False
+            if err_msg:
+                verdict["errors"].append(err_msg)
+                print(f"[FAIL] {suite_name}: {err_msg}", file=sys.stderr)
 
     verdict["passed"] = all_suites_ok
     # Informational for the S4 closeout disposition check; never affects the run verdict.

@@ -114,6 +114,58 @@ class PhaseToolTests(unittest.TestCase):
         self.assertIn("reads=5 lines=1501", output.getvalue())
         self.assertTrue((self.brain / self.swarm_id / "scratch" / "hygiene_R1.md").is_file())
 
+    def test_phase_ledger_plan_updates_and_resolves_prefix(self) -> None:
+        full_id = "2f5b9ad5-036a-44bb-8931-94735273db5d"
+        mpath = self.brain / full_id / ".system_generated" / "swarm" / "members.json"
+        mpath.parent.mkdir(parents=True, exist_ok=True)
+        mpath.write_text(json.dumps({"members": {}}), encoding="utf-8")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = phase_ledger.main(
+                [
+                    "plan",
+                    "--swarm-id",
+                    "2f5b9ad5",
+                    "--brain-dir",
+                    str(self.brain),
+                    "--goal-title",
+                    "Execute M6 phases cleanly",
+                    "--goal-line",
+                    "Implement, verify, and close out M6.",
+                    "--task",
+                    "impl-p1=Implement Phase 1",
+                    "--task",
+                    "verifier-p1=Verify Phase 1",
+                    "--thread",
+                    "t-p1|Phase 1|Land and verify P1|impl-p1,verifier-p1",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        self.assertIn("PLAN_OK", out.getvalue())
+        plan_file = phase_ledger.plan_path(self.brain, full_id)
+        self.assertTrue(plan_file.is_file())
+        data = json.loads(plan_file.read_text(encoding="utf-8"))
+        self.assertEqual(data["goal"]["title"], "Execute M6 phases cleanly")
+        self.assertEqual(data["tasks"]["impl-p1"], "Implement Phase 1")
+        self.assertEqual(data["threads"][0]["tasks"], ["impl-p1", "verifier-p1"])
+
+        rc2 = phase_ledger.main(
+            [
+                "plan",
+                "--swarm-id",
+                "2f5b9ad5",
+                "--brain-dir",
+                str(self.brain),
+                "--drop-task",
+                "impl-p1",
+            ]
+        )
+        self.assertEqual(rc2, 0)
+        data2 = json.loads(plan_file.read_text(encoding="utf-8"))
+        self.assertNotIn("impl-p1", data2["tasks"])
+        self.assertEqual(data2["threads"][0]["tasks"], ["verifier-p1"])
+
 
 if __name__ == "__main__":
     unittest.main()
