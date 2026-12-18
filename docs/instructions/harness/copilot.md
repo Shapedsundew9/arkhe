@@ -24,7 +24,7 @@ not apply here.
 | `long-lived-service` | Async **detached** terminal mode — strictly for indefinite services. |
 | `wall-clock-timer` | None. |
 | `quota-status` | None. Copilot has no shared 5-hour quota pool, so quota-pause rules (`W8`, `[quota-pause]`, `[quota-checkpoint]`, auto-resume timers) do not apply. If a rate limit stops work, finish the current atomic step, leave WIP uncommitted and clean, and report to the User. |
-| `codegraph-explore` | The `codegraph` MCP server tool `codegraph_explore` with `maxFiles: 3–4`, or CLI `codegraph explore -p /workspaces/arkhe --max-files 3 "<1-3 symbols>"`. |
+| `codegraph-explore` | The `codegraph` MCP server tool `codegraph_explore` (`maxFiles: 3–4`, `projectPath` set to the active workspace when using a worktree), or compact CLI `codegraph node <symbol>`, `codegraph node -f <file> --symbols-only`, and `codegraph callers <symbol>`. Linked git worktrees auto-seed a local `.codegraph/codegraph.db` via `.githooks/post-checkout` and `scripts/seed_worktree_codegraph.py`. |
 | `scratch-dir` | The session workspace `files/` folder when the harness provides one, otherwise `/tmp/arkhe_scratch/`. Never commit scratch. |
 | `parallel-track` | Background subagents on **strictly file-disjoint** scopes in the same working tree; otherwise serialize. Each track commits only its own files. |
 | `watchdog` | None. The coordinator self-enforces the checks below. |

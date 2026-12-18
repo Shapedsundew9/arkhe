@@ -1233,6 +1233,49 @@ class SwarmWatchdogTests(unittest.TestCase):
         self.assertEqual(len(cg_alerts), 1, res.alerts)
         self.assertIn("ACTION=WARN_ONLY", cg_alerts[0])
 
+    def test_w10_no_codegraph_counts_codegraph_node_cli(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        rows = [
+            {
+                "step_index": 2,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-25T22:00:00Z",
+                "model": "gemini-4-hydrogen-high",
+                "input_tokens": 1000,
+                "cache_read_tokens": 20000,
+                "output_tokens": 100,
+                "tool_calls": [
+                    {
+                        "name": "run_command",
+                        "arguments": {"CommandLine": "codegraph node diagnose_residual"},
+                    }
+                ],
+            }
+        ]
+        for idx in range(15):
+            rows.append(
+                {
+                    "step_index": idx + 3,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": f"2026-11-25T22:00:{idx + 1:02d}Z",
+                    "model": "gemini-4-hydrogen-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 21000 + idx * 1000,
+                    "output_tokens": 100,
+                    "tool_calls": [
+                        {
+                            "name": "read_file",
+                            "arguments": {"Path": str(self.repo / f"src/file_{idx}.rs"), "StartLine": 1, "EndLine": 50},
+                        }
+                    ],
+                }
+            )
+        self._append_transcript("w-0001", rows)
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        cg_alerts = [a for a in res.alerts if "[W10_NO_CODEGRAPH]" in a]
+        self.assertEqual(cg_alerts, [], res.alerts)
+
     def test_replay_watchdog_history_smoke(self) -> None:
         import replay_watchdog_history as rwh
 

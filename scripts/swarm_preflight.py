@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import agent_roles
+from seed_worktree_codegraph import seed_worktree_codegraph
 from swarm_common import (
     DEFAULT_BRAIN_DIR,
     DEFAULT_REPO_DIR,
@@ -429,18 +430,6 @@ def worker_preflight(
         )
     record["main_head"] = spawn_record.get("main_head")
 
-    probe_ok, probe_detail = _probe_codegraph(runner, cwd, repo_path)
-    if not probe_ok:
-        return _fail(
-            stage="worker",
-            name=name,
-            check="codegraph",
-            detail=probe_detail,
-            hint="ensure CodeGraph is indexed in /workspaces/arkhe and retry preflight",
-            record_path=record_path,
-            record=record,
-        )
-
     resolved_workspace = _default_workspace(
         name,
         workspace or (str(spawn_record.get("workspace")) if spawn_record.get("workspace") else None),
@@ -465,6 +454,34 @@ def worker_preflight(
             check="worktree",
             detail=f"{cwd} is not a linked git worktree (.git file missing)",
             hint="run this command from the assigned worker worktree",
+            record_path=record_path,
+            record=record,
+        )
+
+    probe_target = repo_path
+    if resolved_workspace != "inherit" and cwd.resolve() != repo_path.resolve():
+        seed_ok, seed_detail = seed_worktree_codegraph(cwd, source_repo=repo_path, runner=runner)
+        record["codegraph_seed"] = seed_detail
+        if not seed_ok:
+            return _fail(
+                stage="worker",
+                name=name,
+                check="codegraph_seed",
+                detail=seed_detail,
+                hint="ensure CodeGraph is indexed in the main repo and retry worker preflight",
+                record_path=record_path,
+                record=record,
+            )
+        probe_target = cwd
+
+    probe_ok, probe_detail = _probe_codegraph(runner, cwd, probe_target)
+    if not probe_ok:
+        return _fail(
+            stage="worker",
+            name=name,
+            check="codegraph",
+            detail=probe_detail,
+            hint=f"ensure CodeGraph is indexed in {probe_target} and retry preflight",
             record_path=record_path,
             record=record,
         )
@@ -514,7 +531,8 @@ def worker_preflight(
     print(f"PREFLIGHT_OK worker {name}")
     if agent_roles.role_for_member(name) != "watchdog":
         print(
-            f'CODEGRAPH_HINT use MCP codegraph_explore(maxFiles=3) or: codegraph explore -p {repo_path} --max-files 3 "<symbols>"'
+            f'CODEGRAPH_HINT local .codegraph/ ready: use MCP codegraph_explore(projectPath="{probe_target}", maxFiles=3) '
+            'and read_file on saved output, or CLI: codegraph node <symbol> | codegraph node -f <file> --symbols-only | codegraph callers <symbol>'
         )
     return 0
 

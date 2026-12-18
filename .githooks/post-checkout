@@ -1,0 +1,31 @@
+#!/bin/sh
+# Automatically seed a local .codegraph/codegraph.db when a linked git worktree
+# is created (e.g. swarm `workspace: "share"`), keeping `git status` clean and
+# avoiding cross-worktree staleness. Never blocks checkout on error.
+set +e
+
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+[ -f "$root/.codegraph/codegraph.db" ] && exit 0
+
+# Only run automatically inside linked git worktrees (where .git is a file).
+[ -f "$root/.git" ] || exit 0
+
+common_dir="$(git rev-parse --git-common-dir 2>/dev/null)" || exit 0
+case "$common_dir" in
+    /*) main_root="$(dirname "$common_dir")" ;;
+    *)  main_root="$(cd "$root/$common_dir/.." 2>/dev/null && pwd)" ;;
+esac
+
+[ -n "$main_root" ] && [ "$main_root" != "$root" ] || exit 0
+[ -f "$main_root/.codegraph/codegraph.db" ] || exit 0
+
+seeder="$root/scripts/seed_worktree_codegraph.py"
+[ -f "$seeder" ] || seeder="$main_root/scripts/seed_worktree_codegraph.py"
+[ -f "$seeder" ] || exit 0
+
+python3 "$seeder" --worktree "$root" --source-repo "$main_root" --quiet
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "CODEGRAPH_SEED_WARNING post-checkout seed exited $status" >&2
+fi
+exit 0

@@ -70,8 +70,9 @@ runs). Harness-specific mechanics live in the [harness documents](harness/).
   indefinite services.
 - **Keep turns and context lean:** cached context still costs, and it compounds across tool loops. Never
   dump whole files, large `git diff`s, or raw JSON/log streams: navigate with CodeGraph
-  (`codegraph_explore` with 3–4 files, or `codegraph explore -p /workspaces/arkhe --max-files 3` from any
-  worktree), locate targets with `rg -n`, read bounded slices (`<= 40` lines in wide docs such as the
+  (MCP `codegraph_explore` with 3–4 files—reading the saved output file if the harness spills it—or
+  compact CLI `codegraph node <symbol>`, `codegraph node -f <file> --symbols-only`, and
+  `codegraph callers <symbol>` against the local auto-seeded `.codegraph/`), locate targets with `rg -n`, read bounded slices (`<= 40` lines in wide docs such as the
   Charter, `research_record.md`, and `parameter_inventory.md`), and inspect reports with
   `python3 scripts/inspect_verify_json.py <path.json> [--failed-gates] [--tails] [--task <substr>]`. Batch independent read-only probes.
 - **Session sizing & Test-First long-command gate ([`token_efficiency_strategy.md`](../token_efficiency_strategy.md)):**

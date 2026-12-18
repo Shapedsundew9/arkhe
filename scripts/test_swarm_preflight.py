@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,8 @@ class SwarmPreflightTests(unittest.TestCase):
     def _runner(self, command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         if command[:2] == ["codegraph", "explore"]:
             return subprocess.CompletedProcess(command, 0, "src/substrate/circuit.rs\n", "")
+        if command[:2] in (["codegraph", "sync"], ["codegraph", "init"]):
+            return subprocess.CompletedProcess(command, 0, "ok\n", "")
         if command[:2] == ["cargo", "--version"]:
             return subprocess.CompletedProcess(command, 0, "cargo 1.90.0\n", "")
         if command[:2] == ["cargo", "metadata"]:
@@ -316,6 +319,89 @@ class SwarmPreflightTests(unittest.TestCase):
             code = preflight.startup_preflight(root=self.repo, repo_path=self.repo, runner=self._runner)
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("PREFLIGHT_OK startup", out.getvalue())
+
+    def test_worker_preflight_seeds_worktree_codegraph_db_cleanly_and_probes_worktree(self) -> None:
+        # Track .codegraph/.gitignore just like the real Arkhe repo and create a live SQLite DB in main repo.
+        cg_dir = self.repo / ".codegraph"
+        cg_dir.mkdir()
+        (cg_dir / ".gitignore").write_text("*\n!.gitignore\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", ".codegraph/.gitignore"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "track codegraph gitignore"], check=True)
+        self.head = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "main"], text=True).strip()
+        (self.state / "indexed_head").write_text(self.head + "\n", encoding="utf-8")
+
+        con = sqlite3.connect(str(cg_dir / "codegraph.db"))
+        con.execute("CREATE TABLE probe (k TEXT)")
+        con.execute("INSERT INTO probe VALUES ('seeded_ok')")
+        con.commit()
+        con.close()
+
+        self.assertEqual(self._spawn("worker-seed")[0], 0)
+        worktree = self.base / "wt-seed"
+        subprocess.run(
+            ["git", "-C", str(self.repo), "worktree", "add", "--detach", str(worktree), "main"],
+            check=True,
+            capture_output=True,
+        )
+        seen_cmds: list[list[str]] = []
+
+        def recording_runner(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+            seen_cmds.append(command)
+            return self._runner(command, cwd)
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = preflight.worker_preflight(
+                name="worker-seed",
+                cwd=worktree,
+                state_dir=self.state,
+                repo_path=self.repo,
+                runner=recording_runner,
+                now=self.now,
+            )
+        self.assertEqual(code, 0, out.getvalue())
+        # DB was copied via SQLite backup and synced, without touching tracked .codegraph/.gitignore.
+        wt_db = worktree / ".codegraph" / "codegraph.db"
+        self.assertTrue(wt_db.is_file())
+        wt_con = sqlite3.connect(str(wt_db))
+        self.assertEqual(wt_con.execute("SELECT k FROM probe").fetchall(), [("seeded_ok",)])
+        wt_con.close()
+        self.assertEqual((worktree / ".codegraph" / ".gitignore").read_text(encoding="utf-8"), "*\n!.gitignore\n")
+        self.assertTrue(any(c[:3] == ["codegraph", "sync", "-q"] for c in seen_cmds))
+        # Probe targeted the local worktree, NOT self.repo.
+        explore_cmds = [c for c in seen_cmds if c[:2] == ["codegraph", "explore"]]
+        self.assertEqual(len(explore_cmds), 1)
+        self.assertIn(str(worktree.resolve()), explore_cmds[0])
+        self.assertIn(f'projectPath="{worktree}"', out.getvalue())
+        rec = json.loads((self.state / "preflight" / "worker_worker-seed.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["codegraph_seed"], "seeded_and_synced")
+
+    def test_worker_preflight_fails_loudly_when_codegraph_seed_and_init_fail(self) -> None:
+        self.assertEqual(self._spawn("worker-failseed")[0], 0)
+        worktree = self.base / "wt-failseed"
+        subprocess.run(
+            ["git", "-C", str(self.repo), "worktree", "add", "--detach", str(worktree), "main"],
+            check=True,
+            capture_output=True,
+        )
+
+        def failing_init(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+            if command[:2] == ["codegraph", "init"]:
+                return subprocess.CompletedProcess(command, 1, "", "init boom")
+            return self._runner(command, cwd)
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = preflight.worker_preflight(
+                name="worker-failseed",
+                cwd=worktree,
+                state_dir=self.state,
+                repo_path=self.repo,
+                runner=failing_init,
+                now=self.now,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("PREFLIGHT_FAIL worker worker-failseed codegraph_seed:", out.getvalue())
 
 
 if __name__ == "__main__":

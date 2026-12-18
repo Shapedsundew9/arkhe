@@ -541,7 +541,7 @@ def scan_member_transcripts(
                     ):
                         state["worker_io_seen"][name] = True
 
-                    if tname == "codegraph_explore" or (
+                    if tname in ("codegraph_explore", "codegraph_node") or (
                         tname == "call_mcp_tool"
                         and "codegraph" in f"{args.get('ServerName', '')} {args.get('ToolName', '')}".lower()
                     ):
@@ -563,7 +563,7 @@ def scan_member_transcripts(
                                 if not state["alerted_keys"].get(cgkey):
                                     state["alerted_keys"][cgkey] = True
                                     res.alerts.append(
-                                        f"[W10_NO_CODEGRAPH] {name} made {w_sreads} src/ read_file calls with 0 CodeGraph queries; use codegraph_explore or 'codegraph explore -p /workspaces/arkhe --max-files 3' to prevent warmup bloat."
+                                        f"[W10_NO_CODEGRAPH] {name} made {w_sreads} src/ read_file calls with 0 CodeGraph queries; use MCP codegraph_explore (+ read_file on saved output) or 'codegraph node <symbol>' / 'codegraph callers <symbol>' to prevent warmup bloat."
                                     )
                         if is_chief_scientist(name) and (
                             normalized_path.startswith("src/") or normalized_path.startswith("tests/")
@@ -604,7 +604,10 @@ def scan_member_transcripts(
                     elif tname == "run_command":
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
                         command_lower = last_cmd_str.lower()
-                        if "codegraph explore" in command_lower:
+                        if re.search(
+                            r"\bcodegraph\s+(?:explore|node|query|callers|callees|impact|context|files|implementations|affected)\b",
+                            command_lower,
+                        ):
                             state["agent_cg_calls"][cid] = int(state["agent_cg_calls"].get(cid, 0)) + 1
                         turn_cmd_key = normalize_cmd_key(last_cmd_str)
                         slow_rec = state["slow_cmd_keys"].get(turn_cmd_key) if turn_cmd_key else None
