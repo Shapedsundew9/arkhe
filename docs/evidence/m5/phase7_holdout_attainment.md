@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14  
 **Pre-Holdout Clean Commit (`S3`, `DR #68`):** `2b8d9eb` (`2b8d9eb50cf14829b669faffbdb864032fdb30a0`, `git_dirty: false`, `source_tree_fnv1a128 = 4ed54d0f7571ab094736c44e83dd7e17`, `cargo_lock_fnv1a128 = 138801ed17cbf6507ec55bf9b2030e7d`)  
-**Policy & Decision Lineage:** [Charter §2.8 & §7](../../foundational_research_charter_v3.md#7-milestones), [M5 Pre-Registration Plan](../../milestone_5_plan.md), [M5 Execution Plan](../../milestone_5_execution.md), [`DR #66`–`#68`](../../decision_records.md)  
+**Policy & Decision Lineage:** [Charter §2.8 & §7](../../foundational_research_charter_v3.md#7-milestones), `milestone_5_plan.md` & `milestone_5_execution.md` (git tag `MILESTONE_5_COMPLETE`), [`DR #66`–`#68`](../../decision_records.md) *(DR #66–#67 in git history)*  
 **Holdout Closure Status:** Single-shot `60_300..=60_399` (`5 × 20`) executed once on clean `2b8d9eb` and **permanently closed** (`allow_with_flag: false` in [`HOLDOUT_BANKS`](../../../src/stats.rs), alongside retired exploratory `4_000..=4_199`, consumed confirmation `20_700..=20_799`, and all prior `M1`–`M4c` banks).
 
 ## 1. Evidence & Digest Ledger
@@ -37,7 +37,7 @@
 | Confirmation (`20700..=20799`) | `0` | `0` | `0` | `386,587` | `2,762` | `1,083` | `0` / `133,200` / `0` / `0` |
 | **Holdout (`60300..=60399`)** | `0` | `0` | `0` | `386,501` | `2,762` | `1,117` | `0` / `133,200` / `0` / `0` |
 
-`SourceAccountingAudit` reports `status = Failed` with `cov = True, tel = True, stop = False` solely from expected `eval_cap_exhausted` (`666`/case on `G5.4` `RhythmRecombination:{k4->k1,k8->k1}:clean` passing episodes under `1:1` Arm C parity caps); full Rule-5 dispositions are recorded in [Execution Plan §2.1](../../milestone_5_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4).
+`SourceAccountingAudit` reports `status = Failed` with `cov = True, tel = True, stop = False` solely from expected `eval_cap_exhausted` (`666`/case on `G5.4` `RhythmRecombination:{k4->k1,k8->k1}:clean` passing episodes under `1:1` Arm C parity caps); full Rule-5 dispositions are recorded in `milestone_5_execution.md` §2.1 (git tag `MILESTONE_5_COMPLETE`).
 
 ## 4. Verdict
 

@@ -933,7 +933,7 @@ Characterisation on `0..20` (`55.20s`, 16 threads) and `20..220` (`550.98s = 9.1
 
 - **Constant:** `COMMON_EVAL_WARMUP_TICKS`, `COMMON_EVAL_WINDOW_TICKS`
 - **Value:** `64` (`W_diag`), `256` (`W_obs`), horizons `[128, 256, 512]`
-- **Config / code path:** [`verify_m4b/explore.rs`](../../src/verify_m4b/explore.rs)
+- **Config / code path:** `verify_m4b/explore.rs` (later renamed to [`verify_m4b/types.rs`](../../src/verify_m4b/types.rs) in `R3`)
 - **Class:** Derived (reuses `W_diag`, `W_obs`, Plan §3.1)
 - **Derivation / justification:** Synchronises frozen terminal A/B/C pipeline state over `64` ticks before scoring 4-term MDL on one disjoint deterministic RNG stream (`M4B_COMMON_EVAL_STREAM_V1`)
 - **Telemetry counter:** `common_stream_digest_all_identical`, `eval_horizon_sensitivity`

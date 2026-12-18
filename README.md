@@ -2,7 +2,7 @@
 
 Deterministic variable-width modular circuit simulator, ground-truth yardstick, compute-matched baseline harness, and online neurogenesis learner implementing the [Foundational Research Charter v3](docs/foundational_research_charter_v3.md).
 
-**Status:** Milestones `M0`–`M4c` are complete (`M4c` `S4` approved under `DR #63`; [M4c's `H8` attainment](docs/research_record.md#6-m4c-cross-task-transfer--level-2-composition-h8-attainment) is recorded); `M5` (`H9`) is pre-registered under `DR #64` in [docs/milestone_5_plan.md](docs/milestone_5_plan.md) and [docs/milestone_5_execution.md](docs/milestone_5_execution.md). The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
+**Status:** Milestones `M0`–`M5` are complete (`M5` `S4` approved under `DR #68`; [M5's `H9` attainment](docs/research_record.md#8-m5-variable--heterogeneous-width-scaling-h9-attainment-dr-6668) is recorded); `M6` (`H10`) is planned in [docs/milestone_6_plan.md](docs/milestone_6_plan.md) and [docs/milestone_6_execution.md](docs/milestone_6_execution.md). The milestone roadmap is in [Charter §7](docs/foundational_research_charter_v3.md#7-milestones), canonical parameters, bounds, and guardrails are in [docs/parameter_inventory.md](docs/parameter_inventory.md), sign-off records and derivations are in [docs/research_record.md](docs/research_record.md), and the two-level swarm escalation skills are in [.agents/skills/arkhe-orchestrator/SKILL.md](.agents/skills/arkhe-orchestrator/SKILL.md), [.agents/skills/arkhe-chief-scientist/SKILL.md](.agents/skills/arkhe-chief-scientist/SKILL.md), and [.agents/skills/arkhe-watchdog/SKILL.md](.agents/skills/arkhe-watchdog/SKILL.md).
 
 ## Overview
 
@@ -47,8 +47,8 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   └── milestone_plan_template.md
 │   ├── decision_records.md
 │   ├── foundational_research_charter_v3.md
-│   ├── milestone_5_execution.md
-│   ├── milestone_5_plan.md
+│   ├── milestone_6_execution.md
+│   ├── milestone_6_plan.md
 │   ├── milestone_invariants.md
 │   ├── parameter_inventory.md
 │   ├── research_record.md
