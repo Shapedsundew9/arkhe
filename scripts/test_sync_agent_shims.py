@@ -32,20 +32,20 @@ class AgentRolesTest(unittest.TestCase):
         self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-neon-xhigh")[0])
         self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high")[0])
         self.assertFalse(agent_roles.check_model("chief_scientist", "gemini-4-carbon-xhigh")[0])
-        self.assertFalse(agent_roles.check_model("chief_scientist", "gemini-4-hydrogen-high")[0])
+        self.assertFalse(agent_roles.check_model("chief_scientist", "gemini-helium-high")[0])
         self.assertFalse(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high", stage="s2")[0])
         self.assertTrue(agent_roles.check_model("chief-scientist", "gemini-4-carbon-high", stage="s3")[0])
         self.assertTrue(agent_roles.check_model("coordinator", "anything")[0])
         self.assertTrue(agent_roles.check_model("monitor", "anything")[0])
 
     def test_quota_calibration_helpers(self) -> None:
-        self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-4-hydrogen-xhigh"), 4.9)
+        self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-helium-high"), 4.9)
         self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-4-neon-high"), 9.7)
         self.assertAlmostEqual(agent_roles.quota_pts_per_mwtok("gemini-4-carbon-high"), 51.3)
         self.assertEqual(agent_roles.projected_session_pts("gemini-4-carbon-high"), 30)
         self.assertEqual(agent_roles.projected_session_pts("gemini-4-neon-high"), 10)
-        self.assertEqual(agent_roles.projected_session_pts("gemini-4-hydrogen-high"), 6)
-        hb = agent_roles.session_bounds("gemini-4-hydrogen-high")
+        self.assertEqual(agent_roles.projected_session_pts("gemini-helium-high"), 6)
+        hb = agent_roles.session_bounds("gemini-helium-high")
         self.assertEqual(hb["min_restart_ctx"], 110000)
         self.assertEqual(hb["target_ctx"], 160000)
         self.assertEqual(hb["max_ctx"], 300000)
@@ -55,28 +55,36 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(cb["max_ctx"], 220000)
 
     def test_workers_and_verifiers_need_implementer_tier(self) -> None:
-        self.assertTrue(agent_roles.check_model("phase1", "gemini-4-hydrogen-xhigh")[0])
+        self.assertTrue(agent_roles.check_model("phase1", "gemini-helium-high")[0])
+        self.assertTrue(agent_roles.check_model("phase1", "gemini-4-neon-medium")[0])
+        self.assertFalse(agent_roles.check_model("phase1", "gemini-4-neon-high")[0])
         self.assertFalse(agent_roles.check_model("phase1", "gemini-4-carbon-high")[0])
         self.assertEqual(agent_roles.role_for_member("verifier-p2"), "verifier")
         self.assertFalse(agent_roles.check_model("verifier-p2", "gemini-4-neon-high")[0])
+        self.assertFalse(agent_roles.check_model("verifier-p2", "gemini-4-neon-medium")[0])
 
     def test_senior_scientist_mechanical_coordinator_and_monitor_prefixes(self) -> None:
-        self.assertEqual(agent_roles.resolve_model("coordinator", "antigravity"), "gemini-4-hydrogen-medium")
+        self.assertEqual(agent_roles.resolve_model("coordinator", "antigravity"), "gemini-helium-medium")
+        self.assertEqual(agent_roles.resolve_model("watchdog", "antigravity"), "gemini-helium-medium")
+        self.assertEqual(agent_roles.resolve_model("verifier", "antigravity"), "gemini-helium-medium")
+        self.assertEqual(agent_roles.resolve_model("verifier", "antigravity", opt_in=True), "gemini-helium-high")
+        self.assertEqual(agent_roles.resolve_model("implementation-worker", "antigravity"), "gemini-helium-high")
+        self.assertEqual(agent_roles.resolve_model("implementation-worker", "antigravity", opt_in=True), "gemini-4-neon-medium")
         self.assertEqual(agent_roles.resolve_model("senior-scientist", "antigravity"), "gemini-4-neon-medium")
         self.assertEqual(agent_roles.resolve_model("senior-scientist", "antigravity", "high"), "gemini-4-neon-high")
         self.assertEqual(agent_roles.role_for_member("senior-scientist-p2"), "senior-scientist")
         self.assertEqual(agent_roles.role_for_member("monitor-3"), "watchdog")
         self.assertEqual(agent_roles.role_for_member("chief_scientist"), "chief-scientist")
         self.assertTrue(agent_roles.check_model("senior-scientist-p2", "gemini-4-neon-high")[0])
-        self.assertFalse(agent_roles.check_model("senior-scientist-p2", "gemini-4-hydrogen-high")[0])
+        self.assertFalse(agent_roles.check_model("senior-scientist-p2", "gemini-helium-high")[0])
 
     def test_non_strict_check_accepts_any_effort_of_tier(self) -> None:
         ok, _ = agent_roles.check_model("chief-scientist", "gemini-4-carbon-xhigh", strict=False)
         self.assertTrue(ok)
 
     def test_effort_is_encoded_only_where_the_harness_supports_it(self) -> None:
-        self.assertEqual(agent_roles.resolve_model("implementation-worker", "antigravity", "xhigh"), "gemini-4-hydrogen-xhigh")
-        copilot = agent_roles.resolve_model("implementation-worker", "copilot", "xhigh")
+        self.assertEqual(agent_roles.resolve_model("implementation-worker", "antigravity", "high"), "gemini-helium-high")
+        copilot = agent_roles.resolve_model("implementation-worker", "copilot", "high")
         self.assertEqual(copilot, agent_roles.tier_models("implementation-worker", "copilot")[0])
 
 

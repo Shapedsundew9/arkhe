@@ -144,8 +144,8 @@ def is_implementation_worker(name: str) -> bool:
 
 
 def model_quota_weight(model: str) -> float:
-    """Calibrated relative quota-pool burn multiplier vs hydrogen from agent_roles.json."""
-    base = agent_roles.quota_pts_per_mwtok("gemini-4-hydrogen-medium")
+    """Calibrated relative quota-pool burn multiplier vs helium from agent_roles.json."""
+    base = agent_roles.quota_pts_per_mwtok("gemini-helium-medium")
     return agent_roles.quota_pts_per_mwtok(model) / (base if base > 0 else 4.9)
 
 

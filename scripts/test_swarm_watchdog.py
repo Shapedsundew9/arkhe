@@ -42,7 +42,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                 "monitor": {
                     "conversation_id": "mon-0001",
                     "role": "worker",
-                    "applied_model": "gemini-4-hydrogen-high",
+                    "applied_model": "gemini-helium-high",
                     "phase": "RUNNING",
                     "wake_mode": "mentions",
                     "last_read_seq": 1,
@@ -51,7 +51,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                 "phase1": {
                     "conversation_id": "w-0001",
                     "role": "worker",
-                    "applied_model": "gemini-4-hydrogen-high",
+                    "applied_model": "gemini-helium-high",
                     "phase": "RUNNING",
                     "wake_mode": "working",
                     "last_read_seq": 1,
@@ -69,7 +69,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                 "verifier": {
                     "conversation_id": "ver-0001",
                     "role": "worker",
-                    "applied_model": "gemini-4-hydrogen-high",
+                    "applied_model": "gemini-helium-high",
                     "phase": "RUNNING",
                     "wake_mode": "mentions",
                     "last_read_seq": 1,
@@ -119,7 +119,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 5,
                     "type": "SYSTEM_MESSAGE",
                     "created_at": "2026-11-25T22:39:51Z",
-                    "content": "[quota] model gemini-4-hydrogen-high is low on quota (14% remaining, resets at 2026-11-26T02:14:58Z) — check swarm.",
+                    "content": "[quota] model gemini-helium-high is low on quota (14% remaining, resets at 2026-11-26T02:14:58Z) — check swarm.",
                 }
             ],
         )
@@ -221,11 +221,11 @@ class SwarmWatchdogTests(unittest.TestCase):
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertTrue(any("[W2_GRIND]" in a and "async_sleep_check" in a for a in res.alerts))
 
-    def test_w1_detects_non_hydrogen_worker_wrong_cs_model_and_midbody_mentions(self) -> None:
+    def test_w1_detects_non_helium_worker_wrong_cs_model_and_midbody_mentions(self) -> None:
         members_path = self.brain / self.swarm_id / ".system_generated" / "swarm" / "members.json"
         doc = json.loads(members_path.read_text(encoding="utf-8"))
         doc["members"]["phase1"]["applied_model"] = "gemini-4-carbon-high"
-        doc["members"]["chief-scientist"]["applied_model"] = "gemini-4-hydrogen-high"
+        doc["members"]["chief-scientist"]["applied_model"] = "gemini-helium-high"
         doc["members"]["chief-scientist"]["wake_mode"] = "all"
         members_path.write_text(json.dumps(doc), encoding="utf-8")
 
@@ -424,9 +424,9 @@ class SwarmWatchdogTests(unittest.TestCase):
         full_p.parent.mkdir(parents=True, exist_ok=True)
         models_payload = json.dumps(
             {
-                "models": ["gemini-4-hydrogen-high", "gemini-4-carbon-high"],
+                "models": ["gemini-helium-high", "gemini-4-carbon-high"],
                 "quotas": {
-                    "gemini-4-hydrogen-high": {
+                    "gemini-helium-high": {
                         "quota_remaining": "26%",
                         "quota_resets": "2026-11-26T02:14:58Z",
                     },
@@ -457,7 +457,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "type": "GENERIC",
                     "created_at": "2026-11-25T22:39:50Z",
                     "truncated_fields": ["content"],
-                    "content": '{"models":["gemini-4-hydrogen-high","gemini-4-carbon-high"]',
+                    "content": '{"models":["gemini-helium-high","gemini-4-carbon-high"]',
                 }
             ],
         )
@@ -673,7 +673,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         members_doc = json.loads(members_path.read_text(encoding="utf-8"))
         members_doc["members"]["wp2-verifier"] = {
             "conversation_id": "v-0002",
-            "model": "gemini-4-hydrogen-medium",
+            "model": "gemini-helium-medium",
             "wake_mode": "mentions_only",
         }
         members_path.write_text(json.dumps(members_doc), encoding="utf-8")
@@ -811,7 +811,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         doc = json.loads(members_path.read_text(encoding="utf-8"))
         doc["members"]["monitor-3"] = {
             "conversation_id": "mon-0003",
-            "applied_model": "gemini-4-hydrogen-medium",
+            "applied_model": "gemini-helium-medium",
             "wake_mode": "mentions",
             "killed": False,
         }
@@ -823,7 +823,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         }
         doc["members"]["phase1-diag-worker"] = {
             "conversation_id": "diag-0001",
-            "applied_model": "gemini-4-hydrogen-high",
+            "applied_model": "gemini-helium-high",
             "wake_mode": "working",
             "killed": False,
         }
@@ -891,7 +891,7 @@ class SwarmWatchdogTests(unittest.TestCase):
             "resets": "2026-11-29T06:40:00Z",
             "ts": "2026-11-25T22:40:00Z",
             "source": "coordinator:models",
-            "model": "gemini-4-hydrogen-medium",
+            "model": "gemini-helium-medium",
         }
         res_wk = sw.inspect_once(self._cfg(), state2, procs_override=[], diff_files_override=[])
         self.assertTrue(res_wk.quota_pause_triggered, res_wk.alerts)
@@ -958,16 +958,16 @@ class SwarmWatchdogTests(unittest.TestCase):
         self.assertTrue(any("[W9_CTX] chief-scientist" in a and "220,000" in a for a in res2.alerts), res2.alerts)
 
     def test_models_quota_ignores_unrelated_argon_and_weekly_cap_dedups_once(self) -> None:
-        # Unrelated gemini-4-argon-high (50%, weekly reset) must NOT shadow active hydrogen/neon/carbon pool
+        # Unrelated gemini-4-argon-high (50%, weekly reset) must NOT shadow active helium/neon/carbon pool
         models_payload = json.dumps(
             {
-                "models": ["gemini-4-argon-high", "gemini-4-hydrogen-high"],
+                "models": ["gemini-4-argon-high", "gemini-helium-high"],
                 "quotas": {
                     "gemini-4-argon-high": {
                         "quota_remaining": "50%",
                         "quota_resets": "2026-12-02T14:00:00Z",
                     },
-                    "gemini-4-hydrogen-high": {
+                    "gemini-helium-high": {
                         "quota_remaining": "88%",
                         "quota_resets": "2026-11-26T02:40:00Z",
                     },
@@ -975,7 +975,7 @@ class SwarmWatchdogTests(unittest.TestCase):
             }
         )
         parsed = sw.parse_models_quota(models_payload)
-        self.assertEqual(parsed, (88, "2026-11-26T02:40:00Z", "gemini-4-hydrogen-high"))
+        self.assertEqual(parsed, (88, "2026-11-26T02:40:00Z", "gemini-helium-high"))
 
         # Newer 5h-window reading MUST override an older weekly-reset reading
         state = sw.init_state_dict({})
@@ -985,7 +985,7 @@ class SwarmWatchdogTests(unittest.TestCase):
             "resets": "2026-12-02T14:00:00Z",
             "ts": "2026-11-25T22:00:00Z",
             "source": "old",
-            "model": "gemini-4-hydrogen-high",
+            "model": "gemini-helium-high",
         }
         self._append_transcript(
             "w-0001",
@@ -994,7 +994,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 2,
                     "type": "SYSTEM_MESSAGE",
                     "created_at": "2026-11-25T22:35:00Z",
-                    "content": "[quota] model gemini-4-hydrogen-high is low on quota (18% remaining, resets at 2026-11-26T02:40:00Z)",
+                    "content": "[quota] model gemini-helium-high is low on quota (18% remaining, resets at 2026-11-26T02:40:00Z)",
                 }
             ],
         )
@@ -1010,7 +1010,7 @@ class SwarmWatchdogTests(unittest.TestCase):
             "resets": "2026-12-02T14:00:00Z",
             "ts": "2026-11-25T22:30:00Z",
             "source": "coordinator:models",
-            "model": "gemini-4-hydrogen-medium",
+            "model": "gemini-helium-medium",
         }
         r1 = sw.inspect_once(self._cfg(), state_wk, procs_override=[], diff_files_override=[])
         self.assertTrue(any("[W8_WEEKLY_CAP]" in a for a in r1.alerts), r1.alerts)
@@ -1032,7 +1032,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 2,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:00:00Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 18000,
                     "cache_read_tokens": 0,
                     "output_tokens": 400,
@@ -1047,7 +1047,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 3,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:01:00Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 2000,
                     "cache_read_tokens": 118000,
                     "output_tokens": 400,
@@ -1082,7 +1082,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 4,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:02:00Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 3000,
                     "cache_read_tokens": 150000,
                     "output_tokens": 500,
@@ -1097,7 +1097,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 5,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:02:12Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 1000,
                     "cache_read_tokens": 153000,
                     "output_tokens": 50,
@@ -1107,7 +1107,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 6,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:12:12Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 156000,
                     "cache_read_tokens": 0,
                     "output_tokens": 600,
@@ -1135,7 +1135,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 7,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:13:00Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 2000,
                     "cache_read_tokens": 156000,
                     "output_tokens": 200,
@@ -1150,7 +1150,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 8,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:13:30Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 1000,
                     "cache_read_tokens": 160000,
                     "output_tokens": 100,
@@ -1160,7 +1160,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": 9,
                     "type": "PLANNER_RESPONSE",
                     "created_at": "2026-11-25T22:40:00Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 162000,
                     "cache_read_tokens": 0,
                     "output_tokens": 100,
@@ -1215,7 +1215,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": idx + 2,
                     "type": "PLANNER_RESPONSE",
                     "created_at": f"2026-11-25T22:00:{idx:02d}Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 1000,
                     "cache_read_tokens": 20000 + idx * 1000,
                     "output_tokens": 100,
@@ -1241,7 +1241,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                 "step_index": 2,
                 "type": "PLANNER_RESPONSE",
                 "created_at": "2026-11-25T22:00:00Z",
-                "model": "gemini-4-hydrogen-high",
+                "model": "gemini-helium-high",
                 "input_tokens": 1000,
                 "cache_read_tokens": 20000,
                 "output_tokens": 100,
@@ -1259,7 +1259,7 @@ class SwarmWatchdogTests(unittest.TestCase):
                     "step_index": idx + 3,
                     "type": "PLANNER_RESPONSE",
                     "created_at": f"2026-11-25T22:00:{idx + 1:02d}Z",
-                    "model": "gemini-4-hydrogen-high",
+                    "model": "gemini-helium-high",
                     "input_tokens": 1000,
                     "cache_read_tokens": 21000 + idx * 1000,
                     "output_tokens": 100,

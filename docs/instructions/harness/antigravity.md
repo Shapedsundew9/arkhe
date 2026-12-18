@@ -19,7 +19,7 @@ typing them from memory.
 | `run-finite-job` | `run_command` in the foreground (`IsDaemon: false`) with a generous `NotificationTimeoutSeconds` hang guard (about `2×` expected runtime, or `3600` when unknown) so the harness wakes you **once** on exit. Short checks use `WaitMsBeforeAsync: 10000` so they never background. Never `nohup … &`, trailing `&`, or `schedule` polling for finite jobs: prompt caches expire after ~5 minutes, so periodic wakeups re-ingest full history uncached, and `&` jobs can die with the shell. If a still-running reminder fires while logs show healthy progress, end the turn and wait. |
 | `long-lived-service` | `IsDaemon: true` — strictly for indefinite services. |
 | `wall-clock-timer` | `schedule{DurationSeconds, TimerCondition: "never", Prompt}` — strictly for wall-clock/external waits with **no** blocking local child process (e.g. 5h quota auto-resume; never arm for `WEEKLY_CAP` resets `> 6h` away). |
-| `quota-status` | `swarm{action: "models"}` → `quota_remaining`, `quota_resets` (ISO-8601 UTC). All `gemini-4-*` models share a **5-hour quota window nested inside a weekly quota allowance** (~`3.4` five-hour windows/week; calibrated burn rates in `agent_roles.json`: `hydrogen 4.9`, `neon 9.7`, `carbon 51.3` pts/Mwtok). |
+| `quota-status` | `swarm{action: "models"}` → `quota_remaining`, `quota_resets` (ISO-8601 UTC). All `gemini-helium-*` and `gemini-4-*` models share a **5-hour quota window nested inside a weekly quota allowance** (~`3.4` five-hour windows/week; calibrated burn rates in `agent_roles.json`: `helium 4.9`, `neon 9.7`, `carbon 51.3` pts/Mwtok). |
 | `codegraph-explore` | Every `workspace: "share"` worktree automatically receives a live, auto-syncing local `.codegraph/codegraph.db` seeded from `/workspaces/arkhe` by `.githooks/post-checkout` and `swarm_preflight.py --stage worker` (never pass `-p /workspaces/arkhe` from a worktree, and do not skip CodeGraph). **Targeted lookups (fits inline, zero truncation):** CLI `codegraph node <symbol>`, `codegraph node -f <file> --symbols-only`, or `codegraph callers <symbol>` / `codegraph impact <symbol>`. **Multi-file flow / discovery (13–24 KB, which middle-truncates in `run_command`):** call Lazy MCP `call_mcp_tool{ServerName: "codegraph", ToolName: "codegraph_explore", Arguments: {"query": "<1-3 symbols>", "maxFiles": 3, "projectPath": "<worktree-root>"}}` and **`read_file` the saved `output.txt` if it spills to a file** (reads the full output cleanly without middle-truncation). Never run raw `codegraph explore` via `run_command` and ignore a middle-truncated preview. |
 | `scratch-dir` | `<artifact-dir>/scratch/` (e.g. `brief_<phase>.md`, `dr_<num>.md`). |
 | `parallel-track` | `workspace: "share"` git worktree branch, merged with `python3 scripts/swarm_merge.py <branch>`; spawn a `shepherd` worker only on `MERGE_FAIL not_ff`. |
@@ -30,8 +30,8 @@ Wide-line Markdown files truncate at `46,080` bytes in `read_file`; locate headi
 
 ## Swarm startup (mechanical coordinator)
 
-Start the root `coordinator` on `role-model(coordinator)` (`sidecar` tier: `gemini-4-hydrogen-medium`,
-or `low` opt-in) so it stays cheap and lean across 15–20 hour runs. Run these steps **in order** before
+Start the root `coordinator` on `role-model(coordinator)` (`sidecar` tier: `gemini-helium-medium`)
+so it stays cheap and lean across 15–20 hour runs. Run these steps **in order** before
 the first `swarm_preflight.py --stage spawn` call:
 
 1. **Clean-tree & worktree-readiness check:** run `python3 scripts/swarm_preflight.py --stage startup` (verifies clean `main`, CodeGraph probe, and `git worktree` support) and confirm `/workspaces/arkhe` is the active Antigravity workspace so `workspace: "share"` creates linked worktrees. Never improvise `git checkout -b` on `/workspaces/arkhe` if `share` worktrees are unavailable — stop and ask the User.
@@ -39,16 +39,16 @@ the first `swarm_preflight.py --stage spawn` call:
 3. **Initialize quota state:** query `swarm{action: "models"}` once and record live quota with `python3 scripts/swarm_watchdog.py --swarm-id <id> --record-quota <pct> --record-reset <iso>` so `last_quota.pct` is populated before preflight. Thereafter, **do not call `swarm{action: "models"}` on routine wakes while `est_q > 40%`** (only at phase transitions, before waking `chief-scientist`, or when `est_q <= 35%`).
 4. **Spawn `@monitor`:** run `swarm_preflight.py --stage spawn --name monitor --subphase monitor --model <watchdog-model> --brief <path> --swarm-id <id>` (always use `--subphase monitor`, never an implementation subphase), then spawn `@monitor` fresh on `role-model(watchdog)` loading the `arkhe-watchdog` skill so zero-token `scripts/swarm_watchdog.py --watch` polling is active from Turn 1.
 5. **Spawn `@senior-scientist` (Level 1, respawnable):** preflight with `--subphase senior-<phase>` and spawn `senior-scientist-p<phase>` fresh on `role-model(senior-scientist)` (`gemini-4-neon-medium`, opt-in `high`) loading `arkhe-senior-scientist` so it writes `scratch/brief_<phase>.md` (with CodeGraph `file:line` anchors and zero mid-body `@` tokens) and handles intra-phase worker escalations directly.
-6. **Chief Scientist on demand (`S2` vs `S3`/`S4`):** spawn `chief-scientist` only when `senior-scientist` requests a Level-2 escalation or `S3`/`S4` gate (with bounded hydrogen diagnostic attribution already attached for `S2` escalations):
+6. **Chief Scientist on demand (`S2` vs `S3`/`S4`):** spawn `chief-scientist` only when `senior-scientist` requests a Level-2 escalation or `S3`/`S4` gate (with bounded helium diagnostic attribution already attached for `S2` escalations):
    - **`S2` (routine Level-2 rulings):** `agent_roles.py model chief-scientist --stage s2` → `gemini-4-neon-high` (opt-in `--opt-in`: `gemini-4-neon-xhigh`). Projected-cost gate: `est_q >= 32%`.
    - **`S3`/`S4` (holdout authorization / closeout):** `agent_roles.py model chief-scientist --stage s3` → `gemini-4-neon-xhigh` (opt-in `--opt-in`: `gemini-4-carbon-high`). Projected-cost gate: `est_q >= 32%` (`neon-xhigh`) or **`est_q >= 52%`** (`carbon-high`, `30`-pt projected session + `22%` floor).
 
 ## Quota governance (`W8`)
 
-All `gemini-4-*` models share a **5-hour quota window nested inside a weekly allowance** (~`3.4` five-hour
+All `gemini-helium-*` and `gemini-4-*` models share a **5-hour quota window nested inside a weekly allowance** (~`3.4` five-hour
 windows/week, i.e. ~`4.5` active hours/week on Gemini). Calibrated burn rates (`agent_roles.json`) are
-`hydrogen = 4.9`, `neon = 9.7`, and `carbon = 51.3` pts per `1M` weighted tokens (`unc + 0.05·cache + 3·out`),
-so `carbon` costs **`~10.5×` hydrogen** and Antigravity's `[quota]` reporting can lag heavy `carbon` bursts
+`helium = 4.9`, `neon = 9.7`, and `carbon = 51.3` pts per `1M` weighted tokens (`unc + 0.05·cache + 3·out`),
+so `carbon` costs **`~10.5×` helium** and Antigravity's `[quota]` reporting can lag heavy `carbon` bursts
 by `12–16` pts. Watchdog tracks `est_q = max(0, last_q - Σpts)` and triggers `W8` on `min(reported, est_q)`:
 
 1. **Projected-cost Chief spawn gate & `<= 30%` `carbon` freeze (`[W8_CARBON_FREEZE]`):** Never spawn a
@@ -104,15 +104,15 @@ with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_ro
 
 | Model & Effort | Role | Rate (`pts/Mwtok`) | Warmup $X$ | Min $S_{\min}$ | Target $S^*$ | Hard Max $S_{\max}$ | Action |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `gemini-4-hydrogen-medium` | Coordinator (root) | `4.9` | `15–25K` | — | `< 100K` | `120K` soft (`250K` W9) | Stay purely mechanical, never read `src/`/`docs/`, skip `swarm{models}` above `40%`. |
-| `gemini-4-hydrogen-medium` | Monitor (`@monitor`) | `4.9` | `12K` | `30K` | `40K` | `40K` (`W9_MONITOR_RESET`) | Kill and respawn fresh; resumes from `/tmp` state file. Also kill before quota pause. |
-| `gemini-4-hydrogen-medium` | Verifier (Test-First) | `4.9` | `45K` | `80K` | `115K` | `150K` | Spawn after merge; launch authoritative suite on **Turn 1** before reading diffs; kill right after `[done]`. |
-| `gemini-4-hydrogen-high` | Impl Worker (default) | `4.9` | `60K` | `110K` | `160K` | `300K` (`200K` pre-pause) | Land clean checkpoint commit (`Phase Xa-1`) + `<= 2 KB` `scratch/handoff_<phase>.md`, kill, respawn (`--lifecycle w9`). |
-| `gemini-4-hydrogen-xhigh` | Impl Worker (opt-in) | `4.9` | `75K` | `140K` | `200K` | `300K` (`200K` pre-pause) | Same checkpoint/handoff protocol; avoid restarts below `S_min` (`140K`). |
+| `gemini-helium-medium` | Coordinator (root) | `4.9` | `15–25K` | — | `< 100K` | `120K` soft (`250K` W9) | Stay purely mechanical, never read `src/`/`docs/`, skip `swarm{models}` above `40%`. |
+| `gemini-helium-medium` | Monitor (`@monitor`) | `4.9` | `12K` | `30K` | `40K` | `40K` (`W9_MONITOR_RESET`) | Kill and respawn fresh; resumes from `/tmp` state file. Also kill before quota pause. |
+| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `45K` | `80K` | `115K` | `150K` | Spawn after merge; launch authoritative suite on **Turn 1** before reading diffs; kill right after `[done]`. |
+| `gemini-helium-high` | Impl Worker (default) | `4.9` | `60K` | `110K` | `160K` | `300K` (`200K` pre-pause) | Land clean checkpoint commit (`Phase Xa-1`) + `<= 2 KB` `scratch/handoff_<phase>.md`, kill, respawn (`--lifecycle w9`). |
+| `gemini-4-neon-medium` | Impl Worker (opt-in) | `9.7` | `60K` | `100K` | `145K` | `150K` | Opt-in via `--opt-in` for novel core-engine work; checkpoint/handoff at target or before cooldown. |
 | `gemini-4-neon-medium` | Senior Scientist (L1) | `9.7` | `60K` | `100K` | `145K` | `150K` | Kill & `spawn-fresh` (`~15K`) at every phase boundary, `>= 150K`, and every quota pause. |
 | `gemini-4-neon-high` / `xhigh` | Chief Scientist (`S2`/`S3`/`S4`) | `9.7` | `60–75K` | `110–130K` | `160–185K` | `150K` wrap / `220K` hard | At `150K`, post `[finish-ruling]`; `<= 10` calls/wake, `<= 12` `src/` reads; kill after ruling, at `220K`, or before cooldown; `est_q >= 32%`. |
 | `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `80K` | `150K` | `200K` | `150K` wrap / `220K` hard | Same wrap/cap discipline + `est_q >= 52%` spawn gate & `<= 30%` live freeze. |
-| `gemini-4-hydrogen-high` | Read-only diag (`*-diag*`, `investigator*`) | `4.9` | `45K` | `80K` | `120K` | `150K` (`W9_CTX`) | Write findings to `scratch/` and retire; never run unbounded exploration. |
+| `gemini-helium-high` | Read-only diag (`*-diag*`, `investigator*`) | `4.9` | `45K` | `80K` | `120K` | `150K` (`W9_CTX`) | Write findings to `scratch/` and retire; never run unbounded exploration. |
 
 - **Finite-Horizon Finish Rule:** never restart a worker below $S_{\min}$ or with `<= 10` turns left
   to commit unless it hits a hard ceiling, compaction (`CHECKPOINT`), or quota pause. Conversely,
@@ -126,9 +126,9 @@ with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_ro
 - Update `plan.json` (`swarm_pane`) only at phase milestones via
   `python3 scripts/phase_ledger.py plan --swarm-id <full-id> ...` (never `read_file`/`write_file`
   edits in coordinator context), not every sub-checkpoint.
-- Step down `gemini-4-hydrogen-xhigh` → `gemini-4-hydrogen-high` on `--lifecycle w9` continuations
-  (or `gemini-4-hydrogen-medium` when `verification-only: true`) unless `senior-scientist` explicitly
-  requests `xhigh` for remaining core-algorithm work.
+- Step down `gemini-4-neon-medium` → `gemini-helium-high` on `--lifecycle w9` continuations
+  (or `gemini-helium-medium` when `verification-only: true`) unless `senior-scientist` explicitly
+  requests `gemini-4-neon-medium` (`--opt-in`) for remaining core-algorithm work.
 - At phase transitions and before quota pauses run `python3 scripts/phase_ledger.py set ...`; after
   verification and before the next phase `python3 scripts/phase_hygiene.py --phase <id> --swarm-id <id>`
   must pass or every `HYGIENE_ACTION` must be resolved.

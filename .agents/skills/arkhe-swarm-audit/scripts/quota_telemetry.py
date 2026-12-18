@@ -10,14 +10,15 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_PTS_PER_MWTOK: dict[str, float] = {
+    "helium": 4.9,
     "hydrogen": 4.9,
     "neon": 9.7,
     "carbon": 51.3,
 }
-QUOTA_POOL_PREFIX = "gemini-4-"
-ACTIVE_MODEL_PREFIXES = ("gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon")
+QUOTA_POOL_PREFIX = "gemini-"
+ACTIVE_MODEL_PREFIXES = ("gemini-helium", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon")
 MODELS_QUOTA_ENTRY_RE = re.compile(
-    r'"(?P<model>gemini-4-[^"]+)"\s*:\s*\{[^{}]*"quota_remaining"\s*:\s*"(?P<pct>\d+)%"[^{}]*"quota_resets"\s*:\s*"(?P<resets>[^"]+)"',
+    r'"(?P<model>gemini-[^"]+)"\s*:\s*\{[^{}]*"quota_remaining"\s*:\s*"(?P<pct>\d+)%"[^{}]*"quota_resets"\s*:\s*"(?P<resets>[^"]+)"',
     re.IGNORECASE,
 )
 
@@ -47,7 +48,7 @@ def load_calibrated_pts(repo_dir: Path | None = None) -> dict[str, float]:
         doc = json.loads(reg_path.read_text(encoding="utf-8"))
         table = (doc.get("harnesses") or {}).get("antigravity", {}).get("quota_pts_per_mwtok")
         if isinstance(table, dict):
-            for fam in ("hydrogen", "neon", "carbon"):
+            for fam in ("helium", "hydrogen", "neon", "carbon"):
                 val = table.get(fam)
                 if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
                     rates[fam] = float(val)
@@ -62,7 +63,11 @@ def model_family(model: str) -> str:
         return "carbon"
     if "neon" in low:
         return "neon"
-    return "hydrogen"
+    if "helium" in low:
+        return "helium"
+    if "hydrogen" in low:
+        return "hydrogen"
+    return "helium"
 
 
 def weighted_tokens(unc: int, cache: int, out: int) -> float:
@@ -177,11 +182,11 @@ def fit_quota_calibration(
         mins = (t1 - t0).total_seconds() / 60.0
         if mins <= 0.1:
             continue
-        fam_wtok: dict[str, float] = {"hydrogen": 0.0, "neon": 0.0, "carbon": 0.0}
+        fam_wtok: dict[str, float] = {"helium": 0.0, "hydrogen": 0.0, "neon": 0.0, "carbon": 0.0}
         for ev_dt, _agent, mname, u, c, o in planner_events:
             if t0 <= ev_dt < t1:
                 fam_wtok[model_family(mname)] += weighted_tokens(u, c, o)
-        h_eq = (fam_wtok["hydrogen"] + 2.0 * fam_wtok["neon"]) / 1_000_000.0
+        h_eq = (fam_wtok["helium"] + fam_wtok["hydrogen"] + 2.0 * fam_wtok["neon"]) / 1_000_000.0
         c_eq = fam_wtok["carbon"] / 1_000_000.0
         windows.append(
             {
@@ -256,7 +261,7 @@ def compute_weekly_budget(
             tp = brain_dir / cid / ".system_generated" / "logs" / "transcript.jsonl"
             if not tp.is_file():
                 continue
-            default_model = str(info.get("applied_model") or info.get("model") or "gemini-4-hydrogen-medium")
+            default_model = str(info.get("applied_model") or info.get("model") or "gemini-helium-medium")
             try:
                 for line in tp.read_text(encoding="utf-8", errors="replace").splitlines():
                     line = line.strip()

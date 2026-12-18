@@ -92,6 +92,16 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                 errors.append(f"role {role_name} references unknown harness {harness}")
         if not (REPO_ROOT / str(role.get("doc", ""))).is_file():
             errors.append(f"role {role_name} doc {role.get('doc')} does not exist")
+        model_opt_in = role.get("model_opt_in")
+        if model_opt_in is not None:
+            if not isinstance(model_opt_in, dict):
+                errors.append(f"role {role_name} model_opt_in must be an object")
+            else:
+                for h, m_id in model_opt_in.items():
+                    if h not in harnesses:
+                        errors.append(f"role {role_name} model_opt_in unknown harness {h}")
+                    elif not isinstance(m_id, str) or not m_id.strip():
+                        errors.append(f"role {role_name} model_opt_in.{h} must be non-empty string")
         stage_models = role.get("stage_models")
         if stage_models is not None:
             if not isinstance(stage_models, dict):
@@ -155,6 +165,10 @@ def resolve_model(
         if not chosen:
             raise KeyError(f"role {role_name!r} stage {st_key!r} has no {slot} model for harness {harness!r}")
         return str(chosen)
+    if opt_in and effort is None:
+        model_opt_in = spec.get("model_opt_in")
+        if isinstance(model_opt_in, dict) and model_opt_in.get(harness):
+            return str(model_opt_in[harness])
     models = tier_models(role_name, harness)
     if not models:
         raise KeyError(f"role {role_name!r} has no model tier")
@@ -162,7 +176,8 @@ def resolve_model(
         default_s2 = stage_models["s2"].get("default", {}).get(harness)
         if default_s2:
             return str(default_s2)
-    return apply_effort(models[0], effort or spec.get("effort"), harness)
+    chosen_effort = effort or (spec.get("effort_opt_in") if opt_in else None) or spec.get("effort")
+    return apply_effort(models[0], chosen_effort, harness)
 
 
 def allowed_stage_models(role_name: str, harness: str = DEFAULT_HARNESS, stage: str | None = None) -> list[str]:
@@ -234,10 +249,16 @@ def check_model(
         return model == expected, f"expected {expected}, got {model}"
     if stage_allowed and model in stage_allowed:
         return True, "ok"
+    model_opt_in = (spec.get("model_opt_in") or {}).get(harness)
+    if model_opt_in and model == model_opt_in:
+        return True, "ok"
     prefixes = tier_prefixes(role_name, harness, all_tier_models=bool(stage_allowed))
     if any(model.startswith(p) for p in prefixes):
         return True, "ok"
-    return False, f"{role_name} model must start with {' or '.join(prefixes)}, got {model}"
+    allowed_desc = " or ".join(prefixes)
+    if model_opt_in:
+        allowed_desc = f"{allowed_desc} (or opt-in {model_opt_in})"
+    return False, f"{role_name} model must start with {allowed_desc}, got {model}"
 
 
 def quota_pool_prefix(harness: str = DEFAULT_HARNESS) -> str | None:
@@ -261,16 +282,16 @@ def active_quota_model_prefixes(harness: str = DEFAULT_HARNESS) -> tuple[str, ..
 
 def model_family(model: str) -> str:
     low = model.lower()
-    for fam in ("carbon", "neon", "hydrogen"):
+    for fam in ("carbon", "neon", "helium", "hydrogen"):
         if fam in low:
             return fam
-    return "hydrogen"
+    return "helium"
 
 
 def quota_pts_per_mwtok(model: str, harness: str = DEFAULT_HARNESS) -> float:
     """Calibrated quota percentage points burned per 1M weighted tokens (unc + 0.05*cache + 3*out)."""
     table = load_registry()["harnesses"].get(harness, {}).get("quota_pts_per_mwtok") or {}
-    defaults = {"hydrogen": 4.9, "neon": 9.7, "carbon": 51.3}
+    defaults = {"helium": 4.9, "hydrogen": 4.9, "neon": 9.7, "carbon": 51.3}
     fam = model_family(model)
     val = table.get(fam, defaults.get(fam, 4.9))
     return float(val)
@@ -279,7 +300,7 @@ def quota_pts_per_mwtok(model: str, harness: str = DEFAULT_HARNESS) -> float:
 def projected_session_pts(model: str, harness: str = DEFAULT_HARNESS) -> int:
     """Estimated quota percentage points required for a single bounded session on ``model``."""
     table = load_registry()["harnesses"].get(harness, {}).get("projected_session_pts") or {}
-    defaults = {"hydrogen": 6, "neon": 10, "carbon": 30}
+    defaults = {"helium": 6, "hydrogen": 6, "neon": 10, "carbon": 30}
     fam = model_family(model)
     val = table.get(fam, defaults.get(fam, 6))
     return int(val)

@@ -43,7 +43,7 @@ cohesive **`500–1,300`-line** submodules and sibling `tests.rs` files.
 
 ## 3. Commit-Bounded Execution Phases (`R0`–`R4`)
 
-Each phase is sized for one `implementer`-tier worker (`gemini-4-hydrogen-high`, `< 160K` target,
+Each phase is sized for one `implementer`-tier worker (`gemini-helium-high`, `< 160K` target,
 `0` compactions) followed by one Turn-1 Test-First verifier. Every phase must preserve bit-identical
 `cargo test --locked --test golden_traces` and remove completed files from
 [`docs/size_budgets.json`](size_budgets.json) `grandfathered`.
@@ -86,7 +86,7 @@ Each phase is sized for one `implementer`-tier worker (`gemini-4-hydrogen-high`,
 
 ### Phase R4 — Full Parallel Re-Certification (`--require-clean --rebuild`)
 
-- **Scope:** Zero `src/` edits; Turn-1 Test-First verification worker on `gemini-4-hydrogen-medium`.
+- **Scope:** Zero `src/` edits; Turn-1 Test-First verification worker on `gemini-helium-medium`.
 - **Command:** `python3 scripts/check_retained_baselines.py --require-clean --rebuild --json-out docs/evidence/m5/retained_baselines_pre_m6_refactor.json`
   (runs all 7 retained suites concurrently via `--jobs` after rebuilding and verifying bit-identical
   `golden_traces`).

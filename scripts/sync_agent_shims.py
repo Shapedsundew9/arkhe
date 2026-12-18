@@ -76,9 +76,12 @@ def _model_line(role_name: str, harness: str) -> str:
             return f"- **{harness}:** {'; '.join(parts)}"
     effort = role.get("effort")
     preferred = agent_roles.resolve_model(role_name, harness, effort)
+    model_opt_in = (role.get("model_opt_in") or {}).get(harness)
     opt_in = role.get("effort_opt_in")
     extra = ""
-    if opt_in and agent_roles.load_registry()["harnesses"][harness]["effort_style"] != "none":
+    if model_opt_in and model_opt_in != preferred:
+        extra = f" (opt-in: `{model_opt_in}`)"
+    elif opt_in and agent_roles.load_registry()["harnesses"][harness]["effort_style"] != "none":
         extra = f" (opt-in: `{agent_roles.resolve_model(role_name, harness, opt_in)}`)"
     return f"- **{harness}:** `{preferred}`{extra}"
 

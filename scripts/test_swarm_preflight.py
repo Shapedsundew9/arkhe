@@ -60,7 +60,7 @@ class SwarmPreflightTests(unittest.TestCase):
             result = preflight.spawn_preflight(
                 name=name,
                 subphase="R1",
-                model="gemini-4-hydrogen-high",
+                model="gemini-helium-high",
                 brief=self.brief,
                 root=self.repo,
                 state_dir=self.state,
@@ -243,7 +243,7 @@ class SwarmPreflightTests(unittest.TestCase):
             code_w9 = preflight.spawn_preflight(
                 name="impl-w9-cont",
                 subphase="R1",
-                model="gemini-4-hydrogen-high",
+                model="gemini-helium-high",
                 brief=self.brief,
                 root=self.repo,
                 state_dir=self.state,
@@ -263,7 +263,7 @@ class SwarmPreflightTests(unittest.TestCase):
             code_ov = preflight.spawn_preflight(
                 name="impl-4-ov",
                 subphase="R1",
-                model="gemini-4-hydrogen-high",
+                model="gemini-helium-high",
                 brief=self.brief,
                 root=self.repo,
                 state_dir=self.state,
@@ -283,7 +283,7 @@ class SwarmPreflightTests(unittest.TestCase):
             code_bm = preflight.spawn_preflight(
                 name="impl-bad-brief",
                 subphase="R2",
-                model="gemini-4-hydrogen-high",
+                model="gemini-helium-high",
                 brief=bad_brief,
                 root=self.repo,
                 state_dir=self.state,
@@ -302,7 +302,7 @@ class SwarmPreflightTests(unittest.TestCase):
             code_ok = preflight.spawn_preflight(
                 name="impl-clean-brief",
                 subphase="R2",
-                model="gemini-4-hydrogen-high",
+                model="gemini-helium-high",
                 brief=clean_brief,
                 root=self.repo,
                 state_dir=self.state,

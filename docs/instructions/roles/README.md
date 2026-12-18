@@ -36,7 +36,7 @@ harness maps tiers to its own model IDs. Never hard-code a model ID in a role do
 brief: resolve it with `python3 scripts/agent_roles.py model <role> [--harness <h>] [--effort <e>]`.
 Effort tiering:
 
-- **Coordinator (Mechanical Dispatcher):** `sidecar` tier at `medium` (opt-in `low`) — purely mechanical
+- **Coordinator (Mechanical Dispatcher):** `sidecar` tier at `medium` — purely mechanical
   spawning, merges, ledger, and quota timers with minimal context growth over 15–20 hour runs.
 - **Senior Scientist (Level 1):** `senior-reasoning` tier at `medium` by default (opt-in `high` for
   complex algorithmic phases), respawned fresh per phase, at `>= 150K` context, and before quota pauses.

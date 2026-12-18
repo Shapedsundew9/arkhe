@@ -6,13 +6,15 @@
       "label": "Antigravity CLI (Gemini swarm)",
       "doc": "docs/instructions/harness/antigravity.md",
       "effort_style": "model-suffix",
-      "quota_pool_prefix": "gemini-4-",
+      "quota_pool_prefix": "gemini-",
       "quota_pts_per_mwtok": {
+        "helium": 4.9,
         "hydrogen": 4.9,
         "neon": 9.7,
         "carbon": 51.3
       },
       "projected_session_pts": {
+        "helium": 6,
         "hydrogen": 6,
         "neon": 10,
         "carbon": 30
@@ -23,7 +25,7 @@
         "output": 3.0
       },
       "model_session_profiles": {
-        "gemini-4-hydrogen-medium": {
+        "gemini-helium-medium": {
           "quota_pts_per_mwtok": 4.9,
           "target_warmup_ctx": 25000,
           "min_restart_ctx": 45000,
@@ -31,19 +33,11 @@
           "max_ctx": 150000,
           "long_cmd_ctx_gate": 80000
         },
-        "gemini-4-hydrogen-high": {
+        "gemini-helium-high": {
           "quota_pts_per_mwtok": 4.9,
           "target_warmup_ctx": 60000,
           "min_restart_ctx": 110000,
           "target_ctx": 160000,
-          "max_ctx": 300000,
-          "long_cmd_ctx_gate": 80000
-        },
-        "gemini-4-hydrogen-xhigh": {
-          "quota_pts_per_mwtok": 4.9,
-          "target_warmup_ctx": 75000,
-          "min_restart_ctx": 140000,
-          "target_ctx": 200000,
           "max_ctx": 300000,
           "long_cmd_ctx_gate": 80000
         },
@@ -117,7 +111,7 @@
       "purpose": "Code implementation, verification, and mechanical refactors under a bounded brief.",
       "models": {
         "antigravity": [
-          "gemini-4-hydrogen"
+          "gemini-helium"
         ],
         "copilot": [
           "mai-code-2"
@@ -128,7 +122,7 @@
       "purpose": "Low-cost operational monitoring that never makes scientific decisions.",
       "models": {
         "antigravity": [
-          "gemini-4-hydrogen"
+          "gemini-helium"
         ],
         "copilot": [
           "mai-code-2"
@@ -142,7 +136,6 @@
       "doc": "docs/instructions/roles/coordinator.md",
       "tier": "sidecar",
       "effort": "medium",
-      "effort_opt_in": "low",
       "model_check": "none",
       "member_names": [
         "coordinator"
@@ -286,7 +279,9 @@
       "doc": "docs/instructions/roles/implementation-worker.md",
       "tier": "implementer",
       "effort": "high",
-      "effort_opt_in": "xhigh",
+      "model_opt_in": {
+        "antigravity": "gemini-4-neon-medium"
+      },
       "model_check": "tier",
       "member_names": [],
       "harnesses": [

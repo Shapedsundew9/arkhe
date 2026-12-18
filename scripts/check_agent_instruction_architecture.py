@@ -20,7 +20,7 @@ MODEL_PATTERNS = (
     re.compile(r"\bgemini-", re.IGNORECASE),
     re.compile(r"\bcopilot-fusion-", re.IGNORECASE),
     re.compile(r"\bhydrafusion", re.IGNORECASE),
-    re.compile(r"\b(?:hydrogen|carbon|neon)\b", re.IGNORECASE),
+    re.compile(r"\b(?:hydrogen|helium|carbon|neon)\b", re.IGNORECASE),
 )
 
 
