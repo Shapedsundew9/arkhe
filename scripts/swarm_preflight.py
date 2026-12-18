@@ -177,6 +177,7 @@ def spawn_preflight(
     workspace: str | None = None,
     lifecycle: str | None = None,
     stage: str | None = None,
+    min_quota_pct: int = 25,
     now: datetime | None = None,
 ) -> int:
     now = now or datetime.now(timezone.utc)
@@ -328,29 +329,31 @@ def spawn_preflight(
         eff_quota = float(quota_pct)
     resets_raw = str(last_quota.get("resets") or "") if isinstance(last_quota, dict) else ""
     reset_dt = _parse_iso_utc(resets_raw)
+    weekly_cap_pct = min(22.0, float(min_quota_pct))
     weekly_cap = bool(
         reset_dt
         and (reset_dt - now).total_seconds() > (WEEKLY_CAP_RESET_HOURS * 3600.0)
-        and eff_quota <= 22.0
+        and eff_quota <= weekly_cap_pct
     )
     paused_reset = quota.get("quota_paused_reset")
     is_chief = role_name == "chief-scientist"
-    if is_chief:
+    if is_chief and min_quota_pct == 25:
         projected_pts = agent_roles.projected_session_pts(model, "antigravity")
-        min_quota_pct = max(30, 22 + projected_pts)
-        quota_ok = (eff_quota >= float(min_quota_pct)) and paused_reset is None and not weekly_cap
+        effective_min_quota = max(30, 22 + projected_pts)
+        quota_ok = (eff_quota >= float(effective_min_quota)) and paused_reset is None and not weekly_cap
     else:
-        min_quota_pct = 25
-        quota_ok = (eff_quota > float(min_quota_pct)) and paused_reset is None and not weekly_cap
+        effective_min_quota = min_quota_pct
+        threshold_ok = (eff_quota > float(effective_min_quota)) if effective_min_quota == 25 else (eff_quota >= float(effective_min_quota))
+        quota_ok = threshold_ok and paused_reset is None and not weekly_cap
     checks.append(
         (
             "quota",
             quota_ok,
-            f"last_quota.pct={quota_pct}; est_quota={eff_quota:.1f}; min_pct={min_quota_pct}; weekly_cap={weekly_cap}; quota_paused_reset={paused_reset}",
+            f"last_quota.pct={quota_pct}; est_quota={eff_quota:.1f}; min_pct={effective_min_quota}; weekly_cap={weekly_cap}; quota_paused_reset={paused_reset}",
             (
                 f"weekly quota cap active until {resets_raw}; park swarm and notify user"
                 if weekly_cap
-                else f"refresh quota state; do not spawn {'chief-scientist ' if is_chief else ''}below projected quota gate ({min_quota_pct}%)"
+                else f"refresh quota state; do not spawn {'chief-scientist ' if is_chief else ''}below projected quota gate ({effective_min_quota}%)"
             ),
         )
     )
@@ -547,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--budget-override")
     parser.add_argument("--lifecycle", choices=("initial", "fix", "w9", "quota"), default="initial")
     parser.add_argument("--milestone-stage", choices=("s2", "s3", "s4"), help="optional milestone stage for chief-scientist model validation")
+    parser.add_argument("--min-quota-pct", type=int, default=25, help="minimum quota %% required to spawn (default 25; override only on explicit user instruction)")
     parser.add_argument("--workspace", choices=("share", "inherit", "branch"))
     parser.add_argument("--swarm-id")
     parser.add_argument("--brain-dir", type=Path, default=DEFAULT_BRAIN_DIR)
@@ -580,6 +584,7 @@ def main(argv: list[str] | None = None) -> int:
             workspace=args.workspace,
             lifecycle=args.lifecycle,
             stage=args.milestone_stage,
+            min_quota_pct=args.min_quota_pct,
         )
     return worker_preflight(
         name=args.name,

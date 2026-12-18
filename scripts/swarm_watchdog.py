@@ -292,7 +292,8 @@ def main(argv: list[str] | None = None) -> int:
 
     brain_dir = Path(args.brain_dir)
     try:
-        swarm_id = resolve_swarm_id(brain_dir, args.swarm_id, require_members=True)
+        require_members = not (args.record_quota is not None and not (args.init or args.once or args.watch))
+        swarm_id = resolve_swarm_id(brain_dir, args.swarm_id, require_members=require_members)
     except ValueError as exc:
         print(f"WATCHDOG_FAIL swarm_id: {exc}", file=sys.stderr)
         return 2
