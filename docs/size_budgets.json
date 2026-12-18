@@ -80,12 +80,6 @@
     "src/structural/sensitivity.rs": {
       "lines": 1739
     },
-    "src/verify_m2a/mod.rs": {
-      "lines": 3122
-    },
-    "src/verify_m2b/mod.rs": {
-      "lines": 3271
-    },
     "src/verify_m4a/verify.rs": {
       "lines": 1852
     },
