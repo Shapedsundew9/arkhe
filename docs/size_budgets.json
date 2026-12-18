@@ -86,9 +86,6 @@
     "src/verify_m2b/mod.rs": {
       "lines": 3271
     },
-    "src/verify_m3/mod.rs": {
-      "lines": 4469
-    },
     "src/verify_m4a/verify.rs": {
       "lines": 1852
     },
