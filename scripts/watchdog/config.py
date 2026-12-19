@@ -93,6 +93,7 @@ ACTION_BY_PREFIX = {
     "W8_PAUSE": "PAUSE_SWARM",
     "W8_429": "PAUSE_SWARM",
     "W8_CARBON_FREEZE": "NOTIFY_COORDINATOR",
+    "W8_OPUS_FREEZE": "PAUSE_SWARM",
     "W12_BUDGET": "NOTIFY_COORDINATOR",
     "W9_LONG_CMD": "WARN_ONLY",
     "W9_CACHE_MISS": "WARN_ONLY",
@@ -110,7 +111,7 @@ ACTION_BY_PREFIX = {
     "W8_HEARTBEAT": "NOTIFY_COORDINATOR",
     "SWARM_DONE": "WARN_ONLY",
 }
-WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
+WORKTREE_PREFIX_RE = re.compile(r"^(?:.*?/)?\.claude/worktrees/[^/]+/|^.*?/worktrees/[^/]+/[^/]+/")
 REREAD_EXEMPT_PREFIXES = ("docs/instructions/", ".agents/skills/")
 READONLY_WORKER_RE = re.compile(r"^(?:investigator|diag[-_]|.*[-_]diag(?:[-_]|$))", re.IGNORECASE)
 

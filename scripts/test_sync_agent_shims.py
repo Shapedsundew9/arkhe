@@ -63,7 +63,7 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(cb["max_ctx"], 220000)
 
     def test_claude_eoq_bounds_follow_profile_cache_ttl_and_price_cliff(self) -> None:
-        expected = {"haiku": (70000, 95000, 100000), "sonnet": (125000, 170000, 220000), "opus": (120000, 155000, 195000)}
+        expected = {"haiku": (70000, 95000, 100000), "sonnet": (125000, 170000, 190000), "opus": (120000, 155000, 190000)}
         for model, bounds in expected.items():
             with self.subTest(model=model):
                 b = agent_roles.session_bounds(model, "claude")
@@ -204,9 +204,16 @@ class SyncAgentShimsTest(unittest.TestCase):
     def test_claude_watchdog_hooks_are_generated_for_agents_and_the_inline_skill(self) -> None:
         command = agent_roles.load_registry()["harnesses"]["claude"]["watchdog_hooks"]["command"]
         _, agent = sync_agent_shims.render_claude_agent("implementation-worker")
-        self.assertIn("hooks:\n  PreToolUse:\n    - matcher: 'Bash'\n      hooks:\n        - type: command\n", agent)
+        self.assertIn(
+            "hooks:\n  PreToolUse:\n    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'\n      hooks:\n        - type: command\n",
+            agent,
+        )
         self.assertIn(f"command: '{command}'\n", agent)
+        self.assertIn("\nisolation: worktree\nmaxTurns: 80\n", agent)
         self.assertIn("  Stop:\n", agent)
+        _, coord = sync_agent_shims.render_claude_agent("coordinator")
+        self.assertIn(f"command: '{command} --as arkhe-claude-coordinator'\n", coord)
+        self.assertNotIn("maxTurns:", coord)
         _, inline = sync_agent_shims.render_claude_skill("coordinator")
         self.assertIn(f"command: '{command} --as arkhe-claude-coordinator'\n", inline)
         _, fork = sync_agent_shims.render_claude_skill("senior-scientist")

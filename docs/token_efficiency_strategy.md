@@ -195,12 +195,14 @@ $\Delta$ reuse the §5.1 empirical values for the matching role.*
 | Profile | Roles | Cache TTL | Warmup $X$ | $\Delta$ | Out | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Haiku | Coordinator (main session) | 1h | `40K` | `1.5K` | `444` | `107K` | ~38 | `70K` | `95K` | `100K` *(coordinator cap)* |
-| Sonnet | Worker, Verifier | 5m | `80K` | `2.8K` | `1,294` | `152K` | ~33 | `125K` | `170K` | `220K` |
-| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `142K` | ~38 | `120K` | `155K` | `195K` |
+| Sonnet | Worker, Verifier | 5m | `80K` | `2.8K` | `1,294` | `152K` | ~33 | `125K` | `170K` | `190K` *(200K cliff cap)* |
+| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `142K` | ~38 | `120K` | `155K` | `190K` *(200K cliff cap)* |
 
-All three profiles gate long commands at `80K`. Under a subscription, quota burn is assumed
-proportional to these API-equivalent weights; `claude_watchdog.py calibrate` measures points per
-Mwtok from status-line readings.
+Because Claude subagents have a **hard 300 s (5-minute)** prompt-cache TTL (0% retention after 5 m),
+`harnesses.claude.five_min_cache_gate` tightens observed long-command bounds to Red `>= 150 s` (gate
+`80K`) and Amber `>= 90 s` (gate `120K`). Under a subscription, quota burn starts from conservative
+registry priors (`quota_pts_per_mwtok` / `projected_session_pts`) and is automatically replaced by
+empirical `claude_watchdog.py calibrate` medians once three isolated runs exist per model/role.
 
 ## 6. Operational Enforcement Map
 

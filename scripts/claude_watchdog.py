@@ -10,6 +10,9 @@ CLI:
   python3 scripts/claude_watchdog.py statusline                  # statusLine command (JSON on stdin)
   python3 scripts/claude_watchdog.py report [--role R] [--keep]  # pending alerts + quota verdict
   python3 scripts/claude_watchdog.py quota [--role R] [--json]   # quota verdict only
+  python3 scripts/claude_watchdog.py preflight --role R [...]    # W11/W12 pre-dispatch check
+  python3 scripts/claude_watchdog.py stamp-index                 # stamp indexed_head = main HEAD
+  python3 scripts/claude_watchdog.py authorize TOKEN             # authorize W3/W12 guarded edit
   python3 scripts/claude_watchdog.py calibrate                   # quota burn per role/model family
 
 State lives in ``$ARKHE_CLAUDE_WATCHDOG_DIR`` (default ``/tmp/arkhe_claude_watchdog``). Hooks never
@@ -35,6 +38,13 @@ from typing import Any, Iterator
 
 import agent_roles
 from swarm_common import DEFAULT_REPO_DIR, load_json_file, save_json_atomic
+from watchdog.claude_guards import (
+    _git,
+    check_edit_integrity,
+    check_halted_pre_tool,
+    check_subagent_report_evidence,
+    run_claude_preflight,
+)
 from watchdog.config import (
     CODEGRAPH_CMD_RE,
     TEST_FAIL_RE,
@@ -71,7 +81,8 @@ HISTORY_HEARTBEAT_SECS = 300
 CALIBRATION_MAX_GAP_SECS = 900
 CALIBRATION_MIN_SAMPLES = 3
 DURATION_MIN_SECS = 30.0
-BASH_MAX_TIMEOUT_MS = 600_000  # Claude Code Bash tool maximum; the default is 120 s.
+BASH_MAX_TIMEOUT_MS = 600_000  # Fallback floor; .claude/settings.json raises BASH_MAX_TIMEOUT_MS to 3600 s.
+BASH_HARD_CAP_MS = 3_600_000
 RECENT_DURATIONS = 3
 SEEN_TTL_SECS = 3 * 3600
 DEDUPE_WINDOW_SECS = 30
@@ -88,6 +99,7 @@ EXIT_RE = re.compile(r"Exit code (\d+)")
 CD_PREFIX_RE = re.compile(r"^(?:cd\s+\S+\s*&&\s*)+")
 REDIRECT_RE = re.compile(r"\s(?:\d?>&\d|\d?>\s*/dev/null)")
 OUTPUT_FILTER_RE = re.compile(r"\s*\|\s*(?:tail|head|grep|egrep|rg|tee|sed|awk|cut|sort|uniq|wc|less)\b.*$")
+VOLATILE_OUT_ARG_RE = re.compile(r"\s(?:--out(?:put)?|-o)(?:=|\s+)\S+")
 COMPACTION_GUIDE = (
     "Arkhe compaction: keep verbatim the brief path, base commit and HEAD, files changed, strike counts "
     "with failing test names and signatures, binding limits, the scratch handoff path and the exact next "
@@ -100,12 +112,15 @@ def state_dir() -> Path:
 
 
 def _init_state(state: dict[str, Any]) -> dict[str, Any]:
-    for key in ("seen", "durations", "agents", "wtok_since_quota"):
+    for key in ("seen", "durations", "agents", "wtok_since_quota", "alerted_keys"):
         state.setdefault(key, {})
-    state.setdefault("alerts", [])
+    for key in ("alerts", "authorized_tokens", "spawn_history"):
+        state.setdefault(key, [])
     state.setdefault("quota", None)
     state.setdefault("rate_limited", None)
     state.setdefault("calibration", {})
+    state.setdefault("indexed_head", None)
+    state.setdefault("last_budget_head", None)
     return state
 
 
@@ -227,6 +242,39 @@ def calibrate(sdir: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------- quota (W8)
 
 
+def _effective_rates(state: dict[str, Any]) -> dict[str, float]:
+    """Per-model-family pts/Mwtok: calibrated medians override conservative registry priors."""
+    reg = agent_roles.load_registry()["harnesses"].get(CLAUDE) or {}
+    rates = {str(k): float(v) for k, v in (reg.get("quota_pts_per_mwtok") or {}).items()}
+    for fam, rec in ((state.get("calibration") or {}).get("models") or {}).items():
+        if isinstance(rec, dict) and rec.get("pts_per_mwtok") is not None:
+            rates[str(fam)] = float(rec["pts_per_mwtok"])
+    return rates
+
+
+def _role_projection(state: dict[str, Any], role: str | None) -> tuple[float | None, str]:
+    if not role:
+        return None, "uncalibrated"
+    cal = ((state.get("calibration") or {}).get("roles") or {}).get(role, {}).get("median_pts")
+    if cal is not None:
+        return float(cal), str(cal)
+    reg_roles = agent_roles.load_registry().get("roles") or {}
+    if role in reg_roles and reg_roles[role].get("tier") is not None:
+        model = agent_roles.resolve_model(role, CLAUDE)
+        prior = float(agent_roles.projected_session_pts(model, CLAUDE))
+        return prior, f"{prior:g}(prior)"
+    return None, "uncalibrated"
+
+
+def _is_opus_role(role: str | None) -> bool:
+    if not role:
+        return False
+    reg_roles = agent_roles.load_registry().get("roles") or {}
+    if role not in reg_roles or reg_roles[role].get("tier") is None:
+        return False
+    return agent_roles.model_family(agent_roles.resolve_model(role, CLAUDE)) == "opus"
+
+
 def quota_status(state: dict[str, Any], now: float, role: str | None = None) -> dict[str, Any]:
     """Return the W8 verdict: QUOTA_OK, QUOTA_SPAWN_FREEZE, QUOTA_PAUSE, QUOTA_WEEKLY_CAP or QUOTA_UNKNOWN."""
     from swarm_preflight import DEFAULT_MIN_QUOTA_PCT
@@ -243,35 +291,40 @@ def quota_status(state: dict[str, Any], now: float, role: str | None = None) -> 
         out["windows"][win] = {"remaining": round(remaining, 1), "resets_at": reset}
     if quota.get("ts"):
         out["reading_age_secs"] = int(now - float(quota["ts"]))
+    rates = _effective_rates(state)
+    burn = sum(float(w) / 1e6 * rates[f] for f, w in state["wtok_since_quota"].items() if f in rates)
     five = out["windows"].get("five_hour")
-    rates = {k: float(v["pts_per_mwtok"]) for k, v in (state.get("calibration") or {}).get("models", {}).items()}
-    if five and rates and not (five["resets_at"] and now >= float(five["resets_at"])):
-        burn = sum(float(w) / 1e6 * rates[f] for f, w in state["wtok_since_quota"].items() if f in rates)
+    if five and burn > 0.0 and not (five["resets_at"] and now >= float(five["resets_at"])):
         five["est_remaining"] = round(max(0.0, five["remaining"] - burn), 1)
+    seven = out["windows"].get("seven_day")
+    if seven and burn > 0.0 and not (seven["resets_at"] and now >= float(seven["resets_at"])):
+        seven_burn = burn / cfg.weekly_cap_window_ratio
+        seven["est_remaining"] = round(max(0.0, seven["remaining"] - seven_burn), 1)
     rl = state.get("rate_limited")
     if rl and rl.get("resume_at") is not None and now >= float(rl["resume_at"]):
         rl = None
     if not out["windows"] and not rl:
         return out
-    proj = ((state.get("calibration") or {}).get("roles") or {}).get(role or "", {}).get("median_pts")
-    if role == "chief-scientist":
+    proj, proj_label = _role_projection(state, role)
+    if _is_opus_role(role):
         min_pct = max(cfg.carbon_freeze_pct, cfg.quota_pause_pct + (proj or 0))
     else:
         min_pct = max(DEFAULT_MIN_QUOTA_PCT, cfg.quota_pause_pct + (proj or 0))
     effective = [w.get("est_remaining", w["remaining"]) for w in out["windows"].values()]
     eff = min(effective) if effective else None
-    out.update({"min_pct": min_pct, "projection": proj if proj is not None else "uncalibrated", "effective": eff})
+    out.update({"min_pct": min_pct, "projection": proj_label, "effective": eff})
     out["parallel"] = eff is not None and eff >= cfg.parallel_min_quota_pct
-    seven = out["windows"].get("seven_day")
     if rl and (rl.get("resume_at") is None or now < float(rl["resume_at"])):
         known = rl.get("resume_at") is not None
         out["resume_at"] = _iso(rl["resume_at"]) if known else "after `quota --clear-rate-limit`"
-        out.update(verdict="QUOTA_PAUSE", reason=f"rate limit (429) at {_iso(rl.get('ts'))}")
-    elif seven and seven["remaining"] <= cfg.quota_pause_pct:
+        verdict = "QUOTA_WEEKLY_CAP" if rl.get("weekly_cap") else "QUOTA_PAUSE"
+        out.update(verdict=verdict, reason=f"rate limit (429) at {_iso(rl.get('ts'))}")
+    elif seven and seven.get("est_remaining", seven["remaining"]) <= cfg.quota_pause_pct:
         hours = (float(seven["resets_at"] or now) - now) / 3600.0
         out["resume_at"] = _iso(float(seven["resets_at"] or now) + QUOTA_RESUME_MARGIN_SECS)
         verdict = "QUOTA_WEEKLY_CAP" if hours > cfg.weekly_cap_reset_hours else "QUOTA_PAUSE"
-        out.update(verdict=verdict, reason=f"7-day window at {seven['remaining']}% remaining")
+        rem = seven.get("est_remaining", seven["remaining"])
+        out.update(verdict=verdict, reason=f"7-day window at {rem}% remaining")
     elif five and five.get("est_remaining", five["remaining"]) <= cfg.quota_pause_pct:
         out["resume_at"] = _iso(float(five["resets_at"] or now) + QUOTA_RESUME_MARGIN_SECS)
         out.update(verdict="QUOTA_PAUSE", reason="5-hour window at or below the pause line")
@@ -283,15 +336,26 @@ def quota_status(state: dict[str, Any], now: float, role: str | None = None) -> 
     return out
 
 
-def rate_limit_resume_at(state: dict[str, Any], now: float) -> float | None:
-    """Earliest future window reset + margin; the 429 payload carries no machine-readable reset time."""
+def rate_limit_resume_at(state: dict[str, Any], now: float) -> tuple[float | None, bool]:
+    """Return (resume_epoch, is_weekly_cap); prefer 7-day reset when the weekly window is exhausted."""
+    cfg = _base_config()
     quota = state.get("quota") or {}
+    seven = quota.get("seven_day")
+    if isinstance(seven, dict) and seven.get("resets_at") and float(seven["resets_at"]) > now:
+        seven_rem = max(0.0, 100.0 - float(seven.get("used", 0.0)))
+        if seven_rem <= cfg.quota_pause_pct:
+            reset_ts = float(seven["resets_at"])
+            is_weekly = (reset_ts - now) > cfg.weekly_cap_reset_hours * 3600.0
+            return reset_ts + QUOTA_RESUME_MARGIN_SECS, is_weekly
     resets = [
         float(rec["resets_at"])
         for rec in (quota.get("five_hour"), quota.get("seven_day"))
         if isinstance(rec, dict) and rec.get("resets_at") and float(rec["resets_at"]) > now
     ]
-    return min(resets) + QUOTA_RESUME_MARGIN_SECS if resets else None
+    if not resets:
+        return None, False
+    earliest = min(resets)
+    return earliest + QUOTA_RESUME_MARGIN_SECS, (earliest - now) > cfg.weekly_cap_reset_hours * 3600.0
 
 
 def quota_line(status: dict[str, Any]) -> str:
@@ -315,6 +379,18 @@ def quota_line(status: dict[str, Any]) -> str:
 QUOTA_EXIT = {"QUOTA_OK": 0, "QUOTA_SPAWN_FREEZE": 1, "QUOTA_PAUSE": 1, "QUOTA_WEEKLY_CAP": 1, "QUOTA_UNKNOWN": 2}
 
 
+def _statusline_ctx_tokens(cw_obj: dict[str, Any]) -> int:
+    cur = cw_obj.get("current_usage")
+    if isinstance(cur, dict):
+        active = sum(
+            int(cur.get(k) or 0)
+            for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
+        if active > 0:
+            return active
+    return int(cw_obj.get("total_input_tokens") or 0)
+
+
 def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
     rate_limits = payload.get("rate_limits") or {}
     reading: dict[str, Any] = {}
@@ -325,19 +401,25 @@ def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
     with locked_state(sdir, now) as state:
         if reading:
             prev = state.get("quota") or {}
-            changed = any(prev.get(w) != reading.get(w) for w in ("five_hour", "seven_day"))
-            state["quota"] = {"ts": now, **reading}
-            state["wtok_since_quota"] = {}
-            if changed or now - float(state.get("history_ts", 0)) >= HISTORY_HEARTBEAT_SECS:
+            changed = (not prev) or any(prev.get(w) != reading.get(w) for w in ("five_hour", "seven_day"))
+            if changed:
+                state["quota"] = {"ts": now, **reading}
+                state["wtok_since_quota"] = {}
+                _append_jsonl(sdir / "quota_history.jsonl", {"ts": now, **reading})
+                state["history_ts"] = now
+                state["calibration"] = calibrate(sdir)
+            elif now - float(state.get("history_ts", 0)) >= HISTORY_HEARTBEAT_SECS:
                 _append_jsonl(sdir / "quota_history.jsonl", {"ts": now, **reading})
                 state["history_ts"] = now
         status = quota_status(state, now)
         pending = len(state["alerts"])
-    ctx = (payload.get("context_window") or {}).get("total_input_tokens")
+    ctx = _statusline_ctx_tokens(payload.get("context_window") or {})
     parts = [f"arkhe {status['verdict'].removeprefix('QUOTA_')}"]
     for win, label in (("five_hour", "5h"), ("seven_day", "7d")):
         if win in status["windows"]:
-            parts.append(f"{label} {status['windows'][win]['remaining']:.0f}% left")
+            w = status["windows"][win]
+            rem = w.get("est_remaining", w["remaining"])
+            parts.append(f"{label} {rem:.0f}% left")
     if ctx:
         parts.append(f"ctx {_ktok(ctx)}")
     if pending:
@@ -358,15 +440,18 @@ def instance_model(inst: dict[str, Any]) -> str:
 
 
 def config_for(inst: dict[str, Any], repo: Path) -> tuple[WatchdogConfig, dict[str, Any]]:
-    """Antigravity thresholds capped by the Claude model profile's EOQ hard maximum."""
+    """Antigravity thresholds capped by the Claude model profile's EOQ max and hard-5m TTL gate."""
     base = _base_config(repo)
     bounds = agent_roles.session_bounds(instance_model(inst), CLAUDE)
     cap = int(bounds.get("max_ctx") or 0)
-    if cap <= 0:
-        return base, bounds
+    gate_5m = agent_roles.load_registry()["harnesses"].get(CLAUDE, {}).get("five_min_cache_gate") or {}
+    use_5m = inst.get("ttl") != "1h"
+    slow_secs = float(gate_5m.get("slow_cmd_runtime_secs") or base.slow_cmd_runtime_secs) if use_5m else base.slow_cmd_runtime_secs
+    amber_secs = float(gate_5m.get("amber_cmd_runtime_secs") or base.amber_cmd_runtime_secs) if use_5m else base.amber_cmd_runtime_secs
+    amber_ctx = int(gate_5m.get("amber_cmd_ctx_gate") or base.amber_cmd_ctx_gate) if use_5m else base.amber_cmd_ctx_gate
 
     def lim(value: int) -> int:
-        return min(value, cap)
+        return min(value, cap) if cap > 0 else value
 
     cfg = dataclasses.replace(
         base,
@@ -378,6 +463,9 @@ def config_for(inst: dict[str, Any], repo: Path) -> tuple[WatchdogConfig, dict[s
         chief_ctx_hard=lim(base.chief_ctx_hard),
         chief_ctx_warn=min(base.chief_ctx_warn, lim(base.chief_ctx_hard)),
         long_cmd_ctx_gate=int(bounds.get("long_cmd_ctx_gate") or base.long_cmd_ctx_gate),
+        slow_cmd_runtime_secs=slow_secs,
+        amber_cmd_runtime_secs=amber_secs,
+        amber_cmd_ctx_gate=amber_ctx,
     )
     return cfg, bounds
 
@@ -509,7 +597,19 @@ def ingest(inst: dict[str, Any], path: Path | None, cfg: WatchdogConfig, state: 
             )
         inst["last_msg_id"], inst["last_out"] = mid, out
         if msg.get("model"):
-            inst["model"] = str(msg["model"])
+            actual_model = str(msg["model"])
+            inst["model"] = actual_model
+            ok, detail = agent_roles.check_model(
+                inst["name"], agent_roles.model_family(actual_model), harness=CLAUDE, strict=False
+            )
+            if not ok:
+                mkey = f"w1_model:{actual_model}"
+                if not inst["alerted_keys"].get(mkey):
+                    inst["alerted_keys"][mkey] = True
+                    alerts.append(
+                        f"[W1_MODEL] {inst['name']} runs on {actual_model} ({detail}); "
+                        "stop and re-dispatch with the registered role model."
+                    )
         inst.setdefault("first_ctx", ctx)
         if ts:
             inst.setdefault("first_ts", ts)
@@ -554,8 +654,9 @@ def evaluate_context(inst: dict[str, Any], cfg: WatchdogConfig, bounds: dict[str
 
 
 def duration_key(cmd: str) -> str | None:
-    """Exact command identity without ``cd`` prefixes, redirections or trailing output filters."""
+    """Exact command identity without ``cd`` prefixes, redirections, volatile output paths or trailing filters."""
     collapsed = CD_PREFIX_RE.sub("", " ".join(cmd.split()))
+    collapsed = VOLATILE_OUT_ARG_RE.sub("", collapsed)
     collapsed = OUTPUT_FILTER_RE.sub("", REDIRECT_RE.sub(" ", collapsed)).strip()
     return f"cmd:{collapsed[:160]}" if collapsed else None
 
@@ -580,12 +681,39 @@ def classify_cmd(cmd: str, durations: dict[str, Any], cfg: WatchdogConfig) -> tu
     return "green", label, ""
 
 
+def bash_target_timeout_ms(tier: str) -> int:
+    """Target synchronous Bash timeout for Red/Amber commands honoring BASH_MAX_TIMEOUT_MS."""
+    try:
+        env_max = int(os.environ.get("BASH_MAX_TIMEOUT_MS") or BASH_MAX_TIMEOUT_MS)
+    except ValueError:
+        env_max = BASH_MAX_TIMEOUT_MS
+    if tier == "red":
+        return max(BASH_MAX_TIMEOUT_MS, min(env_max, BASH_HARD_CAP_MS))
+    return BASH_MAX_TIMEOUT_MS
+
+
 def pre_tool_use(
     inst: dict[str, Any], payload: dict[str, Any], state: dict[str, Any], cfg: WatchdogConfig, now: float
 ) -> dict[str, Any] | None:
+    halted_deny = check_halted_pre_tool(inst, payload)
+    if halted_deny is not None:
+        return halted_deny
+    repo = Path(str(payload.get("cwd") or cfg.repo_dir))
+    edit_check = check_edit_integrity(inst, payload, state, repo)
+    if edit_check is not None:
+        msg, deny_out = edit_check
+        _add_alert(state, msg, now)
+        return deny_out
     cmd = str((payload.get("tool_input") or {}).get("command") or "")
     if payload.get("tool_name") != "Bash" or not cmd.strip():
         return None
+    tid = str(payload.get("tool_use_id") or "")
+    if tid:
+        starts = inst.setdefault("cmd_starts", {})
+        starts[tid] = now
+        if len(starts) > 50:
+            for old_k in list(starts.keys())[:-25]:
+                starts.pop(old_k, None)
     tier, key, reason = classify_cmd(cmd, state["durations"], cfg)
     if tier == "green":
         return None
@@ -624,17 +752,18 @@ def pre_tool_use(
                 now,
             )
     tool_input = payload.get("tool_input") or {}
-    raise_timeout = int(tool_input.get("timeout") or 0) < BASH_MAX_TIMEOUT_MS and payload.get("permission_mode") != "auto"
+    target_ms = bash_target_timeout_ms(tier)
+    raise_timeout = int(tool_input.get("timeout") or 0) < target_ms and payload.get("permission_mode") != "auto"
     note = (
         f"[W9_LONG_CMD] {tier.capitalize()} command ({reason}) allowed at {ctx:,} ctx"
-        + (f" with timeout raised to {BASH_MAX_TIMEOUT_MS} ms" if raise_timeout else "; pass `timeout: 600000`")
-        + ". If it moves to the background, wait for its completion notification instead of polling or ending "
-        "your turn."
+        + (f" with timeout raised to {target_ms} ms" if raise_timeout else f"; pass `timeout: {target_ms}`")
+        + ". Keep it synchronous in the foreground; do not background it or end a subagent turn before it exits "
+        "(ending a subagent turn kills background shells)."
     )
     out: dict[str, Any] = {"hookEventName": "PreToolUse", "additionalContext": note}
     if raise_timeout:
         # No permissionDecision: permission rules still apply to the updated input.
-        out["updatedInput"] = {**tool_input, "timeout": BASH_MAX_TIMEOUT_MS}
+        out["updatedInput"] = {**tool_input, "timeout": target_ms}
     return {"hookSpecificOutput": out}
 
 
@@ -681,7 +810,10 @@ def _post_bash(
     cmd = str((payload.get("tool_input") or {}).get("command") or "")
     low = cmd.lower()
     text, exit_code = _bash_result(payload)
-    secs = float(payload.get("duration_ms") or 0) / 1000.0
+    raw_ms = float(payload.get("duration_ms") or 0)
+    tid = str(payload.get("tool_use_id") or "")
+    start_ts = (inst.get("cmd_starts") or {}).pop(tid, None) if tid else None
+    secs = (raw_ms / 1000.0) if raw_ms > 0 else (max(0.0, now - float(start_ts)) if start_ts is not None else 0.0)
     if "moved to the background" in text:
         secs = max(secs, cfg.slow_cmd_runtime_secs)
     _record_duration(state, cmd, secs, now)
@@ -786,21 +918,34 @@ def post_tool_use(
     return alerts
 
 
-def _quota_self_check(inst: dict[str, Any], state: dict[str, Any], now: float) -> list[str]:
+def _quota_self_check(inst: dict[str, Any], state: dict[str, Any], cfg: WatchdogConfig, now: float) -> list[str]:
     if is_coordinator(inst["name"]):
         return []
     status = quota_status(state, now, inst["role"])
-    if status["verdict"] not in ("QUOTA_PAUSE", "QUOTA_WEEKLY_CAP"):
-        return []
-    akey = f"w8:{status['verdict']}:{status.get('resume_at')}"
-    if inst["alerted_keys"].get(akey):
-        return []
-    inst["alerted_keys"][akey] = True
-    tag = "W8_WEEKLY_CAP" if status["verdict"] == "QUOTA_WEEKLY_CAP" else "W8_PAUSE"
-    return [
-        f"[{tag}] {inst['name']}: {status.get('reason', 'quota low')}. Finish the current atomic step, keep WIP "
-        "uncommitted (never commit broken code) and return [quota-checkpoint] with the exact next step."
-    ]
+    if status["verdict"] in ("QUOTA_PAUSE", "QUOTA_WEEKLY_CAP"):
+        akey = f"w8:{status['verdict']}:{status.get('resume_at')}"
+        if inst["alerted_keys"].get(akey):
+            return []
+        inst["alerted_keys"][akey] = True
+        tag = "W8_WEEKLY_CAP" if status["verdict"] == "QUOTA_WEEKLY_CAP" else "W8_PAUSE"
+        return [
+            f"[{tag}] {inst['name']}: {status.get('reason', 'quota low')}. Finish the current atomic step, keep WIP "
+            "uncommitted (never commit broken code) and return [quota-checkpoint] with the exact next step."
+        ]
+    eff = status.get("effective")
+    if (
+        eff is not None
+        and float(eff) <= cfg.carbon_freeze_pct
+        and agent_roles.model_family(instance_model(inst)) == "opus"
+    ):
+        akey = f"w8_opus_freeze:{status.get('windows', {}).get('five_hour', {}).get('resets_at')}"
+        if not inst["alerted_keys"].get(akey):
+            inst["alerted_keys"][akey] = True
+            return [
+                f"[W8_OPUS_FREEZE] {inst['name']} running opus at {eff}% effective remaining (<= {cfg.carbon_freeze_pct}% "
+                "opus freeze); write findings/checkpoint to scratch and return immediately before hitting the pause line."
+            ]
+    return []
 
 
 # ---------------------------------------------------------------- hook dispatcher
@@ -822,13 +967,30 @@ def _dedupe(state: dict[str, Any], event: str, payload: dict[str, Any], now: flo
     return False
 
 
+def _record_halt_state(inst: dict[str, Any], own: list[str]) -> None:
+    if is_coordinator(inst["name"]):
+        return
+    halt_msgs = [a for a in own if any(act in a for act in HALT_ACTIONS)]
+    if halt_msgs:
+        inst["halted"] = {"mode": "halt", "reason": "\n".join(halt_msgs)}
+        return
+    if not inst.get("halted"):
+        ctx_msgs = [a for a in own if a.startswith("[W9_CTX]")]
+        if ctx_msgs:
+            inst["halted"] = {"mode": "checkpoint", "reason": "\n".join(ctx_msgs)}
+
+
 def _post_output(event: str, own: list[str]) -> dict[str, Any] | None:
     if not own:
         return None
     text = "\n".join(own)
+    hook_out = {"hookEventName": event, "additionalContext": text}
+    # Claude Code ignores top-level decision="block" on PostToolUseFailure; always use additionalContext there.
+    if event == "PostToolUseFailure":
+        return {"hookSpecificOutput": hook_out}
     if any(a in text for a in HALT_ACTIONS):
-        return {"decision": "block", "reason": text}
-    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+        return {"decision": "block", "reason": text, "hookSpecificOutput": hook_out}
+    return {"hookSpecificOutput": hook_out}
 
 
 def _subagent_stop(inst: dict[str, Any], payload: dict[str, Any], state: dict[str, Any], sdir: Path, now: float) -> None:
@@ -841,6 +1003,8 @@ def _subagent_stop(inst: dict[str, Any], payload: dict[str, Any], state: dict[st
             "compact report or a scratch pointer.",
             now,
         )
+    for w7_alert in check_subagent_report_evidence(inst["name"], message):
+        _add_alert(state, w7_alert, now)
     row = {
         "agent_id": inst.get("agent_id"),
         "name": inst["name"],
@@ -871,13 +1035,16 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
             with locked_state(sdir, now) as state:
                 if _dedupe(state, event, payload, now):
                     return ""
+                resume_at, is_weekly = rate_limit_resume_at(state, now)
                 state["rate_limited"] = {
                     "ts": now,
                     "agent": name,
                     "details": str(payload.get("error_details") or payload.get("last_assistant_message"))[:300],
-                    "resume_at": rate_limit_resume_at(state, now),
+                    "resume_at": resume_at,
+                    "weekly_cap": is_weekly,
                 }
-                _add_alert(state, f"[W8_429] {name or 'session'} hit the Claude rate limit; pause dispatch until reset.", now)
+                tag = "W8_WEEKLY_CAP" if is_weekly else "W8_429"
+                _add_alert(state, f"[{tag}] {name or 'session'} hit the Claude rate limit; pause dispatch until reset.", now)
         return ""
     if not name.startswith(AGENT_PREFIX):
         return ""
@@ -897,8 +1064,9 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
         if event in ("PostToolUse", "PostToolUseFailure"):
             own = post_tool_use(inst, payload, state, cfg, now)
             own += evaluate_context(inst, cfg, bounds)
-            own += _quota_self_check(inst, state, now)
+            own += _quota_self_check(inst, state, cfg, now)
             own = [_add_alert(state, a, now) for a in own]
+            _record_halt_state(inst, own)
             out = _post_output(event, own)
             return json.dumps(out) if out else ""
         if event == "SubagentStop":
@@ -906,12 +1074,14 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
             return ""
         if event == "PreCompact":
             if not is_coordinator(inst["name"]):
-                _add_alert(
+                reason = _add_alert(
                     state,
                     f"[W9_COMPACT] {inst['name']} {payload.get('trigger', 'auto')} compaction at "
                     f"{int(inst.get('last_ctx', 0)):,} ctx; land a checkpoint commit and respawn fresh.",
                     now,
                 )
+                if not inst.get("halted"):
+                    inst["halted"] = {"mode": "checkpoint", "reason": reason}
             return COMPACTION_GUIDE
     return ""
 
@@ -963,6 +1133,17 @@ def main(argv: list[str] | None = None) -> int:
     p_quota.add_argument("--role")
     p_quota.add_argument("--json", action="store_true")
     p_quota.add_argument("--clear-rate-limit", action="store_true", help="clear a 429 pause after the User confirms")
+    p_pre = sub.add_parser("preflight")
+    p_pre.add_argument("--role", required=True)
+    p_pre.add_argument("--subphase")
+    p_pre.add_argument("--lifecycle", choices=("initial", "fix", "w9", "quota"), default="initial")
+    p_pre.add_argument("--budget-override")
+    p_pre.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
+    p_stamp = sub.add_parser("stamp-index")
+    p_stamp.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
+    p_auth = sub.add_parser("authorize")
+    p_auth.add_argument("token", nargs="?", help="authorization token (golden_traces, closeout, seal, size-budget)")
+    p_auth.add_argument("--clear", action="store_true", help="clear all active authorization tokens")
     sub.add_parser("calibrate")
     args = parser.parse_args(argv)
     sdir, now = state_dir(), time.time()
@@ -990,6 +1171,43 @@ def main(argv: list[str] | None = None) -> int:
             status = quota_status(state, now, args.role)
         print(json.dumps(status, sort_keys=True) if args.json else quota_line(status))
         return QUOTA_EXIT[status["verdict"]]
+    if args.cmd == "preflight":
+        repo = args.repo.resolve()
+        with locked_state(sdir, now) as state:
+            text, code = run_claude_preflight(
+                state=state,
+                repo=repo,
+                cfg=_base_config(repo),
+                role=args.role,
+                subphase=args.subphase,
+                lifecycle=args.lifecycle,
+                budget_override=args.budget_override,
+                quota_status_fn=quota_status,
+                now=now,
+            )
+        print(text)
+        return code
+    if args.cmd == "stamp-index":
+        repo = args.repo.resolve()
+        head = _git(repo, "rev-parse", "main")
+        if head.returncode != 0 or not head.stdout.strip():
+            print(f"STAMP_FAIL cannot resolve main HEAD: {head.stderr.strip()}", file=sys.stderr)
+            return 1
+        commit = head.stdout.strip()
+        with locked_state(sdir, now) as state:
+            state["indexed_head"] = commit
+        print(f"OK indexed_head={commit}")
+        return 0
+    if args.cmd == "authorize":
+        with locked_state(sdir, now) as state:
+            if args.clear:
+                state["authorized_tokens"] = []
+            elif args.token:
+                toks = set(state.get("authorized_tokens") or [])
+                toks.add(args.token.strip())
+                state["authorized_tokens"] = sorted(toks)
+            print("authorized=" + (",".join(state.get("authorized_tokens") or []) or "none"))
+        return 0
     result = calibrate(sdir)
     with locked_state(sdir, now) as state:
         state["calibration"] = result

@@ -7,6 +7,8 @@ description: >-
   tuning constants.
 model: sonnet
 effort: high
+isolation: worktree
+maxTurns: 80
 tools:
   - 'Read'
   - 'Glob'
@@ -18,7 +20,7 @@ tools:
   - 'mcp__codegraph__*'
 hooks:
   PreToolUse:
-    - matcher: 'Bash'
+    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'
       hooks:
         - type: command
           command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'

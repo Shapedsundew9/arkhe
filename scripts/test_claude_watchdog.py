@@ -85,23 +85,33 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertIn("pass `timeout: 600000`", out["additionalContext"])
 
     def test_observed_tiers_need_two_slow_runs(self) -> None:
-        cfg = cw._base_config(self.root)
-        key = cw.duration_key("cd /x && cargo test --release 2>&1 | tail -20")
+        cfg, _ = cw.config_for({"name": "arkhe-claude-worker", "role": "implementation-worker", "ttl": "5m"}, self.root)
+        key = cw.duration_key("cd /x && cargo test --release --out /tmp/a.json 2>&1 | tail -20")
         self.assertEqual(key, "cmd:cargo test --release")
-        for recent, tier in (([200.0], "green"), ([200.0, 10.0], "green"), ([200.0, 190.0], "red"), ([130.0, 125.0, 5.0], "amber")):
+        for recent, tier in (([160.0], "green"), ([160.0, 10.0], "green"), ([160.0, 155.0], "red"), ([100.0, 95.0, 5.0], "amber")):
             with self.subTest(recent=recent):
                 self.assertEqual(cw.classify_cmd("cargo test --release", {key: {"recent": recent}}, cfg)[0], tier)
         self.assertEqual(cw.classify_cmd("cargo test --release foo", {key: {"recent": [200.0, 200.0]}}, cfg)[0], "green")
 
-    def test_repeated_identical_failures_halt_the_worker(self) -> None:
+    def test_repeated_identical_failures_halt_the_worker_via_additional_context_and_pre_tool_deny(self) -> None:
         self.row(self.sub, 30_000)
         error = "Exit code 101\ntest foo::bar ... FAILED\nfailures:\n    foo::bar\ntest result: FAILED. 0 passed; 1 failed"
         outs = []
         for i in range(3):
             self.hook("PostToolUse", f"e{i}", tool="Edit", tool_input={"file_path": "src/lib.rs"})
             outs.append(self.hook("PostToolUseFailure", f"f{i}", cmd="cargo test foo", error=error, duration_ms=5000))
-        self.assertEqual(outs[-1]["decision"], "block")
-        self.assertIn("[W2_GRIND]", outs[-1]["reason"])
+        # PostToolUseFailure must deliver halt via hookSpecificOutput.additionalContext (not bare decision="block").
+        self.assertNotIn("decision", outs[-1])
+        spec = outs[-1]["hookSpecificOutput"]
+        self.assertEqual(spec["hookEventName"], "PostToolUseFailure")
+        self.assertIn("[W2_GRIND]", spec["additionalContext"])
+        # Subsequent Edit on src/ and Bash test calls are deterministically denied; scratch Write and git status pass.
+        edit_deny = self.hook("PreToolUse", "e_after", tool="Edit", tool_input={"file_path": "src/lib.rs"})
+        self.assertEqual(edit_deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        bash_deny = self.hook("PreToolUse", "b_after", cmd="cargo test foo")
+        self.assertEqual(bash_deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(self.hook("PreToolUse", "g_after", cmd="git status"), "")
+        self.assertEqual(self.hook("PreToolUse", "s_after", tool="Write", tool_input={"file_path": "/tmp/scratch/handoff.md"}), "")
 
     def test_cache_miss_is_reported_to_the_coordinator_only(self) -> None:
         self.row(self.sub, 90_000)
@@ -119,22 +129,149 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertEqual(cw.quota_status(cw._init_state({}), NOW)["verdict"], "QUOTA_UNKNOWN")
         self.assertEqual(verdict(73), "QUOTA_OK")
         self.assertEqual(verdict(75), "QUOTA_SPAWN_FREEZE")
+        # Opus roles use prior projection 15 pts -> min_pct = 37%; 73% used (27% left) freezes both scientists.
         self.assertEqual(verdict(73, role="chief-scientist"), "QUOTA_SPAWN_FREEZE")
+        self.assertEqual(verdict(65, role="senior-scientist"), "QUOTA_SPAWN_FREEZE")
+        self.assertEqual(verdict(60, role="chief-scientist"), "QUOTA_OK")
         self.assertEqual(verdict(78), "QUOTA_PAUSE")
         self.assertEqual(verdict(10, seven=80), "QUOTA_WEEKLY_CAP")
         self.assertEqual(verdict(10, seven=80, seven_reset=NOW + 7200), "QUOTA_PAUSE")
         self.assertEqual(verdict(10, seven=80, seven_reset=NOW - 1), "QUOTA_OK")
 
-    def test_rate_limit_pauses_until_the_next_reset(self) -> None:
+    def test_rate_limit_pauses_until_the_next_reset_and_detects_weekly_cap(self) -> None:
         state = cw._init_state({"quota": {"ts": NOW, "five_hour": {"used": 40, "resets_at": NOW + 600}}})
         self.sdir.mkdir()
         (self.sdir / "state.json").write_text(json.dumps(state))
         self.hook("StopFailure", error="rate_limit")
         state = self.state()
         self.assertEqual(state["rate_limited"]["resume_at"], NOW + 600 + cw.QUOTA_RESUME_MARGIN_SECS)
+        self.assertFalse(state["rate_limited"]["weekly_cap"])
         self.assertEqual(cw.quota_status(state, NOW, None)["verdict"], "QUOTA_PAUSE")
         later = NOW + 600 + cw.QUOTA_RESUME_MARGIN_SECS
         self.assertEqual(cw.quota_status(state, later, None)["verdict"], "QUOTA_OK")
+        # When 7-day window is exhausted, a 429 must classify as QUOTA_WEEKLY_CAP using the 7-day reset.
+        weekly_state = cw._init_state({
+            "quota": {
+                "ts": NOW,
+                "five_hour": {"used": 10, "resets_at": NOW + 600},
+                "seven_day": {"used": 99, "resets_at": NOW + 3 * 86400},
+            }
+        })
+        (self.sdir / "state.json").write_text(json.dumps(weekly_state))
+        self.hook("StopFailure", error="rate_limit", agent="a2")
+        self.assertEqual(cw.quota_status(self.state(), NOW, None)["verdict"], "QUOTA_WEEKLY_CAP")
+        self.assertEqual(self.state()["rate_limited"]["resume_at"], NOW + 3 * 86400 + cw.QUOTA_RESUME_MARGIN_SECS)
+
+    def test_statusline_unchanged_redraw_preserves_wtok_burn_and_calibrates_on_change(self) -> None:
+        first = {"rate_limits": {"five_hour": {"used_percentage": 40, "resets_at": NOW + 3600},
+                                 "seven_day": {"used_percentage": 10, "resets_at": NOW + 4 * 86400}},
+                 "context_window": {"total_input_tokens": 999_999,
+                                    "current_usage": {"input_tokens": 1000, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 47000}}}
+        line = cw.record_statusline(first, self.sdir, NOW)
+        self.assertIn("ctx 50K", line)
+        # Simulate subagent burning 1M weighted sonnet tokens (8 pts prior) while UI redraws with unchanged rate_limits.
+        with cw.locked_state(self.sdir, NOW + 30) as st:
+            st["wtok_since_quota"]["sonnet"] = 1_000_000.0
+        cw.record_statusline(first, self.sdir, NOW + 60)
+        st = self.state()
+        self.assertEqual(st["quota"]["ts"], NOW)
+        self.assertEqual(st["wtok_since_quota"]["sonnet"], 1_000_000.0)
+        q = cw.quota_status(st, NOW + 60, None)
+        self.assertEqual(q["windows"]["five_hour"]["est_remaining"], 52.0)
+        self.assertLess(q["windows"]["seven_day"]["est_remaining"], 90.0)
+        # A genuine change clears wtok_since_quota and updates quota.ts.
+        second = {**first, "rate_limits": {"five_hour": {"used_percentage": 48, "resets_at": NOW + 3600},
+                                           "seven_day": {"used_percentage": 12, "resets_at": NOW + 4 * 86400}}}
+        cw.record_statusline(second, self.sdir, NOW + 120)
+        st2 = self.state()
+        self.assertEqual(st2["quota"]["ts"], NOW + 120)
+        self.assertEqual(st2["wtok_since_quota"], {})
+
+    def test_pre_tool_edit_integrity_w3_w4_w12_and_authorize(self) -> None:
+        self.row(self.sub, 30_000)
+        g_deny = self.hook("PreToolUse", "g1", tool="Edit", tool_input={"file_path": "tests/golden_traces.rs", "old_string": "a", "new_string": "b"})
+        self.assertEqual(g_deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("[W3_GOLDEN]", g_deny["hookSpecificOutput"]["permissionDecisionReason"])
+        h_deny = self.hook("PreToolUse", "h1", tool="Edit", tool_input={"file_path": "src/stats.rs", "old_string": "allow_with_flag: false", "new_string": "allow_with_flag: true"})
+        self.assertIn("[W3_HOLDOUT]", h_deny["hookSpecificOutput"]["permissionDecisionReason"])
+        m_deny = self.hook("PreToolUse", "m1", tool="Edit", tool_input={"file_path": "src/learner.rs", "old_string": "return SproutBlockedMaxNodes;", "new_string": "return Rejected;"})
+        self.assertIn("[W4_GUARDRAIL]", m_deny["hookSpecificOutput"]["permissionDecisionReason"])
+        b_deny = self.hook("PreToolUse", "b1", tool="Edit", tool_input={"file_path": "docs/size_budgets.json", "old_string": "1400", "new_string": "2000"})
+        self.assertIn("[W12_BUDGET]", b_deny["hookSpecificOutput"]["permissionDecisionReason"])
+        # Authorizing golden_traces permits the edit.
+        with cw.locked_state(self.sdir, NOW) as st:
+            st["authorized_tokens"] = ["golden_traces"]
+        self.assertEqual(self.hook("PreToolUse", "g2", tool="Edit", tool_input={"file_path": "tests/golden_traces.rs", "old_string": "a", "new_string": "b"}), "")
+
+    def test_w1_model_mismatch_w7_evidence_w8_opus_freeze_and_precompact_checkpoint(self) -> None:
+        # Worker unexpectedly running opus triggers W1_MODEL.
+        self.row(self.sub, 30_000, model="claude-opus-4-6")
+        self.hook("PostToolUse", "m1", cmd="ls", tool_response={"stdout": ""}, duration_ms=10)
+        self.assertIn("[W1_MODEL]", self.alerts())
+        # PreCompact locks worker into checkpoint mode (blocks src/ edit, allows git commit).
+        guide = self.hook("PreCompact", "c1")
+        self.assertIn("Arkhe compaction", guide)
+        self.assertEqual(self.hook("PreToolUse", "e_cp", tool="Edit", tool_input={"file_path": "src/lib.rs"})["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(self.hook("PreToolUse", "git_cp", cmd="git commit -m wip"), "")
+        # SubagentStop flags W7_BASELINE and W7_EXCLUDED.
+        self.hook("SubagentStop", agent_transcript_path=str(self.sub), last_assistant_message="Requesting S3 authorization; excluded_cases = 2")
+        self.assertIn("[W7_BASELINE]", self.alerts())
+        self.assertIn("[W7_EXCLUDED]", self.alerts())
+        # Running opus scientist at <=30% remaining triggers W8_OPUS_FREEZE and halts subsequent edits.
+        sub2 = self.root / "sess" / "subagents" / "agent-a2.jsonl"
+        self.row(sub2, 30_000, model="claude-opus-4-6")
+        with cw.locked_state(self.sdir, NOW) as st:
+            st["quota"] = {"ts": NOW, "five_hour": {"used": 72.0, "resets_at": NOW + 3600}}
+        out = self.hook("PostToolUse", "op1", agent="a2", name="arkhe-claude-senior-scientist", cmd="ls", tool_response={"stdout": ""}, duration_ms=10)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("[W8_OPUS_FREEZE]", out["reason"])
+        self.assertEqual(
+            self.hook("PreToolUse", "op2", agent="a2", name="arkhe-claude-senior-scientist", tool="Edit", tool_input={"file_path": "src/lib.rs"})["hookSpecificOutput"]["permissionDecision"],
+            "deny",
+        )
+
+    def test_bash_max_timeout_env_and_worktree_path_normalization(self) -> None:
+        from watchdog.transcript_checks import normalize_read_path
+
+        self.assertEqual(normalize_read_path("/repo/.claude/worktrees/w1/src/lib.rs", Path("/repo")), "src/lib.rs")
+        self.row(self.sub, 50_000)
+        old = os.environ.get("BASH_MAX_TIMEOUT_MS")
+        os.environ["BASH_MAX_TIMEOUT_MS"] = "3600000"
+        try:
+            out = self.hook("PreToolUse", "r1", cmd=RETAINED)["hookSpecificOutput"]
+            self.assertEqual(out["updatedInput"]["timeout"], 3_600_000)
+        finally:
+            if old is None:
+                os.environ.pop("BASH_MAX_TIMEOUT_MS", None)
+            else:
+                os.environ["BASH_MAX_TIMEOUT_MS"] = old
+
+    def test_claude_preflight_enforces_budget_and_indexed_head(self) -> None:
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        (repo / ".gitignore").write_text(".codegraph/\n", encoding="utf-8")
+        (repo / "README.md").write_text("hi\n", encoding="utf-8")
+        subprocess.run(["git", "add", ".gitignore", "README.md"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+        (repo / ".codegraph").mkdir()
+        (repo / ".codegraph" / "codegraph.db").write_text("", encoding="utf-8")
+        env = {**os.environ, "ARKHE_CLAUDE_WATCHDOG_DIR": str(self.sdir)}
+        script = Path(__file__).resolve().parent / "claude_watchdog.py"
+        # Stamp index and run 3 counted worker spawns -> 4th fails unless --lifecycle w9 or --budget-override.
+        self.assertEqual(subprocess.run([sys.executable, str(script), "stamp-index", "--repo", str(repo)], env=env, capture_output=True).returncode, 0)
+        for _ in range(3):
+            p = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--repo", str(repo)], env=env, capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p4 = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--repo", str(repo)], env=env, capture_output=True, text=True)
+        self.assertEqual(p4.returncode, 1)
+        self.assertIn("respawn_budget", p4.stdout)
+        pw9 = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--lifecycle", "w9", "--repo", str(repo)], env=env, capture_output=True, text=True)
+        self.assertEqual(pw9.returncode, 0, pw9.stdout)
+        pdr = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--budget-override", "DR #99", "--repo", str(repo)], env=env, capture_output=True, text=True)
+        self.assertEqual(pdr.returncode, 0, pdr.stdout)
 
     def test_subagent_stop_writes_ledger_and_flags_oversized_reports(self) -> None:
         self.row(self.sub, 30_000)

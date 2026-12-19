@@ -8,7 +8,7 @@ effort: medium
 disable-model-invocation: true
 hooks:
   PreToolUse:
-    - matcher: 'Bash'
+    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'
       hooks:
         - type: command
           command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'

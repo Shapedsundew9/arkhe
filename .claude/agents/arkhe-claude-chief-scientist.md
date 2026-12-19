@@ -9,6 +9,7 @@ description: >-
   the User only when the Charter §§0–1 goal is at risk with no realistic path forward.
 model: opus
 effort: high
+maxTurns: 15
 tools:
   - 'Read'
   - 'Glob'
@@ -20,7 +21,7 @@ tools:
   - 'mcp__codegraph__*'
 hooks:
   PreToolUse:
-    - matcher: 'Bash'
+    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'
       hooks:
         - type: command
           command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'

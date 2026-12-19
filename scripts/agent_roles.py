@@ -59,6 +59,15 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
         timeout = hooks.get("timeout_secs") if isinstance(hooks, dict) else None
         if timeout is not None and (not isinstance(timeout, int) or timeout <= 0):
             errors.append("claude.watchdog_hooks.timeout_secs must be a positive integer")
+    gate = harness.get("five_min_cache_gate")
+    if gate is not None:
+        if not isinstance(gate, dict):
+            errors.append("claude.five_min_cache_gate must be an object")
+        else:
+            for fk in ("slow_cmd_runtime_secs", "amber_cmd_runtime_secs", "amber_cmd_ctx_gate"):
+                val = gate.get(fk)
+                if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
+                    errors.append(f"claude.five_min_cache_gate.{fk} must be a positive number")
     for name, spec in roles.items():
         if "claude" not in spec.get("harnesses", []):
             if "claude_agent" in spec or "claude_skill" in spec:
@@ -75,6 +84,12 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
         tools = agent.get("tools")
         if not isinstance(tools, list) or not tools or not all(isinstance(t, str) and t.strip() for t in tools):
             errors.append(f"{name}.claude_agent.tools must be a non-empty list of tool names")
+        isolation = agent.get("isolation")
+        if isolation is not None and isolation != "worktree":
+            errors.append(f"{name}.claude_agent.isolation must be 'worktree'")
+        max_turns = agent.get("max_turns")
+        if max_turns is not None and (not isinstance(max_turns, int) or isinstance(max_turns, bool) or max_turns <= 0):
+            errors.append(f"{name}.claude_agent.max_turns must be a positive integer")
         if spec.get("effort") not in ("low", "medium", "high", "xhigh", "max"):
             errors.append(f"role {name} requires a valid Claude effort")
         if name == "chief-scientist":

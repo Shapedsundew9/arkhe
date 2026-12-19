@@ -89,6 +89,16 @@
       "authoring_skill": "arkhe-claude-instructions",
       "effort_style": "none",
       "quota_pool_prefix": null,
+      "quota_pts_per_mwtok": {
+        "haiku": 3.0,
+        "sonnet": 8.0,
+        "opus": 15.0
+      },
+      "projected_session_pts": {
+        "haiku": 3,
+        "sonnet": 8,
+        "opus": 15
+      },
       "token_weights": {
         "write": 1.25,
         "write_1h": 2.0,
@@ -98,6 +108,11 @@
       "eoq_defaults": {
         "warmup_turns": 4,
         "handoff_out": 2000
+      },
+      "five_min_cache_gate": {
+        "slow_cmd_runtime_secs": 150,
+        "amber_cmd_runtime_secs": 90,
+        "amber_cmd_ctx_gate": 120000
       },
       "model_session_profiles": {
         "haiku": {
@@ -114,7 +129,8 @@
           "eoq": {
             "warmup_ctx": 80000,
             "delta": 2800,
-            "out_per_turn": 1294
+            "out_per_turn": 1294,
+            "price_cliff_ctx": 190000
           },
           "long_cmd_ctx_gate": 80000
         },
@@ -122,7 +138,8 @@
           "eoq": {
             "warmup_ctx": 80000,
             "delta": 2000,
-            "out_per_turn": 794
+            "out_per_turn": 794,
+            "price_cliff_ctx": 190000
           },
           "long_cmd_ctx_gate": 80000
         }
@@ -131,7 +148,7 @@
         "command": "python3 \"${CLAUDE_PROJECT_DIR}\"/scripts/claude_watchdog.py hook",
         "timeout_secs": 10,
         "events": [
-          {"event": "PreToolUse", "matcher": "Bash"},
+          {"event": "PreToolUse", "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit"},
           {"event": "PostToolUse"},
           {"event": "PostToolUseFailure", "matcher": "Bash"},
           {"event": "PreCompact"},
@@ -277,6 +294,7 @@
       "claude_agent": {
         "name": "arkhe-claude-senior-scientist",
         "description": "Handle Level 1 technical decisions in Claude Code. Write Arkhe phase briefs, triage worker escalations and prepare evidence for Level 2. Return tagged requests through the coordinator.",
+        "max_turns": 40,
         "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
       },
       "claude_skill": {
@@ -362,6 +380,7 @@
       },
       "claude_agent": {
         "name": "arkhe-claude-chief-scientist",
+        "max_turns": 15,
         "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
       },
       "claude_skill": {
@@ -398,6 +417,8 @@
       "description": "2-strike-bounded Arkhe implementation worker. Implements exactly one phase brief (parameters, formulas, file scope, tests), runs the deduplicated pre-commit gate, reports every limit binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning constants.",
       "claude_agent": {
         "name": "arkhe-claude-worker",
+        "isolation": "worktree",
+        "max_turns": 80,
         "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
       },
       "copilot_agent": {
@@ -436,6 +457,7 @@
       "description": "Fresh, diff-first Arkhe phase verifier. Audits one merged phase commit against its brief, runs the single authoritative full test + golden-trace pass, inspects verification JSON deterministically, and returns an evidence-linked verdict without editing code.",
       "claude_agent": {
         "name": "arkhe-claude-verifier",
+        "max_turns": 40,
         "tools": ["Read", "Glob", "Grep", "Bash", "ToolSearch", "mcp__codegraph__*"]
       },
       "copilot_agent": {

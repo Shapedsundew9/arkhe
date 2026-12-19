@@ -17,36 +17,36 @@ tools:
   - 'mcp__codegraph__*'
 hooks:
   PreToolUse:
-    - matcher: 'Bash'
+    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'
       hooks:
         - type: command
-          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'
           timeout: 10
   PostToolUse:
     - hooks:
         - type: command
-          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'
           timeout: 10
   PostToolUseFailure:
     - matcher: 'Bash'
       hooks:
         - type: command
-          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'
           timeout: 10
   PreCompact:
     - hooks:
         - type: command
-          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'
           timeout: 10
   StopFailure:
     - hooks:
         - type: command
-          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'
           timeout: 10
   Stop:
     - hooks:
         - type: command
-          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook --as arkhe-claude-coordinator'
           timeout: 10
 ---
 

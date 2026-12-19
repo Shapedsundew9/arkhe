@@ -189,6 +189,10 @@ def render_claude_agent(role_name: str) -> tuple[Path, str]:
     agent = role["claude_agent"]
     path = CLAUDE_AGENTS_DIR / f"{agent['name']}.md"
     lines = _claude_front(role_name, agent["name"], include_model=True)
+    if isolation := agent.get("isolation"):
+        lines.append(f"isolation: {isolation}")
+    if max_turns := agent.get("max_turns"):
+        lines.append(f"maxTurns: {max_turns}")
     lines.append("tools:")
     for tool in agent["tools"]:
         if tool == "Agent":
@@ -199,7 +203,7 @@ def render_claude_agent(role_name: str) -> tuple[Path, str]:
             ]
             tool = f"Agent({', '.join(targets)})"
         lines.append(f"  - '{tool}'")
-    lines += _claude_hooks()
+    lines += _claude_hooks(agent["name"] if role_name == "coordinator" else None)
     lines += ["---", "", GENERATED_NOTE, "", f"# {role['title']}", ""]
     lines += _read_list(role_name, path, ["claude"])
     return path, "\n".join(lines) + "\n"
