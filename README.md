@@ -80,7 +80,7 @@ Commit changes before pushing; only committed history under `.shared/` is sent. 
 
 ### Shared dev container post-create
 
-`devcontainer/post-create.sh` holds post-create steps common to all repositories: it installs [CodeGraph](https://github.com/colbymchenry/codegraph) and the Antigravity CLI (`agy`) if missing, seeds `~/.gemini/antigravity-cli/settings.json` if absent, registers the `codegraph` MCP server (`codegraph serve --mcp`) with `agy` if it is not already configured, wires CodeGraph into other auto-detected agents (`codegraph install --yes`, which may write files such as `~/.copilot/mcp-config.json` or `~/.claude.json`), and indexes the repository (`codegraph init --yes`, a no-op if `.codegraph/` already exists). Call it from the repository's own `.devcontainer/post-create.sh`:
+`devcontainer/post-create.sh` holds post-create steps common to all repositories: it installs [CodeGraph](https://github.com/colbymchenry/codegraph), the Antigravity CLI (`agy`) and Claude Code if missing, seeds `~/.gemini/antigravity-cli/settings.json` if absent, registers the `codegraph` MCP server (`codegraph serve --mcp`) with `agy` and with Claude Code (user scope) if it is not already configured, wires CodeGraph into other auto-detected agents (`codegraph install --yes`, which may write files such as `~/.copilot/mcp-config.json` or `~/.claude.json`), and indexes the repository (`codegraph init --yes`, a no-op if `.codegraph/` already exists). Call it from the repository's own `.devcontainer/post-create.sh`:
 
 ```bash
 bash .shared/devcontainer/post-create.sh
