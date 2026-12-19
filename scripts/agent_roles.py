@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -32,11 +33,58 @@ def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Any]:
     return doc
 
 
+def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    agents: set[str] = set()
+    skills: set[str] = set()
+
+    def check_name(name: Any, seen: set[str], field: str) -> None:
+        if not isinstance(name, str) or not re.fullmatch(r"arkhe-claude-[a-z0-9]+(?:-[a-z0-9]+)*", name):
+            errors.append(f"{field} must be an arkhe-claude-* name")
+        elif name in seen:
+            errors.append(f"{field} duplicates {name}")
+        else:
+            seen.add(name)
+
+    check_name(harness.get("authoring_skill"), skills, "claude.authoring_skill")
+    for name, spec in roles.items():
+        if "claude" not in spec.get("harnesses", []):
+            if "claude_agent" in spec or "claude_skill" in spec:
+                errors.append(f"role {name} defines Claude entries without the claude harness")
+            continue
+        agent = spec.get("claude_agent")
+        if not isinstance(agent, dict):
+            errors.append(f"role {name} requires a claude_agent")
+            continue
+        check_name(agent.get("name"), agents, f"{name}.claude_agent.name")
+        description = agent.get("description", spec.get("description"))
+        if not isinstance(description, str) or not description.strip():
+            errors.append(f"{name}.claude_agent requires a description")
+        tools = agent.get("tools")
+        if not isinstance(tools, list) or not tools or not all(isinstance(t, str) and t.strip() for t in tools):
+            errors.append(f"{name}.claude_agent.tools must be a non-empty list of tool names")
+        if spec.get("effort") not in ("low", "medium", "high", "xhigh", "max"):
+            errors.append(f"role {name} requires a valid Claude effort")
+        if name == "chief-scientist":
+            stages = spec.get("stage_models")
+            if not isinstance(stages, dict) or not {"s2", "s3", "s4"}.issubset(stages):
+                errors.append("chief-scientist requires Claude models for stages s2, s3 and s4")
+        if "claude_skill" in spec:
+            skill = spec["claude_skill"]
+            if not isinstance(skill, dict) or skill.get("context") not in ("inline", "fork"):
+                errors.append(f"{name}.claude_skill requires context inline or fork")
+            else:
+                check_name(skill.get("name"), skills, f"{name}.claude_skill.name")
+    return errors
+
+
 def validate_registry(doc: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     harnesses = doc.get("harnesses") or {}
     tiers = doc.get("tiers") or {}
     roles = doc.get("roles") or {}
+    if "claude" in harnesses:
+        errors.extend(_validate_claude(harnesses["claude"], roles))
     for hname, hspec in harnesses.items():
         for map_key in ("quota_pts_per_mwtok", "projected_session_pts"):
             if map_key in hspec and hspec[map_key] is not None:
@@ -79,7 +127,7 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
     for tier_name, tier in tiers.items():
         for harness in harnesses:
             models = (tier.get("models") or {}).get(harness)
-            if not isinstance(models, list) or not models:
+            if not isinstance(models, list) or not models or not all(isinstance(m, str) and m.strip() for m in models):
                 errors.append(f"tier {tier_name} has no models for harness {harness}")
     for role_name, role in roles.items():
         tier = role.get("tier")
@@ -113,6 +161,10 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                         continue
                     for slot in ("default", "opt_in"):
                         slot_map = st_spec.get(slot)
+                        if "claude" in role.get("harnesses", []):
+                            model = slot_map.get("claude") if isinstance(slot_map, dict) else None
+                            if not isinstance(model, str) or not model.strip():
+                                errors.append(f"role {role_name} stage {st_name} requires a {slot} model for claude")
                         if slot_map is None:
                             continue
                         if not isinstance(slot_map, dict):
@@ -212,7 +264,7 @@ def role_for_member(member_name: str) -> str:
     normalized = member_name.lower()
     roles = load_registry()["roles"]
     for role_name, spec in roles.items():
-        if normalized in spec.get("member_names", []):
+        if normalized in spec.get("member_names", []) or normalized == spec.get("claude_agent", {}).get("name"):
             return role_name
     for role_name, spec in roles.items():
         if any(normalized.startswith(p) for p in spec.get("member_prefixes", [])) or any(

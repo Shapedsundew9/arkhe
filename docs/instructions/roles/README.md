@@ -5,7 +5,8 @@ Harness-neutral role definitions for Arkhe agents. Every role-based agent reads,
 1. [`repo-common.md`](../repo-common.md) — general rules that bind **all** agents and humans;
 2. its role document below;
 3. the harness document for the harness it is running in:
-   [Antigravity CLI](../harness/antigravity.md) or [VS Code GitHub Copilot](../harness/copilot.md).
+   [Antigravity CLI](../harness/antigravity.md), [VS Code GitHub Copilot](../harness/copilot.md)
+   or [Claude Code](../harness/claude.md).
 
 Scientific rules are not part of the default read list. The implementation worker, verifier, Senior
 Scientist, and Chief Scientist read [scientific-integrity.md](../scientific-integrity.md) as required
@@ -15,7 +16,8 @@ changes or evaluates the scientific model, parameters, experiments, gates, or ev
 
 Roles, capability tiers, and per-harness model IDs are defined once in
 [`agent_roles.json`](../agent_roles.json). The vendor entry files (`.agents/skills/*/SKILL.md`,
-`.github/agents/*.agent.md`) are **generated** thin shims — edit the role documents or the registry, then
+`.github/agents/*.agent.md`, `.claude/agents/*.md`, `.claude/skills/*/SKILL.md`) for the roles are
+**generated** thin shims — edit the role documents or the registry, then
 run `python3 scripts/sync_agent_shims.py` (the pre-commit hook runs `--check --staged`). For changes to
 the instruction system itself, follow the [authoring guide](../README.md).
 

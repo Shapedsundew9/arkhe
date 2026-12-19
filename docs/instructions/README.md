@@ -14,8 +14,8 @@ points here; this guide is the source of truth.
 | Tool-specific mechanics | [`harness/`](harness/antigravity.md) | Map role primitives to concrete tools. Keep these details out of portable role contracts. |
 | Roles, tiers, effort, model IDs, and generated-shim metadata | [`agent_roles.json`](agent_roles.json) | This is the single source for role-to-tier and per-harness model mappings. Do not copy model IDs into portable instructions. |
 | Milestone-specific invariants and historical lessons | [`../milestone_invariants.md`](../milestone_invariants.md), the Charter, and milestone plans | Keep temporary phase and milestone details out of repository-wide and reusable role guidance. |
-| Vendor entry points | [`../../GEMINI.md`](../../GEMINI.md) and [`../../.github/copilot-instructions.md`](../../.github/copilot-instructions.md) | Keep these aligned and limited to pointers to shared instructions. |
-| Installed skill and custom-agent entry files | `.agents/skills/*/SKILL.md` and `.github/agents/*.agent.md` | Files generated from the registry are disposable shims. Never edit them by hand. |
+| Vendor entry points | [`GEMINI.md`](../../GEMINI.md), [`CLAUDE.md`](../../CLAUDE.md) and [Copilot instructions](../../.github/copilot-instructions.md) | Keep these aligned and limited to pointers to shared instructions. |
+| Installed skill and custom-agent entry files | `.agents/skills/*/SKILL.md`, `.github/agents/*.agent.md`, `.claude/agents/*.md` and `.claude/skills/*/SKILL.md` | Generated shims are disposable. Never edit them by hand. |
 
 Use the harness-neutral role primitives (`spawn-fresh`, `post`, `scratch-dir`, and others in
 [`roles/README.md`](roles/README.md)) in portable role documents. Name a concrete tool only in a harness
@@ -40,8 +40,8 @@ document or when a portable repository rule explicitly requires that repository 
    `repo-common.md`; link to `scientific-integrity.md` only if the role performs scientific work.
    Refer to harness docs for tool-specific actions.
 2. Add its role entry to `agent_roles.json`, including its title, document, tier (or `null`), default
-   effort, model-check policy, and supported harnesses. Add `skill` and/or `copilot_agent` metadata only
-   for entry points this role needs.
+   effort, model-check policy, and supported harnesses. Add `skill`, `copilot_agent`, `claude_agent`
+   and/or `claude_skill` metadata only for entry points this role needs.
 3. If it introduces a new tier or model assignment, add the per-harness model mapping in the registry.
    Never assume a model ID exists on a harness without checking that harness's available IDs.
 4. Run `python3 scripts/sync_agent_shims.py`, inspect the generated entry points, and update any
@@ -64,6 +64,13 @@ vendor formats. Put supported entry-point metadata in `agent_roles.json`, then r
 `python3 scripts/sync_agent_shims.py`. A hand-written, non-role skill (such as the
 instruction-authoring skill) must be clearly scoped and must not carry the generator's marker.
 
+Harnesses with `shared_skills: true` consume `.agents/skills/`. [Claude Code](harness/claude.md)
+uses separate `arkhe-claude-*` names because editors may discover both locations. Configure its
+native `tools` per agent; `Agent` expands to the other registered Claude agents for main-session
+dispatch. Use `inline` for the coordinator skill and `fork` for a manual skill that sends a brief to
+its role's named agent. The generated Claude authoring skill mirrors the hand-written
+[source](../../.agents/skills/arkhe-instructions/SKILL.md); update that source, not the mirror.
+
 ## Validation
 
 Run the focused checks for instruction changes:
@@ -75,6 +82,11 @@ python3 scripts/check_agent_instruction_architecture.py
 python3 scripts/check_doc_links.py
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
+
+For Claude changes, also run `claude plugin validate --strict .claude/agents` and
+`claude plugin validate --strict .claude/skills` with a current Claude Code CLI. These check
+component files, not live delegation. In Claude Code check the five agents in the `@` picker and
+the four skills in `/skills` against the [harness guide](harness/claude.md#entry-points).
 
 Also run Markdown lint and size-budget checks for the edited files. The pre-commit hook checks staged
 size budgets, generated-shim freshness, and the portable-instruction model-name rule. Resolve any

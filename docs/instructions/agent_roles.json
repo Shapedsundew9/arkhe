@@ -1,10 +1,11 @@
 {
   "schema_version": 1,
-  "description": "Single source of truth for Arkhe agent roles, capability tiers, and per-harness model IDs. Role bodies live in docs/instructions/roles/; harness primitive mappings live in docs/instructions/harness/. Vendor shims (.agents/skills/*/SKILL.md, .github/agents/*.agent.md) are generated from this file by scripts/sync_agent_shims.py; swarm tooling resolves models through scripts/agent_roles.py. Changing a model is a one-line edit here followed by `python3 scripts/sync_agent_shims.py`.",
+  "description": "Single source of truth for Arkhe agent roles, capability tiers, and per-harness model IDs. Role bodies live in docs/instructions/roles/; harness primitive mappings live in docs/instructions/harness/. scripts/sync_agent_shims.py generates shared skills, Copilot agents and Claude Code agents and skills. Resolve models through scripts/agent_roles.py and regenerate after registry changes.",
   "harnesses": {
     "antigravity": {
       "label": "Antigravity CLI (Gemini swarm)",
       "doc": "docs/instructions/harness/antigravity.md",
+      "shared_skills": true,
       "effort_style": "model-suffix",
       "quota_pool_prefix": "gemini-",
       "quota_pts_per_mwtok": {
@@ -78,6 +79,14 @@
     "copilot": {
       "label": "VS Code GitHub Copilot",
       "doc": "docs/instructions/harness/copilot.md",
+      "shared_skills": true,
+      "effort_style": "none",
+      "quota_pool_prefix": null
+    },
+    "claude": {
+      "label": "Claude Code",
+      "doc": "docs/instructions/harness/claude.md",
+      "authoring_skill": "arkhe-claude-instructions",
       "effort_style": "none",
       "quota_pool_prefix": null
     }
@@ -92,6 +101,9 @@
         ],
         "copilot": [
           "gpt-6.1-terra"
+        ],
+        "claude": [
+          "opus"
         ]
       }
     },
@@ -104,6 +116,9 @@
         ],
         "copilot": [
           "gpt-6.1-terra"
+        ],
+        "claude": [
+          "opus"
         ]
       }
     },
@@ -115,6 +130,9 @@
         ],
         "copilot": [
           "mai-code-2"
+        ],
+        "claude": [
+          "sonnet"
         ]
       }
     },
@@ -126,6 +144,9 @@
         ],
         "copilot": [
           "mai-code-2"
+        ],
+        "claude": [
+          "haiku"
         ]
       }
     }
@@ -142,7 +163,8 @@
       ],
       "harnesses": [
         "antigravity",
-        "copilot"
+        "copilot",
+        "claude"
       ],
       "description": "Purely mechanical swarm coordinator and dispatcher for Arkhe milestone runs. Owns agent lifecycle (spawn/kill/preflight), git merges (--ff-only via swarm_merge.py), phase ledger/hygiene, and W8 quota pause/resume timers at minimal context growth; performs zero scientific reasoning and delegates Level-1 technical decisions and phase briefs to the respawnable Senior Scientist.",
       "skill": {
@@ -150,6 +172,15 @@
         "frontmatter": {
           "disable-slash-command": true
         }
+      },
+      "claude_agent": {
+        "name": "arkhe-claude-coordinator",
+        "description": "Run as the main Claude Code session for Arkhe milestone dispatch, preflight, merges and phase tracking. Delegate technical decisions to the scientists; do not perform scientific work.",
+        "tools": ["Agent", "Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
+      },
+      "claude_skill": {
+        "name": "arkhe-claude-orchestrator",
+        "context": "inline"
       },
       "copilot_agent": {
         "name": "arkhe-coordinator",
@@ -183,7 +214,8 @@
       ],
       "harnesses": [
         "antigravity",
-        "copilot"
+        "copilot",
+        "claude"
       ],
       "description": "Level 1 Senior Scientist for Arkhe milestone runs (respawnable per phase, at 150K context, or before quota pauses). Authors phase briefs with CodeGraph anchors, resolves ~80% of worker escalations (L1-A/B/C) directly with workers without waking the mechanical coordinator, and prepares concise Level-2 escalations and S3/S4 packages for the Chief Scientist.",
       "skill": {
@@ -191,6 +223,15 @@
         "frontmatter": {
           "disable-slash-command": true
         }
+      },
+      "claude_agent": {
+        "name": "arkhe-claude-senior-scientist",
+        "description": "Handle Level 1 technical decisions in Claude Code. Write Arkhe phase briefs, triage worker escalations and prepare evidence for Level 2. Return tagged requests through the coordinator.",
+        "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
+      },
+      "claude_skill": {
+        "name": "arkhe-claude-senior-scientist",
+        "context": "fork"
       },
       "copilot_agent": {
         "name": "arkhe-senior-scientist",
@@ -214,31 +255,37 @@
         "s2": {
           "default": {
             "antigravity": "gemini-4-neon-high",
-            "copilot": "gpt-6.1-terra"
+            "copilot": "gpt-6.1-terra",
+            "claude": "opus"
           },
           "opt_in": {
             "antigravity": "gemini-4-neon-xhigh",
-            "copilot": "gpt-6.1-terra"
+            "copilot": "gpt-6.1-terra",
+            "claude": "opus"
           }
         },
         "s3": {
           "default": {
             "antigravity": "gemini-4-neon-xhigh",
-            "copilot": "gpt-6.1-terra"
+            "copilot": "gpt-6.1-terra",
+            "claude": "opus"
           },
           "opt_in": {
             "antigravity": "gemini-4-carbon-high",
-            "copilot": "gpt-6.1-terra"
+            "copilot": "gpt-6.1-terra",
+            "claude": "opus"
           }
         },
         "s4": {
           "default": {
             "antigravity": "gemini-4-neon-xhigh",
-            "copilot": "gpt-6.1-terra"
+            "copilot": "gpt-6.1-terra",
+            "claude": "opus"
           },
           "opt_in": {
             "antigravity": "gemini-4-carbon-high",
-            "copilot": "gpt-6.1-terra"
+            "copilot": "gpt-6.1-terra",
+            "claude": "opus"
           }
         }
       },
@@ -253,7 +300,8 @@
       ],
       "harnesses": [
         "antigravity",
-        "copilot"
+        "copilot",
+        "claude"
       ],
       "description": "Level 2 Foundational Arbiter & User Stand-In for Arkhe. Holds authority to amend Charter §§2–3 when required to achieve Charter §§0–1 goals, evolve parameter_inventory.md constants via reasoned Derived Scaling Laws (no magic numbers), recalibrate pre-registered gates, authorize Rule-4 golden re-blessing, split or re-order milestones, authorize single-shot holdouts (S3), adjudicate holdout failures, and approve milestone progression (S4). Escalates to the User only when the Charter §§0–1 goal is at risk with no realistic path forward.",
       "skill": {
@@ -261,6 +309,14 @@
         "frontmatter": {
           "disable-slash-command": true
         }
+      },
+      "claude_agent": {
+        "name": "arkhe-claude-chief-scientist",
+        "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
+      },
+      "claude_skill": {
+        "name": "arkhe-claude-chief-scientist",
+        "context": "fork"
       },
       "copilot_agent": {
         "name": "arkhe-chief-scientist",
@@ -286,9 +342,14 @@
       "member_names": [],
       "harnesses": [
         "antigravity",
-        "copilot"
+        "copilot",
+        "claude"
       ],
       "description": "2-strike-bounded Arkhe implementation worker. Implements exactly one phase brief (parameters, formulas, file scope, tests), runs the deduplicated pre-commit gate, reports every limit binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning constants.",
+      "claude_agent": {
+        "name": "arkhe-claude-worker",
+        "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
+      },
       "copilot_agent": {
         "name": "arkhe-worker",
         "tools": [
@@ -319,9 +380,14 @@
       ],
       "harnesses": [
         "antigravity",
-        "copilot"
+        "copilot",
+        "claude"
       ],
       "description": "Fresh, diff-first Arkhe phase verifier. Audits one merged phase commit against its brief, runs the single authoritative full test + golden-trace pass, inspects verification JSON deterministically, and returns an evidence-linked verdict without editing code.",
+      "claude_agent": {
+        "name": "arkhe-claude-verifier",
+        "tools": ["Read", "Glob", "Grep", "Bash", "ToolSearch", "mcp__codegraph__*"]
+      },
       "copilot_agent": {
         "name": "arkhe-verifier",
         "tools": [

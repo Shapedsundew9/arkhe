@@ -21,6 +21,7 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 ```text
 .
 ├── .agents/              # generated role shims + instruction-authoring skill
+├── .claude/              # generated Claude Code agents and skills
 ├── .devcontainer/
 ├── .github/              # Copilot entry file + generated agent shims
 ├── docs/

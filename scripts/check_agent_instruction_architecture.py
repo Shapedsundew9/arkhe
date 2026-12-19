@@ -19,6 +19,7 @@ SCIENTIFIC_DOC = "docs/instructions/scientific-integrity.md"
 # Keep vendor model-family names out of portable policy. Harness-only roles are excluded.
 MODEL_PATTERNS = (
     re.compile(r"\bgemini-", re.IGNORECASE),
+    re.compile(r"\b(?:opus|sonnet|haiku)\b|\bclaude-(?:\d|fable\b)", re.IGNORECASE),
     re.compile(r"\bcopilot-fusion-", re.IGNORECASE),
     re.compile(r"\bhydrafusion", re.IGNORECASE),
     re.compile(r"\b(?:hydrogen|helium|carbon|neon)\b", re.IGNORECASE),

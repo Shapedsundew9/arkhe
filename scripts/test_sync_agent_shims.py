@@ -3,10 +3,18 @@
 
 from __future__ import annotations
 
+import copy
+import io
+import shutil
+import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 import agent_roles
+import check_doc_links
 import sync_agent_shims
 
 
@@ -87,6 +95,27 @@ class AgentRolesTest(unittest.TestCase):
         copilot = agent_roles.resolve_model("implementation-worker", "copilot", "high")
         self.assertEqual(copilot, agent_roles.tier_models("implementation-worker", "copilot")[0])
 
+    def test_claude_stage_resolution_and_namespaced_member_checks(self) -> None:
+        for stage in ("s2", "s3", "s4"):
+            for opt_in in (False, True):
+                model = agent_roles.resolve_model("chief-scientist", "claude", stage=stage, opt_in=opt_in)
+                self.assertTrue(agent_roles.check_model("arkhe-claude-chief-scientist", model, "claude", stage=stage)[0])
+                self.assertFalse(agent_roles.check_model("arkhe-claude-chief-scientist", "sonnet", "claude", stage=stage)[0])
+        self.assertEqual(agent_roles.role_for_member("arkhe-claude-verifier"), "verifier")
+
+    def test_inconsistent_claude_entries_are_rejected(self) -> None:
+        registry = copy.deepcopy(agent_roles.load_registry())
+        roles = registry["roles"]
+        del roles["senior-scientist"]["claude_agent"]
+        del roles["chief-scientist"]["stage_models"]["s3"]["opt_in"]["claude"]
+        roles["verifier"]["claude_agent"]["name"] = roles["implementation-worker"]["claude_agent"]["name"]
+        roles["coordinator"]["claude_skill"]["name"] = "../outside"
+        errors = "\n".join(agent_roles.validate_registry(registry))
+        self.assertIn("senior-scientist requires a claude_agent", errors)
+        self.assertIn("stage s3", errors)
+        self.assertIn("duplicates arkhe-claude-worker", errors)
+        self.assertIn("coordinator.claude_skill.name", errors)
+
 
 class SyncAgentShimsTest(unittest.TestCase):
     def test_committed_shims_are_up_to_date(self) -> None:
@@ -115,6 +144,125 @@ class SyncAgentShimsTest(unittest.TestCase):
         reduced = {p: t for p, t in expected.items() if p != watchdog}
         self.assertEqual(sync_agent_shims.stale_shim_files(reduced), [watchdog])
         self.assertEqual(sync_agent_shims.stale_shim_files(expected), [])
+
+    def test_claude_agent_and_skill_inventory_and_links(self) -> None:
+        expected = sync_agent_shims.expected_shims()
+        agents = {"coordinator", "senior-scientist", "chief-scientist", "worker", "verifier"}
+        skills = {"orchestrator", "senior-scientist", "chief-scientist", "instructions"}
+        paths = {sync_agent_shims.CLAUDE_AGENTS_DIR / f"arkhe-claude-{name}.md" for name in agents}
+        paths.update(sync_agent_shims.CLAUDE_SKILLS_DIR / f"arkhe-claude-{name}" / "SKILL.md" for name in skills)
+        self.assertEqual({p for p in expected if p.is_relative_to(sync_agent_shims.REPO_ROOT / ".claude")}, paths)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(check_doc_links.check_file(path, {}), [])
+                name = path.parent.name if path.name == "SKILL.md" else path.stem
+                text = expected[path]
+                self.assertTrue(text.startswith(f"---\nname: {name}\ndescription:"))
+                self.assertNotIn("reasoning-effort:", text)
+                self.assertNotIn("disable-slash-command:", text)
+                self.assertNotIn("user-invocable:", text)
+        self.assertNotIn("claude", sync_agent_shims.render_skill("coordinator")[1])
+
+    def test_claude_agents_use_registry_models_and_only_coordinator_delegates(self) -> None:
+        roles = agent_roles.load_registry()["roles"]
+        targets = {role["claude_agent"]["name"] for key, role in roles.items() if "claude_agent" in role and key != "coordinator"}
+        for key, role in roles.items():
+            if "claude_agent" not in role:
+                continue
+            with self.subTest(role=key):
+                _, text = sync_agent_shims.render_claude_agent(key)
+                model = agent_roles.resolve_model(key, "claude")
+                self.assertIn(f"\nmodel: {model}\neffort: {role['effort']}\n", text)
+                self.assertIn("harness/claude.md", text)
+                self.assertNotIn("harness/copilot.md", text)
+                if key == "coordinator":
+                    self.assertEqual(set(text.split("Agent(", 1)[1].split(")", 1)[0].split(", ")), targets)
+                else:
+                    self.assertNotIn("'Agent", text)
+                if key == "verifier":
+                    self.assertIn("'Bash'", text)
+                    self.assertNotIn("'Edit'", text)
+                    self.assertNotIn("'Write'", text)
+
+    def test_role_commands_are_manual_with_only_scientists_in_fresh_contexts(self) -> None:
+        for key in ("chief-scientist", "senior-scientist", "coordinator"):
+            _, text = sync_agent_shims.render_claude_skill(key)
+            self.assertIn("disable-model-invocation: true", text)
+            self.assertIn("$ARGUMENTS", text)
+            if key == "coordinator":
+                self.assertNotIn("context: fork", text)
+                self.assertIn("roles/coordinator.md", text)
+            else:
+                agent = agent_roles.role(key)["claude_agent"]["name"]
+                self.assertIn(f"context: fork\nagent: {agent}\n", text)
+        _, authoring = sync_agent_shims.render_claude_authoring_skill()
+        self.assertNotIn("disable-model-invocation", authoring)
+
+
+class ClaudeShimLifecycleTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.agents = self.root / ".claude/agents"
+        self.skills = self.root / ".claude/skills"
+        self.source = self.root / ".agents/skills/arkhe-instructions/SKILL.md"
+        self.source.parent.mkdir(parents=True)
+        shutil.copyfile(sync_agent_shims.SKILLS_DIR / "arkhe-instructions/SKILL.md", self.source)
+        patch = mock.patch.multiple(
+            sync_agent_shims, REPO_ROOT=self.root, SKILLS_DIR=self.root / ".agents/skills",
+            COPILOT_AGENTS_DIR=self.root / ".github/agents", CLAUDE_AGENTS_DIR=self.agents, CLAUDE_SKILLS_DIR=self.skills,
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.output = io.StringIO()
+        self.enterContext(redirect_stdout(self.output))
+
+    def test_regeneration_mirrors_source_and_protects_hand_written_files(self) -> None:
+        self.agents.mkdir(parents=True)
+        worker = self.agents / "arkhe-claude-worker.md"
+        worker.write_text("hand-written", encoding="utf-8")
+        self.assertEqual(sync_agent_shims.main([]), 1)
+        self.assertEqual(worker.read_text(encoding="utf-8"), "hand-written")
+        personal = worker.rename(self.agents / "arkhe-claude-personal.md")
+        self.assertEqual(sync_agent_shims.main([]), 0)
+        self.output.truncate(0)
+        self.output.seek(0)
+        self.assertEqual(sync_agent_shims.main([]), 0)
+        self.assertEqual(self.output.getvalue(), "")
+        mirror = self.skills / "arkhe-claude-instructions/SKILL.md"
+        orphan = self.skills / "old" / "SKILL.md"
+        orphan.parent.mkdir()
+        mirror.rename(orphan)
+        old_agent = worker.rename(self.agents / "old.md")
+        self.source.write_text(self.source.read_text(encoding="utf-8") + "\nUpdated guidance.\n", encoding="utf-8")
+        self.assertEqual(sync_agent_shims.main(["--check"]), 1)
+        self.assertEqual(sync_agent_shims.main([]), 0)
+        self.assertFalse(old_agent.exists())
+        self.assertFalse(orphan.exists())
+        self.assertTrue(personal.exists())
+        self.assertIn("Updated guidance.", mirror.read_text(encoding="utf-8"))
+        self.assertNotIn("GENERATED", self.source.read_text(encoding="utf-8"))
+
+    def test_staged_check_detects_drift_but_not_personal_claude_files(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.assertEqual(sync_agent_shims.main([]), 0)
+        expected = sync_agent_shims.expected_shims()
+        worker = self.agents / "arkhe-claude-worker.md"
+        skill = self.skills / "arkhe-claude-orchestrator/SKILL.md"
+        unstaged = sync_agent_shims.unstaged_paths(expected)
+        self.assertIn(str(worker.relative_to(self.root)), unstaged)
+        self.assertIn(str(skill.relative_to(self.root)), unstaged)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        (self.agents / "personal.md").write_text("local agent", encoding="utf-8")
+        self.assertEqual(sync_agent_shims.main(["--check", "--staged"]), 0)
+        worker.write_text(expected[worker] + "drift", encoding="utf-8")
+        self.assertEqual(sync_agent_shims.main(["--check"]), 1)
+        skill.unlink()
+        del expected[skill]
+        self.assertEqual(set(sync_agent_shims.unstaged_paths(expected)), {
+            str(worker.relative_to(self.root)), str(skill.relative_to(self.root)),
+        })
 
 
 if __name__ == "__main__":
