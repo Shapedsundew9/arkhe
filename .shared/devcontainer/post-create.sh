@@ -61,6 +61,20 @@ else
     echo "Antigravity CLI not found; skipping MCP server configuration." >&2
 fi
 
+echo "Installing Claude Code..."
+if ! command -v claude >/dev/null 2>&1; then
+    curl --proto '=https' --tlsv1.2 -fsSL https://claude.ai/install.sh | bash
+fi
+
+if command -v claude >/dev/null 2>&1; then
+    # Only add when missing so a server the user has disabled stays disabled.
+    if ! claude mcp get codegraph >/dev/null 2>&1; then
+        claude mcp add codegraph --scope user -- codegraph serve --mcp
+    fi
+else
+    echo "Claude Code not found; skipping MCP server configuration." >&2
+fi
+
 # Wires codegraph into auto-detected agents. Auto-detection does not reliably
 # cover the agy CLI, which is why it is registered explicitly above.
 echo "Configuring CodeGraph for detected agents and indexing the repository..."
