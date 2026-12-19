@@ -17,6 +17,14 @@ if command -v git >/dev/null 2>&1; then
     configure_git_identity user.email "${GIT_USER_EMAIL:-}"
 fi
 
+# Named volumes are created root-owned; hand the CLI config dirs to the dev user.
+for dir in "$HOME/.claude" "$HOME/.gemini" "$HOME/.config/antigravity"; do
+    sudo mkdir -p "$dir"
+    if [[ "$(stat -c %U "$dir")" != "$(id -un)" ]]; then
+        sudo chown -R "$(id -un):$(id -gn)" "$dir"
+    fi
+done
+
 if [[ -d .githooks ]]; then
     git config core.hooksPath .githooks
 fi

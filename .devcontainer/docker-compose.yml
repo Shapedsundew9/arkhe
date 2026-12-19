@@ -8,6 +8,13 @@ services:
       pull: true
     volumes:
       - ..:/workspace:cached
+      # Persist CLI sign-ins and config across container rebuilds.
+      - claude-config:/home/vscode/.claude
+      - gemini-config:/home/vscode/.gemini
+      - antigravity-config:/home/vscode/.config/antigravity
+    environment:
+      # Keep Claude Code's ~/.claude.json inside the persisted claude-config volume.
+      CLAUDE_CONFIG_DIR: /home/vscode/.claude
     command: sleep infinity
 
   neo4j:
@@ -45,6 +52,9 @@ volumes:
   neo4j_data:
   neo4j_logs:
   postgres_data:
+  claude-config:
+  gemini-config:
+  antigravity-config:
 
 networks:
   default:
