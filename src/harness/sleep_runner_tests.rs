@@ -24,7 +24,7 @@ fn holdout_and_confirmation_guards_reject_blocked_ranges() {
         assert!(check(interior, 1).is_err());
     }
     for safe in [
-        0u64, 20, 520, 9_980, 10_020, 20_080, 20_800, 29_980, 30_020, 59_980, 60_400,
+        0u64, 20, 520, 9_980, 10_020, 20_080, 20_900, 29_980, 30_020, 59_980, 60_500,
     ] {
         assert!(
             check(safe, 20).is_ok(),

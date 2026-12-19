@@ -113,7 +113,15 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         (60_000, 60_399),
     ] {
         for suite in suites {
-            let upper_safe = end + 1;
+            // 60_400..=60_499 is the M6_Holdout bank, so the upper neighbour of the last
+            // pre-M6 holdout row is 60_500 rather than end + 1. Likewise 20_800..=20_899 is the
+            // verify-m6 owner-scoped M6_Confirmation reservation, so the row ending at 20_799
+            // uses 20_900.
+            let upper_safe = match end {
+                60_399 => 60_500,
+                20_799 => 20_900,
+                _ => end + 1,
+            };
             for allow in [false, true] {
                 assert!(check_milestone_seed_range(suite, start - 1, 1, allow).is_ok());
                 assert!(check_milestone_seed_range(suite, upper_safe, 1, allow).is_ok());
@@ -124,6 +132,22 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         assert!(check_milestone_seed_range("explore-m4a", start, 1, false).is_err());
         assert!(check_milestone_seed_range("explore-m4a", end, 1, false).is_err());
     }
+    // M6_Holdout (60_400..=60_499) is closed for every suite regardless of --holdout.
+    for suite in suites {
+        for allow in [false, true] {
+            assert!(check_milestone_seed_range(suite, 60_400, 1, allow).is_err());
+            assert!(check_milestone_seed_range(suite, 60_499, 1, allow).is_err());
+            assert!(check_milestone_seed_range(suite, 60_500, 1, allow).is_ok());
+        }
+    }
+    assert!(check_milestone_seed_range("explore-m4a", 60_400, 1, false).is_err());
+    assert!(check_milestone_seed_range("explore-m4a", 60_499, 1, false).is_err());
+    assert!(check_milestone_seed_range("census-m4b", 60_400, 1, false).is_err());
+    assert!(check_milestone_seed_range("census-m4b", 60_499, 1, false).is_err());
+    assert!(arkhe::stats::check_study_seed_range("study", 60_400, 1, false).is_err());
+    assert!(arkhe::stats::check_study_seed_range("study", 60_499, 1, false).is_err());
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 1, true).is_err());
+    assert!(check_milestone_seed_range("verify-m6", 60_499, 1, true).is_err());
     for seed in [20_200, 20_299, 20_399, 20_400, 20_500] {
         assert!(check_milestone_seed_range("explore-m4a", seed, 1, false).is_err());
     }
@@ -204,7 +228,8 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_200, 20, 5, true).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_300, 20, 1, false).is_err());
     assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_300, 20, 5, true).is_err());
-    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_400, 20, 1, false).is_ok());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_400, 20, 1, false).is_err());
+    assert!(arkhe::verify_m4b::check_verify_m4b_seed_range(60_500, 20, 1, false).is_ok());
 
     let m4c_spec = arkhe::stats::HOLDOUT_BANKS
         .iter()

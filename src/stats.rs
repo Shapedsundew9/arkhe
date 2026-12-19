@@ -886,6 +886,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     },
     M5_CONF,
     M5_HOLDOUT,
+    HoldoutRangeSpec {
+        label: "M6_Holdout",
+        start: 60_400,
+        end_inclusive: 60_499,
+        allow_with_flag: false,
+        status_note: "M6 single-shot holdout; blocked until DR #71",
+    },
 ];
 
 const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[M4A_CONF];
@@ -962,13 +969,33 @@ pub struct ReservedSeedRangeSpec {
 }
 
 /// Central, owner-scoped non-holdout seed reservations checked globally across commands and studies.
-pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[ReservedSeedRangeSpec {
-    label: "M5_LockedDev",
-    owner: "verify-m5",
-    start: 4_200,
-    end_inclusive: 4_399,
-    status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
-}];
+pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
+    ReservedSeedRangeSpec {
+        label: "M5_LockedDev",
+        owner: "verify-m5",
+        start: 4_200,
+        end_inclusive: 4_399,
+        status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
+    },
+    reserved("M6_Exploratory", "explore-m6", 5_000, 5_199),
+    reserved("M6_LockedDev", "verify-m6", 5_200, 5_399),
+    reserved("M6_Confirmation", "verify-m6", 20_800, 20_899),
+];
+
+const fn reserved(
+    label: &'static str,
+    owner: &'static str,
+    start: u64,
+    end_inclusive: u64,
+) -> ReservedSeedRangeSpec {
+    ReservedSeedRangeSpec {
+        label,
+        owner,
+        start,
+        end_inclusive,
+        status_note: "reserved non-holdout bank; owned strictly by its owner suite",
+    }
+}
 
 fn checked_seed_end(command_name: &str, seed_offset: u64, seeds: u64) -> Result<u128, String> {
     let end = u128::from(seed_offset) + u128::from(seeds.max(1));
@@ -1106,8 +1133,8 @@ pub fn check_milestone_seed_range(
     total_seeds: u64,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    if suite_id == "explore-m5" && allow_holdout {
-        return Err("refusing --holdout under explore-m5".to_owned());
+    if suite_id == "explore-m6" && allow_holdout {
+        return Err("refusing --holdout under explore-m6".to_owned());
     }
     check_reserved_seed_ranges(
         suite_id,
@@ -1125,13 +1152,7 @@ pub fn check_milestone_seed_range(
     if m4c_exploratory {
         return check_m4c_exploratory_seed_range(suite_id, seed_offset, total_seeds);
     }
-    check_seed_range_holdouts(
-        suite_id,
-        seed_offset,
-        total_seeds,
-        allow_holdout && suite_id == "verify-m5",
-        HOLDOUT_BANKS,
-    )?;
+    check_seed_range_holdouts(suite_id, seed_offset, total_seeds, false, HOLDOUT_BANKS)?;
     if m4a_exploratory {
         check_seed_range_holdouts(
             suite_id,

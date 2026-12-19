@@ -61,9 +61,9 @@ fn closed_pre_m5_banks_reject_every_entry_point_and_boundary() {
     // Disjoint neighbours outside the closed ranges remain open.
     assert!(check_milestone_seed_range("verify-m4c", 3_399, 1, false).is_ok());
     assert!(check_milestone_seed_range("verify-m4c", 3_520, 1, false).is_ok());
-    assert!(check_milestone_seed_range("verify-m5", 60_400, 1, false).is_ok());
+    assert!(check_milestone_seed_range("verify-m5", 60_500, 1, false).is_ok());
     assert!(check_m4b_exploratory_seed_range("custom-explorer", 3_520, 1).is_ok());
-    assert!(check_m4c_exploratory_seed_range("custom-explorer", 60_400, 1).is_ok());
+    assert!(check_m4c_exploratory_seed_range("custom-explorer", 60_500, 1).is_ok());
 }
 
 #[test]
@@ -116,7 +116,12 @@ fn m5_holdout_is_permanently_unconditionally_closed_across_all_suites() {
 
 #[test]
 fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
-    let expected = [("verify-m5", 4_200u64, 4_399u64)];
+    let expected = [
+        ("verify-m5", 4_200u64, 4_399u64),
+        ("explore-m6", 5_000, 5_199),
+        ("verify-m6", 5_200, 5_399),
+        ("verify-m6", 20_800, 20_899),
+    ];
     assert_eq!(RESERVED_SEED_RANGES.len(), expected.len());
     for (owner, start, end) in expected {
         let spec = RESERVED_SEED_RANGES

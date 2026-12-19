@@ -431,7 +431,7 @@ fn m4b_exploratory_seed_guard_rejects_closed_and_reserved_banks() {
         (2_200, 20),
         (2_620, 20),
         (20_080, 20),
-        (60_400, 20),
+        (60_500, 20),
     ] {
         assert!(
             check_milestone_seed_range("census-m4b", start, len, false).is_ok(),

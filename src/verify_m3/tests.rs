@@ -42,7 +42,7 @@ fn holdout_guards_reject_m1_m2a_m2b_m3_and_m4a_ranges() {
 
     for safe in [
         0u32, 9_980, 10_020, 20_080, 29_980, 30_020, 39_980, 40_020, 49_980, 50_020, 50_200,
-        59_980, 60_400,
+        59_980, 60_500,
     ] {
         assert!(
             check_milestone_seed_range("verify-m3", u64::from(safe), u64::from(20u32), false)
