@@ -161,6 +161,29 @@ def _claude_front(role_name: str, name: str, *, include_model: bool) -> list[str
     return front
 
 
+def _yaml_quoted(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _claude_hooks(as_name: str | None = None) -> list[str]:
+    """Watchdog hooks from the registry; ``as_name`` identifies an inline skill's main session."""
+    spec = agent_roles.load_registry()["harnesses"]["claude"].get("watchdog_hooks")
+    if not spec:
+        return []
+    command = spec["command"] + (f" --as {as_name}" if as_name else "")
+    lines = ["hooks:"]
+    for entry in spec["events"]:
+        lines.append(f"  {entry['event']}:")
+        first = "    - "
+        if entry.get("matcher"):
+            lines.append(f"{first}matcher: {_yaml_quoted(entry['matcher'])}")
+            first = "      "
+        lines += [f"{first}hooks:", "        - type: command", f"          command: {_yaml_quoted(command)}"]
+        if spec.get("timeout_secs"):
+            lines.append(f"          timeout: {spec['timeout_secs']}")
+    return lines
+
+
 def render_claude_agent(role_name: str) -> tuple[Path, str]:
     role = agent_roles.role(role_name)
     agent = role["claude_agent"]
@@ -176,6 +199,7 @@ def render_claude_agent(role_name: str) -> tuple[Path, str]:
             ]
             tool = f"Agent({', '.join(targets)})"
         lines.append(f"  - '{tool}'")
+    lines += _claude_hooks()
     lines += ["---", "", GENERATED_NOTE, "", f"# {role['title']}", ""]
     lines += _read_list(role_name, path, ["claude"])
     return path, "\n".join(lines) + "\n"
@@ -190,6 +214,8 @@ def render_claude_skill(role_name: str) -> tuple[Path, str]:
     lines.append("disable-model-invocation: true")
     if fork:
         lines += ["context: fork", f"agent: {role['claude_agent']['name']}"]
+    else:
+        lines += _claude_hooks(role["claude_agent"]["name"])
     lines += ["---", "", GENERATED_NOTE, "", f"# {role['title']}", ""]
     if fork:
         lines += [

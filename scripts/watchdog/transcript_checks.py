@@ -11,6 +11,7 @@ from typing import Any
 from swarm_common import load_json_file, swarm_state_dir
 
 from .config import (
+    CODEGRAPH_CMD_RE,
     EXIT_CODE_RE,
     QUOTA_POOL_PREFIX,
     QUOTA_RE,
@@ -191,7 +192,7 @@ def is_known_long_cmd(cmd_lower: str) -> bool:
     return False
 
 
-def _evaluate_w10_progress(
+def evaluate_w10_progress(
     *,
     name: str,
     peak_ctx: int,
@@ -262,7 +263,7 @@ def _evaluate_w10_progress(
             )
 
 
-def _evaluate_w9_context(
+def evaluate_w9_context(
     *,
     name: str,
     cid: str,
@@ -455,7 +456,7 @@ def scan_member_transcripts(
                 cum["unc"] = int(cum.get("unc", 0)) + unc
                 cum["out"] = int(cum.get("out", 0)) + out
 
-                _evaluate_w10_progress(
+                evaluate_w10_progress(
                     name=name,
                     peak_ctx=peak_ctx,
                     has_active_compute=has_active_compute,
@@ -604,10 +605,7 @@ def scan_member_transcripts(
                     elif tname == "run_command":
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
                         command_lower = last_cmd_str.lower()
-                        if re.search(
-                            r"\bcodegraph\s+(?:explore|node|query|callers|callees|impact|context|files|implementations|affected)\b",
-                            command_lower,
-                        ):
+                        if CODEGRAPH_CMD_RE.search(command_lower):
                             state["agent_cg_calls"][cid] = int(state["agent_cg_calls"].get(cid, 0)) + 1
                         turn_cmd_key = normalize_cmd_key(last_cmd_str)
                         slow_rec = state["slow_cmd_keys"].get(turn_cmd_key) if turn_cmd_key else None
@@ -746,7 +744,7 @@ def scan_member_transcripts(
 
         if not init_only:
             flush_pending_w2_alerts(pending_w2, state, res.alerts)
-            _evaluate_w9_context(name=name, cid=cid, peak_ctx=peak_ctx, cfg=cfg, state=state, res=res)
+            evaluate_w9_context(name=name, cid=cid, peak_ctx=peak_ctx, cfg=cfg, state=state, res=res)
             if is_implementation_worker(name):
                 if any(v >= 1 for v in (ws.get("test_streaks") or {}).values()) or int(ws.get("compile_streak", 0)) >= 2:
                     res.has_near_strike = True

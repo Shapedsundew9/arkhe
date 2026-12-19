@@ -88,7 +88,57 @@
       "doc": "docs/instructions/harness/claude.md",
       "authoring_skill": "arkhe-claude-instructions",
       "effort_style": "none",
-      "quota_pool_prefix": null
+      "quota_pool_prefix": null,
+      "token_weights": {
+        "write": 1.25,
+        "write_1h": 2.0,
+        "cache_read": 0.1,
+        "output": 5.0
+      },
+      "eoq_defaults": {
+        "warmup_turns": 4,
+        "handoff_out": 2000
+      },
+      "model_session_profiles": {
+        "haiku": {
+          "eoq": {
+            "warmup_ctx": 40000,
+            "delta": 1500,
+            "out_per_turn": 444,
+            "cache_ttl": "1h",
+            "price_cliff_ctx": 100000
+          },
+          "long_cmd_ctx_gate": 80000
+        },
+        "sonnet": {
+          "eoq": {
+            "warmup_ctx": 80000,
+            "delta": 2800,
+            "out_per_turn": 1294
+          },
+          "long_cmd_ctx_gate": 80000
+        },
+        "opus": {
+          "eoq": {
+            "warmup_ctx": 80000,
+            "delta": 2000,
+            "out_per_turn": 794
+          },
+          "long_cmd_ctx_gate": 80000
+        }
+      },
+      "watchdog_hooks": {
+        "command": "python3 \"${CLAUDE_PROJECT_DIR}\"/scripts/claude_watchdog.py hook",
+        "timeout_secs": 10,
+        "events": [
+          {"event": "PreToolUse", "matcher": "Bash"},
+          {"event": "PostToolUse"},
+          {"event": "PostToolUseFailure", "matcher": "Bash"},
+          {"event": "PreCompact"},
+          {"event": "StopFailure"},
+          {"event": "Stop"}
+        ]
+      }
     }
   },
   "tiers": {

@@ -47,6 +47,9 @@ TEST_FAIL_RE = re.compile(r"^test\s+(?P<name>\S+)\s+\.\.\.\s+FAILED\b", re.MULTI
 EXIT_CODE_RE = re.compile(r"Command exited with code\s+(?P<code>\d+)")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
 RG_GREP_PREFIX_RE = re.compile(r'^\s*"?(?:rg|grep)\b')
+CODEGRAPH_CMD_RE = re.compile(
+    r"\bcodegraph\s+(?:explore|node|query|callers|callees|impact|context|files|implementations|affected)\b"
+)
 SWARM_DONE_LINE1_RE = re.compile(
     r"^(?:@all\b\s*)?\[done\](?!\w).*\b(?:officially\s+closed|milestone\b.*\b(?:closed|completed|complete|done|finished))\b",
     re.IGNORECASE,
@@ -93,6 +96,7 @@ ACTION_BY_PREFIX = {
     "W12_BUDGET": "NOTIFY_COORDINATOR",
     "W9_LONG_CMD": "WARN_ONLY",
     "W9_CACHE_MISS": "WARN_ONLY",
+    "W9_EOQ": "WARN_ONLY",
     "W9_": "NOTIFY_COORDINATOR",
     "W10_REREAD": "WARN_ONLY",
     "W1_SIZE": "WARN_ONLY",
@@ -204,6 +208,9 @@ class WatchdogConfig:
     worker_ctx_warn: int = 300_000
     long_cmd_ctx_gate: int = 80_000
     slow_cmd_runtime_secs: float = 180.0
+    amber_cmd_ctx_gate: int = 150_000
+    amber_cmd_runtime_secs: float = 120.0
+    parallel_min_quota_pct: int = 35
     cache_miss_ctx_min: int = 80_000
     cache_miss_retention_ratio: float = 0.30
     diag_ctx_warn: int = 150_000

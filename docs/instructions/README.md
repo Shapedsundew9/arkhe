@@ -70,6 +70,10 @@ native `tools` per agent; `Agent` expands to the other registered Claude agents 
 dispatch. Use `inline` for the coordinator skill and `fork` for a manual skill that sends a brief to
 its role's named agent. The generated Claude authoring skill mirrors the hand-written
 [source](../../.agents/skills/arkhe-instructions/SKILL.md); update that source, not the mirror.
+The registry's Claude `watchdog_hooks` become frontmatter hooks on every agent and on the inline
+skill (with `--as`), and its `model_session_profiles` set the EOQ bounds. The hand-written
+[project settings](../../.claude/settings.json) add the quota status line. Change watchdog behaviour in
+`scripts/claude_watchdog.py`, not in generated frontmatter.
 
 ## Validation
 
@@ -85,7 +89,8 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 
 For Claude changes, also run `claude plugin validate --strict .claude/agents` and
 `claude plugin validate --strict .claude/skills` with a current Claude Code CLI. These check
-component files, not live delegation. In Claude Code check the five agents in the `@` picker and
+component files, not live delegation or frontmatter hooks; `python3 -m unittest
+scripts/test_claude_watchdog.py` covers the hook contract. In Claude Code check the five agents in the `@` picker and
 the four skills in `/skills` against the [harness guide](harness/claude.md#entry-points).
 
 Also run Markdown lint and size-budget checks for the edited files. The pre-commit hook checks staged

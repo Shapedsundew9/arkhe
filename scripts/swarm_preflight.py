@@ -31,6 +31,7 @@ DR_RE = re.compile(r"^DR #\d+[a-z]?$")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
 EXEMPT_BUDGET_ROLES = {"senior-scientist", "chief-scientist", "watchdog", "verifier"}
 WEEKLY_CAP_RESET_HOURS = 6.0
+DEFAULT_MIN_QUOTA_PCT = 25
 
 
 def run_command(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -177,7 +178,7 @@ def spawn_preflight(
     workspace: str | None = None,
     lifecycle: str | None = None,
     stage: str | None = None,
-    min_quota_pct: int = 25,
+    min_quota_pct: int = DEFAULT_MIN_QUOTA_PCT,
     now: datetime | None = None,
 ) -> int:
     now = now or datetime.now(timezone.utc)
@@ -337,13 +338,13 @@ def spawn_preflight(
     )
     paused_reset = quota.get("quota_paused_reset")
     is_chief = role_name == "chief-scientist"
-    if is_chief and min_quota_pct == 25:
+    if is_chief and min_quota_pct == DEFAULT_MIN_QUOTA_PCT:
         projected_pts = agent_roles.projected_session_pts(model, "antigravity")
         effective_min_quota = max(30, 22 + projected_pts)
         quota_ok = (eff_quota >= float(effective_min_quota)) and paused_reset is None and not weekly_cap
     else:
         effective_min_quota = min_quota_pct
-        threshold_ok = (eff_quota > float(effective_min_quota)) if effective_min_quota == 25 else (eff_quota >= float(effective_min_quota))
+        threshold_ok = (eff_quota > float(effective_min_quota)) if effective_min_quota == DEFAULT_MIN_QUOTA_PCT else (eff_quota >= float(effective_min_quota))
         quota_ok = threshold_ok and paused_reset is None and not weekly_cap
     checks.append(
         (
@@ -550,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--budget-override")
     parser.add_argument("--lifecycle", choices=("initial", "fix", "w9", "quota"), default="initial")
     parser.add_argument("--milestone-stage", choices=("s2", "s3", "s4"), help="optional milestone stage for chief-scientist model validation")
-    parser.add_argument("--min-quota-pct", type=int, default=25, help="minimum quota %% required to spawn (default 25; override only on explicit user instruction)")
+    parser.add_argument("--min-quota-pct", type=int, default=DEFAULT_MIN_QUOTA_PCT, help="minimum quota %% required to spawn (default 25; override only on explicit user instruction)")
     parser.add_argument("--workspace", choices=("share", "inherit", "branch"))
     parser.add_argument("--swarm-id")
     parser.add_argument("--brain-dir", type=Path, default=DEFAULT_BRAIN_DIR)

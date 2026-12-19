@@ -47,6 +47,18 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
             seen.add(name)
 
     check_name(harness.get("authoring_skill"), skills, "claude.authoring_skill")
+    hooks = harness.get("watchdog_hooks")
+    if hooks is not None:
+        events = hooks.get("events") if isinstance(hooks, dict) else None
+        if not isinstance(hooks, dict) or not str(hooks.get("command") or "").strip() or not isinstance(events, list):
+            errors.append("claude.watchdog_hooks requires a command and an events list")
+        elif not all(isinstance(e, dict) and isinstance(e.get("event"), str) and e["event"] for e in events):
+            errors.append("claude.watchdog_hooks.events entries require an event name")
+        elif len({e["event"] for e in events}) != len(events):
+            errors.append("claude.watchdog_hooks.events must list each event once")
+        timeout = hooks.get("timeout_secs") if isinstance(hooks, dict) else None
+        if timeout is not None and (not isinstance(timeout, int) or timeout <= 0):
+            errors.append("claude.watchdog_hooks.timeout_secs must be a positive integer")
     for name, spec in roles.items():
         if "claude" not in spec.get("harnesses", []):
             if "claude_agent" in spec or "claude_skill" in spec:
@@ -110,6 +122,26 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                 for m_id, prof in profiles.items():
                     if not isinstance(prof, dict):
                         errors.append(f"harness {hname} model_session_profiles.{m_id} must be an object")
+                        continue
+                    if "eoq" in prof:
+                        eoq = prof["eoq"]
+                        inputs = ("warmup_ctx", "delta", "out_per_turn")
+                        optional = ("warmup_turns", "handoff_out", "price_cliff_ctx")
+                        checks = [(f"eoq.{k}", eoq.get(k) if isinstance(eoq, dict) else None) for k in inputs]
+                        if isinstance(eoq, dict):
+                            checks += [(f"eoq.{k}", eoq[k]) for k in optional if k in eoq]
+                        checks.append(("long_cmd_ctx_gate", prof.get("long_cmd_ctx_gate")))
+                        for fk, val in checks:
+                            if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
+                                errors.append(f"harness {hname} model_session_profiles.{m_id}.{fk} must be positive number")
+                        if isinstance(eoq, dict) and eoq.get("cache_ttl", "5m") not in ("5m", "1h"):
+                            errors.append(f"harness {hname} model_session_profiles.{m_id}.eoq.cache_ttl must be 5m or 1h")
+                        weights = hspec.get("token_weights")
+                        defaults = hspec.get("eoq_defaults")
+                        if not isinstance(weights, dict) or not {"write", "write_1h", "cache_read", "output"}.issubset(weights):
+                            errors.append(f"harness {hname} EOQ profiles require token_weights write/write_1h/cache_read/output")
+                        if not isinstance(defaults, dict) or not {"warmup_turns", "handoff_out"}.issubset(defaults):
+                            errors.append(f"harness {hname} EOQ profiles require eoq_defaults warmup_turns/handoff_out")
                         continue
                     for fk in req_fields:
                         val = prof.get(fk)
@@ -334,7 +366,7 @@ def active_quota_model_prefixes(harness: str = DEFAULT_HARNESS) -> tuple[str, ..
 
 def model_family(model: str) -> str:
     low = model.lower()
-    for fam in ("carbon", "neon", "helium", "hydrogen"):
+    for fam in ("carbon", "neon", "helium", "hydrogen", "opus", "sonnet", "haiku"):
         if fam in low:
             return fam
     return "helium"
@@ -358,20 +390,62 @@ def projected_session_pts(model: str, harness: str = DEFAULT_HARNESS) -> int:
     return int(val)
 
 
+def eoq_bounds(eoq: dict[str, Any], weights: dict[str, Any], defaults: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Derive session bounds from EOQ inputs (docs/token_efficiency_strategy.md §2.1).
+
+    F = w_write X + k_w X / (2C) + w_o (k_w O + O_handoff), W* = sqrt(2 C F Δ),
+    S_min = X + W*/2, S* = X + W*, S_max = min(X + 3W*/2, price cliff); context values round to 5K.
+    ``cache_ttl: "1h"`` selects the 1-hour cache-write weight.
+    """
+    defaults = defaults or {}
+    x = float(eoq["warmup_ctx"])
+    delta = float(eoq["delta"])
+    out = float(eoq["out_per_turn"])
+    turns = float(eoq.get("warmup_turns", defaults["warmup_turns"]))
+    handoff = float(eoq.get("handoff_out", defaults["handoff_out"]))
+    w_write = float(weights["write_1h"] if eoq.get("cache_ttl") == "1h" else weights["write"])
+    c = 1.0 / float(weights["cache_read"])
+    fixed = w_write * x + 0.5 * turns * x / c + float(weights["output"]) * (turns * out + handoff)
+    w_star = (2.0 * c * fixed * delta) ** 0.5
+    s_max = x + 1.5 * w_star
+    if cliff := eoq.get("price_cliff_ctx"):
+        s_max = min(s_max, float(cliff))
+
+    def r5k(v: float) -> int:
+        return int(round(v / 5000.0)) * 5000
+
+    return {
+        "fixed_cost_wtok": int(round(fixed)),
+        "eoq_turns": int(round(w_star / delta)),
+        "target_warmup_ctx": int(x),
+        "min_restart_ctx": r5k(x + 0.5 * w_star),
+        "target_ctx": r5k(x + w_star),
+        "max_ctx": r5k(s_max),
+    }
+
+
+def _resolve_profile(harness_spec: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+    out = dict(profile)
+    if isinstance(profile.get("eoq"), dict):
+        out.update(eoq_bounds(profile["eoq"], harness_spec["token_weights"], harness_spec.get("eoq_defaults")))
+    return out
+
+
 def session_bounds(model: str, harness: str = DEFAULT_HARNESS) -> dict[str, Any]:
     """Return EOQ session token bounds and cost profile for ``model`` on ``harness``."""
-    profiles = load_registry()["harnesses"].get(harness, {}).get("model_session_profiles") or {}
+    spec = load_registry()["harnesses"].get(harness, {})
+    profiles = spec.get("model_session_profiles") or {}
     if model in profiles:
-        return dict(profiles[model])
+        return _resolve_profile(spec, profiles[model])
     low = model.lower()
     for key, val in profiles.items():
         if key.lower() == low:
-            return dict(val)
+            return _resolve_profile(spec, val)
     # Fall back to the first profile sharing the same model family if effort suffix differs.
     fam = model_family(model)
     for key, val in profiles.items():
         if fam in key.lower():
-            return dict(val)
+            return _resolve_profile(spec, val)
     return {
         "quota_pts_per_mwtok": quota_pts_per_mwtok(model, harness),
         "target_warmup_ctx": 60000,

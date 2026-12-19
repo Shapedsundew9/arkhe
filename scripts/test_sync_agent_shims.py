@@ -62,6 +62,23 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(cb["min_restart_ctx"], 150000)
         self.assertEqual(cb["max_ctx"], 220000)
 
+    def test_claude_eoq_bounds_follow_profile_cache_ttl_and_price_cliff(self) -> None:
+        expected = {"haiku": (70000, 95000, 100000), "sonnet": (125000, 170000, 220000), "opus": (120000, 155000, 195000)}
+        for model, bounds in expected.items():
+            with self.subTest(model=model):
+                b = agent_roles.session_bounds(model, "claude")
+                self.assertEqual((b["min_restart_ctx"], b["target_ctx"], b["max_ctx"]), bounds)
+                self.assertEqual(b["long_cmd_ctx_gate"], 80000)
+        self.assertEqual(agent_roles.session_bounds("claude-sonnet-4-6", "claude")["target_ctx"], 170000)
+        claude = agent_roles.load_registry()["harnesses"]["claude"]
+        haiku = claude["model_session_profiles"]["haiku"]["eoq"]
+        five_min = agent_roles.eoq_bounds({**haiku, "cache_ttl": "5m"}, claude["token_weights"], claude["eoq_defaults"])
+        one_hour = agent_roles.eoq_bounds(haiku, claude["token_weights"], claude["eoq_defaults"])
+        self.assertGreater(one_hour["fixed_cost_wtok"], five_min["fixed_cost_wtok"])
+        registry = copy.deepcopy(agent_roles.load_registry())
+        registry["harnesses"]["claude"]["model_session_profiles"]["haiku"]["eoq"]["cache_ttl"] = "2h"
+        self.assertIn("cache_ttl must be 5m or 1h", "\n".join(agent_roles.validate_registry(registry)))
+
     def test_workers_and_verifiers_need_implementer_tier(self) -> None:
         self.assertTrue(agent_roles.check_model("phase1", "gemini-helium-high")[0])
         self.assertTrue(agent_roles.check_model("phase1", "gemini-4-neon-medium")[0])
@@ -183,6 +200,17 @@ class SyncAgentShimsTest(unittest.TestCase):
                     self.assertIn("'Bash'", text)
                     self.assertNotIn("'Edit'", text)
                     self.assertNotIn("'Write'", text)
+
+    def test_claude_watchdog_hooks_are_generated_for_agents_and_the_inline_skill(self) -> None:
+        command = agent_roles.load_registry()["harnesses"]["claude"]["watchdog_hooks"]["command"]
+        _, agent = sync_agent_shims.render_claude_agent("implementation-worker")
+        self.assertIn("hooks:\n  PreToolUse:\n    - matcher: 'Bash'\n      hooks:\n        - type: command\n", agent)
+        self.assertIn(f"command: '{command}'\n", agent)
+        self.assertIn("  Stop:\n", agent)
+        _, inline = sync_agent_shims.render_claude_skill("coordinator")
+        self.assertIn(f"command: '{command} --as arkhe-claude-coordinator'\n", inline)
+        _, fork = sync_agent_shims.render_claude_skill("senior-scientist")
+        self.assertNotIn("hooks:", fork)
 
     def test_role_commands_are_manual_with_only_scientists_in_fresh_contexts(self) -> None:
         for key in ("chief-scientist", "senior-scientist", "coordinator"):

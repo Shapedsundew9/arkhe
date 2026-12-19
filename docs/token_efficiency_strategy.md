@@ -185,6 +185,23 @@ cooldown rather than woken cold.
 | **Claude API (1h TTL)** | `10×` | `2.00×` | `5×` | **Hard 60m** | `200K` (`2×`) | ~33 | `110K` | `160K` | `195K` |
 | **OpenAI API** (GPT-5/6) | `10×` | `1.00×` | `8×` | Soft ~5–10m | `256K+` | ~29 | `105K` | `145K` | `190K` |
 
+### 5.3 Arkhe Claude Code Profiles
+
+*Weights from the [registry](instructions/agent_roles.json): $C = 10$, $w_{\text{write}} = 1.25$
+(5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$. A
+subscription main session writes a 1-hour cache; subagents write 5-minute caches. Output and
+$\Delta$ reuse the §5.1 empirical values for the matching role.*
+
+| Profile | Roles | Cache TTL | Warmup $X$ | $\Delta$ | Out | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haiku | Coordinator (main session) | 1h | `40K` | `1.5K` | `444` | `107K` | ~38 | `70K` | `95K` | `100K` *(coordinator cap)* |
+| Sonnet | Worker, Verifier | 5m | `80K` | `2.8K` | `1,294` | `152K` | ~33 | `125K` | `170K` | `220K` |
+| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `142K` | ~38 | `120K` | `155K` | `195K` |
+
+All three profiles gate long commands at `80K`. Under a subscription, quota burn is assumed
+proportional to these API-equivalent weights; `claude_watchdog.py calibrate` measures points per
+Mwtok from status-line readings.
+
 ## 6. Operational Enforcement Map
 
 | Control | Source of Truth | Enforcement |
@@ -193,4 +210,5 @@ cooldown rather than woken cold.
 | Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`implementation-worker.md`](instructions/roles/implementation-worker.md), [`verifier.md`](instructions/roles/verifier.md), [`antigravity.md`](instructions/harness/antigravity.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
 | Finite-Horizon finish rule & clean-boundary handoffs | [`coordinator.md`](instructions/roles/coordinator.md), [`antigravity.md`](instructions/harness/antigravity.md) | Coordinator lifecycle dispatch + `scratch/handoff_<phase>.md` |
 | Pre-edit warmup discipline ($X \le 60\text{–}90\text{K}$) | [`senior-scientist.md`](instructions/roles/senior-scientist.md) (`file:line` anchors), [`implementation-worker.md`](instructions/roles/implementation-worker.md) | `swarm_watchdog.py` `W10_PROGRESS_WARN` / `W10_PROGRESS` |
+| Claude Code long-command gate, EOQ handoff and quota (`W8`) | [`claude.md`](instructions/harness/claude.md) | `scripts/claude_watchdog.py` hooks: `PreToolUse` deny or `timeout: 600000`, `[W9_EOQ]`, status-line quota verdicts |
 | Forensic audit of misses, warmup $X$, and session sizing | [`swarm-audit.md`](instructions/roles/swarm-audit.md) | `.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py` |
