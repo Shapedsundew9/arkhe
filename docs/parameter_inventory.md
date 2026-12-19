@@ -5,7 +5,7 @@ classifications. Values and telemetry are summarized here; each entry links to
 its complete implementation, derivation, and evidence in the
 [parameter provenance archive](archive/parameter_changelog_m2_m4c.md).
 Change a value only with the reasoned governance required by
-[repository Rule 2](instructions/repo-common.md#architectural-integrity--parameter-discipline).
+[scientific Rule 2](instructions/scientific-integrity.md#architectural-integrity--parameter-discipline).
 
 ## 1. Active Parameters, Bounds, and Guards
 

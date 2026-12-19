@@ -3,7 +3,7 @@
 **Date:** 2026-12-18  
 **Status:** `Draft awaiting user sign-off (companion to milestone_6_plan.md)`  
 **Scientific Pre-Registration:** [Milestone M6 Scientific Pre-Registration](milestone_6_plan.md) (hypotheses `H10`, §2 interventional design & exploratory measurements, §3 comparison contract, §4 gates & statistical policy, §5 kill criteria, §6 attainment record)  
-**Role & Harness Standards:** [Repo Guidelines](instructions/repo-common.md), [Roles Index](instructions/roles/README.md), [Coordinator](instructions/roles/coordinator.md), [Senior Scientist](instructions/roles/senior-scientist.md), [Chief Scientist](instructions/roles/chief-scientist.md), [Implementation Worker](instructions/roles/implementation-worker.md), [Verifier](instructions/roles/verifier.md), [Antigravity Harness](instructions/harness/antigravity.md), [Copilot Harness](instructions/harness/copilot.md)
+**Role & Harness Standards:** [Repo Guidelines](instructions/repo-common.md), [Scientific Integrity Rules](instructions/scientific-integrity.md), [Roles Index](instructions/roles/README.md), [Coordinator](instructions/roles/coordinator.md), [Senior Scientist](instructions/roles/senior-scientist.md), [Chief Scientist](instructions/roles/chief-scientist.md), [Implementation Worker](instructions/roles/implementation-worker.md), [Verifier](instructions/roles/verifier.md), [Antigravity Harness](instructions/harness/antigravity.md), [Copilot Harness](instructions/harness/copilot.md)
 
 ---
 
@@ -100,7 +100,7 @@ Populate from `bindings_requiring_disposition` in `check_retained_baselines.py -
 
 ## 5. Harness-Neutral Execution, Context & Verification Playbook
 
-M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common.md`](instructions/repo-common.md) and [`docs/instructions/roles/README.md`](instructions/roles/README.md). **Concrete orchestration, spawning, workspace isolation, and quota mechanics are deferred to the active harness document**—never hardcoded here:
+M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common.md`](instructions/repo-common.md), the [scientific rules](instructions/scientific-integrity.md), and [`docs/instructions/roles/README.md`](instructions/roles/README.md). **Concrete orchestration, spawning, workspace isolation, and quota mechanics are deferred to the active harness document**—never hardcoded here:
 
 - **Antigravity CLI sessions:** Follow [`docs/instructions/harness/antigravity.md`](instructions/harness/antigravity.md) (mechanical `@coordinator`, respawnable Level-1 `@senior-scientist`, on-demand Level-2 `@chief-scientist`, `@monitor` watchdog sidecar, `swarm_merge.py`, `phase_ledger.py` / `phase_hygiene.py`, `W8` pre-emptive quota pauses, and `W9` context resets).
 - **VS Code GitHub Copilot sessions:** Follow [`docs/instructions/harness/copilot.md`](instructions/harness/copilot.md) (fresh role subagents, file-disjoint parallel tracks, and coordinator self-enforcement of integrity guards).

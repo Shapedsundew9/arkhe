@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04  
 **Status:** `Completed — S4 APPROVED (DR #63)` *(Single-shot `60_200..=60_299` passed `G4C.1`–`G4C.5` on clean `eefae81` under User/PI `S3`; `60_200..=60_299` and `20_600..=20_699` sealed; evidence in [`docs/evidence/m4c/`](../evidence/m4c/phase5_holdout_attainment.md))*
-**Charter Links:** [Foundational Research Charter v3](../foundational_research_charter_v3.md), [Parameter Inventory](../parameter_inventory.md), [Research Record](../research_record.md), [Decision Records](../decision_records.md), [Repository Guidelines](../instructions/repo-common.md)
+**Charter Links:** [Foundational Research Charter v3](../foundational_research_charter_v3.md), [Parameter Inventory](../parameter_inventory.md), [Research Record](../research_record.md), [Decision Records](../decision_records.md), [Repository Guidelines](../instructions/repo-common.md), [Scientific Integrity Rules](../instructions/scientific-integrity.md)
 **M4b Handoff Baseline:** Clean post-refactor + `DR #59` 5-suite baseline receipt [`retained_baselines_pre_m4c_refactor.json`](../evidence/m4b/retained_baselines_pre_m4c_refactor.json) (`13620dc`, `27/27` gates passed, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`) and replayable Level-1 witness `m4b_f0f7c250777c612d` ([`reusable_axiom_m4b_witness.json`](../evidence/m4b/reusable_axiom_m4b_witness.json), checked in [`tests/m4b_pilot.rs`](../../tests/m4b_pilot.rs)).
 
 ---
@@ -30,7 +30,7 @@
 
 ### 1.3 Decision Rights & Governance
 
-Per [Charter §7.1](../foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [repo-common.md](../instructions/repo-common.md) Rules 2–11:
+Per [Charter §7.1](../foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [scientific-integrity.md](../instructions/scientific-integrity.md) Rules 2–11:
 
 - **Implementation Workers (`gemini-4-hydrogen-high` default; `gemini-4-hydrogen-xhigh` for Phases 2a–2b)** & **Watchdog (`monitor`, `gemini-4-hydrogen-high`)**: 2-strike failure bound; immediate stop on `SproutBlockedMaxNodes`; report all other bindings (`DR #58`) with per-task/port/arm attribution; never weaken assertions, alter generators, or mask counters.
 - **Level 1 (`coordinator`, Senior Scientist Orchestrator):** Intra-phase/intra-milestone mechanistic fixes, harness alignment, trajectory hoisting, `W8` pre-emptive quota pause (`<= 15%`), `W9` checkpointing, and direct `git merge --ff-only` + `codegraph index`.
@@ -70,7 +70,7 @@ Execute atomically in the single Phase 0 commit:
    - [`foundational_research_charter_v3.md`](../foundational_research_charter_v3.md): Update header status (lines 3–5, currently stuck at M4b Phase 3/4) and §2.8 line 170 (`M4b+` $\to$ `M4c+`, noting `60100..=60199` & `20300..=20599` permanently closed). Keep §§0–6 and §§8–10 verbatim.
    - [`parameter_inventory.md`](../parameter_inventory.md): Remove stale `explore-m4a` mentions in §1.1, move retired `verify_m1`/`B5` profiler lines (`464–466`, `512–514`) to `docs/archive/parameter_changelog_m2_m4c.md`, and sync §1.1's closed-holdout list with [`HOLDOUT_BANKS`](../../src/stats.rs).
    - [`research_record.md`](../research_record.md): Drop link to deleted `guardrail_telemetry_remediation_plan.md` in §2 and add a 1-line pointer to [`retained_baselines_pre_m4c_refactor.json`](../evidence/m4b/retained_baselines_pre_m4c_refactor.json) (`13620dc`).
-   - [`repo-common.md`](../instructions/repo-common.md) (Rule 7), [`milestone_plan_template.md`](../templates/milestone_plan_template.md) (§4), and [`arkhe-chief-scientist/SKILL.md`](../../.agents/skills/arkhe-chief-scientist/SKILL.md) (§2.1, §5): Sync closed-holdout lists (`10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `20300..=20599`) and mark M4b complete in Chief Scientist §5 Horizon Radar.
+   - [`scientific-integrity.md`](../instructions/scientific-integrity.md) (Rule 7), [`milestone_plan_template.md`](../templates/milestone_plan_template.md) (§4), and [`arkhe-chief-scientist/SKILL.md`](../../.agents/skills/arkhe-chief-scientist/SKILL.md) (§2.1, §5): Sync closed-holdout lists (`10000..=10019`, `30000..=30019`, `40000..=40019`, `50000..=50019`, `50100..=50199`, `60000..=60099`, `60100..=60199`, `20300..=20599`) and mark M4b complete in Chief Scientist §5 Horizon Radar.
    - [`README.md`](../../README.md): Update Project Structure tree (remove deleted plans; list the archived M4c plan and active `scripts/`).
    - Convert links to the 5 deleted M4b intermediate `.md` files in `docs/decision_records.md`, `docs/evidence/m4b/phase5_holdout_attainment.md`, and `docs/archive/*.md` into inline code spans.
 4. **Phase 0 Exit Gate:** `python3 scripts/check_doc_links.py`, `npx --no-install markdownlint-cli2 'README.md' 'docs/**/*.md' '.agents/**/*.md'`, `python3 -m unittest discover -s scripts -p "test_*.py"`, `cargo check --locked --all-targets`, empty `git diff --stat -- src/` (`source_tree_fnv1a128` unchanged), and `codegraph index`.

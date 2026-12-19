@@ -1,11 +1,17 @@
 # Agent Roles
 
-Harness-neutral role definitions for Arkhe agents. Every agent reads, in order:
+Harness-neutral role definitions for Arkhe agents. Every role-based agent reads, in order:
 
-1. [`repo-common.md`](../repo-common.md) — rules that bind **all** agents and humans;
+1. [`repo-common.md`](../repo-common.md) — general rules that bind **all** agents and humans;
 2. its role document below;
 3. the harness document for the harness it is running in:
    [Antigravity CLI](../harness/antigravity.md) or [VS Code GitHub Copilot](../harness/copilot.md).
+
+Scientific rules are not part of the default read list. The implementation worker, verifier, Senior
+Scientist, and Chief Scientist read [scientific-integrity.md](../scientific-integrity.md) as required
+by their contracts; the swarm auditor uses it only when auditing scientific work. The Coordinator and
+Watchdog do not read it as part of their mechanical roles. Solo agents read it only when their task
+changes or evaluates the scientific model, parameters, experiments, gates, or evidence.
 
 Roles, capability tiers, and per-harness model IDs are defined once in
 [`agent_roles.json`](../agent_roles.json). The vendor entry files (`.agents/skills/*/SKILL.md`,
@@ -26,7 +32,7 @@ the instruction system itself, follow the [authoring guide](../README.md).
 | Swarm Auditor | Post-run efficiency audit (user-invoked workflow) | Antigravity only | [swarm-audit.md](swarm-audit.md) |
 
 The User (Principal Investigator) sits above Level 2 and decides only Charter-Core Invariant questions
-and unresolvable Charter risk ([repo-common.md](../repo-common.md) Rule 7).
+and unresolvable Charter risk ([scientific-integrity.md](../scientific-integrity.md#architectural-integrity--parameter-discipline), Rule 7).
 
 ## Model selection
 
@@ -61,11 +67,11 @@ Role documents describe actions with these primitives; each harness document say
 | `post(recipient, tag, body)` | Send a `<= 3 KB` tagged message (`[escalation]`, `[done]`, `[binding]`, `[quota-checkpoint]`) to exactly the intended recipient. |
 | `sleep-until-addressed` | Wait only for messages addressed to you; never wake on unrelated traffic. |
 | `read-message(seqs)` | Read only the exact cited messages, never whole histories. |
-| `run-finite-job` | Run a build/test/sweep so the harness wakes you once when it exits; no polling. |
+| `run-finite-job` | Run a build/test/sweep and its deterministic post-processing as one blocking command with a generous hang guard. Wait for one compact result; never poll. |
 | `long-lived-service` | Run an indefinite service (only these may be daemonized). |
 | `wall-clock-timer` | One-shot timer for a wall-clock/external wait with no local child process. |
 | `quota-status` | Read the shared model-quota pool, where the harness has one. |
-| `codegraph-explore` | CodeGraph symbol lookup with a 3–4 file cap. |
+| `codegraph-explore` | CodeGraph symbol lookup with a 3–4 file cap. Batch independent read-only probes and use bounded excerpts rather than whole files, diffs, or logs. |
 | `scratch-dir` | Uncommitted location for long briefs, rulings, and tables referenced from posts. |
 | `parallel-track` | Run file-disjoint work concurrently and merge it back. |
 | `watchdog` | Mechanical anti-grind / integrity / quota monitoring, where available. |

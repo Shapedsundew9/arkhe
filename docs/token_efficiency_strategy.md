@@ -190,7 +190,7 @@ cooldown rather than woken cold.
 | Control | Source of Truth | Enforcement |
 | :--- | :--- | :--- |
 | Model cost weights & EOQ session bounds | [`docs/instructions/agent_roles.json`](instructions/agent_roles.json) | `scripts/agent_roles.py bounds <model>` & `W8`/`W9` |
-| Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`repo-common.md`](instructions/repo-common.md), [`implementation-worker.md`](instructions/roles/implementation-worker.md), [`verifier.md`](instructions/roles/verifier.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
+| Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`implementation-worker.md`](instructions/roles/implementation-worker.md), [`verifier.md`](instructions/roles/verifier.md), [`antigravity.md`](instructions/harness/antigravity.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
 | Finite-Horizon finish rule & clean-boundary handoffs | [`coordinator.md`](instructions/roles/coordinator.md), [`antigravity.md`](instructions/harness/antigravity.md) | Coordinator lifecycle dispatch + `scratch/handoff_<phase>.md` |
 | Pre-edit warmup discipline ($X \le 60\text{–}90\text{K}$) | [`senior-scientist.md`](instructions/roles/senior-scientist.md) (`file:line` anchors), [`implementation-worker.md`](instructions/roles/implementation-worker.md) | `swarm_watchdog.py` `W10_PROGRESS_WARN` / `W10_PROGRESS` |
 | Forensic audit of misses, warmup $X$, and session sizing | [`swarm-audit.md`](instructions/roles/swarm-audit.md) | `.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py` |

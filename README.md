@@ -41,7 +41,8 @@ Arkhe provides a pure, reproducible Rust research platform over $\mathbb{Z}_{2^k
 │   │   ├── roles/            # vendor-neutral agent role contracts
 │   │   ├── README.md         # authoring guide for AI instructions
 │   │   ├── agent_roles.json  # role → tier → per-harness model registry
-│   │   └── repo-common.md
+│   │   ├── repo-common.md    # concise rules for all agents
+│   │   └── scientific-integrity.md # scoped scientific invariants
 │   ├── templates/
 │   │   ├── blocker_report.md
 │   │   └── milestone_plan_template.md

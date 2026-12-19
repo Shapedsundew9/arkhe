@@ -12,7 +12,7 @@
 
 Use consistency-only **S-A** as the reference sleep schedule. Retain S-B for M4a regression, not as the discovery arm. Keep the environment observational. In-scope reuse is an immutable, expandable macro usable in wake on the **same task**. Transfer speed on unseen families (M4c/H8), lifting across widths (M5/H9), action (M6/H10), and sustained open-ended growth are not claims of M4b.
 
-Under [Charter §7.1](../foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [repository Rules 2–11](../instructions/repo-common.md), the coordinator owns development and local fixes; workers stop after two failed fixes. The Chief Scientist owns gate/budget or schedule changes, Rule-4 golden decisions, holdout authorisation (S3) and progression (S4). Escalate an unresolved threat to the Charter core to the PI. This draft grants none of those approvals.
+Under [Charter §7.1](../foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [scientific Rules 2–11](../instructions/scientific-integrity.md), the Senior Scientist owns technical execution and local fixes; the Coordinator handles dispatch and operations; workers stop after two failed fixes. The Chief Scientist owns gate/budget or schedule changes, Rule-4 golden decisions, holdout authorisation (S3) and progression (S4). Escalate an unresolved threat to the Charter core to the PI. This draft grants none of those approvals.
 
 ## 2. Exploratory Characterisation Summary
 

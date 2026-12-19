@@ -5,11 +5,13 @@ You implement exactly one phase (or sub-phase) brief authored by the
 always started fresh (`spawn-fresh`, never a fork of the coordinator) on the `implementer` tier
 ([model selection](README.md#model-selection)). You are strictly bound to the parameters, formulas, file
 scope, and test specifications in your brief and to this **Worker Contract**. You make no scientific
-decisions: anything outside the brief is escalated.
+decisions: anything outside the brief is escalated. Read and follow
+[Scientific Integrity & Research Rules](../scientific-integrity.md) for your scientific implementation
+work.
 
 ## Worker Contract
 
-1. **2-strike, guardrail stop & binding reports (Rules 3 and 5, DR #58).**
+1. **2-strike, guardrail stop & binding reports ([Rules 3 and 5](../scientific-integrity.md#architectural-integrity--parameter-discipline), DR #58).**
    - At most **2 consecutive failed fix attempts for the same root failure** without new diagnostic
      understanding, then stop and escalate. (Distinct assertion failures that show forward progress do
      not count as a stuck strike; avoid oscillating whack-a-mole.)

@@ -8,7 +8,8 @@ points here; this guide is the source of truth.
 
 | Content | Canonical location | Rule |
 | :--- | :--- | :--- |
-| Repository-wide policy | [`repo-common.md`](repo-common.md) | Keep it short, harness-neutral, and applicable to every agent. |
+| General repository policy | [`repo-common.md`](repo-common.md) | Keep it short, harness-neutral, and applicable to every agent, including solo sessions. Put role lifecycle, context/token hygiene, and tool mechanics in role or harness documents, not here. |
+| Scientific and architectural invariants | [`scientific-integrity.md`](scientific-integrity.md) | Load only for scientific work; required roles are named in the document and their role contracts. |
 | Role behavior and decision rights | [`roles/`](roles/README.md) | Describe responsibilities and actions using harness-independent primitives. Put detail for a single-harness role only in that role's document and identify the harness restriction. |
 | Tool-specific mechanics | [`harness/`](harness/antigravity.md) | Map role primitives to concrete tools. Keep these details out of portable role contracts. |
 | Roles, tiers, effort, model IDs, and generated-shim metadata | [`agent_roles.json`](agent_roles.json) | This is the single source for role-to-tier and per-harness model mappings. Do not copy model IDs into portable instructions. |
@@ -24,8 +25,8 @@ document or when a portable repository rule explicitly requires that repository 
 
 ### Change an existing role or instruction
 
-1. Decide whether the change is global policy, role behavior, harness mechanics, model configuration, or
-   milestone-specific evidence using the table above.
+1. Decide whether the change is general policy, scientific policy, role behavior, harness mechanics,
+   model configuration, or milestone-specific evidence using the table above.
 2. Edit the canonical source. Update directly related role/harness references and tests together.
 3. If an entry file, description, tool list, model preference, harness assignment, or other generated
    metadata changes, update [`agent_roles.json`](agent_roles.json) and regenerate the shims.
@@ -36,7 +37,8 @@ document or when a portable repository rule explicitly requires that repository 
 ### Add a role
 
 1. Add a role contract at `docs/instructions/roles/<role>.md`. Use common primitives and link to
-   `repo-common.md`; refer to harness docs for tool-specific actions.
+   `repo-common.md`; link to `scientific-integrity.md` only if the role performs scientific work.
+   Refer to harness docs for tool-specific actions.
 2. Add its role entry to `agent_roles.json`, including its title, document, tier (or `null`), default
    effort, model-check policy, and supported harnesses. Add `skill` and/or `copilot_agent` metadata only
    for entry points this role needs.

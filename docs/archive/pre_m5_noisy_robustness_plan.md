@@ -437,7 +437,7 @@ pre-registered predicate changes, stop and obtain the required Level-2 decision
 before implementing it. Never weaken a test to fit these diagnostics.
 
 Before any later M5 `S3`/`S4` request, follow the full retained-baseline and
-statistical evidence requirements in [repository Rule 6](../instructions/repo-common.md#architectural-integrity--parameter-discipline)
+statistical evidence requirements in [scientific Rule 6](../instructions/scientific-integrity.md#architectural-integrity--parameter-discipline)
 and the [milestone plan template](../templates/milestone_plan_template.md).
 These exploratory runs do not satisfy confirmation, holdout, or `S3`/`S4`
 preconditions.

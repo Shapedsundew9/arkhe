@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject vendor model IDs in shared and multi-harness role instructions."""
+"""Reject vendor model IDs in shared policy and multi-harness role instructions."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = "docs/instructions/agent_roles.json"
 COMMON_DOC = "docs/instructions/repo-common.md"
+SCIENTIFIC_DOC = "docs/instructions/scientific-integrity.md"
 
 # Keep vendor model-family names out of portable policy. Harness-only roles are excluded.
 MODEL_PATTERNS = (
@@ -25,7 +26,7 @@ MODEL_PATTERNS = (
 
 
 def portable_documents(registry: dict[str, Any]) -> list[str]:
-    docs = [COMMON_DOC]
+    docs = [COMMON_DOC, SCIENTIFIC_DOC]
     for role in registry.get("roles", {}).values():
         harnesses = role.get("harnesses", [])
         if len(harnesses) > 1:

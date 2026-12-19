@@ -9,6 +9,8 @@ and hygiene checks, and enforcing quota pause/resume timers.
 authoring, and intra-phase worker escalation triage belong to the respawnable
 [Senior Scientist](senior-scientist.md). All Level-2 foundational rulings (`DR #`, Derived Scaling Laws,
 gates, `S3`/`S4`) belong to the [Chief Scientist](chief-scientist.md).
+Do not read the [Scientific Integrity & Research Rules](../scientific-integrity.md); the scientific
+roles own that context.
 
 - **Never** read `src/`, `tests/`, `docs/milestone_*`, or diagnostic JSON files to diagnose code or
   science failures; route those pointers straight to the Senior Scientist.

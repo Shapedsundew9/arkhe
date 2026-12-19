@@ -3,7 +3,7 @@
 **Date:** 2026-12-18  
 **Status:** `Draft awaiting user sign-off`  
 **Companion Execution Plan:** [Milestone M6 Verification Governance, Parameter Inventory & Phased Execution Plan](milestone_6_execution.md) (global seed ledger, parameter inventory & Rule-5 binding dispositions, Phase 0 hygiene/guards, Phase 1–7 deliverables & executable allowlists, harness-neutral playbook)  
-**Charter Links:** [Charter v3](foundational_research_charter_v3.md), [Parameter Inventory](parameter_inventory.md), [Research Record](research_record.md), [Decision Records](decision_records.md), [Milestone Invariants](milestone_invariants.md), [Repo Guidelines](instructions/repo-common.md)  
+**Charter Links:** [Charter v3](foundational_research_charter_v3.md), [Parameter Inventory](parameter_inventory.md), [Research Record](research_record.md), [Decision Records](decision_records.md), [Milestone Invariants](milestone_invariants.md)\
 **Handoff Baseline:** Clean post-M5 + pre-M6 refactoring (`R0`–`R4`) baseline [`retained_baselines_pre_m6_refactor.json`](evidence/m5/retained_baselines_pre_m6_refactor.json) (`8cb70f6`, `source_tree_fnv1a128 = 85a37c99d374590179445ef7c9cd54ac`, `38/38` gates across `m2a`–`m5` + `golden_traces`, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`), M5 `S4` closeout [`DR #68`](decision_records.md), and M5 witness [`reusable_axiom_m5_trunc_witness.json`](evidence/m5/reusable_axiom_m5_trunc_witness.json).
 
 ---
@@ -38,7 +38,7 @@
 
 ### 1.3 Decision Rights & Escalation Levels
 
-Standard hierarchy per [Charter §7.1](foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [`repo-common.md`](instructions/repo-common.md) Rule 7 (roles and models: [Roles Index](instructions/roles/README.md), [`agent_roles.json`](instructions/agent_roles.json)); implementers run `xhigh` for Phases 2–3. M6-specific Level-2 rulings: `DR #69` (Phase 2 interventional design lock + `ring_period_bound`), `DR #70` (Phase 1 feasibility checkpoint + `M6a`/`M6b` split decision), `DR #71` (Phase 5 gate/power lock), and `DR #72` (`S4`). The User approves this pre-registration and decides only on Charter-Core Invariants.
+Standard hierarchy per [Charter §7.1](foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [scientific rules](instructions/scientific-integrity.md) Rule 7 (roles and models: [Roles Index](instructions/roles/README.md), [`agent_roles.json`](instructions/agent_roles.json)); implementers run `xhigh` for Phases 2–3. M6-specific Level-2 rulings: `DR #69` (Phase 2 interventional design lock + `ring_period_bound`), `DR #70` (Phase 1 feasibility checkpoint + `M6a`/`M6b` split decision), `DR #71` (Phase 5 gate/power lock), and `DR #72` (`S4`). The User approves this pre-registration and decides only on Charter-Core Invariants.
 
 ---
 

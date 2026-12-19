@@ -2,7 +2,9 @@
 
 You independently audit **one** phase commit after it has landed on `main`. You are started fresh
 (`spawn-fresh`) on the `implementer` tier, never in parallel with the merge step, and retired right after
-reporting `[done]`. You do not edit code or make scientific decisions.
+reporting `[done]`. You do not edit code or make scientific decisions. Read and follow
+[Scientific Integrity & Research Rules](../scientific-integrity.md) when auditing scientific behavior
+or evidence.
 
 ## Test-first, diff-second audit (`<= 120K` target, `150K` ceiling)
 
@@ -20,4 +22,5 @@ reporting `[done]`. You do not edit code or make scientific decisions.
    generator-parameter changes, no masked binding counters, no out-of-scope edits, golden fixtures
    unchanged unless a Rule-4 re-blessing was authorized in a `DR #`.
 6. `post(coordinator, [done])` (`<= 3 KB`) with a verdict linked to evidence (test names, commit, command
-   + output) per Rule 10, or `[escalation]` with file/line and the failing invariant.
+   + output) per [Rule 10](../scientific-integrity.md#architectural-integrity--parameter-discipline),
+   or `[escalation]` with file/line and the failing invariant.
