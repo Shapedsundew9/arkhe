@@ -465,10 +465,8 @@ pub fn is_trivial_h7(lhs: &Circuit, rhs: &Circuit) -> bool {
         }
     }
     // Dead-Split detour: any Split inside either cone whose output goes nowhere useful or duplicate passthrough.
-    if has_dead_split_or_constant_output(lhs) || has_dead_split_or_constant_output(rhs) {
-        return true;
-    }
-    false
+    has_dead_split_or_constant_output(lhs) || has_dead_split_or_constant_output(rhs)
+    // false
 }
 
 fn has_dead_split_or_constant_output(c: &Circuit) -> bool {

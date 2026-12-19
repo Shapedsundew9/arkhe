@@ -12,11 +12,6 @@ Read `.shared/ai/core/common-instructions.md`.
 - Nothing depends on the contents of this repo being stable or fixed.
 - If something needs cleaning up or refactoring to reduce future effort, do it.
 
-## Requirements
-
-- If something needs to be done more than once, it shall be mechanically automated if viable.
-- If a persistent inefficiency in the development process is identified, it shall be addressed systematically rather than repeatedly worked around.
-
 ## Repository Layout
 
 - This is a pure Rust package repository.
