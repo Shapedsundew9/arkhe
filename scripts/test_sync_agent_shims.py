@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import io
+import json
 import shutil
 import subprocess
 import tempfile
@@ -63,7 +64,8 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(cb["max_ctx"], 220000)
 
     def test_claude_eoq_bounds_follow_profile_cache_ttl_and_price_cliff(self) -> None:
-        expected = {"haiku": (70000, 95000, 100000), "sonnet": (125000, 170000, 190000), "opus": (120000, 155000, 190000)}
+        # Haiku is capped below its measured 100K whole-request price step; Sonnet/Opus have 1M windows and no step.
+        expected = {"haiku": (70000, 95000, 95000), "sonnet": (125000, 170000, 220000), "opus": (120000, 155000, 195000)}
         for model, bounds in expected.items():
             with self.subTest(model=model):
                 b = agent_roles.session_bounds(model, "claude")
@@ -75,6 +77,21 @@ class AgentRolesTest(unittest.TestCase):
         five_min = agent_roles.eoq_bounds({**haiku, "cache_ttl": "5m"}, claude["token_weights"], claude["eoq_defaults"])
         one_hour = agent_roles.eoq_bounds(haiku, claude["token_weights"], claude["eoq_defaults"])
         self.assertGreater(one_hour["fixed_cost_wtok"], five_min["fixed_cost_wtok"])
+        sonnet_1h = agent_roles.session_bounds("sonnet", "claude", "1h")
+        self.assertEqual((sonnet_1h["min_restart_ctx"], sonnet_1h["target_ctx"], sonnet_1h["max_ctx"]), (135000, 190000, 245000))
+        # Auto-compaction must stay a safety net beyond every hard ceiling, with room to checkpoint.
+        window = claude["auto_compact_window"]
+        for model in claude["model_session_profiles"]:
+            for ttl in ("5m", "1h"):
+                self.assertLessEqual(agent_roles.session_bounds(model, "claude", ttl)["max_ctx"] + 30000, window)
+        settings = json.loads((Path(agent_roles.REPO_ROOT) / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(int(settings["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]), window)
+        self.assertEqual(agent_roles.role_cache_ttl("implementation-worker"), "1h")
+        self.assertEqual(agent_roles.role_cache_ttl("verifier"), "1h")
+        self.assertIsNone(agent_roles.role_cache_ttl("senior-scientist"))
+        gate = copy.deepcopy(agent_roles.load_registry())
+        gate["harnesses"]["claude"]["five_min_cache_gate"]["amber_cmd_runtime_secs"] = 90
+        self.assertIn("takes only slow_cmd_runtime_secs", "\n".join(agent_roles.validate_registry(gate)))
         registry = copy.deepcopy(agent_roles.load_registry())
         registry["harnesses"]["claude"]["model_session_profiles"]["haiku"]["eoq"]["cache_ttl"] = "2h"
         self.assertIn("cache_ttl must be 5m or 1h", "\n".join(agent_roles.validate_registry(registry)))
@@ -192,6 +209,8 @@ class SyncAgentShimsTest(unittest.TestCase):
                 self.assertIn(f"\nmodel: {model}\neffort: {role['effort']}\n", text)
                 self.assertIn("harness/claude.md", text)
                 self.assertNotIn("harness/copilot.md", text)
+                ttl = role["claude_agent"].get("cache_ttl")
+                self.assertEqual(f"\nexperimental:\n  cacheTtl: {ttl}\n" in text, bool(ttl))
                 if key == "coordinator":
                     self.assertEqual(set(text.split("Agent(", 1)[1].split(")", 1)[0].split(", ")), targets)
                 else:

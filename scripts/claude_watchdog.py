@@ -391,6 +391,47 @@ def _statusline_ctx_tokens(cw_obj: dict[str, Any]) -> int:
     return int(cw_obj.get("total_input_tokens") or 0)
 
 
+def context_window_reading(payload: dict[str, Any], now: float) -> dict[str, Any] | None:
+    """Main-session window facts from the status line; the auto-compact window is derived from used_percentage.
+
+    Claude Code reports ``context_window.used_percentage`` as a percentage of the auto-compact window (or of
+    ``context_window_size`` when auto-compaction is off), so ``ctx * 100 / used_percentage`` recovers it.
+    """
+    cw_obj = payload.get("context_window")
+    if not isinstance(cw_obj, dict):
+        return None
+    ctx = _statusline_ctx_tokens(cw_obj)
+    used = cw_obj.get("used_percentage")
+    out: dict[str, Any] = {
+        "ts": now,
+        "model": str((payload.get("model") or {}).get("id") or ""),
+        "size": int(cw_obj.get("context_window_size") or 0),
+        "ctx": ctx,
+        "used_pct": used,
+    }
+    if isinstance(used, (int, float)) and not isinstance(used, bool) and used >= 5 and ctx > 0:
+        out["auto_compact_window"] = int(round(ctx * 100.0 / float(used), -3))
+    return out
+
+
+def _check_compact_window(state: dict[str, Any], window: dict[str, Any], now: float) -> None:
+    """Alert once per value when the observed auto-compact window falls below the registry's window."""
+    observed = int(window.get("auto_compact_window") or 0)
+    expected = int(agent_roles.load_registry()["harnesses"][CLAUDE].get("auto_compact_window") or 0)
+    if not observed or not expected or observed >= 0.9 * expected:
+        return
+    akey = f"w9_compact_window:{observed}"
+    if state["alerted_keys"].get(akey):
+        return
+    state["alerted_keys"][akey] = True
+    _add_alert(
+        state,
+        f"[W9_COMPACT_WINDOW] main session auto-compacts near {observed:,} tokens, below the registry window "
+        f"{expected:,}; set CLAUDE_CODE_AUTO_COMPACT_WINDOW={expected} in .claude/settings.json and restart.",
+        now,
+    )
+
+
 def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
     rate_limits = payload.get("rate_limits") or {}
     reading: dict[str, Any] = {}
@@ -398,7 +439,11 @@ def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
         rec = rate_limits.get(win)
         if isinstance(rec, dict) and rec.get("used_percentage") is not None:
             reading[win] = {"used": float(rec["used_percentage"]), "resets_at": rec.get("resets_at")}
+    window = context_window_reading(payload, now)
     with locked_state(sdir, now) as state:
+        if window is not None:
+            state["context_window"] = window
+            _check_compact_window(state, window, now)
         if reading:
             prev = state.get("quota") or {}
             changed = (not prev) or any(prev.get(w) != reading.get(w) for w in ("five_hour", "seven_day"))
@@ -439,16 +484,28 @@ def instance_model(inst: dict[str, Any]) -> str:
     return str(inst.get("model") or agent_roles.resolve_model(inst["role"], CLAUDE))
 
 
+def effective_ttl(inst: dict[str, Any]) -> str:
+    """Observed cache-write TTL, else the role's registered ``cache_ttl``, else Claude's 5-minute default."""
+    return str(inst.get("ttl") or agent_roles.role_cache_ttl(inst["role"], CLAUDE) or "5m")
+
+
 def config_for(inst: dict[str, Any], repo: Path) -> tuple[WatchdogConfig, dict[str, Any]]:
-    """Antigravity thresholds capped by the Claude model profile's EOQ max and hard-5m TTL gate."""
+    """Antigravity thresholds capped by the Claude model profile's EOQ max, plus the hard-5m TTL gate.
+
+    A hard TTL has no soft hazard: below ~``slow_cmd_runtime_secs`` a command cannot evict the cache and above
+    it eviction is near-certain, so 5-minute agents get one Red tier (Amber disabled) judged on the slowest
+    recent run. 1-hour agents keep the Antigravity tiers only to size foreground timeouts; they are never gated.
+    """
     base = _base_config(repo)
-    bounds = agent_roles.session_bounds(instance_model(inst), CLAUDE)
+    ttl = effective_ttl(inst)
+    bounds = agent_roles.session_bounds(instance_model(inst), CLAUDE, ttl)
     cap = int(bounds.get("max_ctx") or 0)
     gate_5m = agent_roles.load_registry()["harnesses"].get(CLAUDE, {}).get("five_min_cache_gate") or {}
-    use_5m = inst.get("ttl") != "1h"
-    slow_secs = float(gate_5m.get("slow_cmd_runtime_secs") or base.slow_cmd_runtime_secs) if use_5m else base.slow_cmd_runtime_secs
-    amber_secs = float(gate_5m.get("amber_cmd_runtime_secs") or base.amber_cmd_runtime_secs) if use_5m else base.amber_cmd_runtime_secs
-    amber_ctx = int(gate_5m.get("amber_cmd_ctx_gate") or base.amber_cmd_ctx_gate) if use_5m else base.amber_cmd_ctx_gate
+    if ttl == "5m":
+        slow_secs = float(gate_5m.get("slow_cmd_runtime_secs") or base.slow_cmd_runtime_secs)
+        amber_secs, amber_ctx = slow_secs, base.long_cmd_ctx_gate
+    else:
+        slow_secs, amber_secs, amber_ctx = base.slow_cmd_runtime_secs, base.amber_cmd_runtime_secs, base.amber_cmd_ctx_gate
 
     def lim(value: int) -> int:
         return min(value, cap) if cap > 0 else value
@@ -640,6 +697,13 @@ def evaluate_context(inst: dict[str, Any], cfg: WatchdogConfig, bounds: dict[str
             f"[W9_EOQ] {name} reached EOQ target {target:,} ctx (band {int(bounds.get('min_restart_ctx', 0)):,}–"
             f"{int(bounds.get('max_ctx', 0)):,}); hand off at the next clean commit if >= 20 turns remain."
         )
+    cliff = int((bounds.get("eoq") or {}).get("price_cliff_ctx") or 0)
+    if cliff and peak >= cliff and not inst["alerted_keys"].get("w9_price_step"):
+        inst["alerted_keys"]["w9_price_step"] = True
+        res.alerts.append(
+            f"[W9_PRICE_STEP] {name} reached {peak:,} ctx at the {instance_model(inst)} long-context price step "
+            f"(cap {cliff:,}); every further request bills at the higher tier, so checkpoint and restart now."
+        )
     if is_chief_scientist(name) and inst["calls"] > cfg.chief_max_calls_per_wake:
         if not inst["alerted_keys"].get("w10_chief_calls"):
             inst["alerted_keys"]["w10_chief_calls"] = True
@@ -661,11 +725,15 @@ def duration_key(cmd: str) -> str | None:
     return f"cmd:{collapsed[:160]}" if collapsed else None
 
 
-def classify_cmd(cmd: str, durations: dict[str, Any], cfg: WatchdogConfig) -> tuple[str, str, str]:
-    """Return (tier, label, reason) with tier green, amber or red (token_efficiency_strategy.md §4.2).
+def classify_cmd(
+    cmd: str, durations: dict[str, Any], cfg: WatchdogConfig, *, tail_max: bool = False
+) -> tuple[str, str, str]:
+    """Return (tier, label, reason) with tier green, amber or red (token_efficiency_strategy.md §4.2–4.3).
 
-    As in the Antigravity watchdog, an observed tier needs two slow runs: the second-slowest of the
-    last ``RECENT_DURATIONS`` runs decides, so a single compile-inclusive outlier never gates a command.
+    On a soft cache (Antigravity, or a 1-hour Claude cache) an observed tier needs two slow runs: the
+    second-slowest of the last ``RECENT_DURATIONS`` runs decides, so one compile-inclusive outlier never gates.
+    On a hard 5-minute TTL (``tail_max``) the slowest recent run decides, because a single run past the
+    cliff evicts the whole cache.
     """
     key = duration_key(cmd) or ""
     label = normalize_cmd_key(cmd) or key.removeprefix("cmd:")[:80]
@@ -673,7 +741,10 @@ def classify_cmd(cmd: str, durations: dict[str, Any], cfg: WatchdogConfig) -> tu
         return "red", label, "known >=5m suite"
     rec = durations.get(key)
     recent = sorted((float(x) for x in rec.get("recent", [])), reverse=True) if isinstance(rec, dict) else []
-    observed = recent[1] if len(recent) >= 2 else 0.0
+    if tail_max:
+        observed = recent[0] if recent else 0.0
+    else:
+        observed = recent[1] if len(recent) >= 2 else 0.0
     if observed >= cfg.slow_cmd_runtime_secs:
         return "red", label, f"observed {int(observed)}s"
     if observed >= cfg.amber_cmd_runtime_secs:
@@ -714,13 +785,14 @@ def pre_tool_use(
         if len(starts) > 50:
             for old_k in list(starts.keys())[:-25]:
                 starts.pop(old_k, None)
-    tier, key, reason = classify_cmd(cmd, state["durations"], cfg)
+    five_min = effective_ttl(inst) == "5m"
+    tier, key, reason = classify_cmd(cmd, state["durations"], cfg, tail_max=five_min)
     if tier == "green":
         return None
     ctx = int(inst.get("last_ctx", 0))
     gate = cfg.long_cmd_ctx_gate if tier == "red" else cfg.amber_cmd_ctx_gate
     name = inst["name"]
-    over_gate = ctx > gate and inst.get("ttl") != "1h"
+    over_gate = ctx > gate and five_min
     # Turn-1 agents (a verifier, or a worker before its first edit) are the gate's sanctioned runners.
     turn1 = is_verifier(name) or (is_implementation_worker(name) and not inst.get("edited"))
     if over_gate and not turn1:

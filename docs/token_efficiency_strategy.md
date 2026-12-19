@@ -3,7 +3,11 @@
 This design document provides the mathematical foundation and empirical calibration behind Arkhe's
 agent session sizing, cache-timeout isolation, and per-model cost budgets across
 [`agent_roles.json`](instructions/agent_roles.json), [`antigravity.md`](instructions/harness/antigravity.md),
-[`copilot.md`](instructions/harness/copilot.md), and [`scripts/swarm_watchdog.py`](../scripts/swarm_watchdog.py).
+[`claude.md`](instructions/harness/claude.md), [`copilot.md`](instructions/harness/copilot.md),
+[`scripts/swarm_watchdog.py`](../scripts/swarm_watchdog.py), and
+[`scripts/claude_watchdog.py`](../scripts/claude_watchdog.py). The principles are the same on every
+harness; the inputs differ. Claude Code's cache has a hard, per-agent TTL instead of Gemini's soft
+decay, so §4.3 and §5.3 restate the gate and the session sizes for it.
 
 ## 1. Optimization Objective
 
@@ -19,6 +23,8 @@ where:
 - $O$: output tokens (including hidden reasoning/thinking tokens)
 - **Arkhe Antigravity Gemini-4 calibrated weights** ([`scripts/watchdog/config.py`](../scripts/watchdog/config.py)):
   $w_{\text{write}} = 1.0$, $w_c = 0.05$ ($C = 20$), $w_o = 3.0$ ($60\times$ cached input).
+- **Claude Code weights** (list-price ratios): $w_{\text{write}} = 1.25$ (5-minute cache) or $2.0$
+  (1-hour cache), $w_c = 0.10$ ($C = 10$), $w_o = 5.0$.
 - **Calibrated 5-hour quota pool burn rates** ([`agent_roles.json`](instructions/agent_roles.json)):
   `hydrogen = 4.9`, `neon = 9.7` (`~2.0×`), `carbon = 51.3` (`~10.5×`) quota percentage points per
   `1M` weighted tokens (`Mwtok`).
@@ -100,8 +106,12 @@ Three distinct write mechanisms enter the optimization:
 3. **Explicit prompt-cache writes ($w_{\text{write}} > 1$):**
    - Implicit caching (Gemini, OpenAI) charges $w_{\text{write}} = 1.0\times$.
    - Explicit caching (Anthropic Claude) charges $w_{\text{write}} = 1.25\times$ (5-min TTL) or
-     $2.0\times$ (1-hr TTL), raising $W^*$ by $\sqrt{w_{\text{write}}}$ (`+12%` to `+41%`), though
-     its higher cache-read weight ($w_c = 0.10 \Rightarrow C = 10$) pulls $W^*$ down by $1/\sqrt{2}$.
+     $2.0\times$ (1-hr TTL). The write term dominates $F$, so $W^*$ grows by up to
+     $\sqrt{w_{\text{write}}}$ (`+12%` to `+41%`), though the higher cache-read weight
+     ($w_c = 0.10 \Rightarrow C = 10$) pulls $W^*$ down by $1/\sqrt{2}$.
+   - On Claude Code the TTL is chosen per agent, which makes it a cost decision in its own right
+     (§4.3): a 1-hour cache costs $0.75$ more for every token written, and in return no command
+     shorter than an hour can evict it.
 
 ## 4. Cache-Timeout Economics & the Test-First Long-Command Protocol
 
@@ -148,11 +158,54 @@ All Arkhe roles therefore enforce a **3-tier Long-Command Context Gate**:
 `< 60s` unit/library tests tight inside the edit loop so multi-edit interactions never inflate
 debugging turns.
 
+This 3-tier gate assumes the soft retention curve of §4.1. A hard TTL needs a different gate (§4.3).
+
 **Parallel suite execution & effort step-down:** [`scripts/check_retained_baselines.py`](../scripts/check_retained_baselines.py)
 runs independent retained verification suites concurrently (`--jobs`, defaulting to
 `min(suites, cpu_count)`) so baseline rebuilds finish well inside cache windows without serial
 stalls. Reserve `xhigh` effort strictly for short core-algorithm design sub-phases and step down to
 `high` (or `medium` when `verification-only: true`) on `--lifecycle w9` continuations.
+
+### 4.3 Hard-TTL Caches (Claude Code)
+
+Claude's prompt cache has a hard TTL $T_c$: an entry survives until $T_c$ after its last hit and is
+gone after that. Claude Code uses $T_c = 1\text{h}$ for a subscription main session, $5\text{m}$
+for subagents by default, and lets each agent choose with `experimental: cacheTtl` (Claude Code
+`2.1.248+`; verified on `2.1.353`: a probe subagent wrote `ephemeral_1h` tokens, a default one
+`ephemeral_5m`).
+
+**Miss condition.** The request that issues a tool call hits the cache and restarts its clock. The
+next request follows after that response's generation time $g$ plus the tool runtime $T$, so it
+misses iff $g + T > T_c$. The probability of a miss is close to `0` below that line and close to `1`
+above it. There is no `2–4 min` band with a small miss rate to price, as there is on Gemini.
+
+**5-minute gate.** With $g \le 60\text{s}$ for a worker-sized response and a `30 s` margin, the
+runtime line is $T_{\text{red}} = 300 - 60 - 30 = 210\text{s}$
+(`harnesses.claude.five_min_cache_gate.slow_cmd_runtime_secs`). Consequences:
+
+- **One tier, judged on the tail.** A command whose slowest recent run (of three) is
+  `>= 210 s`, or a known `>= 5m` suite, is Red. A single slow run decides, because one run past the
+  cliff rewrites the whole context. Anything faster can't miss and runs at any context size, so
+  the soft-cache Amber tier is dropped.
+- **Red context gate `80K`.** A Red command in session misses with probability $\approx 1$ and costs
+  $w_{\text{write}} S$, i.e. `100K wtok` at `80K`. Stacked onto the next planned handoff, it runs at
+  `~15K` on Turn 1 for almost nothing, so above `80K` the hook denies it.
+
+**Choosing the TTL.** Without misses, a session writes each context token once, about $S_{\text{end}}$
+tokens. A 1-hour cache therefore costs $(2.0 - 1.25)\,S_{\text{end}}$ extra. For a Sonnet worker
+($S^* \approx 190\text{K}$), that is `~140K wtok` per session. One 5-minute miss at a mid-session
+`135K` costs $1.25 \times 135\text{K} \approx 170\text{K}$, and one Red handoff forced by the gate
+costs $F_{5m} \approx 152\text{K}$. The 1-hour cache pays for itself at about `0.8` such events per
+session:
+
+| Agents | TTL | Reason |
+| :--- | :--- | :--- |
+| Coordinator (main session) | 1 h | Subscription default; it waits on subagents for minutes at a time. |
+| Worker, verifier | 1 h | Run multi-minute `cargo test` / verify / retained-baseline suites every session. |
+| Senior and Chief Scientist | 5 m | Short bursts of reading and writing; long commands are rare (Chief `<= 15` calls). |
+
+A 1-hour agent is never gated. Commands up to `BASH_MAX_TIMEOUT_MS` (`3600 s`) keep its cache, and
+its timeouts are still sized from the soft-cache tiers.
 
 ## 5. Per-Model & Effort Cost Table and Recommended Session Sizes
 
@@ -181,28 +234,50 @@ cooldown rather than woken cold.
 | Pricing Regime | $C$ (`1/w_c`) | Cache Write $w_{\text{write}}$ | Out Weight $w_o$ | Cache TTL | Price Cliff | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
 | :--- | ---: | ---: | ---: | :--- | :--- | ---: | ---: | ---: | ---: |
 | **Gemini API** (2.5/3/4) | `10×` | `1.00×` | `6×` | Soft ~5m | `200K` (`2×`) | ~27 | `100K` | `140K` | `185K` |
-| **Claude API (5m TTL)** | `10×` | `1.25×` | `5×` | **Hard 5m** | `200K` (`2×`) | ~29 | `105K` | `145K` | `190K` |
-| **Claude API (1h TTL)** | `10×` | `2.00×` | `5×` | **Hard 60m** | `200K` (`2×`) | ~33 | `110K` | `160K` | `195K` |
+| **Claude API (5m TTL)** | `10×` | `1.25×` | `5×` | **Hard 5m** | None to `257K` (Sonnet 5.5) | ~29 | `105K` | `145K` | `190K` |
+| **Claude API (1h TTL)** | `10×` | `2.00×` | `5×` | **Hard 60m** | None to `257K` (Sonnet 5.5) | ~33 | `110K` | `160K` | `210K` |
+
+*Claude price steps come from §5.3. Haiku 5.5 has a `5×` step at `100K`, so the lean-worker sizes
+above would not suit it.*
 | **OpenAI API** (GPT-5/6) | `10×` | `1.00×` | `8×` | Soft ~5–10m | `256K+` | ~29 | `105K` | `145K` | `190K` |
 
 ### 5.3 Arkhe Claude Code Profiles
 
 *Weights from the [registry](instructions/agent_roles.json): $C = 10$, $w_{\text{write}} = 1.25$
-(5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$. A
-subscription main session writes a 1-hour cache; subagents write 5-minute caches. Output and
-$\Delta$ reuse the §5.1 empirical values for the matching role.*
+(5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$.
+Output and $\Delta$ reuse the §5.1 empirical values for the matching role until Claude ledgers
+replace them.*
+
+**Measured on 2026-12-19** (Claude Code `2.1.353`, `--output-format json` `modelUsage`, whose
+`costUSD` is computed client-side at list price):
+
+| Fact | Value | Consequence |
+| :--- | :--- | :--- |
+| Context window (`haiku`, `sonnet`, `opus` aliases → 5.5 models) | `1,000,000` | No 200K window boundary. |
+| Haiku 5.5 input price by total request input | `$0.10/M` to `98.8K`; `$0.50/M` from `100.4K` (also at `193K`, `217K`, `680K`) | A `5×` step for the **whole** request: cap Haiku at `95K`. |
+| Sonnet 5.5 input price | Flat `$2.00/M` from `95K` to `257K` | No step in its EOQ range; size by EOQ alone. |
+| Opus 5.5 | Not probed above `22K` | EOQ $S_{\max}$ (`195K`) is below `200K`, so any step there wouldn't bind. |
+| Default auto-compact window (Opus 5.5 main session) | `≈398K` (status line: `215K` at `54%`) | Above every ceiling by default. The default is set server-side and could change, so `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is pinned to `280K`. |
 
 | Profile | Roles | Cache TTL | Warmup $X$ | $\Delta$ | Out | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Haiku | Coordinator (main session) | 1h | `40K` | `1.5K` | `444` | `107K` | ~38 | `70K` | `95K` | `100K` *(coordinator cap)* |
-| Sonnet | Worker, Verifier | 5m | `80K` | `2.8K` | `1,294` | `152K` | ~33 | `125K` | `170K` | `190K` *(200K cliff cap)* |
-| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `142K` | ~38 | `120K` | `155K` | `190K` *(200K cliff cap)* |
+| Haiku | Coordinator (main session) | 1h | `40K` | `1.5K` | `444` | `107K` | ~38 | `70K` | `95K` | `95K` *(price step)* |
+| Sonnet | Worker, Verifier | 1h | `80K` | `2.8K` | `1,294` | `212K` | ~39 | `135K` | `190K` | `245K` |
+| Sonnet | Fallback on a 5m cache | 5m | `80K` | `2.8K` | `1,294` | `152K` | ~33 | `125K` | `170K` | `220K` |
+| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `142K` | ~38 | `120K` | `155K` | `195K` |
 
-Because Claude subagents have a **hard 300 s (5-minute)** prompt-cache TTL (0% retention after 5 m),
-`harnesses.claude.five_min_cache_gate` tightens observed long-command bounds to Red `>= 150 s` (gate
-`80K`) and Amber `>= 90 s` (gate `120K`). Under a subscription, quota burn starts from conservative
-registry priors (`quota_pts_per_mwtok` / `projected_session_pts`) and is automatically replaced by
-empirical `claude_watchdog.py calibrate` medians once three isolated runs exist per model/role.
+`python3 scripts/agent_roles.py bounds <model> --harness claude --ttl 5m|1h` reproduces these rows,
+and the watchdog applies the row for each agent's observed TTL. The pinned `280K` auto-compact
+window sits `35K` above the highest hard ceiling (`245K`), which leaves room to checkpoint, so
+compaction is a safety net rather than the session limit. Because the variable is global, the
+Haiku coordinator relies on `[W9_PRICE_STEP]` at `95K`, not on compaction.
+
+Long commands follow §4.3: worker and verifier caches last an hour and are not gated. 5-minute
+agents get one Red tier (`>= 210 s` on the slowest recent run, or a known `>= 5m` suite), denied
+above `80K` context. Under a subscription, quota burn starts from conservative registry priors
+(`quota_pts_per_mwtok` / `projected_session_pts`). Empirical `claude_watchdog.py calibrate` medians
+replace them automatically once three isolated runs exist per model/role. Whether the subscription
+quota charges 1-hour writes at the `2×` list ratio is unverified; calibration measures it.
 
 ## 6. Operational Enforcement Map
 
@@ -212,5 +287,5 @@ empirical `claude_watchdog.py calibrate` medians once three isolated runs exist 
 | Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`implementation-worker.md`](instructions/roles/implementation-worker.md), [`verifier.md`](instructions/roles/verifier.md), [`antigravity.md`](instructions/harness/antigravity.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
 | Finite-Horizon finish rule & clean-boundary handoffs | [`coordinator.md`](instructions/roles/coordinator.md), [`antigravity.md`](instructions/harness/antigravity.md) | Coordinator lifecycle dispatch + `scratch/handoff_<phase>.md` |
 | Pre-edit warmup discipline ($X \le 60\text{–}90\text{K}$) | [`senior-scientist.md`](instructions/roles/senior-scientist.md) (`file:line` anchors), [`implementation-worker.md`](instructions/roles/implementation-worker.md) | `swarm_watchdog.py` `W10_PROGRESS_WARN` / `W10_PROGRESS` |
-| Claude Code long-command gate, EOQ handoff and quota (`W8`) | [`claude.md`](instructions/harness/claude.md) | `scripts/claude_watchdog.py` hooks: `PreToolUse` deny or `timeout: 600000`, `[W9_EOQ]`, status-line quota verdicts |
+| Claude Code cache TTL, hard-TTL long-command gate, EOQ handoff, price step and quota (`W8`) | [`claude.md`](instructions/harness/claude.md), `claude_agent.cache_ttl` and `auto_compact_window` in the registry | Generated `cacheTtl` frontmatter; `scripts/claude_watchdog.py` hooks: `PreToolUse` deny (5-minute caches) or a foreground `timeout`, `[W9_EOQ]`, `[W9_PRICE_STEP]`, `[W9_COMPACT_WINDOW]` and status-line quota verdicts |
 | Forensic audit of misses, warmup $X$, and session sizing | [`swarm-audit.md`](instructions/roles/swarm-audit.md) | `.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py` |

@@ -9,6 +9,8 @@ model: sonnet
 effort: high
 isolation: worktree
 maxTurns: 80
+experimental:
+  cacheTtl: 1h
 tools:
   - 'Read'
   - 'Glob'

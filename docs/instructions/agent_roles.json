@@ -110,10 +110,9 @@
         "handoff_out": 2000
       },
       "five_min_cache_gate": {
-        "slow_cmd_runtime_secs": 150,
-        "amber_cmd_runtime_secs": 90,
-        "amber_cmd_ctx_gate": 120000
+        "slow_cmd_runtime_secs": 210
       },
+      "auto_compact_window": 280000,
       "model_session_profiles": {
         "haiku": {
           "eoq": {
@@ -121,7 +120,7 @@
             "delta": 1500,
             "out_per_turn": 444,
             "cache_ttl": "1h",
-            "price_cliff_ctx": 100000
+            "price_cliff_ctx": 95000
           },
           "long_cmd_ctx_gate": 80000
         },
@@ -129,8 +128,7 @@
           "eoq": {
             "warmup_ctx": 80000,
             "delta": 2800,
-            "out_per_turn": 1294,
-            "price_cliff_ctx": 190000
+            "out_per_turn": 1294
           },
           "long_cmd_ctx_gate": 80000
         },
@@ -138,8 +136,7 @@
           "eoq": {
             "warmup_ctx": 80000,
             "delta": 2000,
-            "out_per_turn": 794,
-            "price_cliff_ctx": 190000
+            "out_per_turn": 794
           },
           "long_cmd_ctx_gate": 80000
         }
@@ -417,6 +414,7 @@
       "description": "2-strike-bounded Arkhe implementation worker. Implements exactly one phase brief (parameters, formulas, file scope, tests), runs the deduplicated pre-commit gate, reports every limit binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning constants.",
       "claude_agent": {
         "name": "arkhe-claude-worker",
+        "cache_ttl": "1h",
         "isolation": "worktree",
         "max_turns": 80,
         "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
@@ -457,6 +455,7 @@
       "description": "Fresh, diff-first Arkhe phase verifier. Audits one merged phase commit against its brief, runs the single authoritative full test + golden-trace pass, inspects verification JSON deterministically, and returns an evidence-linked verdict without editing code.",
       "claude_agent": {
         "name": "arkhe-claude-verifier",
+        "cache_ttl": "1h",
         "max_turns": 40,
         "tools": ["Read", "Glob", "Grep", "Bash", "ToolSearch", "mcp__codegraph__*"]
       },

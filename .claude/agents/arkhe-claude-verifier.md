@@ -7,6 +7,8 @@ description: >-
 model: sonnet
 effort: medium
 maxTurns: 40
+experimental:
+  cacheTtl: 1h
 tools:
   - 'Read'
   - 'Glob'

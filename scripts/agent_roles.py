@@ -64,10 +64,14 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
         if not isinstance(gate, dict):
             errors.append("claude.five_min_cache_gate must be an object")
         else:
-            for fk in ("slow_cmd_runtime_secs", "amber_cmd_runtime_secs", "amber_cmd_ctx_gate"):
-                val = gate.get(fk)
-                if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
-                    errors.append(f"claude.five_min_cache_gate.{fk} must be a positive number")
+            if set(gate) != {"slow_cmd_runtime_secs"}:
+                errors.append("claude.five_min_cache_gate takes only slow_cmd_runtime_secs (hard TTL: one tier)")
+            val = gate.get("slow_cmd_runtime_secs")
+            if not isinstance(val, (int, float)) or isinstance(val, bool) or not 0 < val < 300:
+                errors.append("claude.five_min_cache_gate.slow_cmd_runtime_secs must be a number in (0, 300)")
+    window = harness.get("auto_compact_window")
+    if window is not None and (not isinstance(window, int) or isinstance(window, bool) or window < 100000):
+        errors.append("claude.auto_compact_window must be an integer >= 100000")
     for name, spec in roles.items():
         if "claude" not in spec.get("harnesses", []):
             if "claude_agent" in spec or "claude_skill" in spec:
@@ -87,6 +91,8 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
         isolation = agent.get("isolation")
         if isolation is not None and isolation != "worktree":
             errors.append(f"{name}.claude_agent.isolation must be 'worktree'")
+        if agent.get("cache_ttl") not in (None, "5m", "1h"):
+            errors.append(f"{name}.claude_agent.cache_ttl must be 5m or 1h")
         max_turns = agent.get("max_turns")
         if max_turns is not None and (not isinstance(max_turns, int) or isinstance(max_turns, bool) or max_turns <= 0):
             errors.append(f"{name}.claude_agent.max_turns must be a positive integer")
@@ -439,28 +445,41 @@ def eoq_bounds(eoq: dict[str, Any], weights: dict[str, Any], defaults: dict[str,
     }
 
 
-def _resolve_profile(harness_spec: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+def _resolve_profile(harness_spec: dict[str, Any], profile: dict[str, Any], ttl: str | None = None) -> dict[str, Any]:
     out = dict(profile)
     if isinstance(profile.get("eoq"), dict):
-        out.update(eoq_bounds(profile["eoq"], harness_spec["token_weights"], harness_spec.get("eoq_defaults")))
+        eoq = dict(profile["eoq"])
+        if ttl:
+            eoq["cache_ttl"] = ttl
+            out["eoq"] = eoq
+        out.update(eoq_bounds(eoq, harness_spec["token_weights"], harness_spec.get("eoq_defaults")))
     return out
 
 
-def session_bounds(model: str, harness: str = DEFAULT_HARNESS) -> dict[str, Any]:
-    """Return EOQ session token bounds and cost profile for ``model`` on ``harness``."""
+def role_cache_ttl(role_name: str, harness: str = "claude") -> str | None:
+    """Prompt-cache TTL a role's agent requests on ``harness`` (``None`` = harness default)."""
+    spec = load_registry()["roles"].get(role_name) or {}
+    return (spec.get(f"{harness}_agent") or {}).get("cache_ttl")
+
+
+def session_bounds(model: str, harness: str = DEFAULT_HARNESS, ttl: str | None = None) -> dict[str, Any]:
+    """Return EOQ session token bounds and cost profile for ``model`` on ``harness``.
+
+    ``ttl`` ("5m" or "1h") overrides an EOQ profile's ``cache_ttl``, selecting its cache-write weight.
+    """
     spec = load_registry()["harnesses"].get(harness, {})
     profiles = spec.get("model_session_profiles") or {}
     if model in profiles:
-        return _resolve_profile(spec, profiles[model])
+        return _resolve_profile(spec, profiles[model], ttl)
     low = model.lower()
     for key, val in profiles.items():
         if key.lower() == low:
-            return _resolve_profile(spec, val)
+            return _resolve_profile(spec, val, ttl)
     # Fall back to the first profile sharing the same model family if effort suffix differs.
     fam = model_family(model)
     for key, val in profiles.items():
         if fam in key.lower():
-            return _resolve_profile(spec, val)
+            return _resolve_profile(spec, val, ttl)
     return {
         "quota_pts_per_mwtok": quota_pts_per_mwtok(model, harness),
         "target_warmup_ctx": 60000,
@@ -487,6 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bounds = sub.add_parser("bounds", help="print EOQ session token bounds for a model")
     p_bounds.add_argument("model")
     p_bounds.add_argument("--harness", default=DEFAULT_HARNESS)
+    p_bounds.add_argument("--ttl", choices=("5m", "1h"), help="prompt-cache TTL for EOQ profiles (default: profile's)")
     args = parser.parse_args(argv)
 
     try:
@@ -495,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "role-of":
             print(role_for_member(args.member))
         elif args.cmd == "bounds":
-            print(json.dumps(session_bounds(args.model, args.harness), sort_keys=True))
+            print(json.dumps(session_bounds(args.model, args.harness, args.ttl), sort_keys=True))
         else:
             for name, spec in load_registry()["roles"].items():
                 if args.harness not in spec.get("harnesses", []):

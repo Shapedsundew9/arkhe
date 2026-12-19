@@ -193,6 +193,9 @@ def render_claude_agent(role_name: str) -> tuple[Path, str]:
         lines.append(f"isolation: {isolation}")
     if max_turns := agent.get("max_turns"):
         lines.append(f"maxTurns: {max_turns}")
+    if cache_ttl := agent.get("cache_ttl"):
+        # Subagents default to a 5-minute prompt cache even on a subscription (Claude Code 2.1.248+).
+        lines += ["experimental:", f"  cacheTtl: {cache_ttl}"]
     lines.append("tools:")
     for tool in agent["tools"]:
         if tool == "Agent":

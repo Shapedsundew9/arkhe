@@ -28,8 +28,12 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.sub = self.root / "sess" / "subagents" / "agent-a1.jsonl"
         self.sub.parent.mkdir(parents=True)
         self.msg = 0
+        # .claude/settings.json exports BASH_MAX_TIMEOUT_MS into Claude Code sessions; isolate tests from it.
+        self._saved_max = os.environ.pop("BASH_MAX_TIMEOUT_MS", None)
 
     def tearDown(self) -> None:
+        if self._saved_max is not None:
+            os.environ["BASH_MAX_TIMEOUT_MS"] = self._saved_max
         self.tmp.cleanup()
 
     def row(self, path: Path, cw_tok: int, cr: int = 0, ttl: str = "5m", model: str = "claude-sonnet-4-6") -> None:
@@ -84,14 +88,52 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertNotIn("updatedInput", out)
         self.assertIn("pass `timeout: 600000`", out["additionalContext"])
 
-    def test_observed_tiers_need_two_slow_runs(self) -> None:
+    def test_hard_five_minute_ttl_uses_one_tier_on_the_slowest_recent_run(self) -> None:
         cfg, _ = cw.config_for({"name": "arkhe-claude-worker", "role": "implementation-worker", "ttl": "5m"}, self.root)
         key = cw.duration_key("cd /x && cargo test --release --out /tmp/a.json 2>&1 | tail -20")
         self.assertEqual(key, "cmd:cargo test --release")
-        for recent, tier in (([160.0], "green"), ([160.0, 10.0], "green"), ([160.0, 155.0], "red"), ([100.0, 95.0, 5.0], "amber")):
+        cases = (([200.0], "green"), ([100.0, 95.0, 5.0], "green"), ([220.0], "red"), ([5.0, 10.0, 230.0], "red"))
+        for recent, tier in cases:
+            with self.subTest(recent=recent):
+                got = cw.classify_cmd("cargo test --release", {key: {"recent": recent}}, cfg, tail_max=True)[0]
+                self.assertEqual(got, tier)
+        self.assertEqual(cfg.amber_cmd_runtime_secs, cfg.slow_cmd_runtime_secs)
+
+    def test_soft_or_one_hour_cache_tiers_need_two_slow_runs(self) -> None:
+        cfg, _ = cw.config_for({"name": "arkhe-claude-worker", "role": "implementation-worker", "ttl": "1h"}, self.root)
+        key = cw.duration_key("cargo test --release")
+        for recent, tier in (([200.0], "green"), ([200.0, 10.0], "green"), ([200.0, 190.0], "red"), ([130.0, 125.0, 5.0], "amber")):
             with self.subTest(recent=recent):
                 self.assertEqual(cw.classify_cmd("cargo test --release", {key: {"recent": recent}}, cfg)[0], tier)
         self.assertEqual(cw.classify_cmd("cargo test --release foo", {key: {"recent": [200.0, 200.0]}}, cfg)[0], "green")
+
+    def test_worker_role_requests_one_hour_cache_and_is_never_gated(self) -> None:
+        inst = {"name": "arkhe-claude-worker", "role": "implementation-worker"}
+        self.assertEqual(cw.effective_ttl(inst), "1h")
+        _, bounds = cw.config_for(inst, self.root)
+        self.assertEqual(bounds["max_ctx"], 245000)
+        self.row(self.sub, 150_000, ttl="1h")
+        self.hook("PostToolUse", "e1", tool="Edit", tool_input={"file_path": str(self.root / "src/lib.rs")})
+        out = self.hook("PreToolUse", "t1", cmd=RETAINED)["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", out)
+        self.assertEqual(out["updatedInput"]["timeout"], 600_000)
+
+    def test_price_step_alerts_once_at_the_profile_cap(self) -> None:
+        self.row(self.main, 96_000, ttl="1h", model="claude-haiku-5-5")
+        self.hook("PostToolUse", "p1", tool="Read", agent=None, name="arkhe-claude-coordinator", tool_input={"file_path": "x"})
+        self.hook("PostToolUse", "p2", tool="Read", agent=None, name="arkhe-claude-coordinator", tool_input={"file_path": "y"})
+        self.assertEqual(self.alerts().count("[W9_PRICE_STEP]"), 1)
+
+    def test_statusline_derives_auto_compact_window_and_flags_a_low_one(self) -> None:
+        payload = {"model": {"id": "claude-opus-5-5"}, "context_window": {
+            "context_window_size": 1_000_000, "used_percentage": 50,
+            "current_usage": {"input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 99_000}}}
+        cw.record_statusline(payload, self.sdir, NOW)
+        self.assertEqual(self.state()["context_window"]["auto_compact_window"], 200_000)
+        self.assertIn("[W9_COMPACT_WINDOW]", self.alerts())
+        payload["context_window"]["used_percentage"] = 25
+        cw.record_statusline(payload, self.sdir, NOW + 1)
+        self.assertEqual(self.alerts().count("[W9_COMPACT_WINDOW]"), 1)
 
     def test_repeated_identical_failures_halt_the_worker_via_additional_context_and_pre_tool_deny(self) -> None:
         self.row(self.sub, 30_000)

@@ -1,7 +1,8 @@
 {
   "env": {
     "BASH_DEFAULT_TIMEOUT_MS": "300000",
-    "BASH_MAX_TIMEOUT_MS": "3600000"
+    "BASH_MAX_TIMEOUT_MS": "3600000",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "280000"
   },
   "statusLine": {
     "type": "command",

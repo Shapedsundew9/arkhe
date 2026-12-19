@@ -15,7 +15,7 @@ nested subagent.
 
 | Skill | Invocation |
 | :--- | :--- |
-| `/arkhe-claude-orchestrator <brief>` | Coordinate inline in the main conversation for ad-hoc runs. Requests the coordinator model and effort for this turn only (switching models from Opus/Sonnet busts the main session's prompt cache) and registers the [watchdog hooks](#watchdog-hooks); it does not install the agent's tool restrictions. |
+| `/arkhe-claude-orchestrator <brief>` | Coordinate inline in the main conversation for ad-hoc runs. Requests the coordinator model and effort for this turn only (switching models from Opus/Sonnet busts the main session's prompt cache) and registers the [watchdog hooks](#watchdog-hooks); it does not install the agent's tool restrictions. Subagents start in the background, so their completions arrive as new turns on the main session's model: use `claude --agent arkhe-claude-coordinator` for milestone runs. |
 | `/arkhe-claude-senior-scientist <brief>` | Send a self-contained Level 1 task to a fresh Senior Scientist. |
 | `/arkhe-claude-chief-scientist <brief>` | Send the decision request, stage and evidence pointers to a fresh Chief Scientist. |
 | `/arkhe-claude-instructions` | Follow the [authoring guide](../README.md). Also available automatically for instruction work. |
@@ -27,6 +27,10 @@ conversation fork for a fresh role. Invoke `arkhe-claude-worker` and `arkhe-clau
 delegation with a brief, not as slash commands. Subagents carry `maxTurns` circuit breakers in their
 frontmatter (`80` worker, `40` verifier/Senior Scientist, `15` Chief Scientist), and
 `arkhe-claude-worker` runs with `isolation: worktree` so halted or paused WIP never dirties `main`.
+The worker and verifier request a 1-hour prompt cache (`experimental: cacheTtl: 1h`, from the
+registry's `claude_agent.cache_ttl`); other subagents keep Claude Code's 5-minute subagent default.
+Custom subagents start in the background by default; the coordinator waits for their completion
+notifications.
 
 ## Startup and dispatch checks
 
@@ -37,9 +41,9 @@ frontmatter (`80` worker, `40` verifier/Senior Scientist, `15` Chief Scientist),
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Before dispatch, resolve the role
    with `python3 scripts/agent_roles.py model <role> --harness claude` (add
    `--stage s2|s3|s4` and, when authorized, `--opt-in` for the Chief Scientist). Match the agent,
-   model and effort to the registry; note that Claude's `Agent` tool fixes `effort` per agent
-   definition (for `verification-only: true` continuations, dispatch `arkhe-claude-verifier` instead
-   of a full worker). Check `/tasks` for actual selection when available; `W1_MODEL` also audits the
+   model and effort to the registry. The agent definition sets the default `effort`; the `Agent`
+   tool also accepts a per-call `effort` (and `model`) override. For `verification-only: true`
+   continuations, dispatch `arkhe-claude-verifier` instead of a full worker. Check `/tasks` for actual selection when available; `W1_MODEL` also audits the
    provider-reported model in the transcript. Stop and report unavailable roles or model mismatches.
 3. Before every dispatch, run
    `python3 scripts/claude_watchdog.py preflight --role <role> [--subphase <id>] [--lifecycle initial|fix|w9|quota]`
@@ -56,7 +60,7 @@ frontmatter (`80` worker, `40` verifier/Senior Scientist, `15` Chief Scientist),
 
 | [Primitive](../roles/README.md#harness-primitives) | Claude Code mechanism |
 | :--- | :--- |
-| `spawn-fresh(role)` | Use `Agent` with the registered `arkhe-claude-*` name and a self-contained brief. Pass a scratch-file pointer for longer material. Never resume a previous agent for a fresh phase, verifier, or W9 checkpoint. For a fast intra-phase L1 escalation (`< 4 min` elapsed and context below `S*`), you may resume the worker if its 5m cache is still warm; otherwise hand off cleanly via `scratch/handoff_<phase>.md` to avoid a cold `1.25×` rewrite. |
+| `spawn-fresh(role)` | Use `Agent` with the registered `arkhe-claude-*` name and a self-contained brief. Pass a scratch-file pointer for longer material. Never resume a previous agent for a fresh phase, verifier, or W9 checkpoint. For a fast intra-phase L1 escalation (context below `S*` and the worker's cache still warm: `< 50 min` since its last call on its 1-hour cache, `< 4 min` on a 5-minute cache), you may resume the worker; otherwise hand off cleanly via `scratch/handoff_<phase>.md` to avoid a cold full-context rewrite (`2.0×` on a 1-hour cache, `1.25×` on a 5-minute one). |
 | `retire(agent)` | Let the agent return. Stop unneeded background work via `/tasks`; do not resume a retired role. |
 | `post(recipient, tag, body)` | Return a tagged result addressed to the intended role. The coordinator relays it unchanged to that agent, without adjudicating scientific issues. Keep reports within the role's limit (at most 3 KB). |
 | `sleep-until-addressed` | Wait for a result or completion notification; do not poll or simulate a message board. |
@@ -114,30 +118,45 @@ immediately.
 
 ## Long commands and session size
 
-Follow the [3-tier Long-Command Context Gate](../../token_efficiency_strategy.md#42-expected-timeout-penalty--3-tier-command-gating).
-Subagents run on Claude's **hard 5-minute (300 s) prompt cache** (unlike Gemini's soft LRU, cache
-retention drops to `0%` past 300 s and re-writes the full context at `1.25×`). A subscription main
-session writes a 1-hour cache, so the gate binds subagents. The `PreToolUse` hook classifies each
-Bash command by its text (stripping `cd` prefixes, redirections, volatile `--out`/`-o` paths, and
-output filters) using tighter 5-minute-cache thresholds (`harnesses.claude.five_min_cache_gate`):
+Follow the [long-command context gate](../../token_efficiency_strategy.md#43-hard-ttl-caches-claude-code).
+Claude's prompt cache has a **hard** TTL: entries survive until it expires and are gone after it,
+with no soft decay as on Gemini. The TTL depends on who sends the request:
 
-- **Red:** a known `>= 5m` suite, or two of the last three runs `>= 150 s` or moved to the background.
-- **Amber:** two of the last three runs `>= 90 s`.
+| Requests | TTL | Long-command gate |
+| :--- | :--- | :--- |
+| Main session on a subscription (coordinator) | 1 hour | Not gated. |
+| `arkhe-claude-worker`, `arkhe-claude-verifier` (`cacheTtl: 1h`) | 1 hour | Not gated. Commands up to `BASH_MAX_TIMEOUT_MS` (`3600 s`) keep the cache. |
+| Scientists and any other subagent | 5 minutes | One **Red** tier, no Amber. |
 
-On a 5-minute cache above `80K` (Red) or `120K` (Amber) context, the hook **denies** the command for
-a worker that has edited, a scientist or the coordinator. Commit clean code and stack the command in
-`scratch/handoff_<phase>.md` for a fresh worker or verifier. A verifier, or a worker before its first
-edit, is on Turn 1: the command runs and the coordinator is warned. [.claude/settings.json](../../../.claude/settings.json)
-sets `BASH_DEFAULT_TIMEOUT_MS=300000` and `BASH_MAX_TIMEOUT_MS=3600000`; allowed Red commands get
-`timeout` raised up to `BASH_MAX_TIMEOUT_MS` (`600000` for Amber, except in auto permission mode) so
-long suites finish synchronously in the foreground without auto-backgrounding.
+The hook identifies an agent's TTL from its first cache write (falling back to the registry's
+`cache_ttl`). For 5-minute agents, the `PreToolUse` hook classifies each Bash command by its text
+(stripping `cd` prefixes, redirections, volatile `--out`/`-o` paths and output filters). A command
+is **Red** when it is a known `>= 5m` suite, or when the slowest of its last three runs took
+`>= 210 s` (`harnesses.claude.five_min_cache_gate`) or moved to the background. One slow run is
+enough because one run past the cliff evicts the whole cache. A command below that line can't
+evict the cache, so it runs freely at any context size.
 
-`python3 scripts/agent_roles.py bounds <model> --harness claude` gives the
-[EOQ bounds](../../token_efficiency_strategy.md#21-multi-turn-closed-form-economic-order-quantity)
-for each Claude model profile (`190K` hard cap on Sonnet and Opus to stay below the 200K
-cliff/auto-compaction boundary; `100K` on Haiku). `[W9_EOQ]` fires at the target `S*` for workers,
-the Senior Scientist and the coordinator: hand off at the next clean commit if `>= 20` turns remain.
-The W9 role ceilings are capped at the profile's maximum.
+Above `80K` context on a 5-minute cache, the hook **denies** a Red command for a worker that has
+edited, a scientist or the coordinator. Commit clean code and stack the command in
+`scratch/handoff_<phase>.md` for a fresh worker or verifier. A verifier, or a worker before its
+first edit, is on Turn 1: the command runs and the coordinator is warned.
+[.claude/settings.json](../../../.claude/settings.json) sets `BASH_DEFAULT_TIMEOUT_MS=300000` and
+`BASH_MAX_TIMEOUT_MS=3600000`. For commands the classifier marks Red (or Amber, on a 1-hour cache),
+the hook raises `timeout` to `BASH_MAX_TIMEOUT_MS` for Red and to `600000` for Amber (except in auto
+permission mode) so long suites finish synchronously in the foreground without auto-backgrounding.
+
+`python3 scripts/agent_roles.py bounds <model> --harness claude [--ttl 5m|1h]` gives the
+[EOQ bounds](../../token_efficiency_strategy.md#53-arkhe-claude-code-profiles) for each Claude model
+profile. The watchdog applies the bounds for each agent's own TTL. `haiku`, `sonnet` and `opus` all
+have 1M-token windows. Haiku's list price steps up `5×` for a whole request above `100K` input, so
+the coordinator is capped at `95K` and `[W9_PRICE_STEP]` fires there. Sonnet showed no step up to
+`257K`, so Sonnet and Opus sizes come from EOQ alone (Sonnet `220K`, or `245K` on a 1-hour cache).
+[.claude/settings.json](../../../.claude/settings.json) pins `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the
+registry's `auto_compact_window` (`280K`), above every hard ceiling, so compaction only acts as a
+safety net. It applies to every Claude Code session in this repository. `[W9_COMPACT_WINDOW]` flags
+a main session that compacts lower. `[W9_EOQ]` fires at the target `S*` for workers, the Senior
+Scientist and the coordinator: hand off at the next clean commit if `>= 20` turns remain. The W9
+role ceilings are capped at the profile's maximum.
 
 ## Watchdog hooks
 
@@ -152,10 +171,11 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | `W1_SIZE`, `W7_BASELINE`, `W7_PROSE`, `W7_EXCLUDED` | `SubagentStop` | Report above 3 KB, missing `--require-clean` S3/S4 provenance, or nonzero `excluded_cases`. |
 | `W2_GRIND`, `W2_THRASH`, `W2_COMPILE` | Bash result (`PostToolUse` / `PostToolUseFailure`) | Delivers halt via `additionalContext` and sets persistent halt state so `PreToolUse` denies further edits/tests. |
 | `W3_GOLDEN`, `W3_HOLDOUT`, `W4_GUARDRAIL`, `W12_BUDGET` | `PreToolUse` (`Edit\|Write\|MultiEdit`) | Pre-emptively denies unauthorized golden/holdout/size-budget edits or guardrail counter removals. |
-| `W9_LONG_CMD` | `PreToolUse` (`Bash`) | Denies over-gate Red/Amber commands or injects foreground timeout up to `BASH_MAX_TIMEOUT_MS`. |
-| `W9_CTX`, `W9_EOQ`, `W9_CHIEF_WRAP`, `W10_PROGRESS*` | Tool result | Context and progress limits; hard `W9_CTX` / `W10_PROGRESS` persist checkpoint/halt locks in `PreToolUse`. |
+| `W9_LONG_CMD` | `PreToolUse` (`Bash`) | On a 5-minute cache, denies over-gate Red commands; otherwise injects a foreground timeout up to `BASH_MAX_TIMEOUT_MS`. |
+| `W9_CTX`, `W9_EOQ`, `W9_CHIEF_WRAP`, `W9_PRICE_STEP`, `W10_PROGRESS*` | Tool result | Context, price-step and progress limits; hard `W9_CTX` / `W10_PROGRESS` persist checkpoint/halt locks in `PreToolUse`. |
+| `W9_COMPACT_WINDOW` | Status line | The main session's observed auto-compact window is below the registry's `auto_compact_window`. |
 | `W10_NO_CODEGRAPH`, `W10_REREAD`, `W10_CHIEF_READS`, `W10_CHIEF_CALLS` | Tool result | Retrieval discipline. |
-| `W9_CACHE_MISS` | Tool result | Coordinator only. |
+| `W9_CACHE_MISS` | Tool result | Reported to the coordinator only. |
 | `W9_COMPACT` | `PreCompact` | Adds Arkhe preservation instructions and locks non-coordinators into checkpoint-only mode. |
 | `W8_429`, `W8_PAUSE`, `W8_WEEKLY_CAP`, `W8_OPUS_FREEZE` | `StopFailure`, tool result | See quota governance; locks subagents into halt mode so they return immediately. |
 
