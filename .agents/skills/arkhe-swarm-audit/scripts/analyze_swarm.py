@@ -23,7 +23,6 @@ import glob
 import json
 import os
 import re
-import shlex
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -35,6 +34,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.append(_SCRIPTS_DIR)
 import agent_roles  # noqa: E402
 from repo_structure import count_inline_cfg_test_lines, scan_repo_structure  # noqa: E402,F401
+from swarm_audit.common import FORBIDDEN_COORD_READ_RE, is_full_cargo_suite  # noqa: E402
 
 from quota_telemetry import (
     classify_weekly_caps,
@@ -66,58 +66,9 @@ WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
 SCRATCH_PREFIX_RE = re.compile(r"^.*?/brain/[^/]+/scratch/")
 ISO_UTC_RE = re.compile(r"(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)")
 WATCHDOG_ALERT_RE = re.compile(r"\[(W\d+_[A-Z0-9_]+)\]")
-FORBIDDEN_COORD_READ_RE = re.compile(r"(?:^|/)(?:src|tests)/|(?:^|/)docs/milestone_")
-_CARGO_SCOPE_FLAGS = {"--lib", "--test", "--doc", "--bin", "--bins", "--bench", "--benches", "--example", "--examples", "--tests"}
-_CARGO_VALUE_FLAGS = {"-p", "--package", "-j", "--jobs", "--features", "-F", "--target", "--manifest-path", "--profile", "--target-dir", "--color", "--message-format", "-Z", "--config"}
-
-
-def _is_full_cargo_suite(cmd: str) -> bool:
-    """True when a command invokes an unscoped, unfiltered `cargo test`."""
-    if "cargo test" not in cmd or "ps -eo" in cmd or "swarm_watchdog" in cmd:
-        return False
-    for seg in re.split(r"&&|\|\||;|\|", cmd):
-        try:
-            toks = shlex.split(seg)
-        except ValueError:
-            toks = seg.split()
-        for i in range(len(toks) - 1):
-            if toks[i] == "cargo" and toks[i + 1] == "test":
-                rest = toks[i + 2 :]
-                if "--" in rest:
-                    rest = rest[: rest.index("--")]
-                skip = scoped = False
-                for tok in rest:
-                    if skip:
-                        skip = False
-                        continue
-                    if re.match(r"^\d*[<>]", tok):
-                        skip = re.fullmatch(r"\d*[<>]{1,2}", tok) is not None
-                        continue
-                    flag = tok.split("=", 1)[0]
-                    if flag in _CARGO_SCOPE_FLAGS:
-                        scoped = True
-                    elif flag in _CARGO_VALUE_FLAGS and "=" not in tok:
-                        skip = True
-                    elif not tok.startswith("-"):
-                        scoped = True
-                if not scoped:
-                    return True
-    return False
-
-
 def _role_ctx_ceiling(name: str, model: str) -> int:
-    """Antigravity hard context ceiling for a swarm member."""
-    low = name.lower()
-    if low == "monitor" or low.startswith("monitor-"):
-        return 40_000
-    if low == "coordinator":
-        return 250_000
-    if low.startswith(("chief-scientist", "chief_scientist")):
-        return 220_000
-    if low.startswith(("senior-scientist", "senior_scientist", "senior-", "verifier", "investigator", "diag-")) or "-diag" in low or "_diag" in low:
-        return 150_000
-    bounds = agent_roles.session_bounds(model, "antigravity")
-    return min(300_000, int(bounds.get("max_ctx") or 300_000))
+    """Antigravity hard context ceiling for a swarm member: the registry's ``max_ctx`` for its model."""
+    return int(agent_roles.session_bounds(model, "antigravity")["max_ctx"])
 
 
 def normalize_read_path(raw: str, repo_dir: Path | None = None) -> str:
@@ -579,7 +530,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                             cg_cli += 1
                         if "cargo test" in cmd_s and "ps -eo" not in cmd_s and "swarm_watchdog" not in cmd_s:
                             cargo_tests += 1
-                            if is_impl_worker and _is_full_cargo_suite(cmd_s):
+                            if is_impl_worker and is_full_cargo_suite(cmd_s):
                                 full_cargo_tests += 1
                         if name == "coordinator" and ts_dt and (
                             ("swarm_merge.py" in cmd_s and "--reindex-only" not in cmd_s)

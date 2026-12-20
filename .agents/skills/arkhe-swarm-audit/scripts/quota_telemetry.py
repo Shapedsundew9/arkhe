@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.append(_SCRIPTS_DIR)
+import agent_roles  # noqa: E402
+from swarm_audit.common import wtok  # noqa: E402
 
 DEFAULT_PTS_PER_MWTOK: dict[str, float] = {
     "helium": 4.9,
@@ -57,21 +64,8 @@ def load_calibrated_pts(repo_dir: Path | None = None) -> dict[str, float]:
     return rates
 
 
-def model_family(model: str) -> str:
-    low = model.lower()
-    if "carbon" in low:
-        return "carbon"
-    if "neon" in low:
-        return "neon"
-    if "helium" in low:
-        return "helium"
-    if "hydrogen" in low:
-        return "hydrogen"
-    return "helium"
-
-
 def weighted_tokens(unc: int, cache: int, out: int) -> float:
-    return float(unc) + 0.05 * float(cache) + 3.0 * float(out)
+    return wtok({"in": unc, "cr": cache, "out": out}, "antigravity")
 
 
 def estimate_quota_pts(
@@ -82,7 +76,7 @@ def estimate_quota_pts(
     rates: dict[str, float] | None = None,
 ) -> float:
     table = rates or DEFAULT_PTS_PER_MWTOK
-    fam = model_family(model)
+    fam = agent_roles.model_family(model)
     return (weighted_tokens(unc, cache, out) / 1_000_000.0) * table.get(fam, 4.9)
 
 
@@ -185,7 +179,8 @@ def fit_quota_calibration(
         fam_wtok: dict[str, float] = {"helium": 0.0, "hydrogen": 0.0, "neon": 0.0, "carbon": 0.0}
         for ev_dt, _agent, mname, u, c, o in planner_events:
             if t0 <= ev_dt < t1:
-                fam_wtok[model_family(mname)] += weighted_tokens(u, c, o)
+                fam = agent_roles.model_family(mname)
+                fam_wtok[fam] = fam_wtok.get(fam, 0.0) + weighted_tokens(u, c, o)
         h_eq = (fam_wtok["helium"] + fam_wtok["hydrogen"] + 2.0 * fam_wtok["neon"]) / 1_000_000.0
         c_eq = fam_wtok["carbon"] / 1_000_000.0
         windows.append(
@@ -282,8 +277,10 @@ def compute_weekly_budget(
                     u = int(row.get("input_tokens") or 0)
                     c = int(row.get("cache_read_tokens") or 0)
                     o = int(row.get("output_tokens") or 0)
-                    fam = model_family(mname)
+                    fam = agent_roles.model_family(mname)
                     wt = weighted_tokens(u, c, o) / 1_000_000.0
+                    if fam not in rates:  # unknown family: not priced, never guessed
+                        continue
                     pts = wt * rates[fam]
                     fam_mwtok[fam] += wt
                     fam_pts[fam] += pts

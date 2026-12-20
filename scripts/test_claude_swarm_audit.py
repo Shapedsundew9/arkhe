@@ -125,20 +125,6 @@ def _tool_use_id(tr: Transcript, description: str) -> str:
     raise KeyError(description)
 
 
-class FullSuiteClassifierTest(unittest.TestCase):
-    def test_unscoped_runs_are_full_suites(self) -> None:
-        for cmd in ("cargo test", "cargo test --locked --no-fail-fast 2>&1 | tail", "cd x && cargo test -j 4",
-                    "cargo fmt && cargo test --features=a"):
-            with self.subTest(cmd=cmd):
-                self.assertTrue(audit.is_full_cargo_suite(cmd))
-
-    def test_scoped_or_filtered_runs_are_not(self) -> None:
-        for cmd in ("cargo test --lib", "cargo test --locked --test cli", "cargo test stats",
-                    "cargo test --locked --lib stats 2>&1 | grep FAILED", "cargo clippy --all-targets", "ls"):
-            with self.subTest(cmd=cmd):
-                self.assertFalse(audit.is_full_cargo_suite(cmd))
-
-
 class AnalyzeRunTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()

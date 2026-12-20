@@ -4,7 +4,7 @@
 Reads one Claude Code session transcript (`~/.claude/projects/<repo>/<session>.jsonl`), every
 subagent transcript beside it (`<session>/subagents/agent-*.jsonl` + `.meta.json`), and the watchdog's
 quota history (`$ARKHE_CLAUDE_WATCHDOG_DIR/quota_history.jsonl`). It prints a compact report: wall-clock
-split, per-agent and per-model weighted tokens (the watchdog's own `call_wtok`), EOQ bound checks,
+split, per-agent and per-model weighted tokens (the registry-weighted `swarm_audit.common.wtok`), EOQ bound checks,
 dispatch timeline with attempt numbers, slow/killed commands, watchdog alerts, hook denials, gate
 `*_FAIL` lines and ranked anomalies. It spends zero model tokens; read its output, not transcripts.
 
@@ -21,7 +21,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -30,8 +29,9 @@ from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_roles  # noqa: E402
-from claude_watchdog import MAX_REPORT_BYTES, call_wtok  # noqa: E402
+from claude_watchdog import MAX_REPORT_BYTES  # noqa: E402
 from repo_structure import scan_repo_structure  # noqa: E402
+from swarm_audit.common import FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, is_full_cargo_suite, wtok  # noqa: E402,F401
 
 HARNESS = "claude"
 AGENT_PREFIX = "arkhe-claude-"
@@ -40,7 +40,6 @@ CACHE_MISS_MIN_CTX = 20_000
 CACHE_MISS_RETAINED = 0.5
 LONG_KILL_SECS = 900.0
 SLOW_LIST_MIN_SECS = 120.0
-TIMEOUT_EXITS = {124, 137, 143}
 ALERT_LINE_RE = re.compile(r"(?m)^\s*(?:[A-Za-z]+(?::[A-Za-z]+)? )?(?:hook error:\s*)?\[(W\d+[A-Z0-9_]*)\]")
 HOOK_ERROR_RE = re.compile(r"^\s*(?:[A-Za-z]+(?::[A-Za-z]+)? )?hook error:")
 FAIL_RE = re.compile(r"\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_FAIL)\b")
@@ -57,11 +56,6 @@ SHELL_WRITE_RE = re.compile(
 GUARDED_PATH_RE = re.compile(r"(?:^|[\s/])(?:src|tests)/|golden|holdout|size_budgets\.json")
 REFUSAL_RE = re.compile(r"Refusing to run it|isolated in the worktree")
 COMMIT_RE = re.compile(r"\bcommit[= ]([0-9a-f]{7,40})\b")
-FORBIDDEN_COORD_READ_RE = re.compile(r"(?:^|/)(?:src|tests)/|(?:^|/)docs/milestone_")
-CARGO_VALUE_FLAGS = {"-p", "--package", "-j", "--jobs", "--features", "-F", "--target", "--manifest-path",
-                     "--profile", "--target-dir", "--color", "--message-format", "-Z", "--config"}
-CARGO_SCOPE_FLAGS = {"--lib", "--test", "--doc", "--bin", "--bins", "--bench", "--benches", "--example",
-                     "--examples", "--tests"}
 SEV_ORDER = {"P0": 0, "P1": 1, "P2": 2}
 
 
@@ -133,39 +127,6 @@ def content_text(content: Any) -> str:
 
 
 # ---------------------------------------------------------------- command classification
-
-
-def is_full_cargo_suite(cmd: str) -> bool:
-    """True when a shell command runs an unscoped, unfiltered `cargo test` (the verifier's job)."""
-    for segment in re.split(r"&&|\|\||;|\|", cmd):
-        try:
-            toks = shlex.split(segment)
-        except ValueError:
-            toks = segment.split()
-        for i in range(len(toks) - 1):
-            if toks[i] == "cargo" and toks[i + 1] == "test":
-                rest = toks[i + 2:]
-                if "--" in rest:
-                    rest = rest[: rest.index("--")]
-                skip = False
-                scoped = False
-                for tok in rest:
-                    if skip:
-                        skip = False
-                        continue
-                    if re.match(r"^\d*[<>]", tok):  # redirection, e.g. 2>&1 or > log (target follows)
-                        skip = re.fullmatch(r"\d*[<>]{1,2}", tok) is not None
-                        continue
-                    flag = tok.split("=", 1)[0]
-                    if flag in CARGO_SCOPE_FLAGS:
-                        scoped = True
-                    elif flag in CARGO_VALUE_FLAGS and "=" not in tok:
-                        skip = True
-                    elif not tok.startswith("-"):
-                        scoped = True  # positional test-name filter
-                if not scoped:
-                    return True
-    return False
 
 
 # ---------------------------------------------------------------- transcript parsing
@@ -317,7 +278,7 @@ def ctx_of(call: dict[str, Any]) -> int:
 def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label: str,
                     agent_type: str | None, start: float | None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
     calls = parsed["calls"]
-    weights = agent_roles.load_registry()["harnesses"][HARNESS]["token_weights"]
+    weights = agent_roles.token_weights(HARNESS)
     tok = {k: sum(c[k] for c in calls) for k in ("in", "cw", "cw1h", "cr", "out")}
     models = Counter(c["model"] for c in calls if c["model"])
     model = models.most_common(1)[0][0] if models else (meta or {}).get("model")
@@ -367,7 +328,7 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
         "efforts": dict(efforts), "registry_effort": (agent_roles.claude_effort(role) if role else None),
         "ttl": ttl, "bounds": {k: bounds.get(k) for k in ("target_warmup_ctx", "target_ctx", "max_ctx")},
         "start": start, "end": end, "secs": (end - start) if end and start else None,
-        "calls": len(calls), "tok": tok, "wtok": int(call_wtok(tok, weights)),
+        "calls": len(calls), "tok": tok, "wtok": int(wtok(tok, HARNESS)),
         "first_ctx": ctx_of(calls[0]) if calls else 0, "peak_ctx": max((ctx_of(c) for c in calls), default=0),
         "last_ctx": ctx_of(calls[-1]) if calls else 0, "ctx_at_first_edit": ctx_at_first_edit,
         "cache_misses": misses, "compactions": parsed["compactions"],
@@ -546,7 +507,7 @@ def analyze_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
             "idle_no_agent": idle_total - idle_agents,
             "agent_busy_union": sum(e - s for s, e in busy)}
     by_model: dict[str, dict[str, int]] = {}
-    weights = agent_roles.load_registry()["harnesses"][HARNESS]["token_weights"]
+    weights = agent_roles.token_weights(HARNESS)
     for a in [coord, *agents]:
         fam = agent_roles.model_family(a["model"] or "unknown")
         m = by_model.setdefault(fam, {"in": 0, "cw": 0, "cw1h": 0, "cr": 0, "out": 0})
@@ -554,7 +515,7 @@ def analyze_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
             m[k] += a["tok"][k]
     models = {}
     for fam, tok in by_model.items():
-        w = call_wtok(tok, weights)
+        w = wtok(tok, HARNESS)
         try:
             pts = agent_roles.quota_pts_per_mwtok(fam, HARNESS) * w / 1e6
         except (KeyError, ValueError):

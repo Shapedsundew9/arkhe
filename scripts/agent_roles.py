@@ -404,19 +404,34 @@ def active_quota_model_prefixes(harness: str = DEFAULT_HARNESS) -> tuple[str, ..
     return tuple(found)
 
 
+UNKNOWN_FAMILY = "unknown"
+LEGACY_DEFAULT_FAMILY = "helium"  # quota and session lookups price an unrecognised model like helium
+
+
 def model_family(model: str) -> str:
+    """Model family keyword in ``model``, or ``"unknown"`` (callers must not guess a family)."""
     low = model.lower()
     for fam in ("carbon", "neon", "helium", "hydrogen", "opus", "sonnet", "haiku"):
         if fam in low:
             return fam
-    return "helium"
+    return UNKNOWN_FAMILY
+
+
+def _priced_family(model: str) -> str:
+    fam = model_family(model)
+    return LEGACY_DEFAULT_FAMILY if fam == UNKNOWN_FAMILY else fam
+
+
+def token_weights(harness: str = DEFAULT_HARNESS) -> dict[str, float]:
+    """Registry ``token_weights`` for ``harness`` (uncached input = 1)."""
+    return {k: float(v) for k, v in load_registry()["harnesses"][harness]["token_weights"].items()}
 
 
 def quota_pts_per_mwtok(model: str, harness: str = DEFAULT_HARNESS) -> float:
     """Calibrated quota percentage points burned per 1M weighted tokens (unc + 0.05*cache + 3*out)."""
     table = load_registry()["harnesses"].get(harness, {}).get("quota_pts_per_mwtok") or {}
     defaults = {"helium": 4.9, "hydrogen": 4.9, "neon": 9.7, "carbon": 51.3}
-    fam = model_family(model)
+    fam = _priced_family(model)
     val = table.get(fam, defaults.get(fam, 4.9))
     return float(val)
 
@@ -425,7 +440,7 @@ def projected_session_pts(model: str, harness: str = DEFAULT_HARNESS) -> int:
     """Estimated quota percentage points required for a single bounded session on ``model``."""
     table = load_registry()["harnesses"].get(harness, {}).get("projected_session_pts") or {}
     defaults = {"helium": 6, "hydrogen": 6, "neon": 10, "carbon": 30}
-    fam = model_family(model)
+    fam = _priced_family(model)
     val = table.get(fam, defaults.get(fam, 6))
     return int(val)
 
@@ -495,7 +510,7 @@ def session_bounds(model: str, harness: str = DEFAULT_HARNESS, ttl: str | None =
         if key.lower() == low:
             return _resolve_profile(spec, val, ttl)
     # Fall back to the first profile sharing the same model family if effort suffix differs.
-    fam = model_family(model)
+    fam = _priced_family(model)
     for key, val in profiles.items():
         if fam in key.lower():
             return _resolve_profile(spec, val, ttl)

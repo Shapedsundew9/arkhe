@@ -160,7 +160,8 @@ def model_quota_weight(model: str) -> float:
 
 def estimate_quota_pts(unc: int, cr: int, out: int, model: str) -> float:
     """Estimated 5h quota percentage points burned by one LLM call."""
-    wtok = float(unc) + 0.05 * float(cr) + 3.0 * float(out)
+    w = agent_roles.token_weights("antigravity")
+    wtok = float(unc) + w["cache_read"] * float(cr) + w["output"] * float(out)
     return (wtok / 1_000_000.0) * agent_roles.quota_pts_per_mwtok(model)
 
 
