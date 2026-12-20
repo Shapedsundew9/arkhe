@@ -245,5 +245,14 @@
   "live_detector": "post-hoc only: needs the full dispatch timeline",
   "remedy": "Dispatch the next phase without waiting.",
   "min_secs": 600
+ },
+ {
+  "code": "UNMECHANIZED_RECURRENCE",
+  "class": "missing-mechanism",
+  "dimension": 8,
+  "severity_rule": "contract",
+  "requires": [],
+  "live_detector": "post-hoc only: cross-audit recurrence computed from the efficiency register",
+  "remedy": "Promote the recurring post-hoc finding to a live watchdog detector or hook."
  }
 ]

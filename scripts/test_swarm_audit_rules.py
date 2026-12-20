@@ -121,6 +121,28 @@ class CatalogTest(unittest.TestCase):
     def test_thresholds_come_from_the_live_watchdog_not_new_literals(self) -> None:
         self.assertEqual(metrics.watchdog_default("cache_miss_ctx_min"), 80_000)
 
+    def test_unmechanized_recurrence_computed_from_register(self) -> None:
+        entries = [
+            # post-hoc only, 2 audits, open -> SHOULD fire on claude
+            {"id": "ER-0001", "code": "EFFORT_DRIFT", "role": "verifier", "status": "open",
+             "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]},
+            # post-hoc only, 1 audit -> should NOT fire
+            {"id": "ER-0002", "code": "ROUTING_SKIPPED_L1", "role": None, "status": "open",
+             "audits": ["claude:r1"], "measurable_on": ["claude"]},
+            # live detector exists -> should NOT fire
+            {"id": "ER-0003", "code": "CACHE_MISS", "role": "verifier", "status": "open",
+             "audits": ["claude:r1", "claude:r2", "claude:r3"], "measurable_on": ["antigravity", "claude"]},
+            # mechanized -> should NOT fire
+            {"id": "ER-0004", "code": "IDLE_NO_AGENT", "role": None, "status": "mechanized",
+             "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]},
+        ]
+        found, _ = rules.evaluate(scenario("claude"), _cc.CAPABILITIES, register_entries=entries)
+        rec = [f for f in found if f["code"] == "UNMECHANIZED_RECURRENCE"]
+        self.assertEqual(len(rec), 1)
+        self.assertEqual(rec[0]["sev"], "P1")
+        self.assertIn("ER-0001", rec[0]["text"])
+        self.assertEqual(rec[0]["evidence"]["ref"], "register ER-0001")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,16 +20,30 @@ from swarm_audit.common import FORBIDDEN_COORD_READ_RE, dur, hms, ktok, short_na
 from swarm_audit.ledger import Run  # noqa: E402
 
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
+DEFAULT_REGISTER_PATH = Path(__file__).resolve().parents[2] / "docs" / "instructions" / "efficiency_register.json"
 SEV_ORDER = {"P0": 0, "P1": 1, "P2": 2}
 WORKER, SENIOR, CHIEF, VERIFIER, COORD = ("implementation-worker", "senior-scientist", "chief-scientist",
                                           "verifier", "coordinator")
 EDITING_ROLES = (WORKER, SENIOR, CHIEF, VERIFIER)
 LOW_CODEGRAPH_MIN_READS = 8
 LOW_CODEGRAPH_RATIO = 4
+UNMECHANIZED_MIN_AUDITS = 2
 
 
 def load_catalog() -> dict[str, dict[str, Any]]:
     return {e["code"]: e for e in json.loads(CATALOG_PATH.read_text())}
+
+
+def load_register_entries(path: Path | None = None) -> list[dict[str, Any]]:
+    target = path or DEFAULT_REGISTER_PATH
+    if not target.exists():
+        return []
+    try:
+        doc = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    entries = doc.get("entries")
+    return list(entries) if isinstance(entries, list) else []
 
 
 @dataclass
@@ -44,10 +58,11 @@ class Hit:
 
 
 class Ctx:
-    def __init__(self, run: Run) -> None:
+    def __init__(self, run: Run, register_entries: list[dict[str, Any]] | None = None) -> None:
         self.run = run
         self.vs = metrics.views(run)
         self.coord = self.vs.get(run.coordinator_agent or "")
+        self.register_entries = register_entries
 
     def who(self, agent_id: str) -> str:
         v = self.vs.get(agent_id)
@@ -312,6 +327,32 @@ def _idle(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
         yield Hit("coordinator", f"{dur(secs)} with no agent running.", None, "agent coordinator", waste_secs=secs)
 
 
+@rule("UNMECHANIZED_RECURRENCE")
+def _unmechanized(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
+    catalog = load_catalog()
+    entries = ctx.register_entries if ctx.register_entries is not None else load_register_entries()
+    for e in entries:
+        code = str(e.get("code") or "")
+        if code == "UNMECHANIZED_RECURRENCE" or code not in catalog:
+            continue
+        if not str(catalog[code].get("live_detector") or "").startswith("post-hoc only:"):
+            continue
+        if e.get("status") in ("mechanized", "superseded"):
+            continue
+        measurable = e.get("measurable_on") or []
+        if measurable and ctx.run.harness not in measurable:
+            continue
+        audits = e.get("audits") or []
+        if len(audits) >= UNMECHANIZED_MIN_AUDITS:
+            role = e.get("role") or "any"
+            yield Hit(
+                "coordinator",
+                f"{e.get('id', '?')} `{code}` ({role}) recurred across {len(audits)} audits with no live detector.",
+                None,
+                f"register {e.get('id', '?')}",
+            )
+
+
 def severity(cat: dict[str, Any], hit: Hit, view: metrics.AgentView | None) -> str:
     cls = cat["severity_rule"]
     if hit.sev:
@@ -326,9 +367,10 @@ def severity(cat: dict[str, Any], hit: Hit, view: metrics.AgentView | None) -> s
     return "P2"
 
 
-def evaluate(run: Run, capabilities: set[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def evaluate(run: Run, capabilities: set[str],
+             register_entries: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return ``(findings, not_measurable)``; findings carry the full design §6.2 record, ranked."""
-    ctx, catalog = Ctx(run), load_catalog()
+    ctx, catalog = Ctx(run, register_entries=register_entries), load_catalog()
     out: list[dict[str, Any]] = []
     blind: list[dict[str, Any]] = []
     for code, cat in catalog.items():

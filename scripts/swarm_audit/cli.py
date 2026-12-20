@@ -41,6 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--no-observe", action="store_true", help="with --calibrate: skip recording input observations")
     p.add_argument("--register", type=Path, default=None, help="efficiency register path (with --observe/--calibrate)")
     p.add_argument("--calibrate", action="store_true", help="aggregate retained ledgers and emit calibration proposals")
+    p.add_argument("--hook-replay", action="store_true", help="Claude Code: replay ledger ToolEvents through hooks")
     p.add_argument("--backfill-ledgers", action="store_true", help="write ledgers for every retained run")
     p.add_argument("--weekly-since", help="Antigravity: cross-swarm calibrated quota budget since an ISO-8601 time")
     p.add_argument("--brain-dir", default=ag.DEFAULT_BRAIN_DIR, help="Antigravity brain root directory")
@@ -256,6 +257,18 @@ def run_calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_hook_replay(args: argparse.Namespace) -> int:
+    from swarm_audit import hook_replay
+
+    prefix = None if args.run in (None, "latest") else args.run
+    doc = hook_replay.replay_all(run_id_prefix=prefix, repo=args.repo)
+    if args.json:
+        print(json.dumps(doc, indent=2, default=str))
+    else:
+        sys.stdout.write(hook_replay.render_markdown(doc))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.catalog:
@@ -263,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.calibrate:
         return run_calibrate(args)
+    if args.hook_replay:
+        return run_hook_replay(args)
     pdir = args.projects_dir or cc.projects_dir(args.repo_root)
     status = 0
     for harness in resolve_harness(args, pdir):
