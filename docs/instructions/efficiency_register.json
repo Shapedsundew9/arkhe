@@ -1,4 +1,5168 @@
 {
   "schema": 1,
-  "entries": []
+  "entries": [
+    {
+      "id": "ER-0001",
+      "code": "NO_VERIFIER",
+      "role": "coordinator",
+      "kind": "integrity",
+      "observations": [
+        {
+          "run": "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "tool_event coordinator 17:43:33",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "3 merge(s); no verifier dispatched after the last one."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "tool_event coordinator 11:32:58",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "23 merge(s); no verifier dispatched after the last one."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "tool_event coordinator 02:18:28",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "1 merge(s); no verifier dispatched after the last one."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "tool_event coordinator 22:28:45",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "10 merge(s); no verifier dispatched after the last one."
+        },
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "tool_event coordinator 00:46:21",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "2 merge(s); no verifier dispatched after the last one."
+        }
+      ],
+      "count": 5,
+      "first_seen": "2026-12-05",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "antigravity",
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform verifier_pending merge/preflight gate live on Claude and Antigravity (W11_PREFLIGHT); blocks worker/senior spawns after src/tests merge until verifier runs.",
+        "layers": [
+          "enforcement",
+          "catalog",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0002",
+      "code": "CTX_OVER_MAX",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-04",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 17,
+          "evidence_ref": "agent phase1-t",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 326K > max 300K (gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent p3i-lock",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 302K > max 300K (gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 4,
+          "evidence_ref": "agent phase0b-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 338K > max 300K (gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent impl-p1-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 325K > max 300K (gemini-4-hydrogen-xhigh)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 10,
+          "evidence_ref": "agent impl-p3",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 309K > max 300K (gemini-4-hydrogen-high)."
+        }
+      ],
+      "count": 11,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via EOQ session bounds in agent_roles.json, W9_CTX/W9_EOQ live checks on both harnesses, and strategy \u00a75.1 coherence check.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d",
+          "a745c64"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0003",
+      "code": "MODEL_DRIFT",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "coordinator expected gemini-helium-, got gemini-4-neon-medium."
+        },
+        {
+          "run": "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+          "harness": "antigravity",
+          "date": "2026-12-09",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "coordinator expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "coordinator expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "coordinator expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "coordinator expected gemini-helium-, got gemini-4-hydrogen-medium."
+        }
+      ],
+      "count": 16,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:4ba0b69e-97d8-40f1-a201-f9f1277c969c",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+        "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Historical pre-gemini-helium rename and pre-W1_MODEL runs; enforced uniformly by agent_roles.json, W1_MODEL, and spawn preflight.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "64d7efe"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0004",
+      "code": "MODEL_DRIFT",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent wp2-runn",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-high (implementation-worker model must start with gemini-helium- (or opt-in gemini-4-neon-medium), got gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 12,
+          "evidence_ref": "agent investig",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-medium (implementation-worker model must start with gemini-helium- (or opt-in gemini-4-neon-medium), got gemini-4-hydrogen-medium)."
+        },
+        {
+          "run": "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+          "harness": "antigravity",
+          "date": "2026-12-09",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent impl-p1",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-high (implementation-worker model must start with gemini-helium- (or opt-in gemini-4-neon-medium), got gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 4,
+          "evidence_ref": "agent impl-p1-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-xhigh (implementation-worker model must start with gemini-helium- (or opt-in gemini-4-neon-medium), got gemini-4-hydrogen-xhigh)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 11,
+          "evidence_ref": "agent impl-p3",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-high (implementation-worker model must start with gemini-helium- (or opt-in gemini-4-neon-medium), got gemini-4-hydrogen-high)."
+        }
+      ],
+      "count": 14,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Historical pre-gemini-helium rename and pre-W1_MODEL runs; enforced uniformly by agent_roles.json, W1_MODEL, and spawn preflight.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "64d7efe"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0005",
+      "code": "MODEL_DRIFT",
+      "role": "watchdog",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "agent monitor",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "watchdog expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+          "harness": "antigravity",
+          "date": "2026-12-09",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent monitor",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "watchdog expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent monitor",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "watchdog expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "agent monitor",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "watchdog expected gemini-helium-, got gemini-4-hydrogen-medium."
+        },
+        {
+          "run": "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent monitor",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "watchdog expected gemini-helium-, got gemini-4-hydrogen-medium."
+        }
+      ],
+      "count": 15,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+        "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Historical pre-gemini-helium rename and pre-W1_MODEL runs; enforced uniformly by agent_roles.json, W1_MODEL, and spawn preflight.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "64d7efe"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0006",
+      "code": "CACHE_MISS",
+      "role": "senior-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 77651,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call senior-s#9",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "81.7K rewritten at 02:13:23 after a 12m40s gap (soft cache)."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-10",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized cache_model: W9_LONG_CMD and W9_CACHE_MISS enforced on both harnesses; pre-pause retirement avoids cold-cache wakes.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0007",
+      "code": "LOW_CODEGRAPH",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 9,
+          "evidence_ref": "agent phase0a-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "21 Read/sed/cat/grep reads vs 0 codegraph calls."
+        },
+        {
+          "run": "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+          "harness": "antigravity",
+          "date": "2026-12-09",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent impl-p1",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "9 Read/sed/cat/grep reads vs 0 codegraph calls."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 4,
+          "evidence_ref": "agent impl-p1-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "59 Read/sed/cat/grep reads vs 1 codegraph calls."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 11,
+          "evidence_ref": "agent impl-p3",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "82 Read/sed/cat/grep reads vs 4 codegraph calls."
+        },
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent a2edc3bc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "9 Read/sed/cat/grep reads vs 1 codegraph calls."
+        }
+      ],
+      "count": 15,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "antigravity",
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform W10_NO_CODEGRAPH live detector and CLI+MCP CodeGraph call counting on both harnesses.",
+        "layers": [
+          "enforcement",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0008",
+      "code": "LOW_CODEGRAPH",
+      "role": "senior-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent senior-s",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "26 Read/sed/cat/grep reads vs 3 codegraph calls."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 7,
+          "evidence_ref": "agent senior-s",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "38 Read/sed/cat/grep reads vs 3 codegraph calls."
+        }
+      ],
+      "count": 2,
+      "first_seen": "2026-12-10",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform W10_NO_CODEGRAPH live detector and CLI+MCP CodeGraph call counting on both harnesses.",
+        "layers": [
+          "enforcement",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0009",
+      "code": "WARMUP_HIGH",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "132K context before first edit (target 80.0K)."
+        },
+        {
+          "run": "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "127K context before first edit (target 80.0K)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "130K context before first edit (target 80.0K)."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "94.2K context before first edit (target 80.0K)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "73.4K context before first edit (target 60.0K)."
+        }
+      ],
+      "count": 5,
+      "first_seen": "2026-11-27",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0010",
+      "code": "WARMUP_HIGH",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent p3i-lock",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "107K context before first edit (target 60.0K)."
+        },
+        {
+          "run": "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent wp2-runn",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "222K context before first edit (target 60.0K)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 7,
+          "evidence_ref": "agent phase0a-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "98.9K context before first edit (target 60.0K)."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "agent impl-p1-",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "123K context before first edit (target 60.0K)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 11,
+          "evidence_ref": "agent impl-p3",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "192K context before first edit (target 60.0K)."
+        }
+      ],
+      "count": 13,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0011",
+      "code": "WARMUP_HIGH",
+      "role": "senior-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+          "harness": "antigravity",
+          "date": "2026-12-09",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent senior-s",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "69.3K context before first edit (target 60.0K)."
+        },
+        {
+          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent senior-s",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "80.9K context before first edit (target 60.0K)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 8,
+          "evidence_ref": "agent senior-s",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "74.2K context before first edit (target 60.0K)."
+        }
+      ],
+      "count": 3,
+      "first_seen": "2026-12-09",
+      "audits": [
+        "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
+        "antigravity:eed4eabc-c08d-4597-91c8-8ba4b725f663",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0012",
+      "code": "CTX_OVER_MAX",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-20",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 513K > max 150K (gemini-4-argon-high)."
+        },
+        {
+          "run": "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 214K > max 150K (gemini-4-argon-high)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-24",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 313K > max 150K (gemini-4-argon-high)."
+        },
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 327K > max 220K (gemini-4-carbon-high)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief_sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 237K > max 220K (gemini-4-carbon-high)."
+        }
+      ],
+      "count": 5,
+      "first_seen": "2026-11-20",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via EOQ session bounds in agent_roles.json, W9_CTX/W9_EOQ live checks on both harnesses, and strategy \u00a75.1 coherence check.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d",
+          "a745c64"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0013",
+      "code": "CTX_OVER_MAX",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-24",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 439K > max 220K (gemini-4-neon-xhigh)."
+        },
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 435K > max 220K (gemini-4-carbon-high)."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-04",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 513K > max 220K (gemini-4-neon-xhigh)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 255K > max 150K (gemini-4-neon-medium)."
+        },
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordina",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 111K > max 95.0K (claude-haiku-5-5)."
+        }
+      ],
+      "count": 9,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:4ba0b69e-97d8-40f1-a201-f9f1277c969c",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "antigravity",
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via EOQ session bounds in agent_roles.json, W9_CTX/W9_EOQ live checks on both harnesses, and strategy \u00a75.1 coherence check.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d",
+          "a745c64"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0014",
+      "code": "MODEL_DRIFT",
+      "role": "verifier",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-high (verifier model must start with gemini-helium-, got gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "agent wp2-veri",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-medium (verifier model must start with gemini-helium-, got gemini-4-hydrogen-medium)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-medium (verifier model must start with gemini-helium-, got gemini-4-hydrogen-medium)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 7,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-medium (verifier model must start with gemini-helium-, got gemini-4-hydrogen-medium)."
+        },
+        {
+          "run": "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-hydrogen-medium (verifier model must start with gemini-helium-, got gemini-4-hydrogen-medium)."
+        }
+      ],
+      "count": 12,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+        "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Historical pre-gemini-helium rename and pre-W1_MODEL runs; enforced uniformly by agent_roles.json, W1_MODEL, and spawn preflight.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "64d7efe"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0015",
+      "code": "CACHE_MISS",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P2",
+          "waste_wtok": 780717,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "call phase3#181",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "358K rewritten at 19:58:16 after a 7m39s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-04",
+          "sev": "P2",
+          "waste_wtok": 697521,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "call phase3h-#89",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "297K rewritten at 11:30:58 after a 12m18s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P2",
+          "waste_wtok": 273208,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call p4-verif#45",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "288K rewritten at 17:15:17 after a 11m41s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 589613,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "call phase0b-#55",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "238K rewritten at 22:24:59 after a 24m20s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 659038,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "call impl-p6#107",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "455K rewritten at 18:06:43 after a 13m11s gap (soft cache)."
+        }
+      ],
+      "count": 10,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized cache_model: W9_LONG_CMD and W9_CACHE_MISS enforced on both harnesses; pre-pause retirement avoids cold-cache wakes.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0016",
+      "code": "CACHE_MISS",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P2",
+          "waste_wtok": 410738,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "call chief-sc#174",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "223K rewritten at 15:38:28 after a 19m10s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-25",
+          "sev": "P2",
+          "waste_wtok": 964272,
+          "waste_secs": 0,
+          "hits": 4,
+          "evidence_ref": "call chief-sc#47",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "303K rewritten at 12:50:30 after a 7m43s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-07",
+          "sev": "P2",
+          "waste_wtok": 223333,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call chief_sc#46",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "235K rewritten at 05:13:25 after a 5m02s gap (soft cache)."
+        }
+      ],
+      "count": 3,
+      "first_seen": "2026-11-21",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized cache_model: W9_LONG_CMD and W9_CACHE_MISS enforced on both harnesses; pre-pause retirement avoids cold-cache wakes.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0017",
+      "code": "WORKER_FULL_SUITE",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 149,
+          "hits": 2,
+          "evidence_ref": "tool_event phase5 04:42:58",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "2 unscoped `cargo test` run(s), 1m27s total; the verifier owns the authoritative pass."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 222,
+          "hits": 2,
+          "evidence_ref": "tool_event phase3d- 09:38:19",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "2 unscoped `cargo test` run(s), 2m03s total; the verifier owns the authoritative pass."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 312,
+          "hits": 3,
+          "evidence_ref": "tool_event phase1-6 03:05:02",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "2 unscoped `cargo test` run(s), 2m10s total; the verifier owns the authoritative pass."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 1115,
+          "hits": 6,
+          "evidence_ref": "tool_event impl-p7 20:35:37",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "2 unscoped `cargo test` run(s), 9m32s total; the verifier owns the authoritative pass."
+        },
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 1150,
+          "hits": 2,
+          "evidence_ref": "tool_event a9d17e35 23:39:44",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "1 unscoped `cargo test` run(s), 9m38s total; the verifier owns the authoritative pass."
+        }
+      ],
+      "count": 11,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "antigravity",
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform W10_WORKER_GATE live on Claude (PreToolUse deny) and Antigravity (sidecar transcript check) for unscoped cargo test and post-edit check_retained_baselines --require-clean.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0018",
+      "code": "COORD_CONTRACT_READ",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "read \"/workspaces/arkhe/docs/milestone_4b_plan.md\", \"/workspaces/arkhe/docs/milestone_4a_independent_review.md\", \"/workspaces/arkhe/docs/milestone_4a_plan.md\", \"/workspaces/arkhe/src/verify_m4b/explor"
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-04",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "read \"/workspaces/arkhe/docs/milestone_4c_plan.md\", \"/workspaces/arkhe/src/structural/learner/growth_bridge.rs\", \"/workspaces/arkhe/src/structural/egraph/extraction.rs\", \"/workspaces/arkhe/src/structu"
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "read \"/workspaces/arkhe/docs/milestone_5_execution.md\", \"/workspaces/arkhe/docs/milestone_5_plan.md\", \"/workspaces/arkhe/src/verify_m4b/verify.rs\", \"/workspaces/arkhe/tests/m4c_pilot.rs\""
+        },
+        {
+          "run": "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "read \"/workspaces/arkhe/docs/milestone_5_plan.md\""
+        },
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "read /workspaces/arkhe/docs/milestone_6_execution.md"
+        }
+      ],
+      "count": 12,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:4ba0b69e-97d8-40f1-a201-f9f1277c969c",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:6603550c-2000-4439-ba2e-38a0494c86dc",
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "antigravity",
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform W10_COORD_READ live on Claude (PreToolUse deny) and Antigravity (sidecar transcript check) blocking coordinator reads of docs/milestone_*, src/, and tests/.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0019",
+      "code": "LOW_CODEGRAPH",
+      "role": "verifier",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-04",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "11 Read/sed/cat/grep reads vs 2 codegraph calls."
+        },
+        {
+          "run": "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "16 Read/sed/cat/grep reads vs 1 codegraph calls."
+        },
+        {
+          "run": "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "agent wp3-veri",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "9 Read/sed/cat/grep reads vs 0 codegraph calls."
+        },
+        {
+          "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "11 Read/sed/cat/grep reads vs 0 codegraph calls."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "9 Read/sed/cat/grep reads vs 0 codegraph calls."
+        }
+      ],
+      "count": 10,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
+        "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
+        "antigravity:9d81e450-4b84-4ca8-9af2-4b1edaf021c3",
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform W10_NO_CODEGRAPH live detector and CLI+MCP CodeGraph call counting on both harnesses.",
+        "layers": [
+          "enforcement",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0020",
+      "code": "COMPACTION",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:4ba0b69e-97d8-40f1-a201-f9f1277c969c",
+          "harness": "antigravity",
+          "date": "2026-11-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 5,
+          "evidence_ref": "signal coordina 12:45:44",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 12:45:44 (pre_tokens=222331)."
+        },
+        {
+          "run": "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+          "harness": "antigravity",
+          "date": "2026-11-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 10,
+          "evidence_ref": "signal coordina 12:45:44",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 12:45:44 (pre_tokens=222331)."
+        },
+        {
+          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+          "harness": "antigravity",
+          "date": "2026-11-15",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 4,
+          "evidence_ref": "signal coordina 02:58:53",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 02:58:53 (pre_tokens=262036)."
+        },
+        {
+          "run": "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+          "harness": "antigravity",
+          "date": "2026-11-22",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "signal coordina 19:21:11",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 19:21:11 (pre_tokens=517868)."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "signal coordina 10:49:52",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 10:49:52 (pre_tokens=512722)."
+        }
+      ],
+      "count": 5,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:4ba0b69e-97d8-40f1-a201-f9f1277c969c",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced by EOQ checkpoint/retire bounds and live W9_COMPACT detection on both harnesses.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0021",
+      "code": "CACHE_MISS",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+          "harness": "antigravity",
+          "date": "2026-11-22",
+          "sev": "P2",
+          "waste_wtok": 2193180,
+          "waste_secs": 0,
+          "hits": 8,
+          "evidence_ref": "call coordina#106",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "372K rewritten at 19:45:21 after a 8m45s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-25",
+          "sev": "P2",
+          "waste_wtok": 96144,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call coordina#8",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "101K rewritten at 00:00:29 after a 3m32s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P2",
+          "waste_wtok": 205672,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call coordina#31",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "216K rewritten at 20:08:07 after a 6m53s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-04",
+          "sev": "P2",
+          "waste_wtok": 98690,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call coordina#32",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "104K rewritten at 20:19:03 after a 9m08s gap (soft cache)."
+        },
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P1",
+          "waste_wtok": 183693,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call coordina#22",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "96.7K rewritten at 00:45:23 after a 1h12m gap (hard cache, ttl 1h)."
+        }
+      ],
+      "count": 9,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "antigravity",
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized cache_model: keepwarm timer live on Claude (hard 1h TTL); rejected for Antigravity (soft cache, no 60m cliff) where W9_CACHE_MISS monitors active waits.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "e9a63a7"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0022",
+      "code": "CACHE_MISS",
+      "role": "watchdog",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+          "harness": "antigravity",
+          "date": "2026-11-15",
+          "sev": "P2",
+          "waste_wtok": 192184,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "call monitor#39",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "115K rewritten at 01:05:13 after a 9m48s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P2",
+          "waste_wtok": 3955071,
+          "waste_secs": 0,
+          "hits": 13,
+          "evidence_ref": "call monitor#143",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "397K rewritten at 19:18:38 after a 9m50s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+          "harness": "antigravity",
+          "date": "2026-11-22",
+          "sev": "P2",
+          "waste_wtok": 185860,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "call monitor#40",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "107K rewritten at 02:28:29 after a 9m54s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-25",
+          "sev": "P2",
+          "waste_wtok": 2787586,
+          "waste_secs": 0,
+          "hits": 18,
+          "evidence_ref": "call monitor#106",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "242K rewritten at 12:59:04 after a 9m45s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+          "harness": "antigravity",
+          "date": "2026-12-05",
+          "sev": "P2",
+          "waste_wtok": 692174,
+          "waste_secs": 0,
+          "hits": 8,
+          "evidence_ref": "call monitor#69",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "102K rewritten at 11:32:03 after a 13m48s gap (soft cache)."
+        }
+      ],
+      "count": 5,
+      "first_seen": "2026-11-15",
+      "audits": [
+        "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized cache_model: W9_LONG_CMD and W9_CACHE_MISS enforced on both harnesses; pre-pause retirement avoids cold-cache wakes.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0023",
+      "code": "COMPACTION",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-20",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "signal phase1-e 22:41:48",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 22:41:48 (pre_tokens=528852)."
+        },
+        {
+          "run": "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "signal m3-build 22:26:34",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 22:26:34 (pre_tokens=520746)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-25",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 8,
+          "evidence_ref": "signal phase01 00:09:44",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 00:09:44 (pre_tokens=542031)."
+        },
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 8,
+          "evidence_ref": "signal phase1 17:49:25",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 17:49:25 (pre_tokens=516947)."
+        },
+        {
+          "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "signal impl-p4b 11:03:55",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 11:03:55 (pre_tokens=516737)."
+        }
+      ],
+      "count": 7,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+        "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+        "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced by EOQ checkpoint/retire bounds and live W9_COMPACT detection on both harnesses.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0024",
+      "code": "COMPACTION",
+      "role": "verifier",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+          "harness": "antigravity",
+          "date": "2026-11-15",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "signal verifier 04:01:31",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 04:01:31 (pre_tokens=261652)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-25",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "signal verifier 21:54:28",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 21:54:28 (pre_tokens=543043)."
+        }
+      ],
+      "count": 2,
+      "first_seen": "2026-11-15",
+      "audits": [
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced by EOQ checkpoint/retire bounds and live W9_COMPACT detection on both harnesses.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0025",
+      "code": "CTX_OVER_MAX",
+      "role": "verifier",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 398K > max 300K (gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-24",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 543K > max 300K (gemini-4-hydrogen-high)."
+        },
+        {
+          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 300K > max 300K (gemini-4-hydrogen-high)."
+        }
+      ],
+      "count": 3,
+      "first_seen": "2026-11-21",
+      "audits": [
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:fead587d-44e4-4365-98eb-5542da3d8529"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via EOQ session bounds in agent_roles.json, W9_CTX/W9_EOQ live checks on both harnesses, and strategy \u00a75.1 coherence check.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d",
+          "a745c64"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0026",
+      "code": "MODEL_DRIFT",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-20",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-argon-high (chief-scientist model must start with gemini-4-neon- or gemini-4-carbon-, got gemini-4-argon-high)."
+        },
+        {
+          "run": "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-argon-high (chief-scientist model must start with gemini-4-neon- or gemini-4-carbon-, got gemini-4-argon-high)."
+        },
+        {
+          "run": "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+          "harness": "antigravity",
+          "date": "2026-11-22",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-argon-high (chief-scientist model must start with gemini-4-neon- or gemini-4-carbon-, got gemini-4-argon-high)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-24",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent chief-sc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran on gemini-4-argon-high (chief-scientist model must start with gemini-4-neon- or gemini-4-carbon-, got gemini-4-argon-high)."
+        }
+      ],
+      "count": 4,
+      "first_seen": "2026-11-20",
+      "audits": [
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:9ae83161-e608-4be5-be7e-d438e225960a",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Historical pre-gemini-helium rename and pre-W1_MODEL runs; enforced uniformly by agent_roles.json, W1_MODEL, and spawn preflight.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "64d7efe"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0027",
+      "code": "CACHE_MISS",
+      "role": "verifier",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+          "harness": "antigravity",
+          "date": "2026-11-15",
+          "sev": "P2",
+          "waste_wtok": 83924,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call verifier#73",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "88.3K rewritten at 04:17:52 after a 7m14s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-21",
+          "sev": "P2",
+          "waste_wtok": 689875,
+          "waste_secs": 0,
+          "hits": 3,
+          "evidence_ref": "call verifier#40",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "270K rewritten at 16:12:54 after a 14m52s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+          "harness": "antigravity",
+          "date": "2026-11-22",
+          "sev": "P2",
+          "waste_wtok": 305779,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call verifier#106",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "322K rewritten at 02:21:47 after a 4m49s gap (soft cache)."
+        },
+        {
+          "run": "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+          "harness": "antigravity",
+          "date": "2026-11-25",
+          "sev": "P2",
+          "waste_wtok": 282347,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "call verifier#114",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "297K rewritten at 22:27:44 after a 8m58s gap (soft cache)."
+        }
+      ],
+      "count": 4,
+      "first_seen": "2026-11-15",
+      "audits": [
+        "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
+        "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized cache_model: W9_LONG_CMD and W9_CACHE_MISS enforced on both harnesses; pre-pause retirement avoids cold-cache wakes.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0028",
+      "code": "COMPACTION",
+      "role": "watchdog",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+          "harness": "antigravity",
+          "date": "2026-11-15",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "signal monitor 04:56:43",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 04:56:43 (pre_tokens=261644)."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-15",
+      "audits": [
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced by EOQ checkpoint/retire bounds and live W9_COMPACT detection on both harnesses.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0029",
+      "code": "WARMUP_HIGH",
+      "role": "verifier",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
+          "harness": "antigravity",
+          "date": "2026-11-15",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent verifier",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "131K context before first edit (target 60.0K)."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-15",
+      "audits": [
+        "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0030",
+      "code": "COMPACTION",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-20",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "signal chief-sc 23:25:20",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "compaction at 23:25:20 (pre_tokens=513316)."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-20",
+      "audits": [
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced by EOQ checkpoint/retire bounds and live W9_COMPACT detection on both harnesses.",
+        "layers": [
+          "registry",
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0031",
+      "code": "CTX_OVER_MAX",
+      "role": "watchdog",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
+          "harness": "antigravity",
+          "date": "2026-11-20",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent monitor",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "peak 415K > max 300K (gemini-4-hydrogen-high)."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-20",
+      "audits": [
+        "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via EOQ session bounds in agent_roles.json, W9_CTX/W9_EOQ live checks on both harnesses, and strategy \u00a75.1 coherence check.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "e9a63a7",
+          "7fdfc9d",
+          "a745c64"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0032",
+      "code": "TIMEOUT_KILL",
+      "role": "implementation-worker",
+      "kind": "integrity",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 3332,
+          "hits": 1,
+          "evidence_ref": "tool_event a9d17e35 23:49:32",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "`cargo build --release --locked 2>&1 | tail -2 && timeout 3300 python3 scripts/check_retain` killed after 55m33s (exit 143); verdict lost, wall-clock burned."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W9_LONG_CMD context gate and W10_WORKER_GATE keeping full suites off implementation workers on both harnesses.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0033",
+      "code": "BASH_EDIT_BYPASS",
+      "role": "implementation-worker",
+      "kind": "integrity",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "tool_event a2edc3bc 23:15:19",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "2 shell command(s) rewrote guarded files (src/harness/sleep_runner_tests.rs, src/stats.rs, src/stats_tests.rs, src/verify_m4b/verify_tests.rs, tests/cli.rs); Edit/Write guard hooks (W3/W4/W12) never s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform guarded-file enforcement: W3_BASH_EDIT on Claude and W3_GOLDEN/W3_HOLDOUT/W4_GUARDRAIL main..branch diff check in Antigravity swarm_merge.py.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0034",
+      "code": "FAILED_ATTEMPT",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P1",
+          "waste_wtok": 295198,
+          "waste_secs": 908,
+          "hits": 2,
+          "evidence_ref": "agent a2edc3bc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "attempt 1/3 ended [escalation] after 14m46s: [escalation] Phase 0b blocked, nothing committed (worktree branch worktree-agent-a2edc3bcec9944ef8, edits left uncommitt"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform preflight --brief requires-auth: and cross-worktree handover checks live on both Claude and Antigravity to prevent unauthorized or broken worker attempts.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0035",
+      "code": "ATTEMPT_BUDGET_EXHAUSTED",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent a9d17e35",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "dispatched on the last attempt (3/3) for subphase 0b."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W11_PREFLIGHT 3-attempt subphase budget and early Level-1 escalation rules on both harnesses.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0036",
+      "code": "COORD_WARMUP",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "62.6K context at first dispatch (warmup target 40.0K); at ~7.4K per dispatch cycle the 95.0K cap allows ~4 dispatches per coordinator session."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform bounded coordinator orientation (claude_watchdog.py resume / phase_ledger.py show) plus W10_COORD_READ on both harnesses.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0037",
+      "code": "HARNESS_REFUSAL",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "signal a7783aa1 23:32:19",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "x2: Bash: This agent is isolated in the worktree /workspaces/arkhe/.claude/worktrees/agent-a7783aa1e2a1364aa, but this command runs git outside it, in the shared checkout or another worktree (/workspa"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform preflight brief_handover rejects cross-worktree paths (.claude/worktrees/, /worktrees/) on both Claude and Antigravity; hand over WIP via patch or branch.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0038",
+      "code": "HOOK_DENIAL",
+      "role": "implementation-worker",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "signal a2edc3bc 23:17:12",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "Write: PreToolUse:Write hook error: [W3_HOLDOUT] arkhe-claude-worker attempted edit touching holdout guards (allow_with_flag/HOLDOUT_BANKS) in tests/m6_seed_guard.rs without closeout/seal authorizatio"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform preflight brief_auth verifies declared requires-auth: tokens against watchdog authorized_tokens before dispatch on both harnesses.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "ff146bc"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0039",
+      "code": "BRIEF_SIZE",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "message coordinator 23:32:56",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "implementation-worker: Implement Phase 0b from HEAD under ruling carried a 4,074 B prompt > 3,072 B; offload the brief to a scratch file."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Uniform size cap: W1_BRIEF_SIZE (3 KB) on Claude dispatch prompts; W1_SIZE (4 KB) board cap + 16 KB brief file cap on Antigravity.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0040",
+      "code": "EFFORT_DRIFT",
+      "role": "senior-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent a46f0a91",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "ran at effort medium; registry says high."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Data-parameterized effort: harnesses.claude.effort='high' in agent_roles.json vs Antigravity model-suffix registry.",
+        "layers": [
+          "registry",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "b908448"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0041",
+      "code": "GATE_FAIL",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "evidence_ref": "signal coordina PREFLIGHT_FAIL",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "PREFLIGHT_FAIL x1 in tool output."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0042",
+      "code": "REPORT_SIZE",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent a7a193af",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "report 3,964 B > 3,072 B."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Enforced via W1_SIZE 3-4 KB report limit and scratch offload contract on both harnesses.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "4c923d8"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0043",
+      "code": "ROUTING_SKIPPED_L1",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "evidence_ref": "agent a2edc3bc",
+          "analyzer_version": "3",
+          "registry_hash": "e5b1819fc91a",
+          "text": "worker a2edc3bc escalation went straight to the Chief Scientist without a Senior Scientist triage."
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Coordinator contract and preflight enforce Level-1 Senior Scientist routing before Level-2 escalation on both harnesses.",
+        "layers": [
+          "contracts",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "7fdfc9d",
+          "4c923d8"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0044",
+      "code": "CALIBRATION:antigravity:carbon:soft",
+      "role": "chief-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-6r-2026-12-10",
+          "harness": "antigravity",
+          "date": "2026-12-10",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 6,
+          "cell": {
+            "harness": "antigravity",
+            "role": "chief-scientist",
+            "model_family": "carbon",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": 126851.0,
+              "q1": 93256.5,
+              "q3": 131004.0,
+              "iqr": 37747.5,
+              "n": 7
+            },
+            "k_w": {
+              "median": 14.0,
+              "q1": 9.0,
+              "q3": 19.0,
+              "iqr": 10.0,
+              "n": 7
+            },
+            "delta": {
+              "median": 3512.5,
+              "q1": 1592.0,
+              "q3": 5343.0,
+              "iqr": 3751.0,
+              "n": 104
+            },
+            "output": {
+              "median": 478.0,
+              "q1": 224.0,
+              "q3": 2337.25,
+              "iqr": 2113.25,
+              "n": 104
+            },
+            "fixed_f": {
+              "median": 176625.1,
+              "q1": 165773.3,
+              "q3": 223316.17,
+              "iqr": 57542.88,
+              "n": 6
+            },
+            "gen_time_s": {
+              "median": 0.0,
+              "q1": 0.0,
+              "q3": 8.0,
+              "iqr": 8.0,
+              "n": 180
+            },
+            "eligible": true
+          },
+          "text": "n_runs=6 n_agents=8 X=126851.0 d=3512.5 O=478.0 F=176625.1 g=0.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-10",
+      "audits": [
+        "antigravity:cal-6r-2026-12-10"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0045",
+      "code": "CALIBRATION:antigravity:neon:soft",
+      "role": "chief-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-2r-2026-12-18",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 2,
+          "cell": {
+            "harness": "antigravity",
+            "role": "chief-scientist",
+            "model_family": "neon",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": 73249.0,
+              "q1": 64973.5,
+              "q3": 79901.75,
+              "iqr": 14928.25,
+              "n": 4
+            },
+            "k_w": {
+              "median": 7.0,
+              "q1": 6.5,
+              "q3": 7.25,
+              "iqr": 0.75,
+              "n": 4
+            },
+            "delta": {
+              "median": 13338.0,
+              "q1": 8173.5,
+              "q3": 18023.25,
+              "iqr": 9849.75,
+              "n": 4
+            },
+            "output": {
+              "median": 1491.0,
+              "q1": 899.5,
+              "q3": 2074.0,
+              "iqr": 1174.5,
+              "n": 7
+            },
+            "fixed_f": {
+              "median": 126309.27,
+              "q1": 100547.57,
+              "q3": 149956.34,
+              "iqr": 49408.76,
+              "n": 3
+            },
+            "gen_time_s": {
+              "median": 8.0,
+              "q1": 0.0,
+              "q3": 16.5,
+              "iqr": 16.5,
+              "n": 30
+            },
+            "eligible": false
+          },
+          "text": "n_runs=2 n_agents=5 X=73249.0 d=13338.0 O=1491.0 F=126309.27 g=8.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-18",
+      "audits": [
+        "antigravity:cal-2r-2026-12-18"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0046",
+      "code": "CALIBRATION:antigravity:unknown:soft",
+      "role": "chief-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-4r-2026-11-24",
+          "harness": "antigravity",
+          "date": "2026-11-24",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 4,
+          "cell": {
+            "harness": "antigravity",
+            "role": "chief-scientist",
+            "model_family": "unknown",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 3829.0,
+              "q1": 1986.25,
+              "q3": 6276.25,
+              "iqr": 4290.0,
+              "n": 246
+            },
+            "output": {
+              "median": 375.5,
+              "q1": 131.5,
+              "q3": 1622.5,
+              "iqr": 1491.0,
+              "n": 246
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 6.0,
+              "q1": 0.0,
+              "q3": 12.0,
+              "iqr": 12.0,
+              "n": 221
+            },
+            "eligible": true
+          },
+          "text": "n_runs=4 n_agents=4 X=None d=3829.0 O=375.5 F=None g=6.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-24",
+      "audits": [
+        "antigravity:cal-4r-2026-11-24"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0047",
+      "code": "CALIBRATION:antigravity:carbon:soft",
+      "role": "coordinator",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-1r-2026-11-27",
+          "harness": "antigravity",
+          "date": "2026-11-27",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "antigravity",
+            "role": "coordinator",
+            "model_family": "carbon",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 4399.0,
+              "q1": 2786.0,
+              "q3": 5907.5,
+              "iqr": 3121.5,
+              "n": 75
+            },
+            "output": {
+              "median": 476.0,
+              "q1": 127.5,
+              "q3": 2964.0,
+              "iqr": 2836.5,
+              "n": 75
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 12.5,
+              "q1": 8.0,
+              "q3": 21.0,
+              "iqr": 13.0,
+              "n": 70
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=1 X=None d=4399.0 O=476.0 F=None g=12.5s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-27",
+      "audits": [
+        "antigravity:cal-1r-2026-11-27"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0048",
+      "code": "CALIBRATION:antigravity:hydrogen:soft",
+      "role": "coordinator",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-8r-2026-12-18",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 8,
+          "cell": {
+            "harness": "antigravity",
+            "role": "coordinator",
+            "model_family": "hydrogen",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 2171.0,
+              "q1": 933.5,
+              "q3": 4677.0,
+              "iqr": 3743.5,
+              "n": 1499
+            },
+            "output": {
+              "median": 461.0,
+              "q1": 171.0,
+              "q3": 1279.5,
+              "iqr": 1108.5,
+              "n": 1499
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 3.0,
+              "q1": 0.0,
+              "q3": 6.0,
+              "iqr": 6.0,
+              "n": 1317
+            },
+            "eligible": true
+          },
+          "text": "n_runs=8 n_agents=8 X=None d=2171.0 O=461.0 F=None g=3.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-18",
+      "audits": [
+        "antigravity:cal-8r-2026-12-18"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0049",
+      "code": "CALIBRATION:antigravity:neon:soft",
+      "role": "coordinator",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-5r-2026-12-06",
+          "harness": "antigravity",
+          "date": "2026-12-06",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 5,
+          "cell": {
+            "harness": "antigravity",
+            "role": "coordinator",
+            "model_family": "neon",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 1485.0,
+              "q1": 693.0,
+              "q3": 2613.75,
+              "iqr": 1920.75,
+              "n": 642
+            },
+            "output": {
+              "median": 323.0,
+              "q1": 67.0,
+              "q3": 850.75,
+              "iqr": 783.75,
+              "n": 642
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 4.0,
+              "q1": 0.0,
+              "q3": 8.0,
+              "iqr": 8.0,
+              "n": 511
+            },
+            "eligible": true
+          },
+          "text": "n_runs=5 n_agents=5 X=None d=1485.0 O=323.0 F=None g=4.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-06",
+      "audits": [
+        "antigravity:cal-5r-2026-12-06"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0050",
+      "code": "CALIBRATION:antigravity:unknown:soft",
+      "role": "coordinator",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-2r-2026-11-20",
+          "harness": "antigravity",
+          "date": "2026-11-20",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 2,
+          "cell": {
+            "harness": "antigravity",
+            "role": "coordinator",
+            "model_family": "unknown",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 2349.0,
+              "q1": 1315.25,
+              "q3": 4198.5,
+              "iqr": 2883.25,
+              "n": 346
+            },
+            "output": {
+              "median": 358.5,
+              "q1": 118.0,
+              "q3": 1400.5,
+              "iqr": 1282.5,
+              "n": 346
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 0.0,
+              "q1": 0.0,
+              "q3": 7.0,
+              "iqr": 7.0,
+              "n": 306
+            },
+            "eligible": false
+          },
+          "text": "n_runs=2 n_agents=2 X=None d=2349.0 O=358.5 F=None g=0.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-20",
+      "audits": [
+        "antigravity:cal-2r-2026-11-20"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0051",
+      "code": "CALIBRATION:antigravity:hydrogen:soft",
+      "role": "implementation-worker",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-14r-2026-12-14",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 14,
+          "cell": {
+            "harness": "antigravity",
+            "role": "implementation-worker",
+            "model_family": "hydrogen",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": 177403.0,
+              "q1": 115888.5,
+              "q3": 280046.25,
+              "iqr": 164157.75,
+              "n": 84
+            },
+            "k_w": {
+              "median": 23.0,
+              "q1": 15.0,
+              "q3": 33.5,
+              "iqr": 18.5,
+              "n": 84
+            },
+            "delta": {
+              "median": 2416.0,
+              "q1": 1034.0,
+              "q3": 4516.5,
+              "iqr": 3482.5,
+              "n": 6715
+            },
+            "output": {
+              "median": 549.0,
+              "q1": 209.0,
+              "q3": 1847.0,
+              "iqr": 1638.0,
+              "n": 6715
+            },
+            "fixed_f": {
+              "median": 359751.2,
+              "q1": 206751.34,
+              "q3": 533558.47,
+              "iqr": 326807.14,
+              "n": 83
+            },
+            "gen_time_s": {
+              "median": 3.0,
+              "q1": 0.0,
+              "q3": 5.0,
+              "iqr": 5.0,
+              "n": 7344
+            },
+            "eligible": true
+          },
+          "text": "n_runs=14 n_agents=92 X=177403.0 d=2416.0 O=549.0 F=359751.2 g=3.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-14",
+      "audits": [
+        "antigravity:cal-14r-2026-12-14"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0052",
+      "code": "CALIBRATION:antigravity:unknown:soft",
+      "role": "implementation-worker",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-1r-2026-11-14",
+          "harness": "antigravity",
+          "date": "2026-11-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "antigravity",
+            "role": "implementation-worker",
+            "model_family": "unknown",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": 69488.0,
+              "q1": 69488.0,
+              "q3": 69488.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 36.0,
+              "q1": 36.0,
+              "q3": 36.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 2296.0,
+              "q1": 1303.0,
+              "q3": 3905.0,
+              "iqr": 2602.0,
+              "n": 281
+            },
+            "output": {
+              "median": 358.0,
+              "q1": 115.0,
+              "q3": 1462.0,
+              "iqr": 1347.0,
+              "n": 281
+            },
+            "fixed_f": {
+              "median": 158730.2,
+              "q1": 158730.2,
+              "q3": 158730.2,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 0.0,
+              "q1": 0.0,
+              "q3": 3.0,
+              "iqr": 3.0,
+              "n": 265
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=1 X=69488.0 d=2296.0 O=358.0 F=158730.2 g=0.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-14",
+      "audits": [
+        "antigravity:cal-1r-2026-11-14"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0053",
+      "code": "CALIBRATION:antigravity:neon:soft",
+      "role": "senior-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-3r-2026-12-14",
+          "harness": "antigravity",
+          "date": "2026-12-14",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 3,
+          "cell": {
+            "harness": "antigravity",
+            "role": "senior-scientist",
+            "model_family": "neon",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": 73720.0,
+              "q1": 71434.0,
+              "q3": 78973.5,
+              "iqr": 7539.5,
+              "n": 11
+            },
+            "k_w": {
+              "median": 10.0,
+              "q1": 9.0,
+              "q3": 12.0,
+              "iqr": 3.0,
+              "n": 11
+            },
+            "delta": {
+              "median": 1582.0,
+              "q1": 712.5,
+              "q3": 3206.0,
+              "iqr": 2493.5,
+              "n": 111
+            },
+            "output": {
+              "median": 361.0,
+              "q1": 125.5,
+              "q3": 1471.0,
+              "iqr": 1345.5,
+              "n": 114
+            },
+            "fixed_f": {
+              "median": 112523.75,
+              "q1": 109600.34,
+              "q3": 116084.35,
+              "iqr": 6484.01,
+              "n": 10
+            },
+            "gen_time_s": {
+              "median": 0.0,
+              "q1": 0.0,
+              "q3": 5.0,
+              "iqr": 5.0,
+              "n": 192
+            },
+            "eligible": true
+          },
+          "text": "n_runs=3 n_agents=11 X=73720.0 d=1582.0 O=361.0 F=112523.75 g=0.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-14",
+      "audits": [
+        "antigravity:cal-3r-2026-12-14"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0054",
+      "code": "CALIBRATION:antigravity:hydrogen:soft",
+      "role": "verifier",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-12r-2026-12-18",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 12,
+          "cell": {
+            "harness": "antigravity",
+            "role": "verifier",
+            "model_family": "hydrogen",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": 130593.0,
+              "q1": 130593.0,
+              "q3": 130593.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 91.0,
+              "q1": 91.0,
+              "q3": 91.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 3557.0,
+              "q1": 1179.0,
+              "q3": 7380.0,
+              "iqr": 6201.0,
+              "n": 617
+            },
+            "output": {
+              "median": 337.0,
+              "q1": 156.0,
+              "q3": 788.0,
+              "iqr": 632.0,
+              "n": 617
+            },
+            "fixed_f": {
+              "median": 525003.07,
+              "q1": 525003.07,
+              "q3": 525003.07,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 3.0,
+              "q1": 0.0,
+              "q3": 4.0,
+              "iqr": 4.0,
+              "n": 608
+            },
+            "eligible": true
+          },
+          "text": "n_runs=12 n_agents=31 X=130593.0 d=3557.0 O=337.0 F=525003.07 g=3.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-18",
+      "audits": [
+        "antigravity:cal-12r-2026-12-18"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0055",
+      "code": "CALIBRATION:antigravity:hydrogen:soft",
+      "role": "watchdog",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-14r-2026-12-18",
+          "harness": "antigravity",
+          "date": "2026-12-18",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 14,
+          "cell": {
+            "harness": "antigravity",
+            "role": "watchdog",
+            "model_family": "hydrogen",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 1654.5,
+              "q1": 770.25,
+              "q3": 3945.5,
+              "iqr": 3175.25,
+              "n": 564
+            },
+            "output": {
+              "median": 337.5,
+              "q1": 188.0,
+              "q3": 665.25,
+              "iqr": 477.25,
+              "n": 564
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 3.0,
+              "q1": 2.0,
+              "q3": 4.0,
+              "iqr": 2.0,
+              "n": 650
+            },
+            "eligible": true
+          },
+          "text": "n_runs=14 n_agents=20 X=None d=1654.5 O=337.5 F=None g=3.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-18",
+      "audits": [
+        "antigravity:cal-14r-2026-12-18"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0056",
+      "code": "CALIBRATION:antigravity:unknown:soft",
+      "role": "watchdog",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "antigravity:cal-1r-2026-11-22",
+          "harness": "antigravity",
+          "date": "2026-11-22",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "antigravity",
+            "role": "watchdog",
+            "model_family": "unknown",
+            "cache_ttl": "soft",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 1234.0,
+              "q1": 501.0,
+              "q3": 1839.0,
+              "iqr": 1338.0,
+              "n": 73
+            },
+            "output": {
+              "median": 118.0,
+              "q1": 103.0,
+              "q3": 233.0,
+              "iqr": 130.0,
+              "n": 73
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 3.0,
+              "q1": 0.0,
+              "q3": 6.0,
+              "iqr": 6.0,
+              "n": 55
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=1 X=None d=1234.0 O=118.0 F=None g=3.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-11-22",
+      "audits": [
+        "antigravity:cal-1r-2026-11-22"
+      ],
+      "seen_on": [
+        "antigravity"
+      ],
+      "measurable_on": [
+        "antigravity"
+      ],
+      "status": "deferred",
+      "decision": {
+        "date": "2026-12-20",
+        "by": "user",
+        "rationale": "Pre-gemini-helium and pre-EOQ historical corpus; calibrate.py quota/timing fixed in a745c64 but post-2026-12-20 helium runs not yet collected.",
+        "layers": [
+          "registry",
+          "measurement"
+        ],
+        "harnesses": [
+          "antigravity"
+        ],
+        "commits": [
+          "a745c64"
+        ]
+      },
+      "reopen_if": ">= 3 post-2026-12-20 gemini-helium runs per cell"
+    },
+    {
+      "id": "ER-0057",
+      "code": "CALIBRATION:claude:opus:5m",
+      "role": "chief-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-19",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "chief-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 1504.0,
+              "q1": 681.0,
+              "q3": 2115.0,
+              "iqr": 1434.0,
+              "n": 9
+            },
+            "output": {
+              "median": 344.0,
+              "q1": 234.0,
+              "q3": 858.0,
+              "iqr": 624.0,
+              "n": 9
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 0.9,
+              "q1": 0.08,
+              "q3": 1.67,
+              "iqr": 1.59,
+              "n": 10
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=1 X=None d=1504.0 O=344.0 F=None g=0.9s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:cal-1r-2026-12-19"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0058",
+      "code": "CALIBRATION:claude:haiku:1h",
+      "role": "coordinator",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-19",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "coordinator",
+            "model_family": "haiku",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": 62552.0,
+              "q1": 62552.0,
+              "q3": 62552.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 6.0,
+              "q1": 6.0,
+              "q3": 6.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 1638.5,
+              "q1": 1010.25,
+              "q3": 2704.5,
+              "iqr": 1694.25,
+              "n": 22
+            },
+            "output": {
+              "median": 858.0,
+              "q1": 478.5,
+              "q3": 2006.0,
+              "iqr": 1527.5,
+              "n": 22
+            },
+            "fixed_f": {
+              "median": 189784.6,
+              "q1": 189784.6,
+              "q3": 189784.6,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 1.08,
+              "q1": 0.71,
+              "q3": 2.06,
+              "iqr": 1.34,
+              "n": 24
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=1 X=62552.0 d=1638.5 O=858.0 F=189784.6 g=1.08s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:cal-1r-2026-12-19"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0059",
+      "code": "CALIBRATION:claude:sonnet:1h",
+      "role": "implementation-worker",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-19",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "implementation-worker",
+            "model_family": "sonnet",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": 25471.0,
+              "q1": 25471.0,
+              "q3": 25471.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 4.0,
+              "q1": 4.0,
+              "q3": 4.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 1482.0,
+              "q1": 749.0,
+              "q3": 3036.25,
+              "iqr": 2287.25,
+              "n": 36
+            },
+            "output": {
+              "median": 401.0,
+              "q1": 207.25,
+              "q3": 972.75,
+              "iqr": 765.5,
+              "n": 36
+            },
+            "fixed_f": {
+              "median": 69761.2,
+              "q1": 69761.2,
+              "q3": 69761.2,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 0.87,
+              "q1": 0.0,
+              "q3": 1.26,
+              "iqr": 1.26,
+              "n": 43
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=3 X=25471.0 d=1482.0 O=401.0 F=69761.2 g=0.87s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:cal-1r-2026-12-19"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0060",
+      "code": "CALIBRATION:claude:opus:5m",
+      "role": "senior-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-19",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "e5b1819fc91a",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "senior-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": 39462.0,
+              "q1": 39462.0,
+              "q3": 39462.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 6.0,
+              "q1": 6.0,
+              "q3": 6.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 394.0,
+              "q1": 341.0,
+              "q3": 519.0,
+              "iqr": 178.0,
+              "n": 5
+            },
+            "output": {
+              "median": 475.0,
+              "q1": 379.0,
+              "q3": 504.0,
+              "iqr": 125.0,
+              "n": 5
+            },
+            "fixed_f": {
+              "median": 73081.1,
+              "q1": 73081.1,
+              "q3": 73081.1,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 0.0,
+              "q1": 0.0,
+              "q3": 2.44,
+              "iqr": 2.44,
+              "n": 12
+            },
+            "eligible": false
+          },
+          "text": "n_runs=1 n_agents=1 X=39462.0 d=394.0 O=475.0 F=73081.1 g=0.0s"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:cal-1r-2026-12-19"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    }
+  ]
 }
