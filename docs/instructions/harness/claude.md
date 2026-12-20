@@ -7,11 +7,16 @@ an editor discovers both formats. Use these entries in Claude Code only.
 
 ## Entry points
 
-Start a milestone from the repository root with `claude --agent arkhe-claude-coordinator`. This
-applies the coordinator model, hooks (with `--as arkhe-claude-coordinator`) and tool list to the
-main session without mid-session model switching (which invalidates the prompt cache). Only this
-role dispatches agents; its `Agent(...)` allowlist applies when it runs as the main agent, not as a
-nested subagent.
+Start or resume a milestone from the repository root with
+`claude --agent arkhe-claude-coordinator --effort medium` and a one-line prompt such as
+`Run M6 from its resume checkpoint; stop when weekly quota is below 75%.` This applies the
+coordinator model, hooks (with `--as arkhe-claude-coordinator`) and tool list to the main session
+without mid-session model switching (which invalidates the prompt cache). Pass `--effort`
+explicitly: a user-level `modelSettings.<model>.effortLevel` overrides the agent's frontmatter
+`effort` for the main session (run 71d8078e ran the coordinator at `high`, and output tokens weigh
+`5×`). Never `@`-attach a milestone document: the whole file stays in the coordinator's context for
+the entire run, and the `UserPromptSubmit` hook blocks such a prompt. Only this role dispatches
+agents; its `Agent(...)` allowlist applies when it runs as the main agent, not as a nested subagent.
 
 | Skill | Invocation |
 | :--- | :--- |
@@ -38,7 +43,11 @@ notifications.
 1. For a milestone, run the coordinator's `git status --short`,
    `python3 scripts/swarm_preflight.py --stage startup`, and
    `codegraph index && python3 scripts/claude_watchdog.py stamp-index` on clean `main`. Stop on
-   failure.
+   failure. Orient only from `python3 scripts/claude_watchdog.py resume`, which prints the latest
+   milestone execution document's **Resume Checkpoint** section (`<= 3 KB`; `RESUME_SIZE` asks the
+   Senior Scientist to trim it). Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
+   or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near the `40K`
+   warmup target.
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Before dispatch, resolve the role
    with `python3 scripts/agent_roles.py model <role> --harness claude` (add
    `--stage s2|s3|s4` and, when authorized, `--opt-in` for the Chief Scientist). Match the agent,
@@ -47,10 +56,16 @@ notifications.
    continuations, dispatch `arkhe-claude-verifier` instead of a full worker. Check `/tasks` for actual selection when available; `W1_MODEL` also audits the
    provider-reported model in the transcript. Stop and report unavailable roles or model mismatches.
 3. Before every dispatch, run
-   `python3 scripts/claude_watchdog.py preflight --role <role> [--subphase <id>] [--lifecycle initial|fix|w9|quota]`
-   (checks clean `main`, CodeGraph `indexed_head`, `W12` size budgets, `W8` quota gate, and the
-   3-attempt subphase spawn budget; override only with `--budget-override "DR #<n>"`) and
-   `python3 scripts/claude_watchdog.py report --role <role>`. Stop on any `PREFLIGHT_FAIL`.
+   `python3 scripts/claude_watchdog.py preflight --role <role> [--subphase <id>] [--lifecycle initial|fix|w9|quota] [--brief <path>]`
+   (checks clean `main` ignoring `.claude/worktrees/`, CodeGraph `indexed_head`, `W12` size budgets,
+   `W8` quota gate, a pending post-merge verifier, and the 3-attempt subphase spawn budget; override
+   only with `--budget-override "DR #<n>"`) and `python3 scripts/claude_watchdog.py report --role <role>`.
+   Stop on any `PREFLIGHT_FAIL`. `--brief` is required for `implementation-worker`: the brief must
+   carry a `requires-auth:` line (`none`, or `closeout`, `golden_traces`, `size-budget`), every
+   token it names must already be authorized (`PREFLIGHT_FAIL claude auth`), and no brief may name
+   another agent's `.claude/worktrees/` path (`PREFLIGHT_FAIL claude handover`). After a merge that
+   touches `src/` or `tests/`, worker and Senior Scientist preflights fail with
+   `verifier_pending` until `preflight --role verifier` runs.
 4. Check the brief's scope, evidence pointers, attempt budget, fresh workspace and expected base
    commit before dispatch. Antigravity's `--stage spawn` and `--stage worker` preflights depend on
    Antigravity swarm state; use `claude_watchdog.py preflight` on Claude Code instead. Do not
@@ -61,14 +76,14 @@ notifications.
 
 | [Primitive](../roles/README.md#harness-primitives) | Claude Code mechanism |
 | :--- | :--- |
-| `spawn-fresh(role)` | Use `Agent` with the registered `arkhe-claude-*` name and a self-contained brief. Pass a scratch-file pointer for longer material. Never resume a previous agent for a fresh phase, verifier, or W9 checkpoint. For a fast intra-phase L1 escalation (context below `S*` and the worker's cache still warm: `< 50 min` since its last call on its 1-hour cache, `< 4 min` on a 5-minute cache), you may resume the worker; otherwise hand off cleanly via `scratch/handoff_<phase>.md` to avoid a cold full-context rewrite (`2.0×` on a 1-hour cache, `1.25×` on a 5-minute one). |
+| `spawn-fresh(role)` | Use `Agent` with the registered `arkhe-claude-*` name and a self-contained brief. Pass a scratch-file pointer for longer material: the hook denies a dispatch prompt over 3 KB (`W1_BRIEF_SIZE`). Isolated agents cannot run git in another agent's worktree, so hand over WIP as a scratch patch (`git -C <worktree> diff > <scratch>/wip_<phase>.patch`, taken by the coordinator) or a committed WIP branch, never by worktree path. Never resume a previous agent for a fresh phase, verifier, or W9 checkpoint. For a fast intra-phase L1 escalation (context below `S*` and the worker's cache still warm: `< 50 min` since its last call on its 1-hour cache, `< 4 min` on a 5-minute cache), you may resume the worker; otherwise hand off cleanly via `scratch/handoff_<phase>.md` to avoid a cold full-context rewrite (`2.0×` on a 1-hour cache, `1.25×` on a 5-minute one). |
 | `retire(agent)` | Let the agent return. Stop unneeded background work via `/tasks`; do not resume a retired role. |
 | `post(recipient, tag, body)` | Return a tagged result addressed to the intended role. The coordinator relays it unchanged to that agent, without adjudicating scientific issues. Keep reports within the role's limit (at most 3 KB). |
 | `sleep-until-addressed` | Wait for a result or completion notification; do not poll or simulate a message board. |
 | `read-message(seqs)` | No shared numbered message history. Include the specific cited evidence or scratch pointer in the handoff. |
 | `run-finite-job` | Use synchronous foreground Bash with deterministic post-processing, within the [long-command gate](#long-commands-and-session-size). [.claude/settings.json](../../../.claude/settings.json) raises `BASH_DEFAULT_TIMEOUT_MS` (`300s`) and `BASH_MAX_TIMEOUT_MS` (`3600s`) so long suites stay foreground. **Never** background a Bash command inside a subagent and end the turn — ending a subagent turn terminates background shells. |
 | `long-lived-service` | Use a background Bash task only in the main session for a needed service. Record ownership and stop it when finished. |
-| `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. |
+| `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The one timer is the [coordinator keep-warm](#coordinator-keep-warm). |
 | `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). There is no W8 resume timer. |
 | `codegraph-explore` | `arkhe-claude-worker` runs with `isolation: worktree`, where `.githooks/post-checkout` automatically seeds a local `.codegraph/codegraph.db`. Use the configured `codegraph` MCP server (`codegraph_explore`, `maxFiles: 3–4`, active worktree as `projectPath`) or `codegraph explore -p <worktree> --max-files 3 <query>`. |
 | `scratch-dir` | Create a private, untracked session directory with `mktemp -d`. Pass its absolute path to agents that need it. Never commit scratch files. |
@@ -84,8 +99,14 @@ deterministically — the coordinator does **not** read `src/` diffs or audit sc
 technical escalations verbatim to the Senior Scientist and Level 2 requests to the Chief Scientist.
 If the Chief Scientist explicitly authorizes a Rule-4 golden re-blessing, holdout closeout/seal, or
 size-budget update, run `python3 scripts/claude_watchdog.py authorize <golden_traces|closeout|size-budget>`
-before dispatching the worker (and `authorize --clear` after the phase merges). After a phase commit
-merges to `main`, dispatch a fresh `arkhe-claude-verifier` for the authoritative checks. The
+before dispatching the worker (and `authorize --clear` after the phase merges). A worker
+`[escalation]` whose only blocker is such a missing authorization goes straight to the Chief
+Scientist; everything else goes to the Senior Scientist first. After a phase commit merges to
+`main`, dispatch a fresh `arkhe-claude-verifier` for the authoritative checks (full suite,
+`golden_traces`, and `check_retained_baselines.py --require-clean --rebuild` when the phase's
+acceptance names it). Commit the Senior Scientist's milestone-document edits with
+`git add <paths> && git commit -m "docs(m<k>): <phase> checkpoint"`; on a `*_FAIL` line, forward it
+to the Senior Scientist rather than editing the document yourself. The
 verifier has Bash for tests, **not** permission to edit code; excluding editor tools is not a
 filesystem sandbox. On completion report the result and stop remaining background work.
 
@@ -116,6 +137,34 @@ working agents receive `[W8_PAUSE]` or `[W8_WEEKLY_CAP]`, and any running Opus a
 effective remaining receives `[W8_OPUS_FREEZE]`: `PreToolUse` then blocks further code edits and
 tests so the agent writes its handoff/findings to scratch and returns `[quota-checkpoint]`
 immediately.
+
+## Coordinator keep-warm
+
+The coordinator's prompt cache lives one hour. Run 71d8078e waited `1h12m` on one worker and
+rewrote its `96.7K` context on return: `184K` wtok, `22 %` of its total. After the first dispatch,
+start `python3 scripts/claude_watchdog.py keepwarm` as a **background** Bash task in the main
+session. It sleeps while the coordinator is active or no agent is running, and exits with one line
+once the coordinator has been idle for `50` minutes (`TTL − 10` min) while an agent is still running.
+Its completion is a task notification, so the coordinator takes one turn that reads the cached
+prefix (`0.1×`) instead of a full `2×` rewrite later:
+
+| Line | Coordinator action |
+| :--- | :--- |
+| `KEEPWARM_FIRE` | Start `keepwarm` again in the background. Do nothing else. |
+| `KEEPWARM_EXPIRED` | Re-arm only if agents are still running (the timer lives `12` h). |
+| `KEEPWARM_SUPERSEDED` | Nothing: a newer timer owns `keepwarm.pid`. |
+
+## Coordinator hand-off at the Haiku price step
+
+The [coordinator contract](../roles/coordinator.md) keeps one root session per run. On Claude Code,
+Haiku bills a whole request at `5×` above `100K` input, so the coordinator is capped at `95K`
+(`W9_PRICE_STEP`). The Senior Scientist keeps the milestone's **Resume Checkpoint** section current
+at every phase boundary (`<= 3 KB`: phase status, next dispatch, open rulings). The watchdog state
+(attempt budgets, authorizations, a pending verifier) persists in `$ARKHE_CLAUDE_WATCHDOG_DIR`
+across sessions. At `[W9_EOQ]`, once no agent is running, the coordinator stops with a one-line
+restart prompt naming the milestone. The user relaunches `claude --agent arkhe-claude-coordinator --effort medium` with that prompt, and the new
+session warms up from `claude_watchdog.py resume` at about `40K`. With slim startup and `<= 3K`
+growth per dispatch cycle, one session covers about `18` dispatches.
 
 ## Long commands and session size
 
@@ -172,6 +221,9 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | `W1_SIZE`, `W7_BASELINE`, `W7_PROSE`, `W7_EXCLUDED` | `SubagentStop` | Report above 3 KB, missing `--require-clean` S3/S4 provenance, or nonzero `excluded_cases`. |
 | `W2_GRIND`, `W2_THRASH`, `W2_COMPILE` | Bash result (`PostToolUse` / `PostToolUseFailure`) | Delivers halt via `additionalContext` and sets persistent halt state so `PreToolUse` denies further edits/tests. |
 | `W3_GOLDEN`, `W3_HOLDOUT`, `W4_GUARDRAIL`, `W12_BUDGET` | `PreToolUse` (`Edit\|Write\|MultiEdit`) | Pre-emptively denies unauthorized golden/holdout/size-budget edits or guardrail counter removals. |
+| `W3_BASH_EDIT` | `PreToolUse` / `PostToolUse` (`Bash`) | Denies an in-place shell edit (`sed -i`, `perl -i`, Python `open(…, 'w')`) whose text names a guarded file or holdout pattern; after any shell writer, halts the agent if a changed diff hunk touches one without authorization. |
+| `W10_COORD_READ`, `W1_BRIEF_SIZE` | `PreToolUse` (`Read\|Edit\|Write\|Bash\|Agent`), `UserPromptSubmit` | Coordinator only: denies milestone-document, `src/` and `tests/` access and `@docs/milestone_*` prompts, and dispatch prompts over 3 KB. |
+| `W10_WORKER_GATE` | `PreToolUse` (`Bash`) | Implementation workers: denies an unscoped `cargo test` and, after an edit, `check_retained_baselines.py --require-clean`; the verifier runs both. |
 | `W9_LONG_CMD` | `PreToolUse` (`Bash`) | On a 5-minute cache, denies over-gate Red commands; otherwise injects a foreground timeout up to `BASH_MAX_TIMEOUT_MS`. |
 | `W9_CTX`, `W9_EOQ`, `W9_CHIEF_WRAP`, `W9_PRICE_STEP`, `W10_PROGRESS*` | Tool result | Context, price-step and progress limits; hard `W9_CTX` / `W10_PROGRESS` persist checkpoint/halt locks in `PreToolUse`. |
 | `W9_COMPACT_WINDOW` | Status line | The main session's observed auto-compact window is below the registry's `auto_compact_window`. |

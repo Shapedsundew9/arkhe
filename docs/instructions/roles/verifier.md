@@ -11,8 +11,10 @@ or evidence.
 1. Read only the brief/commit pointer (`read-message`), never whole histories or `src/` files yet.
 2. **Launch the authoritative suite on Turn 1 BEFORE reading diffs or source files:** run
    `cargo test --locked && cargo test --locked --test golden_traces` (plus any stacked `>= 3 min`
-   verification/baseline command listed in the brief). Starting long suites at `~15K` context keeps
-   cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
+   verification/baseline command listed in the brief, such as
+   `check_retained_baselines.py --require-clean --rebuild --json-out <scratch-dir>/retained_<phase>.json`;
+   give it a timeout that covers the build and every suite, in the foreground). Starting long
+   suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
    [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md)).
 3. Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]`.

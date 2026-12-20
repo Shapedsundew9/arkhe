@@ -45,6 +45,17 @@ At the start of each phase (when spawned fresh by the Coordinator):
      continuations, or `medium` when `verification-only: true`);
    - **Zero `@` tokens outside line 1** (use plain role names in brief prose; preflight lint rejects
      mid-body `@` tokens).
+   - A **`requires-auth:` line** for worker briefs: `none`, or every token the phase needs
+     (`closeout` for holdout registrations such as `HOLDOUT_BANKS`/`allow_with_flag`, `golden_traces`
+     for a Rule-4 re-blessing, `size-budget`). The harness preflight refuses a worker brief without
+     the line or before the token is authorized. If a token has no Chief Scientist ruling yet, send
+     `[request-l2]` first and request the spawn only after the ruling.
+   - **Gates sized for the worker:** only the fast gates of the
+     [worker contract](implementation-worker.md#worker-contract) §4. The full `cargo test`,
+     `golden_traces` and `check_retained_baselines.py --require-clean` belong to the post-merge
+     [Verifier](verifier.md); list them in the brief's `verifier:` line, never as worker gates.
+   - Hand-over of partial WIP as a scratch patch or committed WIP branch, never another agent's
+     workspace path.
 3. `post(coordinator, [request-spawn])` with a `<= 5`-line pointer naming the worker role, effort,
    subphase ID, and `scratch-dir` brief path, then `sleep-until-addressed`.
 
@@ -79,7 +90,11 @@ decide. Never spend reasoning turns on multi-step inline Python over `/tmp/*.jso
    `scratch-dir`.
 3. Never run full `cargo test`, `golden_traces`, or `arkhe verify-*` sweeps yourself; delegate execution
    to workers and verifiers.
-4. When your context approaches `150K`, at the end of a phase, or on a quota pause, write a `<= 2 KB`
+4. At every phase boundary, keep the milestone execution document's **Resume Checkpoint** section
+   current and `<= 3 KB` (phase status, next dispatch, open rulings; history belongs in the execution
+   log). It is the only milestone text the Coordinator reads. Name the edited paths in your post so
+   the Coordinator commits them.
+5. When your context approaches `150K`, at the end of a phase, or on a quota pause, write a `<= 2 KB`
    status summary to `scratch-dir` (or ensure the latest `DR #` / ledger state is committed) and
    `post(coordinator, [request-reset])` so the Coordinator retires you and spawns a fresh Senior
    Scientist for the next phase or post-cooldown window.

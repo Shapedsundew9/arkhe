@@ -24,7 +24,9 @@ work.
      attribution to the Senior Scientist for Rule 5 triage and keep working unless told otherwise.
    - **Never** weaken test assertions, alter generator parameters (e.g. `add_b`, `lag`, `Width`), mask or
      suppress **any** binding counter, or edit out-of-scope files to make a test pass. Cross-file scope is
-     granted only by the Senior Scientist.
+     granted only by the Senior Scientist. Change golden fixtures, holdout registrations
+     (`HOLDOUT_BANKS`, `allow_with_flag`) and size budgets only with the editor tools under the
+     brief's `requires-auth:` tokens, never from the shell (heredocs, `sed -i`, redirection).
 2. **Structured escalation & completion addressing.**
    - Scientific/test escalations and binding reports go directly to the Senior Scientist —
      `post(senior-scientist, [escalation])`, `<= 3 KB` (do not wake the mechanical Coordinator) —
@@ -59,7 +61,9 @@ work.
    [verifier](verifier.md) execute them before reading source files. Leave the single authoritative
    full `cargo test --locked && cargo test --locked --test golden_traces` pass to the verifier;
    never run standalone `golden_traces` in worker loops or right after
-   `check_retained_baselines.py --require-clean` (which already runs it).
+   `check_retained_baselines.py --require-clean` (which already runs it). Harness hooks may deny an
+   unscoped `cargo test` and, once you have edited, the `--require-clean` baseline pass: commit and
+   list them for the verifier in your `[done]` report.
 5. **Deterministic evidence inspection.** Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--failed-gates] [--tails] [--task <substr>]`
    (covers `verify-*`, `retained_baselines_*`, and transfer/census JSON), never bespoke inline Python.
