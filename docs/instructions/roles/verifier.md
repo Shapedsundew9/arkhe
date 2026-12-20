@@ -13,7 +13,8 @@ or evidence.
    `cargo test --locked && cargo test --locked --test golden_traces` (plus any stacked `>= 3 min`
    verification/baseline command listed in the brief, such as
    `check_retained_baselines.py --require-clean --rebuild --json-out <scratch-dir>/retained_<phase>.json`;
-   give it a timeout that covers the build and every suite, in the foreground). Starting long
+   give it a timeout that covers the build and every suite, in the foreground, up to the harness
+   cap, and never wrap it in a shorter `timeout`). Starting long
    suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
    [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md)).
 3. Inspect verification JSON with

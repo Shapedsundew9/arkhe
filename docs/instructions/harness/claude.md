@@ -85,7 +85,7 @@ notifications.
 | `post(recipient, tag, body)` | Return a tagged result addressed to the intended role. The coordinator relays it unchanged to that agent, without adjudicating scientific issues. Keep reports within the role's limit (at most 3 KB). |
 | `sleep-until-addressed` | Wait for a result or completion notification; do not poll or simulate a message board. |
 | `read-message(seqs)` | No shared numbered message history. Include the specific cited evidence or scratch pointer in the handoff. |
-| `run-finite-job` | Use synchronous foreground Bash with deterministic post-processing, within the [long-command gate](#long-commands-and-session-size). [.claude/settings.json](../../../.claude/settings.json) raises `BASH_DEFAULT_TIMEOUT_MS` (`300s`) and `BASH_MAX_TIMEOUT_MS` (`3600s`) so long suites stay foreground. **Never** background a Bash command inside a subagent and end the turn — ending a subagent turn terminates background shells. |
+| `run-finite-job` | Use synchronous foreground Bash with deterministic post-processing, within the [long-command gate](#long-commands-and-session-size). [.claude/settings.json](../../../.claude/settings.json) raises `BASH_DEFAULT_TIMEOUT_MS` (`300s`) and `BASH_MAX_TIMEOUT_MS` (`3 h`) so long suites stay foreground. Never wrap a suite in a shorter `timeout`: run 71d8078e killed the retained-baseline pass at `~55` min that way. **Never** background a Bash command inside a subagent and end the turn — ending a subagent turn terminates background shells. |
 | `long-lived-service` | Use a background Bash task only in the main session for a needed service. Record ownership and stop it when finished. |
 | `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The one timer is the [coordinator keep-warm](#coordinator-keep-warm). |
 | `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). There is no W8 resume timer. |
@@ -179,7 +179,7 @@ with no soft decay as on Gemini. The TTL depends on who sends the request:
 | Requests | TTL | Long-command gate |
 | :--- | :--- | :--- |
 | Main session on a subscription (coordinator) | 1 hour | Not gated. |
-| `arkhe-claude-worker`, `arkhe-claude-verifier` (`cacheTtl: 1h`) | 1 hour | Not gated. Commands up to `BASH_MAX_TIMEOUT_MS` (`3600 s`) keep the cache. |
+| `arkhe-claude-worker`, `arkhe-claude-verifier` (`cacheTtl: 1h`) | 1 hour | Not gated. Commands under an hour keep the cache; longer ones run to completion up to `BASH_MAX_TIMEOUT_MS` (`3 h`) and cost one cold re-read on return. |
 | Scientists and any other subagent | 5 minutes | One **Red** tier, no Amber. |
 
 The hook identifies an agent's TTL from its first cache write (falling back to the registry's
@@ -195,7 +195,7 @@ edited, a scientist or the coordinator. Commit clean code and stack the command 
 `scratch/handoff_<phase>.md` for a fresh worker or verifier. A verifier, or a worker before its
 first edit, is on Turn 1: the command runs and the coordinator is warned.
 [.claude/settings.json](../../../.claude/settings.json) sets `BASH_DEFAULT_TIMEOUT_MS=300000` and
-`BASH_MAX_TIMEOUT_MS=3600000`. For commands the classifier marks Red (or Amber, on a 1-hour cache),
+`BASH_MAX_TIMEOUT_MS=10800000` (`3 h`; the full retained-baseline pass outgrew `1 h`). For commands the classifier marks Red (or Amber, on a 1-hour cache),
 the hook raises `timeout` to `BASH_MAX_TIMEOUT_MS` for Red and to `600000` for Amber (except in auto
 permission mode) so long suites finish synchronously in the foreground without auto-backgrounding.
 

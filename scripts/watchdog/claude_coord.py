@@ -40,9 +40,12 @@ KEEPWARM_MARGIN_SECS = 600
 KEEPWARM_AFTER_SECS = COORD_CACHE_TTL_SECS - KEEPWARM_MARGIN_SECS
 KEEPWARM_POLL_SECS = 60
 KEEPWARM_MAX_LIFE_SECS = 12 * 3600
-# A live agent's hooks fire at least once per tool call; one Bash call is capped at BASH_MAX_TIMEOUT_MS
-# (3600 s), so an agent unseen for longer than that plus a margin has stopped or crashed.
-LIVE_AGENT_SECS = 3600 + 600
+# One Bash call is capped at BASH_MAX_TIMEOUT_MS (.claude/settings.json: 3 h). The full
+# retained-baseline pass outgrew a 1 h cap (run 71d8078e killed it at ~55 min).
+BASH_HARD_CAP_SECS = 3 * 3600
+# A live agent's hooks fire at least once per tool call, so an agent unseen for longer than one
+# capped Bash call plus a margin has stopped or crashed.
+LIVE_AGENT_SECS = BASH_HARD_CAP_SECS + 600
 
 AUTH_TOKENS = {"golden_traces", "closeout", "seal", "size-budget", "allow_with_flag"}
 HOLDOUT_AUTH = {"closeout", "seal", "allow_with_flag"}

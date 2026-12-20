@@ -205,8 +205,10 @@ session:
 | Worker, verifier | 1 h | Run multi-minute `cargo test` / verify / retained-baseline suites every session. |
 | Senior and Chief Scientist | 5 m | Short bursts of reading and writing; long commands are rare (Chief `<= 15` calls). |
 
-A 1-hour agent is never gated. Commands up to `BASH_MAX_TIMEOUT_MS` (`3600 s`) keep its cache, and
-its timeouts are still sized from the soft-cache tiers.
+A 1-hour agent is never gated. Commands under an hour keep its cache, and its timeouts are still
+sized from the soft-cache tiers. `BASH_MAX_TIMEOUT_MS` is `3 h` so a longer suite (the full
+retained-baseline pass) still finishes in the foreground; the cache expires during it, which on
+Turn 1 costs one re-read of `~15K` tokens.
 
 ## 5. Per-Model & Effort Cost Table and Recommended Session Sizes
 

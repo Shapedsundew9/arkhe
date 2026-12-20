@@ -278,10 +278,15 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertEqual(normalize_read_path("/repo/.claude/worktrees/w1/src/lib.rs", Path("/repo")), "src/lib.rs")
         self.row(self.sub, 50_000)
         old = os.environ.get("BASH_MAX_TIMEOUT_MS")
-        os.environ["BASH_MAX_TIMEOUT_MS"] = "3600000"
+        os.environ["BASH_MAX_TIMEOUT_MS"] = "10800000"
         try:
             out = self.hook("PreToolUse", "r1", cmd=RETAINED)["hookSpecificOutput"]
-            self.assertEqual(out["updatedInput"]["timeout"], 3_600_000)
+            self.assertEqual(out["updatedInput"]["timeout"], 10_800_000)
+            # Run 71d8078e: the retained-baseline pass outgrew a 1 h cap. Never clamp below 3 h,
+            # and never above the watchdog's hard cap.
+            self.assertEqual(cw.bash_target_timeout_ms("red"), 10_800_000)
+            os.environ["BASH_MAX_TIMEOUT_MS"] = "99999999"
+            self.assertEqual(cw.bash_target_timeout_ms("red"), cw.BASH_HARD_CAP_MS)
         finally:
             if old is None:
                 os.environ.pop("BASH_MAX_TIMEOUT_MS", None)
