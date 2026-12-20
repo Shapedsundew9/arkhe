@@ -1276,6 +1276,57 @@ class SwarmWatchdogTests(unittest.TestCase):
         cg_alerts = [a for a in res.alerts if "[W10_NO_CODEGRAPH]" in a]
         self.assertEqual(cg_alerts, [], res.alerts)
 
+    def test_w10_coord_read_alerts_and_dedups_per_member_target(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        coord_calls = [
+            {"name": "read_file", "arguments": {"Path": str(self.repo / "src/lib.rs")}},
+            {"name": "read_file", "arguments": {"Path": str(self.repo / "src/lib.rs")}},
+            {"name": "edit_file", "arguments": {"Path": str(self.repo / "tests/t.rs")}},
+            {"name": "run_command", "arguments": {"CommandLine": "cat docs/milestone_m5.md"}},
+            {"name": "run_command", "arguments": {"CommandLine": "git diff src/lib.rs"}},
+        ]
+        self._append_transcript(self.swarm_id, [{"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "tool_calls": coord_calls}])
+        self._append_transcript("w-0001", [{"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "tool_calls": [{"name": "read_file", "arguments": {"Path": str(self.repo / "src/lib.rs")}}]}])
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        cr_alerts = [a for a in res.alerts if "[W10_COORD_READ]" in a]
+        self.assertEqual(len(cr_alerts), 3, cr_alerts)
+        self.assertTrue(all("ACTION=WARN_ONLY" in a for a in cr_alerts), cr_alerts)
+        for needle in ("src/lib.rs", "tests/t.rs", "shell read"):
+            self.assertTrue(any(needle in a for a in cr_alerts), cr_alerts)
+
+    def test_w10_worker_gate_flags_unscoped_cargo_test_and_post_edit_retained_baselines(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+        allowed_calls = [
+            {"name": "run_command", "arguments": {"CommandLine": "cargo test --locked --lib"}},
+            {"name": "run_command", "arguments": {"CommandLine": "python3 scripts/check_retained_baselines.py --require-clean"}},
+            {"name": "run_command", "arguments": {"CommandLine": "rg 'cargo test' docs/"}},
+        ]
+        ver_calls = [
+            {"name": "edit_file", "arguments": {"Path": str(self.repo / "src/a.rs")}},
+            {"name": "run_command", "arguments": {"CommandLine": "cargo test"}},
+            {"name": "run_command", "arguments": {"CommandLine": "python3 scripts/check_retained_baselines.py --require-clean"}},
+        ]
+        self._append_transcript("w-0001", [{"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "tool_calls": allowed_calls}])
+        self._append_transcript("ver-0001", [{"step_index": 2, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "tool_calls": ver_calls}])
+        res1 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertFalse(any("[W10_WORKER_GATE]" in a for a in res1.alerts), res1.alerts)
+
+        blocked_calls = [
+            {"name": "run_command", "arguments": {"CommandLine": "cargo test --locked"}},
+            {"name": "run_command", "arguments": {"CommandLine": "cargo test"}},
+            {"name": "edit_file", "arguments": {"Path": str(self.repo / "src/lib.rs")}},
+            {"name": "run_command", "arguments": {"CommandLine": "python3 scripts/check_retained_baselines.py --require-clean"}},
+        ]
+        self._append_transcript("w-0001", [{"step_index": 3, "type": "PLANNER_RESPONSE", "input_tokens": 1000, "tool_calls": blocked_calls}])
+        res2 = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        wg_alerts = [a for a in res2.alerts if "[W10_WORKER_GATE]" in a]
+        self.assertEqual(len(wg_alerts), 2, wg_alerts)
+        self.assertTrue(all("ACTION=WARN_ONLY" in a for a in wg_alerts), wg_alerts)
+        for needle in ("unscoped `cargo test`", "check_retained_baselines.py --require-clean"):
+            self.assertTrue(any(needle in a for a in wg_alerts), wg_alerts)
+
     def test_replay_watchdog_history_smoke(self) -> None:
         import replay_watchdog_history as rwh
 

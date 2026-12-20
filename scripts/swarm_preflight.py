@@ -24,11 +24,14 @@ from swarm_common import (
     swarm_state_dir,
     watchdog_state_path,
 )
+from watchdog.claude_coord import HOLDOUT_AUTH, parse_requires_auth
+from watchdog.config import PROTECTED_HOLDOUT_PATTERNS
 
 
 Runner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
 DR_RE = re.compile(r"^DR #\d+[a-z]?$")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
+CROSS_WORKTREE_RE = re.compile(r"\.claude/worktrees/|/worktrees/")
 EXEMPT_BUDGET_ROLES = {"senior-scientist", "chief-scientist", "watchdog", "verifier"}
 WEEKLY_CAP_RESET_HOURS = 6.0
 DEFAULT_MIN_QUOTA_PCT = 25
@@ -359,15 +362,36 @@ def spawn_preflight(
         )
     )
 
+    pending_path = state_dir / "verifier_pending.json"
+    if pending_path.is_file() and role_name in ("implementation-worker", "senior-scientist") and lifecycle != "w9":
+        pending = load_json_file(pending_path, {})
+        pending_head = pending.get("head") if isinstance(pending, dict) else None
+        checks.append(
+            (
+                "verifier_pending",
+                False,
+                f"{pending_head or 'a merge'} changed src/ or tests/ and no verifier was dispatched",
+                "run spawn preflight and dispatch verifier before spawning implementation-worker or senior-scientist",
+            )
+        )
+
     model_ok, model_detail = _spawn_model_check(name, model, stage=stage)
     checks.append(("model", model_ok, model_detail, "use the model assigned to this role"))
     brief_mentions: list[str] = []
+    brief_text = ""
+    brief_note = ""
+    authorized_tokens = {
+        str(t).strip().lower()
+        for t in (quota.get("authorized_tokens") or [])
+        if str(t).strip()
+    } if isinstance(quota.get("authorized_tokens"), list) else set()
     try:
         brief_size = brief.stat().st_size
         brief_ok = brief.is_file() and brief_size <= 16 * 1024
         brief_detail = f"bytes={brief_size}"
         if brief_ok:
-            brief_mentions = _find_midbody_mentions(brief.read_text(encoding="utf-8", errors="replace"))
+            brief_text = brief.read_text(encoding="utf-8", errors="replace")
+            brief_mentions = _find_midbody_mentions(brief_text)
     except OSError as exc:
         brief_ok = False
         brief_detail = str(exc)
@@ -380,6 +404,47 @@ def spawn_preflight(
             "remove @ tokens outside line 1 of the brief; use plain role names",
         )
     )
+    if brief_ok:
+        cross_wt = CROSS_WORKTREE_RE.search(brief_text)
+        checks.append(
+            (
+                "brief_handover",
+                not cross_wt,
+                f"brief names cross-worktree path ({cross_wt.group(0)})" if cross_wt else "clean",
+                "hand over WIP as a scratch patch or committed branch instead of a worktree path",
+            )
+        )
+        if role_name == "implementation-worker":
+            declared = parse_requires_auth(brief_text)
+            if declared is None:
+                checks.append(
+                    (
+                        "brief_auth",
+                        False,
+                        "brief has no `requires-auth:` line",
+                        "declare `requires-auth: none` or authorized tokens (closeout, golden_traces, size-budget)",
+                    )
+                )
+            else:
+                missing = sorted(
+                    t
+                    for t in declared
+                    if t not in authorized_tokens and not (t in HOLDOUT_AUTH and (HOLDOUT_AUTH & authorized_tokens))
+                )
+                checks.append(
+                    (
+                        "brief_auth",
+                        not missing,
+                        (
+                            f"brief requires {','.join(missing)} but authorized={','.join(sorted(authorized_tokens)) or 'none'}"
+                            if missing
+                            else f"auth={','.join(sorted(declared)) or 'none'}"
+                        ),
+                        "obtain Chief Scientist ruling and record authorized_tokens before dispatch",
+                    )
+                )
+                if not missing and not (declared & HOLDOUT_AUTH) and any(p in brief_text for p in PROTECTED_HOLDOUT_PATTERNS):
+                    brief_note = " warn=brief-names-holdout-guards-without-requires-auth"
 
     if budget_override:
         record["budget_override"] = budget_override
@@ -397,12 +462,14 @@ def spawn_preflight(
                 record_path=record_path,
                 record=record,
             )
+    if role_name == "verifier" and pending_path.is_file():
+        pending_path.unlink(missing_ok=True)
     record["result"] = "OK"
     record["budget_override"] = budget_override
     _record(record_path, record)
     history.append(record.copy())
     save_json_atomic(history_path, history)
-    print(f"PREFLIGHT_OK spawn {name}")
+    print(f"PREFLIGHT_OK spawn {name}{brief_note}")
     return 0
 
 

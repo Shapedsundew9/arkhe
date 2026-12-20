@@ -30,7 +30,7 @@
   "requires": [
    "tool_calls"
   ],
-  "live_detector": "post-hoc only: needs the whole run's merge and verifier order",
+  "live_detector": "W11_PREFLIGHT",
   "remedy": "Dispatch the verifier after the last merge."
  },
  {

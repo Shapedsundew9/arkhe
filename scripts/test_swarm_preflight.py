@@ -37,7 +37,7 @@ class SwarmPreflightTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.brief = self.base / "brief.md"
-        self.brief.write_text("phase brief\n", encoding="utf-8")
+        self.brief.write_text("phase brief\nrequires-auth: none\n", encoding="utf-8")
         self.now = datetime(2026, 12, 5, tzinfo=timezone.utc)
 
     def tearDown(self) -> None:
@@ -277,7 +277,10 @@ class SwarmPreflightTests(unittest.TestCase):
 
         # Brief lint rejects mid-body @mentions (even backticked) while allowing in:0@t-1
         bad_brief = self.base / "bad_brief.md"
-        bad_brief.write_text("Line 1 brief\nEscalate to `@senior-scientist-p1` on failure.\n", encoding="utf-8")
+        bad_brief.write_text(
+            "Line 1 brief\nrequires-auth: none\nEscalate to `@senior-scientist-p1` on failure.\n",
+            encoding="utf-8",
+        )
         out_bm = io.StringIO()
         with contextlib.redirect_stdout(out_bm):
             code_bm = preflight.spawn_preflight(
@@ -296,7 +299,10 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertIn("brief_mentions:", out_bm.getvalue())
 
         clean_brief = self.base / "clean_brief.md"
-        clean_brief.write_text("Line 1 brief\nCheck port in:0@t-1 and report to senior-scientist-p1.\n", encoding="utf-8")
+        clean_brief.write_text(
+            "Line 1 brief\nrequires-auth: none\nCheck port in:0@t-1 and report to senior-scientist-p1.\n",
+            encoding="utf-8",
+        )
         out_ok = io.StringIO()
         with contextlib.redirect_stdout(out_ok):
             code_ok = preflight.spawn_preflight(
@@ -402,6 +408,203 @@ class SwarmPreflightTests(unittest.TestCase):
             )
         self.assertEqual(code, 1)
         self.assertIn("PREFLIGHT_FAIL worker worker-failseed codegraph_seed:", out.getvalue())
+
+    def test_verifier_pending_blocks_worker_and_senior_and_clears_on_verifier_pass(self) -> None:
+        pending_path = self.state / "verifier_pending.json"
+        pending_path.write_text(
+            json.dumps({"head": self.head, "files": ["src/lib.rs"], "ts": self.now.isoformat()}),
+            encoding="utf-8",
+        )
+        rc_w, out_w = self._spawn("impl-after-merge")
+        self.assertEqual(rc_w, 1)
+        self.assertIn("verifier_pending:", out_w)
+
+        out_ss = io.StringIO()
+        with contextlib.redirect_stdout(out_ss):
+            rc_ss = preflight.spawn_preflight(
+                name="senior-scientist-p2",
+                subphase="senior-p2",
+                model="gemini-4-neon-medium",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_ss, 1)
+        self.assertIn("verifier_pending:", out_ss.getvalue())
+
+        # w9 continuation is allowed while verifier_pending is present
+        out_w9 = io.StringIO()
+        with contextlib.redirect_stdout(out_w9):
+            rc_w9 = preflight.spawn_preflight(
+                name="impl-w9-resume",
+                subphase="R1",
+                model="gemini-helium-high",
+                brief=self.brief,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                lifecycle="w9",
+                now=self.now,
+            )
+        self.assertEqual(rc_w9, 0, out_w9.getvalue())
+        self.assertTrue(pending_path.is_file())
+
+        # Failing verifier spawn must NOT clear verifier_pending.json
+        self.watchdog.write_text(json.dumps({"last_quota": {"pct": 10}, "quota_paused_reset": None}), encoding="utf-8")
+        rc_vf, out_vf = self._spawn("wp2-verifier")
+        self.assertEqual(rc_vf, 1)
+        self.assertIn("quota:", out_vf)
+        self.assertTrue(pending_path.is_file())
+
+        # Passing verifier spawn clears verifier_pending.json
+        self.watchdog.write_text(json.dumps({"last_quota": {"pct": 90}, "quota_paused_reset": None}), encoding="utf-8")
+        rc_vp, out_vp = self._spawn("wp2-verifier")
+        self.assertEqual(rc_vp, 0, out_vp)
+        self.assertFalse(pending_path.is_file())
+
+        rc_after, out_after = self._spawn("impl-after-verify")
+        self.assertEqual(rc_after, 0, out_after)
+
+    def test_brief_auth_and_handover_checks(self) -> None:
+        no_auth = self.base / "no_auth.md"
+        no_auth.write_text("brief without auth header\n", encoding="utf-8")
+        out_no = io.StringIO()
+        with contextlib.redirect_stdout(out_no):
+            rc_no = preflight.spawn_preflight(
+                name="worker-no-auth",
+                subphase="R3",
+                model="gemini-helium-high",
+                brief=no_auth,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_no, 1)
+        self.assertIn("brief_auth:", out_no.getvalue())
+
+        # Non-implementer verifier does not require requires-auth:
+        out_v = io.StringIO()
+        with contextlib.redirect_stdout(out_v):
+            rc_v = preflight.spawn_preflight(
+                name="v-no-auth-verifier",
+                subphase="verify-r3",
+                model="gemini-helium-medium",
+                brief=no_auth,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_v, 0, out_v.getvalue())
+
+        # Unauthorized token fails; authorized token (and HOLDOUT_AUTH equivalence) passes
+        need_gold = self.base / "need_gold.md"
+        need_gold.write_text("requires-auth: golden_traces\n", encoding="utf-8")
+        out_g1 = io.StringIO()
+        with contextlib.redirect_stdout(out_g1):
+            rc_g1 = preflight.spawn_preflight(
+                name="worker-gold-1",
+                subphase="R3",
+                model="gemini-helium-high",
+                brief=need_gold,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_g1, 1)
+        self.assertIn("brief_auth:", out_g1.getvalue())
+
+        self.watchdog.write_text(
+            json.dumps({"last_quota": {"pct": 90}, "quota_paused_reset": None, "authorized_tokens": ["golden_traces", "seal"]}),
+            encoding="utf-8",
+        )
+        out_g2 = io.StringIO()
+        with contextlib.redirect_stdout(out_g2):
+            rc_g2 = preflight.spawn_preflight(
+                name="worker-gold-2",
+                subphase="R3",
+                model="gemini-helium-high",
+                brief=need_gold,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_g2, 0, out_g2.getvalue())
+
+        need_closeout = self.base / "need_closeout.md"
+        need_closeout.write_text("requires-auth: closeout\n", encoding="utf-8")
+        out_c = io.StringIO()
+        with contextlib.redirect_stdout(out_c):
+            rc_c = preflight.spawn_preflight(
+                name="worker-closeout",
+                subphase="R3",
+                model="gemini-helium-high",
+                brief=need_closeout,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_c, 0, out_c.getvalue())
+
+        warn_holdout = self.base / "warn_holdout.md"
+        warn_holdout.write_text("requires-auth: none\nDo not touch HOLDOUT_BANKS.\n", encoding="utf-8")
+        out_wh = io.StringIO()
+        with contextlib.redirect_stdout(out_wh):
+            rc_wh = preflight.spawn_preflight(
+                name="worker-warn-holdout",
+                subphase="R4",
+                model="gemini-helium-high",
+                brief=warn_holdout,
+                root=self.repo,
+                state_dir=self.state,
+                watchdog_file=self.watchdog,
+                repo_path=self.repo,
+                runner=self._runner,
+                now=self.now,
+            )
+        self.assertEqual(rc_wh, 0, out_wh.getvalue())
+        self.assertIn("warn=brief-names-holdout-guards-without-requires-auth", out_wh.getvalue())
+
+        # Cross-worktree path rejected for any role
+        for wt_path in (".claude/worktrees/agent-1/src/lib.rs", "/tmp/worktrees/other/src/lib.rs"):
+            cross_brief = self.base / "cross.md"
+            cross_brief.write_text(f"requires-auth: none\nSee {wt_path}\n", encoding="utf-8")
+            out_x = io.StringIO()
+            with contextlib.redirect_stdout(out_x):
+                rc_x = preflight.spawn_preflight(
+                    name="worker-cross",
+                    subphase="R5",
+                    model="gemini-helium-high",
+                    brief=cross_brief,
+                    root=self.repo,
+                    state_dir=self.state,
+                    watchdog_file=self.watchdog,
+                    repo_path=self.repo,
+                    runner=self._runner,
+                    now=self.now,
+                )
+            self.assertEqual(rc_x, 1)
+            self.assertIn("brief_handover:", out_x.getvalue())
 
 
 if __name__ == "__main__":

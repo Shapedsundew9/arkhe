@@ -344,6 +344,12 @@ def scan_member_transcripts(
     state_dir_fn: Any = swarm_state_dir,
 ) -> dict[str, Any] | None:
     """Incrementally scan every live member's transcript.jsonl for W2, W8, W9, W10, W11."""
+    from .claude_coord import (
+        COORD_BASH_READ_RE,
+        COORD_FORBIDDEN_PREFIXES,
+        unscoped_cargo_test,
+    )
+
     now_ts = now_dt.timestamp()
     latest_quota: dict[str, Any] | None = state.get("last_quota")
 
@@ -553,6 +559,13 @@ def scan_member_transcripts(
                         normalized_path = normalize_read_path(raw_path, cfg.repo_dir)
                         phase_counts = state["read_counts_by_phase"].setdefault(cfg.phase_id, {})
                         phase_counts[normalized_path] = int(phase_counts.get(normalized_path, 0)) + 1
+                        if is_coordinator(name) and normalized_path.startswith(COORD_FORBIDDEN_PREFIXES):
+                            cr_key = f"w10_coord_read:{name}:{normalized_path}"
+                            if not state["alerted_keys"].get(cr_key):
+                                state["alerted_keys"][cr_key] = True
+                                res.alerts.append(
+                                    f"[W10_COORD_READ] {name} invoked read_file on {normalized_path}; delegate milestone/source reads to senior-scientist or a worker."
+                                )
                         if is_implementation_worker(name) and normalized_path.startswith("src/"):
                             w_sreads = int(state["agent_src_reads"].get(cid, 0)) + 1
                             state["agent_src_reads"][cid] = w_sreads
@@ -594,10 +607,19 @@ def scan_member_transcripts(
                     progress_event: str | None = None
                     if tname in ("edit_file", "write_file"):
                         ws["saw_edit"] = True
+                        if is_implementation_worker(name):
+                            ws["ever_edited"] = True
+                        edit_path = normalize_read_path(
+                            str(args.get("Path") or args.get("path") or args.get("file_path") or ""), cfg.repo_dir
+                        )
+                        if is_coordinator(name) and edit_path.startswith(COORD_FORBIDDEN_PREFIXES):
+                            cr_key = f"w10_coord_read:{name}:{edit_path}"
+                            if not state["alerted_keys"].get(cr_key):
+                                state["alerted_keys"][cr_key] = True
+                                res.alerts.append(
+                                    f"[W10_COORD_READ] {name} invoked {tname} on {edit_path}; delegate milestone/source edits to a worker."
+                                )
                         if is_scientific_role(name):
-                            edit_path = normalize_read_path(
-                                str(args.get("Path") or args.get("path") or ""), cfg.repo_dir
-                            )
                             if edit_path.startswith("docs/") or "/scratch/" in str(args.get("Path") or ""):
                                 progress_event = "doc/brief write"
                         elif is_implementation_worker(name):
@@ -605,6 +627,34 @@ def scan_member_transcripts(
                     elif tname == "run_command":
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
                         command_lower = last_cmd_str.lower()
+                        if is_coordinator(name) and not last_cmd_str.lstrip().startswith("git ") and COORD_BASH_READ_RE.search(last_cmd_str):
+                            target = "docs/milestone_*, src/ or tests/"
+                            cr_key = f"w10_coord_read:{name}:{target}"
+                            if not state["alerted_keys"].get(cr_key):
+                                state["alerted_keys"][cr_key] = True
+                                res.alerts.append(
+                                    f"[W10_COORD_READ] {name} ran shell read on {target}; delegate milestone/source reads to senior-scientist or a worker."
+                                )
+                        if is_implementation_worker(name) and not _NON_EXEC_CMD_PREFIX_RE.match(last_cmd_str):
+                            gate_kind = ""
+                            gate_reason = ""
+                            if unscoped_cargo_test(last_cmd_str):
+                                gate_kind = "unscoped_cargo_test"
+                                gate_reason = "an unscoped `cargo test`"
+                            elif (
+                                "check_retained_baselines" in last_cmd_str
+                                and "--require-clean" in last_cmd_str
+                                and (ws.get("ever_edited") or ws.get("saw_edit"))
+                            ):
+                                gate_kind = "retained_baselines"
+                                gate_reason = "`check_retained_baselines.py --require-clean` after editing"
+                            if gate_kind:
+                                wg_key = f"w10_worker_gate:{name}:{gate_kind}"
+                                if not state["alerted_keys"].get(wg_key):
+                                    state["alerted_keys"][wg_key] = True
+                                    res.alerts.append(
+                                        f"[W10_WORKER_GATE] {name} ran {gate_reason}; workers keep scoped gates and leave full suite/retained baselines to the verifier."
+                                    )
                         if CODEGRAPH_CMD_RE.search(command_lower):
                             state["agent_cg_calls"][cid] = int(state["agent_cg_calls"].get(cid, 0)) + 1
                         turn_cmd_key = normalize_cmd_key(last_cmd_str)
