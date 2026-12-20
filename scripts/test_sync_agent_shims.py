@@ -224,7 +224,7 @@ class SyncAgentShimsTest(unittest.TestCase):
         command = agent_roles.load_registry()["harnesses"]["claude"]["watchdog_hooks"]["command"]
         _, agent = sync_agent_shims.render_claude_agent("implementation-worker")
         self.assertIn(
-            "hooks:\n  PreToolUse:\n    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'\n      hooks:\n        - type: command\n",
+            "hooks:\n  PreToolUse:\n    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Agent|Task'\n      hooks:\n        - type: command\n",
             agent,
         )
         self.assertIn(f"command: '{command}'\n", agent)

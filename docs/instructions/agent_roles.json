@@ -145,11 +145,12 @@
         "command": "python3 \"${CLAUDE_PROJECT_DIR}\"/scripts/claude_watchdog.py hook",
         "timeout_secs": 10,
         "events": [
-          {"event": "PreToolUse", "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit"},
+          {"event": "PreToolUse", "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Agent|Task"},
           {"event": "PostToolUse"},
           {"event": "PostToolUseFailure", "matcher": "Bash"},
           {"event": "PreCompact"},
           {"event": "StopFailure"},
+          {"event": "UserPromptSubmit"},
           {"event": "Stop"}
         ]
       }

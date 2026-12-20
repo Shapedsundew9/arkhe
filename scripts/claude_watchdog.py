@@ -45,6 +45,7 @@ from watchdog.claude_guards import (
     check_subagent_report_evidence,
     run_claude_preflight,
 )
+from watchdog import claude_coord
 from watchdog.config import (
     CODEGRAPH_CMD_RE,
     TEST_FAIL_RE,
@@ -609,6 +610,9 @@ def ingest(inst: dict[str, Any], path: Path | None, cfg: WatchdogConfig, state: 
         if row.get("type") != "assistant" or (row.get("isSidechain") and not inst.get("agent_id")):
             continue
         msg = row.get("message") or {}
+        for block in msg.get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and str(block.get("name", "")).startswith("mcp__codegraph"):
+                _count_cg(inst, str(block.get("id") or ""))
         usage = msg.get("usage") or {}
         if not usage:
             continue
@@ -770,15 +774,28 @@ def pre_tool_use(
     if halted_deny is not None:
         return halted_deny
     repo = Path(str(payload.get("cwd") or cfg.repo_dir))
-    edit_check = check_edit_integrity(inst, payload, state, repo)
-    if edit_check is not None:
-        msg, deny_out = edit_check
-        _add_alert(state, msg, now)
-        return deny_out
     cmd = str((payload.get("tool_input") or {}).get("command") or "")
-    if payload.get("tool_name") != "Bash" or not cmd.strip():
+    is_bash = payload.get("tool_name") == "Bash" and bool(cmd.strip())
+    auth = set(state.get("authorized_tokens") or [])
+    for check in (
+        lambda: claude_coord.check_coordinator_pre_tool(inst["name"], payload, repo),
+        lambda: check_edit_integrity(inst, payload, state, repo),
+        lambda: claude_coord.check_worker_gate(inst, payload),
+        lambda: claude_coord.check_bash_write(inst["name"], cmd, auth) if is_bash else None,
+    ):
+        found = check()
+        if found is not None:
+            msg, deny_out = found
+            _add_alert(state, msg, now)
+            return deny_out
+    if not is_bash:
         return None
     tid = str(payload.get("tool_use_id") or "")
+    if tid and not is_coordinator(inst["name"]) and claude_coord.is_shell_writer(cmd):
+        snaps = inst.setdefault("bash_snap", {})
+        snaps[tid] = claude_coord.bash_write_snapshot(repo)
+        for old_k in list(snaps.keys())[:-4]:
+            snaps.pop(old_k, None)
     if tid:
         starts = inst.setdefault("cmd_starts", {})
         starts[tid] = now
@@ -891,6 +908,10 @@ def _post_bash(
     _record_duration(state, cmd, secs, now)
     if CODEGRAPH_CMD_RE.search(low):
         inst["cg_calls"] += 1
+    snap = (inst.get("bash_snap") or {}).pop(tid, None) if tid else None
+    if snap is not None:
+        repo = Path(str(payload.get("cwd") or cfg.repo_dir))
+        alerts += claude_coord.bash_write_violations(name, repo, snap, set(state.get("authorized_tokens") or []))
     pending: dict[str, list[tuple[str, str]]] = {}
     failed = TEST_FAIL_RE.findall(text)
     cum_unc = inst["tok"]["in"] + inst["tok"]["cw"] + inst["tok"]["cw1h"]
@@ -925,6 +946,11 @@ def _post_bash(
     flush_pending_w2_alerts(pending, inst, alerts)
     if is_coordinator(name) and ("git merge" in low or "swarm_merge.py" in low):
         _mark_progress(inst, "merge")
+        repo = Path(str(payload.get("cwd") or cfg.repo_dir))
+        touched = _git(repo, "diff", "--name-only", "ORIG_HEAD", "HEAD").stdout.split() if exit_code == 0 else []
+        if any(t.startswith(("src/", "tests/")) for t in touched):
+            head = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+            state["pending_verifier"] = {"ts": now, "head": head}
     elif is_implementation_worker(name) and "git commit" in low:
         _mark_progress(inst, "commit")
     elif is_implementation_worker(name) and any(t in low for t in ("cargo test", "verify-", "check_retained_baselines")):
@@ -976,7 +1002,7 @@ def post_tool_use(
     elif tool == "Read":
         alerts += _post_read(inst, payload, cfg)
     elif tool.startswith("mcp__codegraph"):
-        inst["cg_calls"] += 1
+        _count_cg(inst, str(payload.get("tool_use_id") or ""))
     elif tool in EDIT_TOOLS:
         inst["ws"]["saw_edit"] = inst["edited"] = True
         path = str((payload.get("tool_input") or {}).get("file_path") or "")
@@ -987,7 +1013,20 @@ def post_tool_use(
             _mark_progress(inst, "edit")
     elif tool in AGENT_TOOLS and is_coordinator(name):
         _mark_progress(inst, "spawn")
+        if "verifier" in str((payload.get("tool_input") or {}).get("subagent_type") or ""):
+            state["pending_verifier"] = None
     return alerts
+
+
+def _count_cg(inst: dict[str, Any], tid: str) -> None:
+    """Count a CodeGraph MCP call once, whether seen by its PostToolUse hook or in the transcript."""
+    ids = inst.setdefault("cg_ids", [])
+    if tid and tid in ids:
+        return
+    if tid:
+        ids.append(tid)
+        del ids[:-50]
+    inst["cg_calls"] = int(inst.get("cg_calls", 0)) + 1
 
 
 def _quota_self_check(inst: dict[str, Any], state: dict[str, Any], cfg: WatchdogConfig, now: float) -> list[str]:
@@ -1133,6 +1172,9 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
         if event == "PreToolUse":
             out = pre_tool_use(inst, payload, state, cfg, now)
             return json.dumps(out) if out else ""
+        if event == "UserPromptSubmit":
+            out = claude_coord.check_prompt(inst["name"], str(payload.get("prompt") or ""))
+            return json.dumps(out) if out else ""
         if event in ("PostToolUse", "PostToolUseFailure"):
             own = post_tool_use(inst, payload, state, cfg, now)
             own += evaluate_context(inst, cfg, bounds)
@@ -1210,7 +1252,13 @@ def main(argv: list[str] | None = None) -> int:
     p_pre.add_argument("--subphase")
     p_pre.add_argument("--lifecycle", choices=("initial", "fix", "w9", "quota"), default="initial")
     p_pre.add_argument("--budget-override")
+    p_pre.add_argument("--brief", type=Path, help="brief file: checks requires-auth and worktree-path hand-overs")
     p_pre.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
+    p_resume = sub.add_parser("resume", help="print the latest milestone Resume Checkpoint section (bounded)")
+    p_resume.add_argument("--doc", type=Path)
+    p_resume.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
+    p_warm = sub.add_parser("keepwarm", help="background timer: wake the coordinator before its 1 h cache expires")
+    p_warm.add_argument("--after", type=float, default=claude_coord.KEEPWARM_AFTER_SECS)
     p_stamp = sub.add_parser("stamp-index")
     p_stamp.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
     p_auth = sub.add_parser("authorize")
@@ -1256,9 +1304,19 @@ def main(argv: list[str] | None = None) -> int:
                 budget_override=args.budget_override,
                 quota_status_fn=quota_status,
                 now=now,
+                brief=args.brief,
             )
         print(text)
         return code
+    if args.cmd == "resume":
+        text, code = claude_coord.resume_section(args.repo.resolve(), args.doc)
+        print(text, end="" if text.endswith("\n") else "\n")
+        return code
+    if args.cmd == "keepwarm":
+        sdir.mkdir(parents=True, exist_ok=True)
+        print(claude_coord.keepwarm(lambda: claude_coord.load_json(sdir / "state.json"), after=args.after,
+                                    pidfile=sdir / "keepwarm.pid"))
+        return 0
     if args.cmd == "stamp-index":
         repo = args.repo.resolve()
         head = _git(repo, "rev-parse", "main")

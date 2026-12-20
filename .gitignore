@@ -46,3 +46,6 @@ __pycache__/
 
 # CodeGraph
 .codegraph/
+
+# Claude Code agent worktrees (isolation: worktree)
+/.claude/worktrees/

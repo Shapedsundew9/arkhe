@@ -10,6 +10,7 @@ from typing import Any, Callable
 import agent_roles
 from swarm_preflight import DR_RE, EXEMPT_BUDGET_ROLES
 
+from .claude_coord import check_brief
 from .config import (
     GUARDRAIL_MASK_PATTERNS,
     PROTECTED_HOLDOUT_PATTERNS,
@@ -211,6 +212,7 @@ def run_claude_preflight(
     budget_override: str | None,
     quota_status_fn: Callable[[dict[str, Any], float, str | None], dict[str, Any]],
     now: float,
+    brief: Path | None = None,
 ) -> tuple[str, int]:
     """W11 + W12 mechanical pre-dispatch preflight for Claude Code coordinator."""
     state.setdefault("spawn_history", [])
@@ -220,8 +222,10 @@ def run_claude_preflight(
         return f"PREFLIGHT_FAIL claude branch: {detail} hint=dispatch from clean main", 1
 
     status_out = _git(repo, "status", "--porcelain", "--untracked-files=normal")
-    if status_out.returncode != 0 or status_out.stdout.strip():
-        detail = status_out.stdout.strip() or status_out.stderr.strip()
+    # Claude Code's own agent worktrees live under .claude/worktrees/; they are never main's dirt.
+    dirty = [ln for ln in status_out.stdout.splitlines() if ln.strip() and not ln[3:].startswith(".claude/worktrees/")]
+    if status_out.returncode != 0 or dirty:
+        detail = "\n".join(dirty) or status_out.stderr.strip()
         return f"PREFLIGHT_FAIL claude clean: {detail} hint=commit or remove dirty files on main", 1
 
     main_head_proc = _git(repo, "rev-parse", "main")
@@ -249,6 +253,28 @@ def run_claude_preflight(
         return (
             f"PREFLIGHT_FAIL claude quota: {qstatus['verdict']} ({qstatus.get('reason') or 'below minimum'}) "
             "hint=respect W8 quota governance",
+            1,
+        )
+
+    pending = state.get("pending_verifier")
+    if pending and role in ("implementation-worker", "senior-scientist") and lifecycle != "w9":
+        return (
+            f"PREFLIGHT_FAIL claude verifier_pending: {pending.get('head') or 'a merge'} changed src/ or tests/ and no "
+            "verifier was dispatched hint=preflight --role verifier and dispatch arkhe-claude-verifier first",
+            1,
+        )
+    if role == "verifier":
+        state["pending_verifier"] = None
+
+    brief_note = ""
+    if brief is not None:
+        fail, brief_note = check_brief(brief, role, set(state.get("authorized_tokens") or []))
+        if fail:
+            return fail, 1
+    elif role == "implementation-worker":
+        return (
+            "PREFLIGHT_FAIL claude brief: pass --brief <scratch brief> for implementation-worker (checks requires-auth "
+            "and hand-over paths)",
             1,
         )
 
@@ -290,6 +316,6 @@ def run_claude_preflight(
     model = agent_roles.resolve_model(role, "claude") if role in agent_roles.load_registry()["roles"] else "?"
     return (
         f"PREFLIGHT_OK claude role={role} model={model} quota={qstatus['verdict']}"
-        f"{attempt_note} head={main_head[:10]}",
+        f"{attempt_note} head={main_head[:10]}{brief_note}",
         0,
     )

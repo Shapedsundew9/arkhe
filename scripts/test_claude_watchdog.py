@@ -302,17 +302,19 @@ class ClaudeWatchdogTest(unittest.TestCase):
         (repo / ".codegraph" / "codegraph.db").write_text("", encoding="utf-8")
         env = {**os.environ, "ARKHE_CLAUDE_WATCHDOG_DIR": str(self.sdir)}
         script = Path(__file__).resolve().parent / "claude_watchdog.py"
+        brief = self.root / "brief_p1.md"
+        brief.write_text("requires-auth: none\n", encoding="utf-8")
         # Stamp index and run 3 counted worker spawns -> 4th fails unless --lifecycle w9 or --budget-override.
         self.assertEqual(subprocess.run([sys.executable, str(script), "stamp-index", "--repo", str(repo)], env=env, capture_output=True).returncode, 0)
         for _ in range(3):
-            p = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--repo", str(repo)], env=env, capture_output=True, text=True)
+            p = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--brief", str(brief), "--repo", str(repo)], env=env, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p4 = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--repo", str(repo)], env=env, capture_output=True, text=True)
+        p4 = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--brief", str(brief), "--repo", str(repo)], env=env, capture_output=True, text=True)
         self.assertEqual(p4.returncode, 1)
         self.assertIn("respawn_budget", p4.stdout)
-        pw9 = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--lifecycle", "w9", "--repo", str(repo)], env=env, capture_output=True, text=True)
+        pw9 = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--brief", str(brief), "--lifecycle", "w9", "--repo", str(repo)], env=env, capture_output=True, text=True)
         self.assertEqual(pw9.returncode, 0, pw9.stdout)
-        pdr = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--budget-override", "DR #99", "--repo", str(repo)], env=env, capture_output=True, text=True)
+        pdr = subprocess.run([sys.executable, str(script), "preflight", "--role", "implementation-worker", "--subphase", "p1", "--brief", str(brief), "--budget-override", "DR #99", "--repo", str(repo)], env=env, capture_output=True, text=True)
         self.assertEqual(pdr.returncode, 0, pdr.stdout)
 
     def test_subagent_stop_writes_ledger_and_flags_oversized_reports(self) -> None:

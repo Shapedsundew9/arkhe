@@ -21,7 +21,7 @@ tools:
   - 'mcp__codegraph__*'
 hooks:
   PreToolUse:
-    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit'
+    - matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Agent|Task'
       hooks:
         - type: command
           command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
@@ -43,6 +43,11 @@ hooks:
           command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
           timeout: 10
   StopFailure:
+    - hooks:
+        - type: command
+          command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
+          timeout: 10
+  UserPromptSubmit:
     - hooks:
         - type: command
           command: 'python3 "${CLAUDE_PROJECT_DIR}"/scripts/claude_watchdog.py hook'
