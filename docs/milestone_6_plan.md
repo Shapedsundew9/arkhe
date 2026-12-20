@@ -181,7 +181,7 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 ## 6. User Sign-Off & Attainment Record
 
 - **Pre-registration sign-off:** `Pending User / PI approval`
-- **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** `<Pending Phase 0>`
+- **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
 - **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `<Pending Phase 1>`
 - **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `<Pending Phase 2>`
 - **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** `<Pending Phases 3–4>`
