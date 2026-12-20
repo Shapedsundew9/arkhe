@@ -500,12 +500,20 @@
       "model_check": "none",
       "member_names": [],
       "harnesses": [
-        "antigravity"
+        "antigravity",
+        "claude"
       ],
-      "description": "Antigravity-only, milestone-agnostic forensic workflow, wall-clock, quota, total-token, and repository-architecture efficiency auditor for swarm runs. Activate after a milestone or major swarm session (or via /arkhe-swarm-audit) to quantify stalls, quota burn, no-op wakeups, context drag, grind loops, tool gaps, monoliths, dead code, and harness duplication, producing a forensic audit artifact and a conflict-checked docs/pre_<next>_refactoring_plan.md.",
+      "description": "Milestone-agnostic forensic workflow, wall-clock, quota, total-token, and repository-architecture efficiency auditor for swarm runs. Activate after a milestone or major swarm session (or via /arkhe-swarm-audit) to quantify stalls, quota burn, no-op wakeups, context drag, grind loops, tool gaps, monoliths, dead code, and harness duplication, producing a forensic audit artifact and a conflict-checked docs/pre_<next>_refactoring_plan.md.",
       "skill": {
         "name": "arkhe-swarm-audit",
         "frontmatter": {}
+      },
+      "claude_skill": {
+        "name": "arkhe-claude-swarm-audit",
+        "context": "inline",
+        "model_invocable": true,
+        "description": "Use after a Claude Code Arkhe coordinator run (/arkhe-claude-orchestrator or claude --agent arkhe-claude-coordinator), or when asked to audit, review or explain what a coordinator and its subagent team did, to find mistakes, stalls, quota and token waste, and propose instruction, hook and tooling changes.",
+        "instruction": "Audit the Claude Code coordinator session named below (default: the latest one) in the main conversation. Run the analyzer first; present findings and the remediation plan for approval before changing production files."
       }
     }
   }

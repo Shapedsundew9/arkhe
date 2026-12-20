@@ -19,6 +19,7 @@ nested subagent.
 | `/arkhe-claude-senior-scientist <brief>` | Send a self-contained Level 1 task to a fresh Senior Scientist. |
 | `/arkhe-claude-chief-scientist <brief>` | Send the decision request, stage and evidence pointers to a fresh Chief Scientist. |
 | `/arkhe-claude-instructions` | Follow the [authoring guide](../README.md). Also available automatically for instruction work. |
+| `/arkhe-claude-swarm-audit [session]` | Audit a finished coordinator run ([swarm audit](#swarm-audit)). Also available automatically when asked to review a run. |
 
 The three role commands require manual invocation. The scientist skills use Claude's
 [named skill subagents](https://code.claude.com/docs/en/skills#run-skills-in-a-subagent):
@@ -72,7 +73,7 @@ notifications.
 | `codegraph-explore` | `arkhe-claude-worker` runs with `isolation: worktree`, where `.githooks/post-checkout` automatically seeds a local `.codegraph/codegraph.db`. Use the configured `codegraph` MCP server (`codegraph_explore`, `maxFiles: 3–4`, active worktree as `projectPath`) or `codegraph explore -p <worktree> --max-files 3 <query>`. |
 | `scratch-dir` | Create a private, untracked session directory with `mktemp -d`. Pass its absolute path to agents that need it. Never commit scratch files. |
 | `parallel-track` | Serialize by default; `arkhe-claude-worker` uses `isolation: worktree` automatically even when serialized. Only run multiple workers concurrently for file-disjoint scopes with `parallel=yes` (`>= 35%` quota). Inspect the returned branch and commit, merge only with `git merge --ff-only`, and run `codegraph index && python3 scripts/claude_watchdog.py stamp-index` after merging `src/`/`tests/` changes. Stop on divergence. |
-| `watchdog` | Generated [hooks](#watchdog-hooks) run `scripts/claude_watchdog.py` without model tokens. The coordinator runs `preflight` before dispatch and `report` after each result. There is no sidecar or swarm audit. |
+| `watchdog` | Generated [hooks](#watchdog-hooks) run `scripts/claude_watchdog.py` without model tokens. The coordinator runs `preflight` before dispatch and `report` after each result. There is no sidecar; audit runs afterwards with the [swarm audit](#swarm-audit). |
 
 ## Coordinator self-checks
 
@@ -184,3 +185,42 @@ line, then clears them; act on each ACTION under the [coordinator contract](../r
 Hooks and the status line need workspace trust. Frontmatter hooks do not run in a `claude -p`
 session unless the agents are passed with `--agents`. The status line runs only interactively.
 Agent and session hooks can both fire for one event; the watchdog processes it once.
+
+## Swarm audit
+
+`/arkhe-claude-swarm-audit` applies the [swarm audit contract](../roles/swarm-audit.md) to a
+coordinator run. It runs inline on the invoking session's model with no watchdog hooks, so the
+audit never registers as a live agent; run it in a fresh session, not inside the run being audited.
+[`scripts/claude_swarm_audit.py`](../../../scripts/claude_swarm_audit.py) is the Stage 1 analyzer:
+
+```bash
+python3 scripts/claude_swarm_audit.py --list                    # sessions; Coordinator = agent or orchestrator skill
+python3 scripts/claude_swarm_audit.py --session <id-prefix> --repo /workspaces/arkhe   # full report
+python3 scripts/claude_swarm_audit.py --session <id-prefix> --timeline <agent-id-prefix|coordinator>
+python3 scripts/claude_swarm_audit.py --all                     # Stage 4 replay across every run
+```
+
+It reads `~/.claude/projects/<repo-path>/<session>.jsonl` (honouring `CLAUDE_CONFIG_DIR`), each
+subagent's `subagents/agent-<id>.jsonl` and `.meta.json` (linked to its dispatch by `toolUseId`), and
+the watchdog's `quota_history.jsonl`. Tokens are counted once per API message (the transcript
+splits one response over several rows) and weighted with the watchdog's `call_wtok`; quota points
+use the registry priors. `--json` emits the whole report; unit tests are
+`python3 scripts/test_claude_swarm_audit.py`. The Stage 3 `<artifact-dir>` is the auditing session's
+scratchpad: give the user the file's full path, and keep only the refactoring plan in `docs/`.
+
+| Finding | Meaning | Usual remedy |
+| :--- | :--- | :--- |
+| `TIMEOUT_KILL` | A command ended by exit `124`/`137`/`143` after `>= 15` min: verdict lost. | Scope the gate, or hand it to the verifier with a realistic budget. |
+| `BASH_EDIT_BYPASS` | A shell writer (heredoc, `sed -i`, redirection) changed `src/`, `tests/` or guarded files; Edit/Write hooks never saw it. | Extend the guard to Bash; brief the worker. |
+| `HOOK_DENIAL`, `GATE_FAIL` | A watchdog hook or `*_FAIL` gate stopped an action. | Authorize up front, or fix the brief or budget. |
+| `HARNESS_REFUSAL` | Claude Code refused an action (e.g. git outside the agent's own worktree). | Hand over WIP by patch or branch, not by path. |
+| `FAILED_ATTEMPT`, `ATTEMPT_BUDGET_EXHAUSTED` | A worker returned `[escalation]`; a dispatch used the last preflight attempt. | Fix what caused the escalation before re-dispatching. |
+| `COLD_CACHE`, `COMPACTION` | A `>= 20K` context was rewritten after a gap longer than its cache TTL, or compacted. | Checkpoint and restart the coordinator before long waits. |
+| `CTX_OVER_MAX`, `COORD_WARMUP`, `WARMUP_HIGH` | Context beyond the role's EOQ bounds, or too much read before the first dispatch or edit. | Slimmer startup reads; scientists summarize. |
+| `EFFORT_DRIFT`, `MODEL_DRIFT` | Calls ran on an effort or model the registry does not assign. | Fix the entry point or frontmatter. |
+| `NO_VERIFIER`, `ROUTING_SKIPPED_L1`, `COORD_CONTRACT_READ` | Coordinator contract breaches. | Tighten the coordinator checklist or hooks. |
+| `WORKER_FULL_SUITE`, `LOW_CODEGRAPH`, `BRIEF_SIZE`, `REPORT_SIZE`, `IDLE_NO_AGENT` | Duplicate full test runs, navigation by raw reads, oversized briefs or hand-backs, idle wall-clock. | Brief and role wording. |
+
+Status-line quota readings refresh only when the main session receives a response, so a run spent
+waiting on subagents is quota-blind; the report gives the longest blind gap and compares the
+observed change with the registry priors.

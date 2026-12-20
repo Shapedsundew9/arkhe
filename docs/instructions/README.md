@@ -91,7 +91,7 @@ For Claude changes, also run `claude plugin validate --strict .claude/agents` an
 `claude plugin validate --strict .claude/skills` with a current Claude Code CLI. These check
 component files, not live delegation or frontmatter hooks; `python3 -m unittest
 scripts/test_claude_watchdog.py` covers the hook contract. In Claude Code check the five agents in the `@` picker and
-the four skills in `/skills` against the [harness guide](harness/claude.md#entry-points).
+the five skills in `/skills` against the [harness guide](harness/claude.md#entry-points).
 
 Also run Markdown lint and size-budget checks for the edited files. The pre-commit hook checks staged
 size budgets, generated-shim freshness, and the portable-instruction model-name rule. Resolve any

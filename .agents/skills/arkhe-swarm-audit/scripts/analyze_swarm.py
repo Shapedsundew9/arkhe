@@ -23,11 +23,18 @@ import glob
 import json
 import os
 import re
+import shlex
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.append(_SCRIPTS_DIR)
+import agent_roles  # noqa: E402
+from repo_structure import count_inline_cfg_test_lines, scan_repo_structure  # noqa: E402,F401
 
 from quota_telemetry import (
     classify_weekly_caps,
@@ -58,7 +65,59 @@ RG_GREP_PREFIX_RE = re.compile(r'^\s*"?(?:rg|grep)\b')
 WORKTREE_PREFIX_RE = re.compile(r"^.*?/worktrees/[^/]+/[^/]+/")
 SCRATCH_PREFIX_RE = re.compile(r"^.*?/brain/[^/]+/scratch/")
 ISO_UTC_RE = re.compile(r"(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)")
-WATCHDOG_ALERT_RE = re.compile(r"\[(W(?:10|11|12)_[A-Z0-9_]+)\]")
+WATCHDOG_ALERT_RE = re.compile(r"\[(W\d+_[A-Z0-9_]+)\]")
+FORBIDDEN_COORD_READ_RE = re.compile(r"(?:^|/)(?:src|tests)/|(?:^|/)docs/milestone_")
+_CARGO_SCOPE_FLAGS = {"--lib", "--test", "--doc", "--bin", "--bins", "--bench", "--benches", "--example", "--examples", "--tests"}
+_CARGO_VALUE_FLAGS = {"-p", "--package", "-j", "--jobs", "--features", "-F", "--target", "--manifest-path", "--profile", "--target-dir", "--color", "--message-format", "-Z", "--config"}
+
+
+def _is_full_cargo_suite(cmd: str) -> bool:
+    """True when a command invokes an unscoped, unfiltered `cargo test`."""
+    if "cargo test" not in cmd or "ps -eo" in cmd or "swarm_watchdog" in cmd:
+        return False
+    for seg in re.split(r"&&|\|\||;|\|", cmd):
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            toks = seg.split()
+        for i in range(len(toks) - 1):
+            if toks[i] == "cargo" and toks[i + 1] == "test":
+                rest = toks[i + 2 :]
+                if "--" in rest:
+                    rest = rest[: rest.index("--")]
+                skip = scoped = False
+                for tok in rest:
+                    if skip:
+                        skip = False
+                        continue
+                    if re.match(r"^\d*[<>]", tok):
+                        skip = re.fullmatch(r"\d*[<>]{1,2}", tok) is not None
+                        continue
+                    flag = tok.split("=", 1)[0]
+                    if flag in _CARGO_SCOPE_FLAGS:
+                        scoped = True
+                    elif flag in _CARGO_VALUE_FLAGS and "=" not in tok:
+                        skip = True
+                    elif not tok.startswith("-"):
+                        scoped = True
+                if not scoped:
+                    return True
+    return False
+
+
+def _role_ctx_ceiling(name: str, model: str) -> int:
+    """Antigravity hard context ceiling for a swarm member."""
+    low = name.lower()
+    if low == "monitor" or low.startswith("monitor-"):
+        return 40_000
+    if low == "coordinator":
+        return 250_000
+    if low.startswith(("chief-scientist", "chief_scientist")):
+        return 220_000
+    if low.startswith(("senior-scientist", "senior_scientist", "senior-", "verifier", "investigator", "diag-")) or "-diag" in low or "_diag" in low:
+        return 150_000
+    bounds = agent_roles.session_bounds(model, "antigravity")
+    return min(300_000, int(bounds.get("max_ctx") or 300_000))
 
 
 def normalize_read_path(raw: str, repo_dir: Path | None = None) -> str:
@@ -73,44 +132,6 @@ def normalize_read_path(raw: str, repo_dir: Path | None = None) -> str:
     p = WORKTREE_PREFIX_RE.sub("", p)
     p = SCRATCH_PREFIX_RE.sub("<scratch>/", p)
     return p
-
-
-def count_inline_cfg_test_lines(lines: list[str]) -> int:
-    """Count total lines inside all #[cfg(test)] items/modules via brace-depth matching."""
-    test_lines = 0
-    i = 0
-    n = len(lines)
-    while i < n:
-        if re.match(r"^\s*#\[cfg\(test\)\]", lines[i]):
-            start = i
-            j = i + 1
-            while j < n and (
-                lines[j].strip().startswith("#[")
-                or lines[j].strip().startswith("//")
-                or lines[j].strip() == ""
-            ):
-                j += 1
-            if j >= n:
-                test_lines += n - start
-                break
-            if ";" in lines[j] and "{" not in lines[j]:
-                test_lines += j - start + 1
-                i = j + 1
-                continue
-            k = j
-            depth = lines[k].count("{") - lines[k].count("}")
-            while depth == 0 and k + 1 < n and "{" not in lines[k] and ";" not in lines[k]:
-                k += 1
-                depth += lines[k].count("{") - lines[k].count("}")
-            if depth > 0:
-                while k + 1 < n and depth > 0:
-                    k += 1
-                    depth += lines[k].count("{") - lines[k].count("}")
-            test_lines += k - start + 1
-            i = k + 1
-            continue
-        i += 1
-    return test_lines
 
 
 def parse_iso(raw: str | None) -> datetime | None:
@@ -343,6 +364,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     global_file_agents: dict[str, set[str]] = defaultdict(set)
     user_restarts: list[dict[str, Any]] = []
     still_running_after_done: list[str] = []
+    coord_forbidden_reads: list[str] = []
+    merge_timestamps: list[datetime] = []
+    verifier_timestamps: list[datetime] = []
 
     board_has_done = any(
         str(r.get("agent")) == "coordinator" and "[done]" in str(r.get("text") or "").lower()
@@ -380,6 +404,10 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
         edit_errs = 0
         cmds = 0
         cargo_tests = 0
+        full_cargo_tests = 0
+        mid_cache_misses = 0
+        prev_planner_dt: datetime | None = None
+        prev_planner_ctx = 0
         cg_mcp = 0
         cg_cli = 0
         rg_cmds = 0
@@ -481,6 +509,16 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 if c == 0:
                     cold_calls += 1
                     cold_unc_in += u
+                tot_ctx = u + c
+                if ts_dt and prev_planner_dt and prev_planner_ctx >= 80_000 and tot_ctx >= 80_000:
+                    gap_s = (ts_dt - prev_planner_dt).total_seconds()
+                    if 180.0 <= gap_s <= 1800.0 and (c / max(1, tot_ctx)) < 0.30:
+                        mid_cache_misses += 1
+                if ts_dt:
+                    prev_planner_dt = ts_dt
+                    prev_planner_ctx = tot_ctx
+                    if name.startswith("verifier"):
+                        verifier_timestamps.append(ts_dt)
                 model_totals[mname]["calls"] += 1
                 model_totals[mname]["unc_in"] += u
                 model_totals[mname]["cache"] += c
@@ -515,6 +553,8 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                             file_reads[p] += 1
                             global_file_reads[p] += 1
                             global_file_agents[p].add(name)
+                            if name == "coordinator" and FORBIDDEN_COORD_READ_RE.search(p) and p not in coord_forbidden_reads:
+                                coord_forbidden_reads.append(p)
                     elif tname in ("edit_file", "write_file"):
                         edits += 1
                         saw_edit = True
@@ -539,6 +579,13 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                             cg_cli += 1
                         if "cargo test" in cmd_s and "ps -eo" not in cmd_s and "swarm_watchdog" not in cmd_s:
                             cargo_tests += 1
+                            if is_impl_worker and _is_full_cargo_suite(cmd_s):
+                                full_cargo_tests += 1
+                        if name == "coordinator" and ts_dt and (
+                            ("swarm_merge.py" in cmd_s and "--reindex-only" not in cmd_s)
+                            or "git merge --ff-only" in cmd_s
+                        ):
+                            merge_timestamps.append(ts_dt)
                         if RG_GREP_PREFIX_RE.match(cmd_s):
                             rg_cmds += 1
                         if "<<" in cmd_s and "python" in cmd_s:
@@ -692,6 +739,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
                 "edit_errs": edit_errs,
                 "cmds": cmds,
                 "cargo_tests": cargo_tests,
+                "full_cargo_tests": full_cargo_tests,
+                "mid_cache_misses": mid_cache_misses,
+                "ctx_ceiling": _role_ctx_ceiling(name, primary_model),
                 "cg_mcp": cg_mcp,
                 "cg_cli": cg_cli,
                 "rg_cmds": rg_cmds,
@@ -836,6 +886,72 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     weekly_caps = classify_weekly_caps(models_samples)
     calibration_fit = fit_quota_calibration(models_samples, all_planner_events)
 
+    anomalies: list[dict[str, Any]] = []
+    for a in agent_stats:
+        if a["model"] != "?":
+            ok_m, detail_m = agent_roles.check_model(a["name"], a["model"], harness="antigravity", strict=False)
+            if not ok_m:
+                anomalies.append({"sev": "P1", "code": "MODEL_DRIFT", "agent": a["name"], "detail": detail_m})
+            else:
+                rname = agent_roles.role_for_member(a["name"])
+                if rname in ("coordinator", "watchdog"):
+                    prefixes = agent_roles.tier_prefixes(rname, "antigravity")
+                    if prefixes and not any(a["model"].startswith(p) for p in prefixes):
+                        anomalies.append(
+                            {
+                                "sev": "P2",
+                                "code": "MODEL_DRIFT",
+                                "agent": a["name"],
+                                "detail": f"{rname} expected {' or '.join(prefixes)}, got {a['model']}",
+                            }
+                        )
+        if a["peak_ctx"] > a["ctx_ceiling"]:
+            anomalies.append(
+                {
+                    "sev": "P1",
+                    "code": "CTX_OVER_MAX",
+                    "agent": a["name"],
+                    "detail": f"peak {a['peak_ctx']:,} > ceiling {a['ctx_ceiling']:,}",
+                }
+            )
+        if a.get("mid_cache_misses"):
+            anomalies.append(
+                {
+                    "sev": "P1",
+                    "code": "W9_CACHE_MISS",
+                    "agent": a["name"],
+                    "detail": f"{a['mid_cache_misses']} active mid-session cache miss(es) >=80K after >=3m wait",
+                }
+            )
+        if a.get("full_cargo_tests"):
+            anomalies.append(
+                {
+                    "sev": "P2",
+                    "code": "WORKER_FULL_SUITE",
+                    "agent": a["name"],
+                    "detail": f"{a['full_cargo_tests']} unscoped `cargo test` run(s) in worker",
+                }
+            )
+    if coord_forbidden_reads:
+        anomalies.append(
+            {
+                "sev": "P2",
+                "code": "COORD_CONTRACT_READ",
+                "agent": "coordinator",
+                "detail": "read " + ", ".join(coord_forbidden_reads[:4]),
+            }
+        )
+    if merge_timestamps and not any(vt > max(merge_timestamps) for vt in verifier_timestamps):
+        anomalies.append(
+            {
+                "sev": "P1",
+                "code": "NO_VERIFIER",
+                "agent": "coordinator",
+                "detail": f"{len(merge_timestamps)} merge(s) with no verifier run after the last merge",
+            }
+        )
+    anomalies.sort(key=lambda x: ({"P0": 0, "P1": 1, "P2": 2}.get(x["sev"], 9), x["code"], x["agent"]))
+
     return {
         "swarm_id": swarm_id,
         "title": members_doc.get("title") or "(untitled)",
@@ -886,130 +1002,9 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             "still_running_after_done": still_running_after_done,
             "watchdog_alert_counts": dict(sorted(watchdog_alert_counts.items())),
             "watchdog_alert_total": sum(watchdog_alert_counts.values()),
+            "anomalies": anomalies,
         },
         "repo_structure": scan_repo_structure(repo_dir),
-    }
-
-
-def scan_repo_structure(repo_dir: Path | None) -> dict[str, Any] | None:
-    """Deterministically scan repository for structural monoliths, inline tests, duplication, and >46KB docs."""
-    if not repo_dir or not repo_dir.is_dir():
-        return None
-
-    monolith_rs: list[dict[str, Any]] = []
-    tot_rs_bytes = 0
-    verify_silo_bytes = 0
-    holdout_guard_defs = 0
-    exploratory_clis: list[str] = []
-
-    src_dir = repo_dir / "src"
-    if src_dir.is_dir():
-        for p in sorted(src_dir.rglob("*.rs")):
-            try:
-                txt = p.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            b = len(txt.encode("utf-8"))
-            tot_rs_bytes += b
-            rel = str(p.relative_to(repo_dir))
-            if rel.startswith("src/verify_"):
-                verify_silo_bytes += b
-            holdout_guard_defs += len(
-                re.findall(r"pub\s+(?:fn|const)\s+[A-Za-z0-9_]*(?:holdout|HOLDOUT|BLOCKED_BANKS)[A-Za-z0-9_]*", txt)
-            )
-            lines = txt.splitlines()
-            test_lines = count_inline_cfg_test_lines(lines)
-            prod_lines = max(0, len(lines) - test_lines)
-            if prod_lines > 1500 or test_lines > 400 or b > 70_000:
-                monolith_rs.append(
-                    {
-                        "path": rel,
-                        "bytes": b,
-                        "est_tokens": b // 4,
-                        "prod_lines": prod_lines,
-                        "inline_test_lines": test_lines,
-                    }
-                )
-        lib_rs = src_dir / "lib.rs"
-        if lib_rs.is_file():
-            try:
-                ltxt = lib_rs.read_text(encoding="utf-8", errors="replace")
-                exploratory_clis = sorted(
-                    set(re.findall(r"\b(?:Explore|Census|Pilot)M\d[a-z0-9]*\b", ltxt))
-                )
-            except OSError:
-                pass
-
-    monolith_rs.sort(key=lambda x: -x["bytes"])
-
-    truncating_docs: list[dict[str, Any]] = []
-    deletable_evidence_jsons = 0
-    deletable_evidence_bytes = 0
-    docs_dir = repo_dir / "docs"
-    if docs_dir.is_dir():
-        ev_dir = docs_dir / "evidence"
-        if ev_dir.is_dir():
-            for jp in sorted(ev_dir.rglob("*.json")):
-                nm = jp.name
-                is_canonical = (
-                    nm.startswith("retained_baselines_closeout")
-                    or nm.startswith("retained_baselines_pre_m")
-                    or ("_holdout" in nm)
-                    or nm == "verdict.json"
-                    or ("witness" in nm)
-                )
-                if not is_canonical:
-                    try:
-                        deletable_evidence_bytes += jp.stat().st_size
-                        deletable_evidence_jsons += 1
-                    except OSError:
-                        pass
-        for p in sorted(docs_dir.rglob("*.md")):
-            if "evidence" in p.parts or "archive" in p.parts:
-                continue
-            try:
-                raw = p.read_bytes()
-            except OSError:
-                continue
-            if len(raw) > 46080:
-                lines_n = max(1, raw.count(b"\n"))
-                truncating_docs.append(
-                    {
-                        "path": str(p.relative_to(repo_dir)),
-                        "bytes": len(raw),
-                        "lines": lines_n,
-                        "avg_bytes_per_line": round(len(raw) / lines_n),
-                    }
-                )
-    truncating_docs.sort(key=lambda x: -x["bytes"])
-
-    large_scripts: list[dict[str, Any]] = []
-    scripts_dir = repo_dir / "scripts"
-    if scripts_dir.is_dir():
-        for p in sorted(scripts_dir.glob("*.py")):
-            if p.name.startswith("test_"):
-                continue
-            try:
-                raw = p.read_bytes()
-            except OSError:
-                continue
-            lines_n = raw.count(b"\n")
-            if lines_n > 1000 or len(raw) > 50_000:
-                large_scripts.append(
-                    {"path": str(p.relative_to(repo_dir)), "lines": lines_n, "bytes": len(raw)}
-                )
-
-    return {
-        "src_rust_bytes": tot_rs_bytes,
-        "verify_silo_bytes": verify_silo_bytes,
-        "verify_silo_pct": round(100.0 * verify_silo_bytes / max(1, tot_rs_bytes), 1),
-        "holdout_guard_defs": holdout_guard_defs,
-        "exploratory_clis": exploratory_clis,
-        "monolith_rs": monolith_rs[:10],
-        "truncating_docs": truncating_docs,
-        "deletable_evidence_jsons": deletable_evidence_jsons,
-        "deletable_evidence_bytes": deletable_evidence_bytes,
-        "large_scripts": large_scripts,
     }
 
 
@@ -1095,7 +1090,7 @@ def render_markdown(rep: dict[str, Any]) -> str:
         cfit = rep["quota"].get("calibration_fit")
         if isinstance(cfit, dict) and cfit.get("carbon_to_hydrogen_ratio"):
             lines.append(
-                f"- **Empirical fit (neon=2x hydrogen):** hydrogen=`{cfit['hydrogen_pts_per_mwtok']}` pts/Mwtok, "
+                f"- **Empirical fit (neon=2x helium/hydrogen):** helium/hydrogen=`{cfit['hydrogen_pts_per_mwtok']}` pts/Mwtok, "
                 f"carbon=`{cfit['carbon_pts_per_mwtok']}` pts/Mwtok (**{cfit['carbon_to_hydrogen_ratio']}x**); "
                 f"fit `{cfit['fitted_drops']}` vs obs `{cfit['observed_drops']}`"
             )
@@ -1179,7 +1174,13 @@ def render_markdown(rep: dict[str, Any]) -> str:
     watchdog_counts = rep["friction"].get("watchdog_alert_counts", {})
     if watchdog_counts:
         alert_summary = ", ".join(f"`{tag}`: {count}" for tag, count in watchdog_counts.items())
-        lines.append(f"- **Watchdog W10-W12 alerts:** `{rep['friction'].get('watchdog_alert_total', 0)}` total ({alert_summary})")
+        lines.append(f"- **Watchdog W1-W12 alerts:** `{rep['friction'].get('watchdog_alert_total', 0)}` total ({alert_summary})")
+
+    anomalies = rep["friction"].get("anomalies") or []
+    if anomalies:
+        lines.append(f"- **Ranked Anomalies (`{len(anomalies)}`):**")
+        for an in anomalies[:12]:
+            lines.append(f"  - **{an['sev']} {an['code']}** (`{an['agent']}`): {an['detail']}")
 
     cold_heavy = [a for a in rep["agents"] if a.get("cold_calls", 0) >= 3 and a.get("cold_unc_in", 0) >= 100_000]
     if cold_heavy:
@@ -1229,6 +1230,96 @@ def render_markdown(rep: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def render_timeline(brain_dir: Path, swarm_id: str, target: str) -> str:
+    """Render a compact chronological timeline for one swarm member (exact or unique prefix) or 'board'."""
+    swarm_dir = brain_dir / swarm_id / ".system_generated" / "swarm"
+    if target == "board":
+        board_rows = load_jsonl(swarm_dir / "board.jsonl")
+        out_lines = [f"# Board Timeline (`{swarm_id[:8]}`)", ""]
+        for row in board_rows:
+            seq = row.get("seq", "?")
+            ts = str(row.get("created_at") or row.get("timestamp") or "?")
+            hms = ts[11:19] if len(ts) >= 19 else ts
+            agent = str(row.get("agent") or "?")
+            text = str(row.get("text") or "")
+            head = (text.splitlines()[0] if text else "").strip()[:140]
+            out_lines.append(f"#{seq} {hms} {agent} ({len(text.encode('utf-8'))} B): {head}")
+        return "\n".join(out_lines) + "\n"
+
+    members_doc = load_json(swarm_dir / "members.json", {"members": {}})
+    members: dict[str, dict[str, Any]] = members_doc.get("members") or {}
+    if target in members:
+        matched_name = target
+    else:
+        hits = [m for m in sorted(members) if m.startswith(target) or str(members[m].get("conversation_id") or "").startswith(target)]
+        if len(hits) != 1:
+            raise SystemExit(f"AUDIT_FAIL member {target!r} matched {len(hits)} members ({', '.join(hits[:6]) or 'none'})")
+        matched_name = hits[0]
+
+    info = members[matched_name]
+    cid = str(info.get("conversation_id") or "")
+    tpath = brain_dir / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    rows = load_jsonl(tpath)
+    out_lines = [f"# Timeline: `{matched_name}` (`{cid[:8]}` / `{info.get('applied_model') or '?'}`)", ""]
+    for r in rows:
+        rtype = str(r.get("type") or "")
+        step = r.get("step_index", "?")
+        ts = str(r.get("created_at") or "?")
+        hms = ts[11:19] if len(ts) >= 19 else ts
+        if rtype == "PLANNER_RESPONSE":
+            u = int(r.get("input_tokens") or 0)
+            c = int(r.get("cache_read_tokens") or 0)
+            o = int(r.get("output_tokens") or 0)
+            tcs = r.get("tool_calls") or []
+            tool_bits: list[str] = []
+            for tc in tcs:
+                tname = str(tc.get("name") or "")
+                args = tc.get("arguments") or tc.get("args") or {}
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except json.JSONDecodeError:
+                        args = {}
+                if not isinstance(args, dict):
+                    args = {}
+                hint = str(
+                    args.get("CommandLine")
+                    or args.get("command")
+                    or args.get("Path")
+                    or args.get("path")
+                    or args.get("name")
+                    or args.get("action")
+                    or ""
+                ).replace("\n", " ")[:80]
+                tool_bits.append(f"{tname}({hint})" if hint else tname)
+            out_lines.append(
+                f"s{step} {hms} CALL ctx={(u + c) // 1000}K unc={u:,} cac={c:,} out={o:,} "
+                f"tools=[{', '.join(tool_bits) or 'text'}]"
+            )
+        elif rtype == "CHECKPOINT":
+            u = int(r.get("input_tokens") or 0)
+            c = int(r.get("cache_read_tokens") or 0)
+            o = int(r.get("output_tokens") or 0)
+            out_lines.append(f"s{step} {hms} CHECKPOINT ctx={(u + c) // 1000}K unc={u:,} cac={c:,} out={o:,}")
+        elif rtype in ("SYSTEM_MESSAGE", "USER_INPUT", "GENERIC"):
+            content = str(r.get("content") or "")
+            exit_m = EXIT_CODE_RE.search(content)
+            status = str(r.get("status") or "")
+            interesting = (
+                rtype == "USER_INPUT"
+                or status == "ERROR"
+                or exit_m is not None
+                or "[quota]" in content.lower()
+                or "[W" in content
+                or "RESOURCE_EXHAUSTED" in content
+            )
+            if interesting:
+                preview = " ".join(content.split())[:140]
+                tag = f"{rtype}{':ERR' if status == 'ERROR' else ''}"
+                out_lines.append(f"s{step} {hms} {tag} {preview}")
+    return "\n".join(out_lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Forensic telemetry analyzer for Antigravity swarm runs.")
     parser.add_argument("--brain-dir", default=DEFAULT_BRAIN_DIR, help="Antigravity brain root directory.")
@@ -1236,6 +1327,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list", action="store_true", help="List recent swarm sessions and exit.")
     parser.add_argument("--latest", action="store_true", help="Analyze the most recently modified swarm.")
     parser.add_argument("--swarm-id", help="Explicit coordinator conversation ID to analyze.")
+    parser.add_argument("--timeline", metavar="MEMBER", help="Print compact step timeline for one member (name/prefix) or 'board'.")
     parser.add_argument("--weekly-since", help="Compute cross-swarm calibrated quota budget since ISO-8601 UTC timestamp.")
     parser.add_argument("--json", action="store_true", help="Output raw JSON instead of Markdown.")
     args = parser.parse_args(argv)
@@ -1263,6 +1355,10 @@ def main(argv: list[str] | None = None) -> int:
             print("ERROR: no swarm sessions found.", file=sys.stderr)
             return 2
         swarm_id = swarms[0]["swarm_id"]
+
+    if args.timeline:
+        sys.stdout.write(render_timeline(brain_dir, swarm_id, args.timeline))
+        return 0
 
     repo_dir = Path(args.repo) if args.repo else None
     report = analyze_swarm(brain_dir, swarm_id, repo_dir=repo_dir)

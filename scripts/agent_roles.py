@@ -78,8 +78,20 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
                 errors.append(f"role {name} defines Claude entries without the claude harness")
             continue
         agent = spec.get("claude_agent")
+        skill = spec.get("claude_skill")
+        if agent is None and isinstance(skill, dict):
+            # A skill-only role (no subagent) runs inline in the invoking session.
+            if skill.get("context") != "inline":
+                errors.append(f"role {name} has no claude_agent, so its claude_skill must be inline")
+            for key in ("description", "instruction"):
+                if key in skill and (not isinstance(skill[key], str) or not skill[key].strip()):
+                    errors.append(f"{name}.claude_skill.{key} must be a non-empty string")
+            if not isinstance(skill.get("model_invocable", False), bool):
+                errors.append(f"{name}.claude_skill.model_invocable must be a boolean")
+            check_name(skill.get("name"), skills, f"{name}.claude_skill.name")
+            continue
         if not isinstance(agent, dict):
-            errors.append(f"role {name} requires a claude_agent")
+            errors.append(f"role {name} requires a claude_agent or an inline claude_skill")
             continue
         check_name(agent.get("name"), agents, f"{name}.claude_agent.name")
         description = agent.get("description", spec.get("description"))

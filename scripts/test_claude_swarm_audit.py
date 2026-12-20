@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Tests for scripts/claude_swarm_audit.py on synthetic Claude Code transcripts.
+
+The fixture replays the failure modes of the first Claude M6 coordinator run (2026-12-19): a holdout
+hook denial, a shell-heredoc edit of a guarded file, a re-dispatched worker refused by worktree
+isolation, a retained-baseline check killed by its own timeout, a coordinator cold cache after a
+> 1 h wait, and a merge with no verifier.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import claude_swarm_audit as audit  # noqa: E402
+
+def ts(minute: int, second: int = 0) -> str:
+    hour, minute = divmod(12 + minute, 60)
+    return f"2026-12-{19 + (23 + hour) // 24}T{(23 + hour) % 24:02d}:{minute:02d}:{second:02d}.000Z"
+
+
+class Transcript:
+    """Builds Claude Code JSONL rows: split assistant rows share one message id, as on disk."""
+
+    def __init__(self, model: str, effort: str) -> None:
+        self.rows: list[dict] = []
+        self.model, self.effort, self.n = model, effort, 0
+
+    def call(self, t: str, *, cw: int = 0, cw1h: int = 0, cr: int = 0, out: int = 100, blocks=()) -> None:
+        self.n += 1
+        usage = {"input_tokens": 2, "cache_creation_input_tokens": cw + cw1h, "cache_read_input_tokens": cr,
+                 "output_tokens": out, "cache_creation": {"ephemeral_1h_input_tokens": cw1h,
+                                                          "ephemeral_5m_input_tokens": cw}}
+        for block in blocks or [{"type": "text", "text": "ok"}]:
+            self.rows.append({"type": "assistant", "timestamp": t, "effort": self.effort,
+                              "message": {"id": f"msg_{self.n}", "model": self.model, "usage": usage,
+                                          "content": [block]}})
+
+    def tool(self, t_use: str, t_done: str, name: str, inp: dict, result: str, *, error: bool = False,
+             cw1h: int = 0, cr: int = 0) -> None:
+        tid = f"toolu_{len(self.rows)}"
+        self.call(t_use, cw1h=cw1h, cr=cr, blocks=[{"type": "tool_use", "id": tid, "name": name, "input": inp}])
+        self.rows.append({"type": "user", "timestamp": t_done, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": result, "is_error": error}]}})
+
+    def write(self, path: Path) -> None:
+        path.write_text("".join(json.dumps(r) + "\n" for r in self.rows), encoding="utf-8")
+
+
+def build_run(root: Path) -> Path:
+    pdir = root / "projects"
+    sid = "11111111-2222-3333-4444-555555555555"
+    sub = pdir / sid / "subagents"
+    sub.mkdir(parents=True)
+    coord = Transcript("claude-haiku-5-5", "high")
+    coord.rows.append({"type": "agent-setting", "agentSetting": "arkhe-claude-coordinator"})
+    coord.rows.append({"type": "user", "timestamp": ts(0), "message": {"content": "Execute the M6 plan."}})
+    coord.tool(ts(0, 3), ts(0, 4), "Read", {"file_path": "/repo/docs/milestone_6_execution.md"}, "x" * 4096,
+               cw1h=30_000)
+    coord.tool(ts(1), ts(1, 2), "Bash", {"command": "python3 scripts/claude_watchdog.py preflight --role "
+                                         "implementation-worker --subphase 0b --lifecycle initial"},
+               "PREFLIGHT_OK claude role=implementation-worker model=sonnet quota=QUOTA_OK attempt=1/3",
+               cw1h=30_000, cr=30_000)
+    coord.tool(ts(1, 5), ts(1, 6), "Agent", {"subagent_type": "arkhe-claude-worker", "description": "Phase 0b",
+                                             "prompt": "brief"}, "Async agent launched", cr=62_000)
+    coord.rows.append({"type": "queue-operation", "operation": "enqueue", "timestamp": ts(16),
+                       "content": '<agent-message from="aaaaaaaa11111111">'})
+    coord.tool(ts(16, 5), ts(16, 6), "Bash", {"command": "python3 scripts/claude_watchdog.py preflight --role "
+                                              "implementation-worker --subphase 0b --lifecycle fix"},
+               "PREFLIGHT_OK claude role=implementation-worker model=sonnet quota=QUOTA_OK attempt=2/3", cr=64_000)
+    coord.tool(ts(16, 8), ts(16, 9), "Agent", {"subagent_type": "arkhe-claude-worker", "description": "Resume 0b",
+                                               "prompt": "b" * 4000}, "Async agent launched", cr=66_000)
+    coord.rows.append({"type": "queue-operation", "operation": "enqueue", "timestamp": ts(17),
+                       "content": '<agent-message from="bbbbbbbb22222222">'})
+    # 80 minutes later the worker returns: cold 1 h cache, merge, no verifier.
+    coord.tool(ts(97), ts(97, 5), "Bash", {"command": "git merge --ff-only worktree-agent-x"},
+               "Updating a..b\nFast-forward", cw1h=96_000)
+    coord.tool(ts(97, 10), ts(97, 12), "Bash", {"command": "git commit -m docs"},
+               "SIZE_BUDGET_FAIL docs/milestone_6_plan.md bytes=41181 limit=40960\nSIZE_BUDGET_FAIL count=1",
+               error=True, cr=96_000)
+    coord.rows.append({"type": "attachment", "timestamp": ts(97, 13), "attachment": {
+        "type": "hook_additional_context", "content": ["[W9_PRICE_STEP] coordinator reached 96,683 ctx"]}})
+    coord.write(pdir / f"{sid}.jsonl")
+
+    w1 = Transcript("claude-sonnet-5-5", "high")
+    w1.tool(ts(1, 7), ts(1, 8), "Bash", {"command": "python3 - <<'EOF'\np='src/stats.rs'\nopen(p,'w').write(s)\nEOF"},
+            "[This command modified 1 file you've previously read: src/stats.rs. Call Read before editing.]",
+            cw1h=8_000)
+    w1.tool(ts(2), ts(2, 1), "Write", {"file_path": "tests/m6_seed_guard.rs", "content": "x"},
+            "PreToolUse:Write hook error: [W3_HOLDOUT] arkhe-claude-worker attempted edit touching holdout guards",
+            error=True, cr=20_000)
+    w1.tool(ts(3), ts(13), "Bash", {"command": "cargo test --locked --no-fail-fast 2>&1 | tail -5"},
+            "test result: ok", cr=21_000)
+    w1.call(ts(15), cr=22_000, blocks=[{"type": "tool_use", "id": "hb", "name": "SubagentHandback",
+                                        "input": {"message": "[escalation] blocked by W3_HOLDOUT " + "y" * 3200}}])
+    w1.write(sub / "agent-aaaaaaaa11111111.jsonl")
+    (sub / "agent-aaaaaaaa11111111.meta.json").write_text(json.dumps(
+        {"agentType": "arkhe-claude-worker", "description": "Phase 0b", "toolUseId": _tool_use_id(coord, "Phase 0b")}))
+
+    w2 = Transcript("claude-sonnet-5-5", "high")
+    w2.tool(ts(16, 10), ts(16, 11), "Bash", {"command": "git -C /repo/.claude/worktrees/agent-a status"},
+            "This agent is isolated in the worktree /x. Refusing to run it.", error=True, cw1h=8_000)
+    w2.tool(ts(16, 20), ts(72, 0), "Bash", {"command": "timeout 3300 python3 scripts/check_retained_baselines.py"},
+            "Exit code 143\nTerminated", error=True, cr=8_000)
+    w2.call(ts(96), cr=9_000, blocks=[{"type": "tool_use", "id": "hb2", "name": "SubagentHandback",
+                                       "input": {"message": "[done] branch=x commit=4738392"}}])
+    w2.write(sub / "agent-bbbbbbbb22222222.jsonl")
+    (sub / "agent-bbbbbbbb22222222.meta.json").write_text(json.dumps(
+        {"agentType": "arkhe-claude-worker", "description": "Resume 0b", "toolUseId": _tool_use_id(coord, "Resume 0b")}))
+    return pdir
+
+
+def _tool_use_id(tr: Transcript, description: str) -> str:
+    for row in tr.rows:
+        for block in (row.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" \
+                    and (block.get("input") or {}).get("description") == description:
+                return block["id"]
+    raise KeyError(description)
+
+
+class FullSuiteClassifierTest(unittest.TestCase):
+    def test_unscoped_runs_are_full_suites(self) -> None:
+        for cmd in ("cargo test", "cargo test --locked --no-fail-fast 2>&1 | tail", "cd x && cargo test -j 4",
+                    "cargo fmt && cargo test --features=a"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(audit.is_full_cargo_suite(cmd))
+
+    def test_scoped_or_filtered_runs_are_not(self) -> None:
+        for cmd in ("cargo test --lib", "cargo test --locked --test cli", "cargo test stats",
+                    "cargo test --locked --lib stats 2>&1 | grep FAILED", "cargo clippy --all-targets", "ls"):
+            with self.subTest(cmd=cmd):
+                self.assertFalse(audit.is_full_cargo_suite(cmd))
+
+
+class AnalyzeRunTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.pdir = build_run(self.root)
+        qdir = self.root / "wd"
+        qdir.mkdir()
+        start = audit.parse_ts(ts(0))
+        rows = [{"ts": start - 30, "five_hour": {"resets_at": 1, "used": 48.0}, "seven_day": {"resets_at": 2, "used": 6.0}},
+                {"ts": start + 9000, "five_hour": {"resets_at": 1, "used": 55.0}, "seven_day": {"resets_at": 2, "used": 7.0}}]
+        (qdir / "quota_history.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.path = audit.resolve_session(self.pdir, None)
+        self.rep = audit.analyze_session(self.path, qdir=qdir)
+        self.codes = {(f["code"], f["agent"].split(":")[-1][:8]) for f in self.rep["findings"]}
+
+    def test_split_assistant_rows_count_once(self) -> None:
+        coord = self.rep["coordinator"]
+        self.assertEqual(coord["calls"], 7)
+        self.assertEqual(coord["tok"]["cw1h"], 30_000 + 30_000 + 96_000)
+        self.assertEqual(coord["ttl"], "1h")
+        self.assertEqual(coord["efforts"], {"high": 7})
+
+    def test_dispatches_carry_preflight_attempts_and_link_to_agents(self) -> None:
+        d1, d2 = self.rep["dispatches"]
+        self.assertEqual((d1["subphase"], d1["attempt"], d1["agent"]), ("0b", "1/3", "aaaaaaaa11111111"))
+        self.assertEqual((d2["subphase"], d2["attempt"], d2["agent"]), ("0b", "2/3", "bbbbbbbb22222222"))
+        a1 = self.rep["agents"][0]
+        self.assertEqual(a1["report_tag"], "escalation")
+        self.assertEqual(a1["returned"], audit.parse_ts(ts(16)))
+
+    def test_failure_modes_become_ranked_findings(self) -> None:
+        expected = {
+            ("TIMEOUT_KILL", "bbbbbbbb"), ("BASH_EDIT_BYPASS", "aaaaaaaa"), ("HOOK_DENIAL", "aaaaaaaa"),
+            ("HARNESS_REFUSAL", "bbbbbbbb"), ("FAILED_ATTEMPT", "aaaaaaaa"), ("WORKER_FULL_SUITE", "aaaaaaaa"),
+            ("REPORT_SIZE", "aaaaaaaa"), ("COLD_CACHE", "coordina"), ("NO_VERIFIER", "coordina"),
+            ("GATE_FAIL", "coordina"), ("EFFORT_DRIFT", "coordina"), ("COORD_CONTRACT_READ", "coordina"),
+            ("BRIEF_SIZE", "coordina"),
+        }
+        self.assertTrue(expected <= self.codes, expected - self.codes)
+        self.assertNotIn(("FAILED_ATTEMPT", "bbbbbbbb"), self.codes)
+        sevs = [audit.SEV_ORDER[f["sev"]] for f in self.rep["findings"]]
+        self.assertEqual(sevs, sorted(sevs))
+        cold = next(f for f in self.rep["findings"] if f["code"] == "COLD_CACHE")
+        self.assertEqual(cold["waste_wtok"], int(96_000 * (2.0 - 0.1)))
+
+    def test_formatter_rewrites_are_not_bash_edit_bypass(self) -> None:
+        tr = Transcript("claude-sonnet-5-5", "high")
+        tr.tool(ts(1), ts(2), "Bash", {"command": "cargo fmt && cargo test --test m6 2>&1 | tail -3"},
+                "ok [This command modified 1 file you've previously read: tests/m6.rs. Call Read before editing.]")
+        a = audit.summarize_agent("w", audit.parse_transcript(tr.rows), role="implementation-worker",
+                                  label="", agent_type="arkhe-claude-worker", start=None)
+        self.assertEqual(a["bash"][0]["bash_edit"], [])
+
+    def test_alerts_come_from_hooks_not_from_read_documents(self) -> None:
+        self.assertEqual(self.rep["coordinator"]["alerts"], {"W9_PRICE_STEP": 1})
+        self.assertEqual(self.rep["agents"][0]["alerts"], {"W3_HOLDOUT": 1})
+
+    def test_quota_window_brackets_the_run(self) -> None:
+        q = self.rep["quota"]
+        self.assertEqual((q["five_hour"]["delta"], q["seven_day"]["delta"]), (7.0, 1.0))
+        self.assertGreater(q["max_gap_secs"], 3600)
+
+    def test_wall_clock_split(self) -> None:
+        w = self.rep["wall"]
+        self.assertAlmostEqual(w["span"], 97 * 60 + 13, delta=1)
+        self.assertGreater(w["coord_idle_waiting_on_agents"], 90 * 60)
+        self.assertAlmostEqual(w["idle_no_agent"], 125, delta=2)  # w1 end→w2 start, w2 end→merge
+
+    def test_cli_list_render_json_and_timeline(self) -> None:
+        for argv in (["--list"], ["--all"], [], ["--json"], ["--timeline", "bbbb"], ["--timeline", "coordinator"]):
+            buf = io.StringIO()
+            with self.subTest(argv=argv), redirect_stdout(buf):
+                self.assertEqual(audit.main(["--projects-dir", str(self.pdir), "--watchdog-dir",
+                                             str(self.root / "wd"), *argv]), 0)
+            out = buf.getvalue()
+            if argv == ["--list"]:
+                self.assertIn("| 11111111-2222-3333-4444-555555555555 |", out)
+                self.assertIn("| yes | 2 |", out)
+            elif argv == ["--all"]:
+                self.assertIn("| 11111111 |", out)
+                self.assertIn("P0 TIMEOUT_KILL", out)
+            elif argv == []:
+                self.assertIn("**P0 TIMEOUT_KILL**", out)
+                self.assertIn("5h used 48.0%→55.0% (+7 pts)", out)
+            elif argv == ["--json"]:
+                self.assertEqual(json.loads(out)["session"], self.path.stem)
+            else:
+                self.assertIn("Bash", out)
+
+    def test_unknown_session_fails_loudly(self) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            audit.resolve_session(self.pdir, "nope")
+        self.assertIn("AUDIT_FAIL", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

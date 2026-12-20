@@ -8,8 +8,8 @@ Copilot custom agents for each Copilot-capable role are generated into `.github/
 from [`agent_roles.json`](../agent_roles.json); their `model:` field is a *preferred* model (the user may
 override it, and an unavailable model falls back to the session model). Their `reasoning-effort:` field
 is generated from the role's default effort. Copilot also loads the
-`.agents/skills/arkhe-*` skills; the Antigravity-only skills (`arkhe-watchdog`, `arkhe-swarm-audit`) do
-not apply here.
+`.agents/skills/arkhe-*` skills; `arkhe-watchdog` and `arkhe-swarm-audit` read Antigravity swarm state
+and do not apply here.
 
 ## Primitive mapping
 

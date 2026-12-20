@@ -157,3 +157,38 @@ and repeated reads (`W10_REREAD`) plus zero-CodeGraph warmup drift (`W10_NO_CODE
 `src/` reads with `0` CodeGraph queries); `W11` preflight & full `--swarm-id` validation
 (`W11_SWARM_ID` / fail-loudly prefix resolution); `W12` budget. See the [watchdog role](../roles/watchdog.md) for the
 alert → action table.
+
+## Swarm audit
+
+`/arkhe-swarm-audit` applies the [swarm audit contract](../roles/swarm-audit.md). Its Stage 1
+analyzer, [analyze_swarm.py](../../../.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py),
+parses `members.json`, `board.jsonl`, `messages/*.json` and every member's `transcript.jsonl`
+(including per-agent `CHECKPOINT` compaction tokens):
+
+```bash
+python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --list
+python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --latest --repo /workspaces/arkhe
+# or: --swarm-id <coordinator_conversation_id> --repo /workspaces/arkhe [--json]
+python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --swarm-id <id> --timeline <member|board>
+python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --weekly-since <ISO-8601-UTC> --repo /workspaces/arkhe
+python3 scripts/replay_watchdog_history.py --all    # Stage 4 replay across every local swarm
+python3 .agents/skills/arkhe-swarm-audit/scripts/test_analyze_swarm.py
+```
+
+Antigravity-specific evidence and thresholds for the audit dimensions (matching
+[Quota governance](#quota-governance-w8) and [Lifecycle](#lifecycle-eoq-session-bounds--context-ceilings)):
+`@monitor` calls, uncached tokens and peak context (`< 40K` `W9_MONITOR_RESET`, `S_min = 30K`);
+false `[SWARM_DONE]` shutdowns; no-op wakeups on sleeping roles (`chief-scientist`, `senior-scientist`,
+`verifier*`, `monitor`) and mid-body `@mentions`; parallel `swarm_wait` swallowing a `< 500 ms` exit;
+`run_command` middle-truncating `codegraph explore` (use MCP `codegraph_explore` and `read_file` the
+spilled output, or `codegraph node`/`callers`); worktree `.codegraph/codegraph.db` seeding;
+`46,080`-byte `read_file` Markdown truncation loops; `edit_file` error rates; `CHECKPOINT` compactions
+(especially post-cooldown cold-cache compactions); active mid-session soft-decay cache misses from
+`>= 3–5 min` commands launched above `80K` context (`W9_LONG_CMD` / `W9_CACHE_MISS`); role ceilings
+(`coordinator` `120K` soft/`250K` W9, `senior-scientist`/`verifier`/`*-diag*`/`neon` worker `150K`,
+`chief-scientist` `150K` wrap/`220K` hard, `helium` worker `300K` / `200K` pre-pause, and always-retire
+`senior-scientist` & `chief-scientist` before cooldown); `W8` pre-emptive pause (`<= 22%`) with
+`TimerCondition: "never"` auto-resume, weekly-cap stop (`> 6h` reset), zero worker/verifier/Senior
+spawns at `<= 25%`, and Chief spawn gates (`< 32%` `neon`, `< 52%` `carbon`, `<= 30%` live `carbon`
+freeze); unnecessary `shepherd` spawns instead of a direct `--ff-only` merge. Cite findings by board
+`#seq` and step number.

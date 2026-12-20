@@ -29,7 +29,7 @@ class AgentInstructionArchitectureTest(unittest.TestCase):
         self.assertIn("docs/instructions/scientific-integrity.md", docs)
         self.assertIn("docs/instructions/roles/coordinator.md", docs)
         self.assertNotIn("docs/instructions/roles/watchdog.md", docs)
-        self.assertNotIn("docs/instructions/roles/swarm-audit.md", docs)
+        self.assertIn("docs/instructions/roles/swarm-audit.md", docs)
 
 
 if __name__ == "__main__":

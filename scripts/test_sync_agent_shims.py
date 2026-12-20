@@ -145,7 +145,7 @@ class AgentRolesTest(unittest.TestCase):
         roles["verifier"]["claude_agent"]["name"] = roles["implementation-worker"]["claude_agent"]["name"]
         roles["coordinator"]["claude_skill"]["name"] = "../outside"
         errors = "\n".join(agent_roles.validate_registry(registry))
-        self.assertIn("senior-scientist requires a claude_agent", errors)
+        self.assertIn("senior-scientist has no claude_agent, so its claude_skill must be inline", errors)
         self.assertIn("stage s3", errors)
         self.assertIn("duplicates arkhe-claude-worker", errors)
         self.assertIn("coordinator.claude_skill.name", errors)
@@ -182,7 +182,7 @@ class SyncAgentShimsTest(unittest.TestCase):
     def test_claude_agent_and_skill_inventory_and_links(self) -> None:
         expected = sync_agent_shims.expected_shims()
         agents = {"coordinator", "senior-scientist", "chief-scientist", "worker", "verifier"}
-        skills = {"orchestrator", "senior-scientist", "chief-scientist", "instructions"}
+        skills = {"orchestrator", "senior-scientist", "chief-scientist", "instructions", "swarm-audit"}
         paths = {sync_agent_shims.CLAUDE_AGENTS_DIR / f"arkhe-claude-{name}.md" for name in agents}
         paths.update(sync_agent_shims.CLAUDE_SKILLS_DIR / f"arkhe-claude-{name}" / "SKILL.md" for name in skills)
         self.assertEqual({p for p in expected if p.is_relative_to(sync_agent_shims.REPO_ROOT / ".claude")}, paths)
@@ -251,6 +251,34 @@ class SyncAgentShimsTest(unittest.TestCase):
                 self.assertIn(f"context: fork\nagent: {agent}\n", text)
         _, authoring = sync_agent_shims.render_claude_authoring_skill()
         self.assertNotIn("disable-model-invocation", authoring)
+
+    def test_swarm_audit_is_an_unhooked_unpinned_inline_skill(self) -> None:
+        # The auditor reads finished transcripts: it must not register as a live swarm agent (hooks),
+        # pin a model, or exist as a dispatchable subagent.
+        path, text = sync_agent_shims.render_claude_skill("swarm-audit")
+        self.assertEqual(path.parent.name, "arkhe-claude-swarm-audit")
+        for absent in ("hooks:", "\nmodel:", "effort:", "context: fork", "disable-model-invocation"):
+            self.assertNotIn(absent, text)
+        self.assertIn("roles/swarm-audit.md", text)
+        self.assertIn("harness/claude.md", text)
+        self.assertIn("Run the analyzer first", text)
+        self.assertIn("$ARGUMENTS", text)
+        self.assertNotIn("arkhe-claude-swarm-audit", sync_agent_shims.render_claude_agent("coordinator")[1])
+        self.assertFalse(any(p.parent == sync_agent_shims.CLAUDE_AGENTS_DIR and "swarm" in p.name
+                             for p in sync_agent_shims.expected_shims()))
+        # Shared skill shim for swarm-audit must announce its Antigravity-only restriction in frontmatter
+        # so Copilot's skill picker does not activate it on non-Antigravity sessions.
+        _, shared_text = sync_agent_shims.render_skill("swarm-audit")
+        front, _, _ = shared_text.partition("\n---\n")
+        self.assertIn("Antigravity CLI (Gemini swarm) only.", front)
+
+    def test_skill_only_claude_roles_must_be_inline(self) -> None:
+        registry = copy.deepcopy(agent_roles.load_registry())
+        registry["roles"]["swarm-audit"]["claude_skill"]["context"] = "fork"
+        registry["roles"]["swarm-audit"]["claude_skill"]["model_invocable"] = "yes"
+        errors = "\n".join(agent_roles.validate_registry(registry))
+        self.assertIn("swarm-audit has no claude_agent, so its claude_skill must be inline", errors)
+        self.assertIn("swarm-audit.claude_skill.model_invocable must be a boolean", errors)
 
 
 class ClaudeShimLifecycleTest(unittest.TestCase):

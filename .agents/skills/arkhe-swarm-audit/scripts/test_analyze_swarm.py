@@ -255,7 +255,7 @@ class AnalyzeSwarmTests(unittest.TestCase):
         self.assertEqual(counts, {"W10_PROGRESS": 1, "W11_PREFLIGHT": 1, "W12_BUDGET": 1})
         self.assertEqual(rep["friction"]["watchdog_alert_total"], 3)
         md = az.render_markdown(rep)
-        self.assertIn("Watchdog W10-W12 alerts", md)
+        self.assertIn("Watchdog W1-W12 alerts", md)
         self.assertIn("Pre-First-Edit Context >120K Cap", md)
 
     def test_worktree_normalization_named_cfg_test_manual_pause_and_pre_refactor_receipt(self) -> None:
@@ -452,6 +452,85 @@ class AnalyzeSwarmTests(unittest.TestCase):
             az.parse_models_quota_sample(argon_json),
             (92, "2026-12-10T07:00:00Z", "gemini-4-hydrogen-medium"),
         )
+
+    def test_timeline_renders_member_prefix_and_board_and_rejects_unknown(self) -> None:
+        tl = az.render_timeline(self.brain, self.swarm_id, "work")
+        self.assertIn("`worker1`", tl)
+        self.assertIn("CHECKPOINT", tl)
+        self.assertIn("Command exited with code 101", tl)
+        board_tl = az.render_timeline(self.brain, self.swarm_id, "board")
+        self.assertIn("#1", board_tl)
+        self.assertIn("[done] Milestone closed.", board_tl)
+        with self.assertRaises(SystemExit) as ctx:
+            az.render_timeline(self.brain, self.swarm_id, "nonexistent")
+        self.assertIn("AUDIT_FAIL", str(ctx.exception))
+
+    def test_w1_to_w12_alerts_and_parity_anomalies_are_detected(self) -> None:
+        # Coordinator reads src/, merges without a subsequent verifier, and monitor posts W8/W9 alerts.
+        swarm_dir = self.brain / self.swarm_id / ".system_generated" / "swarm"
+        board_path = swarm_dir / "board.jsonl"
+        board_rows = [json.loads(line) for line in board_path.read_text(encoding="utf-8").splitlines()]
+        board_rows.append({"seq": 3, "agent": "monitor", "text": "[W8_PAUSE] Gemini quota at 22%."})
+        board_rows.append({"seq": 4, "agent": "monitor", "text": "[W9_MONITOR_RESET] monitor hit 42,000 ctx."})
+        board_path.write_text("\n".join(json.dumps(r) for r in board_rows) + "\n", encoding="utf-8")
+
+        self._write_t(
+            self.swarm_id,
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T01:00:00Z",
+                    "model": "gemini-4-neon-xhigh",
+                    "input_tokens": 10000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 200,
+                    "tool_calls": [
+                        {"name": "read_file", "arguments": {"Path": str(self.repo / "src/big.rs")}},
+                        {"name": "run_command", "arguments": {"CommandLine": "python3 scripts/swarm_merge.py branch-a"}},
+                    ],
+                },
+            ],
+        )
+        # Worker runs unscoped `cargo test`, exceeds 300K ceiling, and hits a mid-session cache miss after 5m wait.
+        self._write_t(
+            "w-1",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T01:05:00Z",
+                    "model": "gemini-helium-high",
+                    "input_tokens": 100_000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 500,
+                    "tool_calls": [{"name": "run_command", "arguments": {"CommandLine": "cargo test --locked"}}],
+                },
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T01:11:00Z",
+                    "model": "gemini-helium-high",
+                    "input_tokens": 300_000,
+                    "cache_read_tokens": 10_000,
+                    "output_tokens": 500,
+                    "tool_calls": [],
+                },
+            ],
+        )
+        rep = az.analyze_swarm(self.brain, self.swarm_id, repo_dir=self.repo)
+        self.assertEqual(rep["friction"]["watchdog_alert_counts"].get("W8_PAUSE"), 1)
+        self.assertEqual(rep["friction"]["watchdog_alert_counts"].get("W9_MONITOR_RESET"), 1)
+        codes = {(a["code"], a["agent"]) for a in rep["friction"]["anomalies"]}
+        self.assertIn(("MODEL_DRIFT", "coordinator"), codes)
+        self.assertIn(("CTX_OVER_MAX", "worker1"), codes)
+        self.assertIn(("W9_CACHE_MISS", "worker1"), codes)
+        self.assertIn(("WORKER_FULL_SUITE", "worker1"), codes)
+        self.assertIn(("COORD_CONTRACT_READ", "coordinator"), codes)
+        self.assertIn(("NO_VERIFIER", "coordinator"), codes)
+        md = az.render_markdown(rep)
+        self.assertIn("Ranked Anomalies", md)
+        self.assertIn("W9_CACHE_MISS", md)
 
 
 if __name__ == "__main__":

@@ -119,13 +119,16 @@ def render_skill(role_name: str) -> tuple[Path, str]:
     harnesses = [h for h in shared if h in role["harnesses"]]
     if not harnesses:
         raise ValueError(f"role {role_name} has a shared skill but no shared-skill harness")
-    front = ["---", f"name: {skill['name']}", *_folded("description", role["description"])]
+    desc = role["description"]
+    only = ", ".join(registered[h]["label"] for h in harnesses)
+    if harnesses != shared and not desc.lower().startswith(tuple(h.lower() for h in harnesses)):
+        desc = f"{only} only. {desc}"
+    front = ["---", f"name: {skill['name']}", *_folded("description", desc)]
     for key, value in skill.get("frontmatter", {}).items():
         front.append(f"{key}: {_yaml_scalar(value)}")
     front.append("---")
     body = ["", GENERATED_NOTE, "", f"# {role['title']}", ""]
     if harnesses != shared:
-        only = ", ".join(registered[h]["label"] for h in harnesses)
         body += [f"> **Harness-restricted:** {only} only. On any other harness, stop and tell the user.", ""]
     body += _read_list(role_name, path, harnesses)
     body += ["", f"Model tier `{role.get('tier')}` ([registry]({_rel('docs/instructions/agent_roles.json', path)})):", ""]
@@ -152,9 +155,10 @@ def render_copilot_agent(role_name: str) -> tuple[Path, str]:
     return path, "\n".join(front + body) + "\n"
 
 
-def _claude_front(role_name: str, name: str, *, include_model: bool) -> list[str]:
+def _claude_front(role_name: str, name: str, *, include_model: bool, description: str | None = None) -> list[str]:
     role = agent_roles.role(role_name)
-    description = role["claude_agent"].get("description") or f"Claude Code only. {role['description']}"
+    description = description or (role.get("claude_agent") or {}).get("description") \
+        or f"Claude Code only. {role['description']}"
     front = ["---", f"name: {name}", *_folded("description", description)]
     if include_model:
         front += [f"model: {agent_roles.resolve_model(role_name, 'claude')}", f"effort: {role['effort']}"]
@@ -202,7 +206,7 @@ def render_claude_agent(role_name: str) -> tuple[Path, str]:
             targets = [
                 spec["claude_agent"]["name"]
                 for name, spec in agent_roles.load_registry()["roles"].items()
-                if name != role_name and "claude" in spec["harnesses"]
+                if name != role_name and "claude_agent" in spec
             ]
             tool = f"Agent({', '.join(targets)})"
         lines.append(f"  - '{tool}'")
@@ -213,16 +217,25 @@ def render_claude_agent(role_name: str) -> tuple[Path, str]:
 
 
 def render_claude_skill(role_name: str) -> tuple[Path, str]:
+    """Fork skills start the role's named agent; inline skills run in the main session.
+
+    An inline skill for a role with a Claude agent (the coordinator) pins that agent's model and carries
+    its watchdog hooks. A role with only an inline skill (the swarm auditor) runs on the invoking
+    session's model with no hooks, so it never registers itself as a live swarm agent.
+    """
     role = agent_roles.role(role_name)
     skill = role["claude_skill"]
+    agent = role.get("claude_agent")
     path = CLAUDE_SKILLS_DIR / skill["name"] / "SKILL.md"
     fork = skill["context"] == "fork"
-    lines = _claude_front(role_name, skill["name"], include_model=not fork)
-    lines.append("disable-model-invocation: true")
+    lines = _claude_front(role_name, skill["name"], include_model=not fork and role.get("tier") is not None,
+                          description=skill.get("description"))
+    if not skill.get("model_invocable"):
+        lines.append("disable-model-invocation: true")
     if fork:
-        lines += ["context: fork", f"agent: {role['claude_agent']['name']}"]
-    else:
-        lines += _claude_hooks(role["claude_agent"]["name"])
+        lines += ["context: fork", f"agent: {agent['name']}"]
+    elif agent:
+        lines += _claude_hooks(agent["name"])
     lines += ["---", "", GENERATED_NOTE, "", f"# {role['title']}", ""]
     if fork:
         lines += [
@@ -231,7 +244,8 @@ def render_claude_skill(role_name: str) -> tuple[Path, str]:
         ]
     else:
         lines += _read_list(role_name, path, ["claude"])
-        lines += ["", "Coordinate the following brief in the main conversation. Ask for a brief if missing."]
+        lines += ["", skill.get("instruction")
+                  or "Coordinate the following brief in the main conversation. Ask for a brief if missing."]
     lines += ["", "$ARGUMENTS"]
     return path, "\n".join(lines) + "\n"
 
@@ -258,8 +272,9 @@ def expected_shims() -> dict[Path, str]:
             path, text = render_copilot_agent(name)
             out[path] = text
         if "claude" in role["harnesses"]:
-            path, text = render_claude_agent(name)
-            out[path] = text
+            if "claude_agent" in role:
+                path, text = render_claude_agent(name)
+                out[path] = text
             if "claude_skill" in role:
                 path, text = render_claude_skill(name)
                 out[path] = text
