@@ -125,38 +125,39 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-20. `main` at `4738392` (Phase 0b). The last stop was the coordinator's
-context cap, not quota (weekly `~88.8%` left).
+**Checkpoint:** 2026-12-20. `main` at `5c4bb26` (Phase 0b code `4738392`).
 
 ### 6.1 Status
 
 - **Phase 0a:** complete (`9802862`, `d758160`).
-- **Phase 0b:** merged `4738392`. Worker gates were green (`fmt`, `clippy`, `m6_seed_guard`,
-  `m5_seed_guard`, `stats`, `cli`, doc links, size budgets).
-- **Phase 0b verifier: pending.** The full suite, `golden_traces` and
-  `check_retained_baselines.py --require-clean --rebuild` (killed at `~55` min in the worker, no
-  verdict) all belong to the verifier.
-- **Phase 0b attempt budget:** exhausted (`3/3`, sub-phase `0b`). A repair needs a fresh sub-phase id
-  or a `DR #`-cited `--budget-override`.
-- **Phase 1:** not started. A Senior Scientist (`--subphase senior-1`) writes `brief_1.md` per §4
-  row 1: the `explore-m6` feasibility census on `5_000..=5_099`, then Chief Scientist `DR #70` after
-  `F1`–`F4`.
+- **Phase 0b:** complete. Fresh verifier PASS on `5c4bb26`: `cargo test` (`433` passed),
+  `golden_traces` ok, `check_retained_baselines.py --require-clean --rebuild` passed. Authorizations
+  cleared. Merged worktree `agent-a9d17e35537777710` removed.
+- **Stale worktree `agent-a2edc3bcec9944ef8`:** disposition **discard, never merge**. It holds the
+  superseded, non-compliant earlier Phase 0b attempt (base `e9a63a7`, 9 uncommitted files); verified
+  `4738392` replaces it. The coordinator may save its diff to scratch for the audit trail, then runs
+  `git worktree remove --force` and deletes branch `worktree-agent-a2edc3bcec9944ef8`.
+- **Phase 1:** split into **1a** (build: interactive env, `C1`–`C4`, `explore-m6` harness, timing probe)
+  and **1b** (fresh worker, Turn 1: `t_20` smoke on `0..=19` and the census on `5_000..=5_099`, F1–F4
+  tables in plan §2.2). After 1b the Senior Scientist sends the `DR #70` packet to the Chief Scientist.
+  1a brief: scratch `m6_sr1/brief_1.md` (`requires-auth: none`, effort `high`, subphase `1a`).
+  L1 grants in it: additive `StreamDomain` tags in `src/rng.rs`; visibility-only
+  `sample_distinct_symbol` in `src/env/noise.rs`. L1 ruling for DR #70 ratification: `X-dB` order is
+  the planted query-memory depth `d_q`, because the literal order `W_obs(k)` is infeasible.
 
 ### 6.2 Level-2 rulings recorded
 
-- **Phase 0b holdout guard (Chief Scientist, DR # none):** `seal` authorized for exactly
-  `src/stats.rs` (`M6_Holdout` entry and verify-m5 branch removal), `src/stats_tests.rs` and
-  `tests/m6_seed_guard.rs`. The token was cleared after the commit.
+- **Phase 0b holdout guard (Chief Scientist, DR # none):** `seal` scope as logged in §3.2; the token
+  was cleared after the verified commit.
 - **Option A (`tests/cli.rs`):** `upper_safe = 60_500` for the `(60_000, 60_399)` row and `20_900`
-  for the `(20_100, 20_799)` row (`20_800` is now `verify-m6` `M6_Confirmation`).
+  for the `(20_100, 20_799)` row.
 
 ### 6.3 Next dispatches
 
-1. `preflight --role verifier`, then `arkhe-claude-verifier` on `4738392` with the Phase 0b checks in
-   §5 item 5 and the `--require-clean --rebuild` baseline pass (`--json-out` to scratch).
-2. On PASS: `authorize --clear`; remove the stale, non-compliant worktree
-   `.claude/worktrees/agent-a2edc3bcec9944ef8` (never merge it) and the merged
-   `agent-a9d17e35537777710`; the Senior Scientist records the verdict here.
-3. Phase 1 per §6.1.
+1. Remove the stale worktree per §6.1.
+2. `preflight --role implementation-worker --subphase 1a --brief <scratch>/m6_sr1/brief_1.md`, then
+   `arkhe-claude-worker` (effort `high`) on Phase 1a.
+3. On merge: fresh verifier (full suite, `golden_traces`, `m4c_pilot`, retained baselines), then a
+   Senior Scientist writes `brief_1b.md`.
 
-**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 75%.`
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 50%.`
