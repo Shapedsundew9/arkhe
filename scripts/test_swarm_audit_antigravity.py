@@ -1,16 +1,28 @@
 #!/usr/bin/env python3
-"""Unit tests for .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py."""
+"""Unit tests for the Antigravity adapter and report (scripts/swarm_audit/adapters/antigravity*.py)."""
 
 from __future__ import annotations
 
 import json
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import analyze_swarm as az  # noqa: E402
+from swarm_audit import antigravity_report as _report  # noqa: E402
+from swarm_audit import ledger as _ledger  # noqa: E402
+from swarm_audit.adapters import antigravity as _adapter  # noqa: E402
+from swarm_audit.adapters import antigravity_ledger as _aledger  # noqa: E402
+from swarm_audit.adapters import antigravity_quota as _quota  # noqa: E402
+
+az = types.SimpleNamespace(
+    analyze_swarm=_adapter.analyze_swarm, compute_weekly_budget=_quota.compute_weekly_budget,
+    normalize_read_path=_adapter.normalize_read_path, parse_models_quota_sample=_quota.parse_models_quota_sample,
+    render_markdown=_report.render_markdown, render_timeline=_report.render_timeline,
+    scan_repo_structure=_adapter.scan_repo_structure,
+)
 
 
 class AnalyzeSwarmTests(unittest.TestCase):
@@ -452,6 +464,26 @@ class AnalyzeSwarmTests(unittest.TestCase):
             az.parse_models_quota_sample(argon_json),
             (92, "2026-12-10T07:00:00Z", "gemini-4-hydrogen-medium"),
         )
+
+    def test_ledger_totals_match_the_report_and_round_trip(self) -> None:
+        rep = az.analyze_swarm(self.brain, self.swarm_id, repo_dir=self.repo)
+        run = _aledger.build_ledger(self.brain, self.swarm_id)
+        self.assertEqual((run.harness, run.run_id, run.cache_model), ("antigravity", self.swarm_id, "soft"))
+        self.assertTrue({"message_bus", "live_quota"} <= _adapter.CAPABILITIES)
+        for a in rep["agents"]:
+            calls = [c for c in run.calls if c.agent_id == a["name"]]
+            self.assertEqual(len(calls), a["calls"], a["name"])
+            self.assertEqual(sum(c.in_ for c in calls), a["unc_in"], a["name"])
+            self.assertEqual(sum(c.cr for c in calls), a["cache"], a["name"])
+            self.assertEqual(sum(c.out for c in calls), a["out"], a["name"])
+            self.assertEqual(len([s for s in run.signals if s.agent_id == a["name"] and s.type == "compaction"]),
+                             a["compactions"], a["name"])
+        self.assertEqual(len(run.messages), rep["board"]["posts"])
+        self.assertEqual(sum(m.bytes for m in run.messages), rep["board"]["total_bytes"])
+        self.assertEqual(sum(len(m.midbody_mentions) for m in run.messages),
+                         sum(rep["board"]["casual_midbody_mentions"].values()))
+        path = _ledger.write_ledger(run, Path(self.tmp.name) / "rt.json.gz")
+        self.assertEqual(_ledger.read_ledger(path), run)
 
     def test_timeline_renders_member_prefix_and_board_and_rejects_unknown(self) -> None:
         tl = az.render_timeline(self.brain, self.swarm_id, "work")

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Harness-independent repository structural scan for the swarm audit (Stage 1).
 
-Shared by the Antigravity analyzer (`.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py`) and
-the Claude Code analyzer (`scripts/claude_swarm_audit.py`). It flags structural token multipliers:
+Shared by both swarm-audit adapters (`scripts/swarm_audit/adapters/antigravity.py` and
+`scripts/swarm_audit/adapters/claude.py`). It flags structural token multipliers:
 monolithic Rust files, inline `#[cfg(test)]` sprawl, `verify_m*` silo share, exploratory CLIs,
 byte-truncating (`> 46 KB`) hot docs, non-canonical evidence JSON and oversized scripts.
 """

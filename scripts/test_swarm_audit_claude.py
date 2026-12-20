@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/claude_swarm_audit.py on synthetic Claude Code transcripts.
+"""Tests for the Claude Code adapter, rules and CLI (scripts/swarm_audit/) on synthetic transcripts.
 
 The fixture replays the failure modes of the first Claude M6 coordinator run (2026-12-19): a holdout
 hook denial, a shell-heredoc edit of a guarded file, a re-dispatched worker refused by worktree
@@ -11,14 +11,26 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
+import types
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import claude_swarm_audit as audit  # noqa: E402
+from swarm_audit import claude_report as _report  # noqa: E402
+from swarm_audit import cli as _cli  # noqa: E402
+from swarm_audit import ledger as _ledger  # noqa: E402
+from swarm_audit.adapters import claude as _adapter  # noqa: E402
+
+audit = types.SimpleNamespace(
+    analyze_session=_report.analyze_session, parse_transcript=_adapter.parse_transcript,
+    parse_ts=_adapter.parse_ts, resolve_session=_adapter.resolve_session, summarize_agent=_adapter.summarize_agent,
+    SEV_ORDER=_report.SEV_ORDER, main=lambda argv: _cli.main(["--harness", "claude", *argv]),
+)
 
 def ts(minute: int, second: int = 0) -> str:
     hour, minute = divmod(12 + minute, 60)
@@ -130,6 +142,9 @@ class AnalyzeRunTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        env = unittest.mock.patch.dict(os.environ, {_ledger.LEDGER_DIR_ENV: str(self.root / "ledgers")})
+        env.start()
+        self.addCleanup(env.stop)
         self.pdir = build_run(self.root)
         qdir = self.root / "wd"
         qdir.mkdir()
@@ -214,6 +229,38 @@ class AnalyzeRunTest(unittest.TestCase):
                 self.assertEqual(json.loads(out)["session"], self.path.stem)
             else:
                 self.assertIn("Bash", out)
+
+    def _ledger(self) -> tuple[dict, _ledger.Run]:
+        sink: dict = {}
+        rep = _report.analyze_session(self.path, qdir=self.root / "wd", sink=sink)
+        return rep, _adapter.build_ledger(self.path, rep, sink, qdir=self.root / "wd")
+
+    def test_ledger_totals_match_the_report(self) -> None:
+        rep, run = self._ledger()
+        self.assertEqual((run.harness, run.run_id, run.cache_model), ("claude", self.path.stem, "hard"))
+        self.assertTrue({"cache_write_split", "hook_denials", "guarded_shell_writes"} <= _adapter.CAPABILITIES)
+        self.assertEqual(len(run.agents), 1 + len(rep["agents"]))
+        for a in [rep["coordinator"], *rep["agents"]]:
+            calls = [c for c in run.calls if c.agent_id == a["key"]]
+            self.assertEqual(len(calls), a["calls"])
+            self.assertEqual(int(sum(_adapter.wtok({"in": c.in_, "cw": c.cw, "cw1h": c.cw1h, "cr": c.cr, "out": c.out},
+                                                   "claude") for c in calls)), a["wtok"])
+            self.assertEqual(len([e for e in run.tool_events if e.agent_id == a["key"] and e.tool == "Bash"]),
+                             len(a["bash"]))
+            self.assertEqual(len([s for s in run.signals if s.agent_id == a["key"] and s.type == "hook_denial"]),
+                             len(a["hook_denials"]))
+        self.assertEqual(sum(1 for m in run.messages if m.from_ == "coordinator"), len(rep["dispatches"]))
+        self.assertEqual({q.pool for q in run.quota_samples}, {"five_hour", "seven_day"})
+        self.assertTrue(any(e.writes_guarded for e in run.tool_events))
+
+    def test_ledger_round_trips_and_cli_writes_it(self) -> None:
+        _, run = self._ledger()
+        path = _ledger.write_ledger(run, self.root / "rt.json.gz")
+        self.assertEqual(_ledger.read_ledger(path), run)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            audit.main(["--projects-dir", str(self.pdir), "--watchdog-dir", str(self.root / "wd")])
+        self.assertEqual(_ledger.read_ledger(_ledger.ledger_path("claude", self.path.stem)).run_id, self.path.stem)
 
     def test_unknown_session_fails_loudly(self) -> None:
         with self.assertRaises(SystemExit) as ctx:

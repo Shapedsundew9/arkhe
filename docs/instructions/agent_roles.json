@@ -20,6 +20,7 @@
         "neon": 10,
         "carbon": 30
       },
+      "cache_model": "soft",
       "token_weights": {
         "write": 1.0,
         "cache_read": 0.05,
@@ -100,6 +101,7 @@
         "sonnet": 8,
         "opus": 15
       },
+      "cache_model": "hard",
       "token_weights": {
         "write": 1.25,
         "write_1h": 2.0,

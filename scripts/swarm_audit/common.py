@@ -69,3 +69,19 @@ def is_full_cargo_suite(cmd: str) -> bool:
                 if not scoped:
                     return True
     return False
+
+
+def tool_kind(tool: str, cmd: str | None = None) -> str:
+    """Ledger ``ToolEvent.kind`` for a harness tool name (Claude Code and Antigravity spellings)."""
+    low = tool.lower()
+    if "codegraph" in low or (cmd and "codegraph" in cmd):
+        return "codegraph"
+    if low in ("read", "read_file"):
+        return "read"
+    if low in ("edit", "write", "multiedit", "notebookedit", "edit_file", "write_file"):
+        return "edit"
+    if low in ("bash", "run_command"):
+        return "shell"
+    if low in ("agent", "task"):
+        return "dispatch"
+    return "other"

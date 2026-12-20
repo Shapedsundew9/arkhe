@@ -133,6 +133,8 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
     if "claude" in harnesses:
         errors.extend(_validate_claude(harnesses["claude"], roles))
     for hname, hspec in harnesses.items():
+        if "cache_model" in hspec and hspec["cache_model"] not in CACHE_MODELS:
+            errors.append(f"harness {hname} cache_model must be one of {sorted(CACHE_MODELS)}")
         for map_key in ("quota_pts_per_mwtok", "projected_session_pts"):
             if map_key in hspec and hspec[map_key] is not None:
                 if not isinstance(hspec[map_key], dict):
@@ -420,6 +422,14 @@ def model_family(model: str) -> str:
 def _priced_family(model: str) -> str:
     fam = model_family(model)
     return LEGACY_DEFAULT_FAMILY if fam == UNKNOWN_FAMILY else fam
+
+
+CACHE_MODELS = {"soft", "hard"}
+
+
+def cache_model(harness: str = DEFAULT_HARNESS) -> str:
+    """``soft`` (retention decays with idle time) or ``hard`` (cache expires at its TTL)."""
+    return str(load_registry()["harnesses"][harness]["cache_model"])
 
 
 def token_weights(harness: str = DEFAULT_HARNESS) -> dict[str, float]:

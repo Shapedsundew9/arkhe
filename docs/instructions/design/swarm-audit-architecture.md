@@ -49,15 +49,15 @@ of either report can't see:
 
 | Concern | Antigravity (`analyze_swarm.py`) | Claude Code (`claude_swarm_audit.py`) |
 | :--- | :--- | :--- |
-| Location | `.agents/skills/arkhe-swarm-audit/scripts/`, beside a generated shim | `scripts/` |
-| Token weights | Literals `0.05`/`3.0` in `quota_telemetry.weighted_tokens` (and `watchdog/config.py`) | Registry `token_weights` through `call_wtok` |
-| Model family | Local `model_family`; an unknown model silently becomes `helium` | `agent_roles.model_family` |
-| Context ceilings | Hard-coded `_role_ctx_ceiling` table | `agent_roles.session_bounds` per model and TTL |
+| Location | **Resolved (A2):** both adapters live in `scripts/swarm_audit/adapters/`; nothing remains under `.agents/skills/` | **Resolved (A2)** |
+| Token weights | **Resolved (A1):** registry `token_weights` through `swarm_audit.common.wtok` | **Resolved (A1):** the same `wtok` |
+| Model family | **Resolved (A1):** `agent_roles.model_family`; an unknown model is `unknown` | **Resolved (A1):** the same function |
+| Context ceilings | **Resolved (A1):** `agent_roles.session_bounds` `max_ctx` per model | `agent_roles.session_bounds` per model and TTL |
 | Finding record | `{sev, code, agent, detail}` under `friction.anomalies` | `{sev, code, agent, text, waste_wtok, waste_secs}` under `findings` |
 | Ranking | Severity, then code name | Severity, then priced waste |
 | Cache miss | `W9_CACHE_MISS`: `>= 80K` after a `>= 3 min` wait | `COLD_CACHE`: `>= 20K` rewritten, `< 50%` retained, priced |
 | `MODEL_DRIFT` | `P1` | `P0` |
-| Shared helpers | Own full-suite detector, cargo flag sets, coordinator-read regex | Copies of the same three |
+| Shared helpers | **Resolved (A1):** one copy in `scripts/swarm_audit/common.py` | **Resolved (A1)** |
 | Stage 4 replay | `replay_watchdog_history.py` replays the **live watchdog** | `--all` replays **analyzer findings** only; nothing replays hook decisions |
 | Calibration output | Quota fit, weekly budget | Warmup $X$ and peak only; no $\Delta$, $O$, $k_w$ or response time $g$ |
 | History retention | Brain directory | `cleanupPeriodDays: 120` in project settings (A0); Claude Code's default is 30 |
@@ -317,8 +317,8 @@ finding diff is explained.
 | Phase | Change | Exit evidence |
 | :--- | :--- | :--- |
 | **A0** *(done)* | Retention first: [.claude/settings.json](../../../.claude/settings.json) sets `cleanupPeriodDays: 120`, so Claude Code transcripts outlive the 30-day default until A2's ledgers take over. | Setting present. |
-| **A1** | Extract the shared helpers (full-suite detector, cargo flags, coordinator-read rule) and `wtok` from the registry into `scripts/swarm_audit/`. Antigravity drops its literal weights and local `model_family`. | Replay diff is empty except for documented weight fixes. |
-| **A2** | Ledger schema and both adapters. The existing analyzers become `adapter → ledger → existing rules`. | Byte-identical reports on fixtures. |
+| **A1** *(done)* | Extract the shared helpers (full-suite detector, cargo flags, coordinator-read rule) and `wtok` from the registry into `scripts/swarm_audit/`. Antigravity drops its literal weights and local `model_family`. | Replay diff is empty except for documented weight fixes. |
+| **A2** *(done)* | Ledger schema and both adapters. The existing analyzers become `adapter → ledger → existing rules`. | Byte-identical reports on fixtures. |
 | **A3** | `catalog.json`, unified codes and the severity rule, plus priced findings on Antigravity. Harness documents link to catalog remedies. | Parity test passes; the replay diff lists every renamed or re-severitied code. |
 | **A4** | `--calibrate` for $X$, $\Delta$, $O$, $g$ and the runtime tail, and the first Claude Code calibration proposal replacing the borrowed Gemini inputs in strategy §5.3. | Registry diff with `>= 3` runs per cell, approved by the user. |
 | **A5** | Claude Code hook replay, `UNMECHANIZED_RECURRENCE`, and the strategy-table check. | Hook-decision replay over every retained ledger. |

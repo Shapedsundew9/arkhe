@@ -247,22 +247,26 @@ Agent and session hooks can both fire for one event; the watchdog processes it o
 coordinator run (architecture: [swarm-audit-architecture.md](../design/swarm-audit-architecture.md)).
 It runs inline on the invoking session's model with no watchdog hooks, so the
 audit never registers as a live agent; run it in a fresh session, not inside the run being audited.
-[`scripts/claude_swarm_audit.py`](../../../scripts/claude_swarm_audit.py) is the Stage 1 analyzer:
+The shared [`scripts/swarm_audit.py`](../../../scripts/swarm_audit.py) CLI with the Claude Code adapter
+(`scripts/swarm_audit/adapters/claude.py`) is the Stage 1 analyzer:
 
 ```bash
-python3 scripts/claude_swarm_audit.py --list                    # sessions; Coordinator = agent or orchestrator skill
-python3 scripts/claude_swarm_audit.py --session <id-prefix> --repo /workspaces/arkhe   # full report
-python3 scripts/claude_swarm_audit.py --session <id-prefix> --timeline <agent-id-prefix|coordinator>
-python3 scripts/claude_swarm_audit.py --all                     # Stage 4 replay across every run
+python3 scripts/swarm_audit.py --harness claude --list           # sessions; Coordinator = agent or orchestrator skill
+python3 scripts/swarm_audit.py --harness claude --run <id-prefix> --repo /workspaces/arkhe   # full report
+python3 scripts/swarm_audit.py --harness claude --run <id-prefix> --timeline <agent-id-prefix|coordinator>
+python3 scripts/swarm_audit.py --harness claude --all            # Stage 4 replay across every run
+python3 scripts/swarm_audit.py --backfill-ledgers                # write ledgers for every retained run
 ```
 
 It reads `~/.claude/projects/<repo-path>/<session>.jsonl` (honouring `CLAUDE_CONFIG_DIR`), each
 subagent's `subagents/agent-<id>.jsonl` and `.meta.json` (linked to its dispatch by `toolUseId`), and
 the watchdog's `quota_history.jsonl`. Tokens are counted once per API message (the transcript
-splits one response over several rows) and weighted with the watchdog's `call_wtok`; quota points
-use the registry priors. [Project settings](../../../.claude/settings.json) keep transcripts for
-`120` days (`cleanupPeriodDays`), which bounds how far back `--all` can replay. `--json` emits the whole report; unit tests are
-`python3 scripts/test_claude_swarm_audit.py`. The Stage 3 `<artifact-dir>` is the auditing session's
+splits one response over several rows) and weighted with the registry's `token_weights`; quota points
+use the registry priors. Every report also writes the run's compact ledger to
+`$ARKHE_AUDIT_LEDGER_DIR` (default `~/.arkhe/swarm-ledgers/claude/<session>.json.gz`), which outlives
+Claude Code's transcript retention. [Project settings](../../../.claude/settings.json) keep
+transcripts for `120` days (`cleanupPeriodDays`). `--json` emits the whole report; unit tests are
+`python3 scripts/test_swarm_audit_claude.py`. The Stage 3 `<artifact-dir>` is the auditing session's
 scratchpad: give the user the file's full path, and keep only the refactoring plan in `docs/`.
 
 | Finding | Meaning | Usual remedy |

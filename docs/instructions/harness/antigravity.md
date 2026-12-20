@@ -161,19 +161,22 @@ alert → action table.
 ## Swarm audit
 
 `/arkhe-swarm-audit` applies the [swarm audit contract](../roles/swarm-audit.md) (architecture:
-[swarm-audit-architecture.md](../design/swarm-audit-architecture.md)). Its Stage 1
-analyzer, [analyze_swarm.py](../../../.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py),
-parses `members.json`, `board.jsonl`, `messages/*.json` and every member's `transcript.jsonl`
-(including per-agent `CHECKPOINT` compaction tokens):
+[swarm-audit-architecture.md](../design/swarm-audit-architecture.md)). Its Stage 1 analyzer is the
+shared [swarm_audit.py](../../../scripts/swarm_audit.py) CLI with the Antigravity adapter
+(`scripts/swarm_audit/adapters/antigravity.py`). The adapter parses `members.json`, `board.jsonl`,
+`messages/*.json` and every member's `transcript.jsonl` (including per-agent `CHECKPOINT` compaction
+tokens). Every report also writes the run's compact ledger to `$ARKHE_AUDIT_LEDGER_DIR` (default
+`~/.arkhe/swarm-ledgers/antigravity/<run_id>.json.gz`), so Stage 4 replay survives brain-directory cleanup:
 
 ```bash
-python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --list
-python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --latest --repo /workspaces/arkhe
-# or: --swarm-id <coordinator_conversation_id> --repo /workspaces/arkhe [--json]
-python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --swarm-id <id> --timeline <member|board>
-python3 .agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py --weekly-since <ISO-8601-UTC> --repo /workspaces/arkhe
-python3 scripts/replay_watchdog_history.py --all    # Stage 4 replay across every local swarm
-python3 .agents/skills/arkhe-swarm-audit/scripts/test_analyze_swarm.py
+python3 scripts/swarm_audit.py --harness antigravity --list
+python3 scripts/swarm_audit.py --harness antigravity --run latest --repo /workspaces/arkhe
+# or: --run <coordinator_conversation_id> --repo /workspaces/arkhe [--json]
+python3 scripts/swarm_audit.py --harness antigravity --run <id> --timeline <member|board>
+python3 scripts/swarm_audit.py --harness antigravity --weekly-since <ISO-8601-UTC> --repo /workspaces/arkhe
+python3 scripts/swarm_audit.py --harness antigravity --all    # one line of anomaly codes per swarm
+python3 scripts/replay_watchdog_history.py --all              # Stage 4 replay of the live watchdog
+python3 scripts/test_swarm_audit_antigravity.py
 ```
 
 Antigravity-specific evidence and thresholds for the audit dimensions (matching
