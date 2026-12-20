@@ -122,38 +122,41 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 ## 6. Resume Checkpoint (Coordinator Handoff)
 
-**Checkpoint date:** 2026-12-20. **Main at:** `4738392` (Phase 0b merged fast-forward on `e9a63a7`). **Quota at checkpoint:** weekly ~`88.8%` left (estimated), 5-hour ~`34%` left. The stop rule (weekly `< 75%`) has **not** been reached; this checkpoint is forced by the coordinator's context ceiling (price step at `~96.7K`), not by quota.
+The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
+Scientist keeps it current and `<= 3 KB`.
+
+**Checkpoint:** 2026-12-20. `main` at `4738392` (Phase 0b). The last stop was the coordinator's
+context cap, not quota (weekly `~88.8%` left).
 
 ### 6.1 Status
 
-| Item | State |
-| :--- | :--- |
-| Phase 0a (doc hygiene) | Complete (`9802862`, `d758160`). |
-| Phase 0b (global seed protection) | Merged `4738392`. Cargo gates green: `fmt`, `clippy -D warnings`, `cargo test --locked --no-fail-fast` (incl. `golden_traces` bit-identical), `m6_seed_guard` (8), `m5_seed_guard` (4), `stats` (19), `cli` (13), `check_doc_links` (39 files), `check_size_budgets` (`src/stats.rs` 1396/1400). |
-| Phase 0b verifier | **Pending.** Dispatch `arkhe-claude-verifier` (medium) on `4738392` with the Phase 0b checks in §5 item 5. |
-| `check_retained_baselines.py --require-clean` (`m2a`–`m5`) | **Unverified.** The worker's run was killed at about `55` min with no verdict. Run it as a verification-only step in a fresh verifier with an explicit long budget (`3600 s`), foreground, after `cargo build --release`. Record the JSON. |
-| Phase 0b attempt budget | Exhausted (`3/3` on `implementation-worker`, sub-phase `0b`). Do **not** re-dispatch a Phase 0b worker; any repair goes through a fresh sub-phase id or a `DR #`-cited `--budget-override`. |
-| Phase 1 | Not started. Requires a Senior Scientist brief (`--subphase senior-1`) and then the `DR #70` feasibility census. |
+- **Phase 0a:** complete (`9802862`, `d758160`).
+- **Phase 0b:** merged `4738392`. Worker gates were green (`fmt`, `clippy`, `m6_seed_guard`,
+  `m5_seed_guard`, `stats`, `cli`, doc links, size budgets).
+- **Phase 0b verifier: pending.** The full suite, `golden_traces` and
+  `check_retained_baselines.py --require-clean --rebuild` (killed at `~55` min in the worker, no
+  verdict) all belong to the verifier.
+- **Phase 0b attempt budget:** exhausted (`3/3`, sub-phase `0b`). A repair needs a fresh sub-phase id
+  or a `DR #`-cited `--budget-override`.
+- **Phase 1:** not started. A Senior Scientist (`--subphase senior-1`) writes `brief_1.md` per §4
+  row 1: the `explore-m6` feasibility census on `5_000..=5_099`, then Chief Scientist `DR #70` after
+  `F1`–`F4`.
 
 ### 6.2 Level-2 rulings recorded
 
-- **Phase 0b holdout guard (Chief Scientist, DR # none):** `seal` token authorized for exactly `src/stats.rs` (`M6_Holdout` entry and verify-m5 branch removal), `src/stats_tests.rs`, and `tests/m6_seed_guard.rs`. Token cleared after the commit. Guard edits must go through the hooked `Edit`/`Write` path only.
-- **Option A (`tests/cli.rs`):** `upper_safe = 60_500` for the `(60_000, 60_399)` row, and `20_900` for the `(20_100, 20_799)` row (because `20_800` is now `verify-m6` `M6_Confirmation`). Both are in the test with comments.
+- **Phase 0b holdout guard (Chief Scientist, DR # none):** `seal` authorized for exactly
+  `src/stats.rs` (`M6_Holdout` entry and verify-m5 branch removal), `src/stats_tests.rs` and
+  `tests/m6_seed_guard.rs`. The token was cleared after the commit.
+- **Option A (`tests/cli.rs`):** `upper_safe = 60_500` for the `(60_000, 60_399)` row and `20_900`
+  for the `(20_100, 20_799)` row (`20_800` is now `verify-m6` `M6_Confirmation`).
 
-### 6.3 Known harness issues to log (non-blocking)
+### 6.3 Next dispatches
 
-1. **W3 bypass via Bash:** a Phase 0b worker edited a guarded holdout registration through a Bash command, which the `PreToolUse` `W3_HOLDOUT` hook does not watch. It was disclosed and the ruling restored compliance, but the harness should treat guard-pattern edits by Bash as a violation. Follow-up: extend the hook or deny guard-pattern writes in Bash.
-2. **Worktree dirt on `main`:** `.claude/worktrees/` is not in `.gitignore`. Locally it is excluded via `.git/info/exclude` (`/.claude/worktrees/`), which is per-clone only. Follow-up: add it to `.gitignore` in a committed change.
-3. **Stale worktrees:** `.claude/worktrees/agent-a2edc3bcec9944ef8` holds an **uncommitted, non-compliant** Phase 0b tree (its guard hunk was edited via Bash). It must **not** be merged. Remove it with `git worktree remove --force` once the next agent confirms `4738392` is the Phase 0b commit. `agent-a7783aa1…` is a clean, unused worktree. `agent-a9d17e35…` is merged.
-4. **Isolation boundary:** a worker in one isolated worktree cannot run git in another (`agent-a7783…` was refused access to `agent-a2edc…`). Do not work around it. Re-dispatch from `HEAD` instead.
+1. `preflight --role verifier`, then `arkhe-claude-verifier` on `4738392` with the Phase 0b checks in
+   §5 item 5 and the `--require-clean --rebuild` baseline pass (`--json-out` to scratch).
+2. On PASS: `authorize --clear`; remove the stale, non-compliant worktree
+   `.claude/worktrees/agent-a2edc3bcec9944ef8` (never merge it) and the merged
+   `agent-a9d17e35537777710`; the Senior Scientist records the verdict here.
+3. Phase 1 per §6.1.
 
-### 6.4 Restart prompt (for the next coordinator)
-
-> You are resuming Arkhe Milestone M6 from `main` at `4738392`. Read `docs/milestone_6_execution.md` §6 and `docs/milestone_6_plan.md` §6. Stop if `git status --short` shows anything other than harmless untracked files.
->
-> 1. Run the coordinator startup (`swarm_preflight --stage startup`, `codegraph index`, `claude_watchdog.py stamp-index`) and `quota --role verifier`. Stop if weekly remaining is `< 75%`.
-> 2. Spawn `arkhe-claude-verifier` (`medium`) on `4738392` for Phase 0b: `cargo test --locked`, `cargo test --locked --test golden_traces`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo fmt --check`, `check_doc_links.py`, `check_size_budgets.py`, plus `cargo build --release` and `python3 scripts/check_retained_baselines.py --require-clean --json-out <scratch>/retained_0b.json` with `3600 s` foreground. Do not edit code. Return `[done]` or `[defect]`.
-> 3. On PASS, run `python3 scripts/claude_watchdog.py authorize --clear` (no token should remain), retire the verifier, and record the Phase 0b verdict in §6.1 of this file.
-> 4. Only then start Phase 1: spawn `arkhe-claude-senior-scientist` (`--subphase senior-1`) to write `brief_1.md` per `milestone_6_execution.md` §4 row 1. Phase 1 is an `explore-m6` feasibility census on `5_000..=5_099`, and Chief Scientist `DR #70` rules after `F1`–`F4`. Use a `worker` with `isolation: worktree`, one fresh worker per attempt, and never reuse `0b` attempts.
-> 5. Respect the coordinator context cap: at about `80K`, hand off (this section) rather than continuing.
-> 6. Keep every delegated report short; the plan's `§6` attainment lines stay `Pending` until each gate lands.
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 75%.`
