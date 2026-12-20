@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,12 @@ from swarm_audit.adapters.antigravity import (  # noqa: E402
 )
 from swarm_audit.common import is_full_cargo_suite, tool_kind  # noqa: E402
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
+
+
+_CREATED_COMPLETED_RE = re.compile(r"^Created At:\s*(\S+)\s*\nCompleted At:\s*(\S+)", re.MULTILINE)
+_CREATED_ONLY_RE = re.compile(r"^Created At:\s*(\S+)", re.MULTILINE)
+_BG_TASK_ID_RE = re.compile(r"Tool is running as a background task with task id:\s*(\S+)")
+_MSG_TASK_END_RE = re.compile(r"\[Message\]\s+timestamp=(\S+)\s+sender=(\S+)")
 
 
 def _epoch(raw: Any) -> float | None:
@@ -58,11 +65,16 @@ def build_ledger(brain_dir: Path, swarm_id: str) -> Run:
             continue
         models: dict[str, int] = {}
         ts_all = [t for t in (_epoch(r.get("created_at")) for r in rows) if t]
+        pending_events: list[ToolEvent] = []
+        pending_idx = 0
+        bg_tasks: dict[str, ToolEvent] = {}
         for r in rows:
             rtype = str(r.get("type") or "")
             content = str(r.get("content") or "")
             ts = _epoch(r.get("created_at"))
             if rtype == "PLANNER_RESPONSE":
+                pending_events = []
+                pending_idx = 0
                 model = str(r.get("model") or info.get("applied_model") or "unknown")
                 models[model] = models.get(model, 0) + 1
                 run.calls.append(Call(name, ts, model, None, int(r.get("input_tokens") or 0), 0, 0,
@@ -75,10 +87,44 @@ def build_ledger(brain_dir: Path, swarm_id: str) -> Run:
                     shown = cmd or (str(args.get("Path") or args.get("path") or "") if tname == "read_file" else None)
                     merge = bool(name == "coordinator" and cmd and (
                         ("swarm_merge.py" in cmd and "--reindex-only" not in cmd) or "git merge --ff-only" in cmd))
-                    run.tool_events.append(ToolEvent(name, ts, None, tname, tool_kind(tname, probe),
-                                                     bound(shown) if shown else None,
-                                                     full_suite=bool(cmd and is_full_cargo_suite(cmd)), merge=merge))
-            elif rtype == "CHECKPOINT":
+                    ev = ToolEvent(name, ts, None, tname, tool_kind(tname, probe),
+                                   bound(shown) if shown else None,
+                                   full_suite=bool(cmd and is_full_cargo_suite(cmd)), merge=merge)
+                    run.tool_events.append(ev)
+                    pending_events.append(ev)
+            elif rtype == "GENERIC":
+                if pending_idx < len(pending_events):
+                    ev = pending_events[pending_idx]
+                    pending_idx += 1
+                    m_done = _CREATED_COMPLETED_RE.search(content)
+                    if m_done:
+                        ev_start, ev_end = _epoch(m_done.group(1)), _epoch(m_done.group(2))
+                        if ev_start is not None and (ev.ts is None or ev_start >= ev.ts):
+                            ev.ts = ev_start
+                        if ev_end is not None and (ev.ts is None or ev_end >= ev.ts):
+                            ev.end = ev_end
+                    else:
+                        m_start = _CREATED_ONLY_RE.search(content)
+                        if m_start:
+                            ev_start = _epoch(m_start.group(1))
+                            if ev_start is not None and (ev.ts is None or ev_start >= ev.ts):
+                                ev.ts = ev_start
+                        m_bg = _BG_TASK_ID_RE.search(content)
+                        if m_bg:
+                            bg_tasks[m_bg.group(1)] = ev
+            else:
+                pending_events = []
+                pending_idx = 0
+                if rtype == "SYSTEM_MESSAGE":
+                    m_end = _MSG_TASK_END_RE.search(content)
+                    if m_end and m_end.group(2) in bg_tasks and (
+                        "finished with result" in content or "Command exited with code" in content
+                    ):
+                        ev = bg_tasks.pop(m_end.group(2))
+                        ev_end = _epoch(m_end.group(1)) or ts
+                        if ev_end is not None and (ev.ts is None or ev_end >= ev.ts):
+                            ev.end = ev_end
+            if rtype == "CHECKPOINT":
                 pre = int(r.get("input_tokens") or 0) + int(r.get("cache_read_tokens") or 0)
                 run.signals.append(Signal(name, ts, "compaction", None, f"pre_tokens={pre}", value=pre))
             if rtype == "SYSTEM_MESSAGE" or (rtype == "GENERIC" and (name == "monitor" or name.startswith("monitor-"))):

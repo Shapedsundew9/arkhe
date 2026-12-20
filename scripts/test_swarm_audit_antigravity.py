@@ -486,6 +486,59 @@ class AnalyzeSwarmTests(unittest.TestCase):
         path = _ledger.write_ledger(run, Path(self.tmp.name) / "rt.json.gz")
         self.assertEqual(_ledger.read_ledger(path), run)
 
+    def test_ledger_populates_tool_event_end_for_sync_and_background_tools(self) -> None:
+        self._write_t(
+            "w-1",
+            [
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-25T01:05:00Z",
+                    "model": "gemini-helium-high",
+                    "input_tokens": 10000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 200,
+                    "tool_calls": [
+                        {"name": "run_command", "arguments": {"CommandLine": "python3 scripts/check_strategy_tables.py"}},
+                        {"name": "run_command", "arguments": {"CommandLine": "cargo test --lib foo"}},
+                    ],
+                },
+                {
+                    "step_index": 2,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-25T01:05:04Z",
+                    "content": "Created At: 2026-11-25T01:05:04Z\nCompleted At: 2026-11-25T01:05:11Z\nCommand exited with code 0.",
+                },
+                {
+                    "step_index": 3,
+                    "type": "GENERIC",
+                    "created_at": "2026-11-25T01:05:05Z",
+                    "content": (
+                        "Created At: 2026-11-25T01:05:05Z\n"
+                        "Tool is running as a background task with task id: w-1/task-3\n"
+                        "Task Description: cargo test --lib foo"
+                    ),
+                },
+                {
+                    "step_index": 4,
+                    "type": "SYSTEM_MESSAGE",
+                    "created_at": "2026-11-25T01:06:28Z",
+                    "content": (
+                        "[Message] timestamp=2026-11-25T01:06:28Z sender=w-1/task-3 priority=MESSAGE_PRIORITY_HIGH\n"
+                        "Task w-1/task-3 finished with result:\nCommand exited with code 0."
+                    ),
+                },
+            ],
+        )
+        run = _aledger.build_ledger(self.brain, self.swarm_id)
+        w1_events = [e for e in run.tool_events if e.agent_id == "worker1"]
+        self.assertEqual(len(w1_events), 2)
+        sync_ev, bg_ev = w1_events
+        self.assertIsNotNone(sync_ev.end)
+        self.assertAlmostEqual((sync_ev.end or 0.0) - (sync_ev.ts or 0.0), 7.0, places=2)
+        self.assertIsNotNone(bg_ev.end)
+        self.assertAlmostEqual((bg_ev.end or 0.0) - (bg_ev.ts or 0.0), 83.0, places=2)
+
     def test_timeline_renders_member_prefix_and_board_and_rejects_unknown(self) -> None:
         tl = az.render_timeline(self.brain, self.swarm_id, "work")
         self.assertIn("`worker1`", tl)

@@ -95,25 +95,41 @@ def check_strategy_tables(strategy_path: Path | None = None, registry: dict[str,
             if got != exp:
                 errors.append(f"{tag} {label}: strategy={got} != registry={exp}")
 
-    # §5.1 Antigravity Profiles (check every row whose model ID is directly configured in model_session_profiles).
+    # §5.1 Antigravity Profiles: fail on unknown/retired model IDs and require every registry profile.
     ag_spec = reg["harnesses"]["antigravity"]
     ag_profiles = ag_spec.get("model_session_profiles") or {}
     ag_rows = _parse_table(text, "### 5.1 ")
-    checked_ag = 0
+    if not ag_rows:
+        errors.append("§5.1 Antigravity profile table not found or empty")
+    seen_ag: set[str] = set()
+    primary_matched: set[str] = set()
     for r in ag_rows:
         if len(r) < 11:
             continue
         model_id = r[0].replace("`", "").strip()
+        role_label = r[1]
+        tag = f"§5.1 {model_id} ({role_label})"
         if model_id not in ag_profiles:
+            errors.append(f"{tag}: model ID not in agent_roles.json harnesses.antigravity.model_session_profiles")
             continue
-        checked_ag += 1
+        seen_ag.add(model_id)
         prof = ag_profiles[model_id]
-        rate_doc = float(r[2].replace("`", "").strip())
+        try:
+            rate_doc = float(r[2].replace("`", "").strip())
+        except ValueError:
+            errors.append(f"{tag} rate: unparseable value {r[2]!r}")
+            continue
         x_doc = _parse_k(r[5])
         smin_doc, sstar_doc, smax_doc = _parse_k(r[8]), _parse_k(r[9]), _parse_k(r[10])
-        tag = f"§5.1 {model_id} ({r[1]})"
         if abs(rate_doc - float(prof["quota_pts_per_mwtok"])) > 1e-6:
             errors.append(f"{tag} rate: strategy={rate_doc} != registry={prof['quota_pts_per_mwtok']}")
+        # Role-variant rows (e.g. Verifier on gemini-helium-medium) share rate and S_max with the registry
+        # profile, while each profile's primary row must match all five bounds (rate, X, S_min, S*, S_max).
+        if "verifier" in role_label.lower():
+            if smax_doc != int(prof["max_ctx"]):
+                errors.append(f"{tag} S_max: strategy={smax_doc} != registry={int(prof['max_ctx'])}")
+            continue
+        primary_matched.add(model_id)
         for label, got, exp in (
             ("X", x_doc, int(prof["target_warmup_ctx"])),
             ("S_min", smin_doc, int(prof["min_restart_ctx"])),
@@ -122,8 +138,11 @@ def check_strategy_tables(strategy_path: Path | None = None, registry: dict[str,
         ):
             if got != exp:
                 errors.append(f"{tag} {label}: strategy={got} != registry={exp}")
-    if checked_ag == 0:
-        errors.append("§5.1 Antigravity profile table matched zero registry profiles")
+    for model_id in sorted(ag_profiles):
+        if model_id not in seen_ag:
+            errors.append(f"§5.1 missing registered antigravity profile: {model_id}")
+        elif model_id not in primary_matched:
+            errors.append(f"§5.1 missing primary (non-variant) row for registered antigravity profile: {model_id}")
     return errors
 
 

@@ -110,6 +110,57 @@ class CalibrateTest(unittest.TestCase):
         parsed = json.loads(buf2.getvalue())
         self.assertEqual(parsed["run_count"], 3)
 
+    def test_quota_rate_segments_multi_window_resets_and_filters_shared_pool(self) -> None:
+        t0 = 1_797_200_000.0  # Window 1
+        # Antigravity weights: write=1.0, cache_read=0.05, output=3.0
+        # Call in window 1: 1M in + 0 cr + 0 out = 1.0 Mwtok (gemini-helium-high, active pool)
+        # Non-pool call in window 1 (must be ignored): 5M in (gemini-4-argon-high)
+        # Non-pool call in window 1 (must be ignored): 5M in (claude-sonnet-5-5-high)
+        # Call in window 2: 2M in = 2.0 Mwtok (gemini-4-neon-medium, active pool)
+        # Call in window 3 (tiny, skipped): 10K in = 0.01 Mwtok
+        run = Run(
+            harness="antigravity",
+            run_id="multi-win",
+            start=t0,
+            end=t0 + 40_000,
+            coordinator_agent="coordinator",
+            cache_model="soft",
+            agents=[
+                Agent("w1", role="implementation-worker", model_family="helium", start=t0, end=t0 + 40_000,
+                      model="gemini-helium-high", model_ref="gemini-helium-high"),
+                Agent("s1", role="senior-scientist", model_family="neon", start=t0, end=t0 + 40_000,
+                      model="gemini-4-neon-medium", model_ref="gemini-4-neon-medium"),
+            ],
+            calls=[
+                Call("w1", t0 + 600, "gemini-helium-high", "high", in_=1_000_000, cr=0, out=0),
+                Call("w1", t0 + 700, "gemini-4-argon-high", "high", in_=5_000_000, cr=0, out=0),
+                Call("w1", t0 + 800, "claude-sonnet-5-5-high", "high", in_=5_000_000, cr=0, out=0),
+                Call("s1", t0 + 20_600, "gemini-4-neon-medium", "medium", in_=2_000_000, cr=0, out=0),
+                Call("w1", t0 + 38_500, "gemini-helium-high", "high", in_=10_000, cr=0, out=0),
+            ],
+            quota_samples=[
+                # Window 1: 100 -> 90 (drop 10 pts over 1.0 Mwtok = 10.0 pts/Mwtok; small reset jitter allowed)
+                QuotaSample(t0, "gemini-helium-high", 100.0, t0 + 18_000, "coord:models"),
+                QuotaSample(t0 + 1_200, "gemini-4-neon-medium", 90.0, t0 + 18_120, "quota_warning"),
+                # Ignored unrelated model sample
+                QuotaSample(t0 + 1_300, "gemini-4-argon-high", 20.0, t0 + 18_000, "coord:models"),
+                # Window 2: reset jumped +5h and pct went up to 100 -> 80 (drop 20 pts over 2.0 Mwtok = 10.0 pts/Mwtok)
+                QuotaSample(t0 + 20_000, "gemini-helium-high", 100.0, t0 + 38_000, "coord:models"),
+                QuotaSample(t0 + 21_200, "gemini-4-carbon-high", 80.0, t0 + 38_000, "coord:models"),
+                # Window 3: rolled over by reset timestamp without pct increase; too few tokens -> skipped
+                QuotaSample(t0 + 38_200, "gemini-helium-high", 80.0, t0 + 56_000, "coord:models"),
+                QuotaSample(t0 + 38_800, "gemini-helium-high", 70.0, t0 + 56_000, "coord:models"),
+                # Weekly cap sample (> 6h horizon) -> ignored
+                QuotaSample(t0 + 39_000, "gemini-helium-high", 10.0, t0 + 39_000 + 48 * 3600, "coord:models"),
+            ],
+        )
+        cal = calibrate.calibrate_runs([run])
+        self.assertEqual(len(cal["quota_rates"]), 1)
+        qr = cal["quota_rates"][0]
+        self.assertEqual(qr["pool"], "gemini")
+        self.assertEqual(qr["n"], 2)
+        self.assertAlmostEqual(qr["median"], 10.0, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

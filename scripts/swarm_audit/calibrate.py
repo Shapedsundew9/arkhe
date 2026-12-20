@@ -28,6 +28,10 @@ COMPACTION_DROP_RATIO = 0.7
 HARD_REWRITE_MIN_CTX = 20_000
 HARD_REWRITE_RETAINED = 0.5
 COORD_ROLE = "coordinator"
+RESET_WINDOW_DRIFT_SECS = 1800.0
+WEEKLY_CAP_HORIZON_SECS = 6.0 * 3600.0
+MIN_QUOTA_DELTA_PTS = 2.0
+MIN_QUOTA_MWTOK = 0.05
 
 _WS_RE = re.compile(r"\s+")
 _HEX_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
@@ -174,24 +178,91 @@ def _agent_sample(run: Run, view: metrics.AgentView) -> dict[str, Any]:
     }
 
 
+def _reset_epoch(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
+def _in_quota_pool(harness: str, name: str, pool_prefix: str | None) -> bool:
+    if not pool_prefix:
+        return True
+    if not name.lower().startswith(pool_prefix.lower()):
+        return False
+    if harness == "antigravity":
+        from swarm_audit.adapters.antigravity_quota import is_active_pool_model
+
+        return is_active_pool_model(name)
+    return True
+
+
 def _quota_rate_samples(run: Run, vs: dict[str, metrics.AgentView]) -> list[dict[str, Any]]:
-    total_mwtok = sum(v.wtok for v in vs.values()) / 1_000_000.0
-    if total_mwtok <= 0 or len(run.quota_samples) < 2:
+    if len(run.quota_samples) < 2:
         return []
-    by_pool: dict[str, list[Any]] = defaultdict(list)
+    hspec = agent_roles.load_registry().get("harnesses", {}).get(run.harness, {})
+    pool_prefix = hspec.get("quota_pool_prefix")
+    shared_pool_name = pool_prefix.rstrip("-") if pool_prefix else None
+
+    by_pool: dict[str, list[tuple[float, float, float | None]]] = defaultdict(list)
     for qs in run.quota_samples:
-        if qs.pct_remaining is not None and qs.ts is not None:
-            by_pool[qs.pool].append(qs)
-    out = []
-    for pool, samples in sorted(by_pool.items()):
-        samples.sort(key=lambda s: s.ts or 0.0)
-        start, end = samples[0], samples[-1]
-        if start.pct_remaining is None or end.pct_remaining is None:
+        if qs.pct_remaining is None or qs.ts is None:
             continue
-        delta = start.pct_remaining - end.pct_remaining
-        if delta > 0:
-            out.append({"harness": run.harness, "pool": pool, "run_id": run.run_id,
-                        "pts_per_mwtok": delta / total_mwtok, "delta_pts": delta, "mwtok": total_mwtok})
+        if pool_prefix and not _in_quota_pool(run.harness, qs.pool, pool_prefix):
+            continue
+        reset_ts = _reset_epoch(qs.resets_at)
+        if pool_prefix and reset_ts is not None and (reset_ts - qs.ts) > WEEKLY_CAP_HORIZON_SECS:
+            continue
+        bucket = shared_pool_name or qs.pool
+        by_pool[bucket].append((float(qs.ts), float(qs.pct_remaining), reset_ts))
+
+    call_wtoks: list[tuple[float, float]] = []
+    for v in vs.values():
+        for c in v.calls:
+            if c.ts is None:
+                continue
+            if pool_prefix and not _in_quota_pool(run.harness, c.model, pool_prefix):
+                continue
+            call_wtoks.append((
+                float(c.ts),
+                metrics.wtok({"in": c.in_, "cw": c.cw, "cw1h": c.cw1h, "cr": c.cr, "out": c.out}, run.harness),
+            ))
+    if not call_wtoks:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for pool, samples in sorted(by_pool.items()):
+        samples.sort(key=lambda s: (s[0], -s[1]))
+        if len(samples) < 2:
+            continue
+        segments: list[list[tuple[float, float, float | None]]] = [[samples[0]]]
+        for cur in samples[1:]:
+            prev = segments[-1][-1]
+            reset_rolled = (
+                prev[2] is not None and cur[2] is not None and (cur[2] - prev[2]) > RESET_WINDOW_DRIFT_SECS
+            )
+            if cur[1] > prev[1] or reset_rolled:
+                segments.append([cur])
+            else:
+                segments[-1].append(cur)
+        for seg in segments:
+            t0, p0, _ = seg[0]
+            t1, p1, _ = seg[-1]
+            delta = p0 - p1
+            if delta < MIN_QUOTA_DELTA_PTS or t1 <= t0:
+                continue
+            seg_mwtok = sum(w for ts, w in call_wtoks if t0 <= ts <= t1) / 1_000_000.0
+            if seg_mwtok < MIN_QUOTA_MWTOK:
+                continue
+            out.append({
+                "harness": run.harness, "pool": pool, "run_id": run.run_id,
+                "pts_per_mwtok": delta / seg_mwtok, "delta_pts": delta, "mwtok": seg_mwtok,
+            })
     return out
 
 

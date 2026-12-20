@@ -217,14 +217,20 @@ its timeouts are still sized from the soft-cache tiers.
 
 | Model & Effort | Role | Rate (`pts/Mwtok`) | Emp. Avg Out | Emp. Med $\Delta$ | Target Warmup $X$ | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** | Est. Session Quota |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `gemini-4-hydrogen-medium` | Coordinator / Monitor | `4.9` | `444` | `1.5K` | `15–25K` | `33K` | ~30 | `45K` | `70K` | `100K` *(mon `40K`)* | `~0.9 pts` |
-| `gemini-4-hydrogen-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `45K` | `57K` | ~34 | `80K` | `115K` | `150K` | `~1.5 pts` |
-| `gemini-4-hydrogen-high` | Impl Worker (default) | `4.9` | `1,294` | `2.8K` | `60K` | `86K` | ~35 | `110K` | `160K` | `240K` *(hard `300K`)* | `~2.5 pts` |
-| `gemini-4-hydrogen-xhigh` | Impl Worker (opt-in) | `4.9` | `1,876` | `3.4K` | `75K` | `112K` | ~36 | `140K` | `200K` | `260K` *(hard `300K`)* | `~3.4 pts` |
-| `gemini-4-neon-medium` | Senior Scientist (L1) | `9.7` | `794` | `2.0K` | `60K` | `87K` | ~42 | `100K` | `145K` | `150K` *(hard `180K`)* | `~4.7 pts` |
+| `gemini-helium-medium` | Coordinator / Monitor | `4.9` | `444` | `1.5K` | `15–25K` | `33K` | ~30 | `45K` | `70K` | `150K` *(coord soft `100K`, mon `40K`)* | `~0.9 pts` |
+| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `45K` | `57K` | ~34 | `80K` | `115K` | `150K` | `~1.5 pts` |
+| `gemini-helium-high` | Impl Worker (default) | `4.9` | `1,294` | `2.8K` | `60K` | `86K` | ~35 | `110K` | `160K` | `300K` *(soft `240K`)* | `~2.5 pts` |
+| `gemini-4-neon-medium` | Senior Scientist (L1) / Impl Worker (opt-in) | `9.7` | `794` | `2.0K` | `60K` | `87K` | ~42 | `100K` | `145K` | `150K` | `~4.7 pts` |
 | `gemini-4-neon-high` | Chief Scientist (`S2`) | `9.7` | `2,482` | `2.5K` | `60K` | `101K` | ~40 | `110K` | `160K` | `200K` *(wrap `150K`)* | `~7.0 pts` |
 | `gemini-4-neon-xhigh` | Chief Scientist (`S3`/`S4`) | `9.7` | `1,800` | `2.5K` | `75K` | `123K` | ~44 | `130K` | `185K` | `220K` *(wrap `150K`)* | `~7.7 pts` |
 | `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `2,316` | `4.0K` | `80K` | `133K` | ~36 | `150K` | `200K` | `220K` *(wrap `150K`)* | `~41.5 pts` |
+
+*Model ID note:* `gemini-helium-medium` and `gemini-helium-high` replaced the historical
+`gemini-4-hydrogen-medium` / `gemini-4-hydrogen-high` aliases (kept in `agent_roles.json`
+`quota_pts_per_mwtok` for historical ledger replay). The former `gemini-4-hydrogen-xhigh` row is
+retired; opt-in implementer escalation now uses `gemini-4-neon-medium`. The `gemini-helium-medium`
+Verifier row is a role variant sharing `rate` and `S_max` with the primary Coordinator / Monitor
+profile while keeping the Test-First Verifier warmup and EOQ targets documented in `antigravity.md`.
 
 *Quota-pause override:* Entering a 5-hour quota cooldown sets $p(\text{miss}) \to 1.0$, so workers at
 `>= 200K` (and all `monitor`, `senior-scientist`, and `chief-scientist` instances) are retired before
