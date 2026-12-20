@@ -16,7 +16,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
-from swarm_audit import antigravity_report, claude_report  # noqa: E402
+from swarm_audit import antigravity_report, claude_report, render  # noqa: E402
 from swarm_audit.adapters import antigravity as ag  # noqa: E402
 from swarm_audit.adapters import antigravity_ledger as ag_ledger  # noqa: E402
 from swarm_audit.adapters import antigravity_quota as ag_quota  # noqa: E402
@@ -36,6 +36,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--timeline", metavar="AGENT", help="bounded step view of one agent, 'coordinator' or 'board'")
     p.add_argument("--json", action="store_true", help="print the full report as JSON")
     p.add_argument("--repo", type=Path, help="repository for the structural scan (Antigravity default: this repo)")
+    p.add_argument("--catalog", action="store_true", help="print the finding catalog as Markdown")
     p.add_argument("--backfill-ledgers", action="store_true", help="write ledgers for every retained run")
     p.add_argument("--weekly-since", help="Antigravity: cross-swarm calibrated quota budget since an ISO-8601 time")
     p.add_argument("--brain-dir", default=ag.DEFAULT_BRAIN_DIR, help="Antigravity brain root directory")
@@ -98,8 +99,16 @@ def _save(run: Run) -> None:
 def _cc_analyze(pdir: Path, run_id: str, args: argparse.Namespace, repo: Path | None) -> tuple[dict[str, Any], Run, Path]:
     path = pdir / f"{run_id}.jsonl"
     sink: dict[str, Any] = {}
-    rep = claude_report.analyze_session(path, qdir=args.watchdog_dir or cc.watchdog_dir(), repo=repo, sink=sink)
-    return rep, cc.build_ledger(path, rep, sink, qdir=args.watchdog_dir or cc.watchdog_dir()), path
+    qdir = args.watchdog_dir or cc.watchdog_dir()
+    rep = claude_report.analyze_session(path, qdir=qdir, repo=repo, sink=sink)
+    run = cc.build_ledger(path, rep, sink, qdir=qdir)
+    return render.apply_rules(rep, run, cc.CAPABILITIES), run, path
+
+
+def _ag_analyze(brain: Path, swarm_id: str, repo: Path) -> tuple[dict[str, Any], Run]:
+    rep = ag.analyze_swarm(brain, swarm_id, repo_dir=repo)
+    run = ag_ledger.build_ledger(brain, swarm_id)
+    return render.apply_rules(rep, run, ag.CAPABILITIES), run
 
 
 def run_claude(args: argparse.Namespace, pdir: Path) -> int:
@@ -178,11 +187,11 @@ def run_antigravity(args: argparse.Namespace) -> int:
         for s in swarms:
             if since and (ag.parse_iso(str(s["start"])) or datetime.min.replace(tzinfo=timezone.utc)).timestamp() < since:
                 continue
-            _save(ag_ledger.build_ledger(brain, s["swarm_id"]))
+            rep, run = _ag_analyze(brain, s["swarm_id"], repo)
+            _save(run)
             written += 1
             if args.all:
-                rep = ag.analyze_swarm(brain, s["swarm_id"], repo_dir=repo)
-                codes = Counter(f"{f['sev']} {f['code']}" for f in rep["friction"]["anomalies"])
+                codes = Counter(f"{f['sev']} {f['code']}" for f in rep["findings"])
                 print(f"| {s['swarm_id'][:8]} | {str(s['start'])[:19]} | {len(rep['agents'])} | "
                       + ", ".join(f"{c} x{n}" if n > 1 else c for c, n in sorted(codes.items())) + " |")
         if args.backfill_ledgers:
@@ -196,15 +205,19 @@ def run_antigravity(args: argparse.Namespace) -> int:
     swarm_id = ids[0]
     if args.timeline:
         sys.stdout.write(antigravity_report.render_timeline(brain, swarm_id, args.timeline))
+        _save(ag_ledger.build_ledger(brain, swarm_id))
     else:
-        report = ag.analyze_swarm(brain, swarm_id, repo_dir=repo)
+        report, run = _ag_analyze(brain, swarm_id, repo)
         print(json.dumps(report, indent=2, sort_keys=True) if args.json else antigravity_report.render_markdown(report))
-    _save(ag_ledger.build_ledger(brain, swarm_id))
+        _save(run)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.catalog:
+        sys.stdout.write(render.catalog_markdown())
+        return 0
     pdir = args.projects_dir or cc.projects_dir(args.repo_root)
     status = 0
     for harness in resolve_harness(args, pdir):

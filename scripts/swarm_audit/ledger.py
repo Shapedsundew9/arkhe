@@ -36,6 +36,11 @@ class Agent:
     commit: str | None = None
     subphase: str | None = None
     attempt: str | None = None
+    name: str | None = None  # harness agent type or member name (role resolution input)
+    model: str | None = None  # primary model as the harness reports it
+    model_ref: str | None = None  # what the registry's tier and profile lookups take on this harness
+    label: str = ""
+    report_head: str = ""
 
 
 @dataclass
@@ -63,6 +68,10 @@ class ToolEvent:
     error: bool | None = None
     bytes_out: int | None = None
     writes_guarded: bool | None = None
+    full_suite: bool = False  # unscoped `cargo test`
+    timeout_kill: bool = False
+    merge: bool = False  # fast-forward merge into the integration branch
+    guarded_files: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -73,6 +82,7 @@ class Signal:
     code: str | None = None
     text: str = ""
     count: int = 1
+    value: float | None = None  # compaction: pre-compaction context tokens
 
 
 @dataclass
@@ -83,6 +93,7 @@ class Message:
     tag: str | None
     bytes: int
     midbody_mentions: list[str] = field(default_factory=list)
+    text: str = ""  # bounded: dispatch description or hand-back head
 
 
 @dataclass

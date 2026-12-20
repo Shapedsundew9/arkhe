@@ -13,7 +13,7 @@ from swarm_audit.adapters.antigravity import (  # noqa: E402
     CACHE_MODEL, ERR_429_RE, HARNESS, QUOTA_RE, WATCHDOG_ALERT_RE, find_midbody_mentions, load_full_row_content,
     load_json, load_jsonl, parse_hms, parse_iso, parse_models_quota_sample,
 )
-from swarm_audit.common import tool_kind  # noqa: E402
+from swarm_audit.common import is_full_cargo_suite, tool_kind  # noqa: E402
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
 
 
@@ -72,11 +72,15 @@ def build_ledger(brain_dir: Path, swarm_id: str) -> Run:
                     args = _tool_args(tc)
                     cmd = str(args.get("CommandLine") or args.get("command") or "") if tname == "run_command" else None
                     probe = cmd if cmd is not None else (str(args) if tname == "call_mcp_tool" else None)
+                    shown = cmd or (str(args.get("Path") or args.get("path") or "") if tname == "read_file" else None)
+                    merge = bool(name == "coordinator" and cmd and (
+                        ("swarm_merge.py" in cmd and "--reindex-only" not in cmd) or "git merge --ff-only" in cmd))
                     run.tool_events.append(ToolEvent(name, ts, None, tname, tool_kind(tname, probe),
-                                                     bound(cmd) if cmd else None))
+                                                     bound(shown) if shown else None,
+                                                     full_suite=bool(cmd and is_full_cargo_suite(cmd)), merge=merge))
             elif rtype == "CHECKPOINT":
                 pre = int(r.get("input_tokens") or 0) + int(r.get("cache_read_tokens") or 0)
-                run.signals.append(Signal(name, ts, "compaction", None, f"pre_tokens={pre}"))
+                run.signals.append(Signal(name, ts, "compaction", None, f"pre_tokens={pre}", value=pre))
             if rtype == "SYSTEM_MESSAGE" or (rtype == "GENERIC" and (name == "monitor" or name.startswith("monitor-"))):
                 for line in content.splitlines():
                     m = WATCHDOG_ALERT_RE.match(line.strip())
@@ -101,7 +105,8 @@ def build_ledger(brain_dir: Path, swarm_id: str) -> Run:
         run.agents.append(Agent(
             agent_id=name, role=agent_roles.role_for_member(name), model_family=agent_roles.model_family(primary),
             efforts=efforts, start=min(ts_all) if ts_all else None, end=max(ts_all) if ts_all else None,
-            parent=None if name == "coordinator" else "coordinator"))
+            parent=None if name == "coordinator" else "coordinator", name=name, model=primary,
+            model_ref=primary or None))
         stamps += ts_all
     msg_dir = brain_dir / swarm_id / ".system_generated" / "messages"
     for mp in sorted(msg_dir.glob("*.json")) if msg_dir.is_dir() else []:

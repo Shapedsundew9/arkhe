@@ -174,10 +174,14 @@ python3 scripts/swarm_audit.py --harness antigravity --run latest --repo /worksp
 # or: --run <coordinator_conversation_id> --repo /workspaces/arkhe [--json]
 python3 scripts/swarm_audit.py --harness antigravity --run <id> --timeline <member|board>
 python3 scripts/swarm_audit.py --harness antigravity --weekly-since <ISO-8601-UTC> --repo /workspaces/arkhe
-python3 scripts/swarm_audit.py --harness antigravity --all    # one line of anomaly codes per swarm
+python3 scripts/swarm_audit.py --harness antigravity --all    # one line of finding codes per swarm
+python3 scripts/swarm_audit.py --catalog                       # every finding code, class, severity rule and remedy
 python3 scripts/replay_watchdog_history.py --all              # Stage 4 replay of the live watchdog
 python3 scripts/test_swarm_audit_antigravity.py
 ```
+
+Findings use the shared [finding catalog](../../../scripts/swarm_audit/catalog.json): one record, severity by class,
+and priced waste on both harnesses. Antigravity cache misses are `CACHE_MISS` (the former `W9_CACHE_MISS`).
 
 Antigravity-specific evidence and thresholds for the audit dimensions (matching
 [Quota governance](#quota-governance-w8) and [Lifecycle](#lifecycle-eoq-session-bounds--context-ceilings)):

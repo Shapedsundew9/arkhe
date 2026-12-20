@@ -269,18 +269,11 @@ transcripts for `120` days (`cleanupPeriodDays`). `--json` emits the whole repor
 `python3 scripts/test_swarm_audit_claude.py`. The Stage 3 `<artifact-dir>` is the auditing session's
 scratchpad: give the user the file's full path, and keep only the refactoring plan in `docs/`.
 
-| Finding | Meaning | Usual remedy |
-| :--- | :--- | :--- |
-| `TIMEOUT_KILL` | A command ended by exit `124`/`137`/`143` after `>= 15` min: verdict lost. | Scope the gate, or hand it to the verifier with a realistic budget. |
-| `BASH_EDIT_BYPASS` | A shell writer (heredoc, `sed -i`, redirection) changed `src/`, `tests/` or guarded files; Edit/Write hooks never saw it. | Extend the guard to Bash; brief the worker. |
-| `HOOK_DENIAL`, `GATE_FAIL` | A watchdog hook or `*_FAIL` gate stopped an action. | Authorize up front, or fix the brief or budget. |
-| `HARNESS_REFUSAL` | Claude Code refused an action (e.g. git outside the agent's own worktree). | Hand over WIP by patch or branch, not by path. |
-| `FAILED_ATTEMPT`, `ATTEMPT_BUDGET_EXHAUSTED` | A worker returned `[escalation]`; a dispatch used the last preflight attempt. | Fix what caused the escalation before re-dispatching. |
-| `COLD_CACHE`, `COMPACTION` | A `>= 20K` context was rewritten after a gap longer than its cache TTL, or compacted. | Checkpoint and restart the coordinator before long waits. |
-| `CTX_OVER_MAX`, `COORD_WARMUP`, `WARMUP_HIGH` | Context beyond the role's EOQ bounds, or too much read before the first dispatch or edit. | Slimmer startup reads; scientists summarize. |
-| `EFFORT_DRIFT`, `MODEL_DRIFT` | Calls ran on an effort or model the registry does not assign. | Fix the entry point or frontmatter. |
-| `NO_VERIFIER`, `ROUTING_SKIPPED_L1`, `COORD_CONTRACT_READ` | Coordinator contract breaches. | Tighten the coordinator checklist or hooks. |
-| `WORKER_FULL_SUITE`, `LOW_CODEGRAPH`, `BRIEF_SIZE`, `REPORT_SIZE`, `IDLE_NO_AGENT` | Duplicate full test runs, navigation by raw reads, oversized briefs or hand-backs, idle wall-clock. | Brief and role wording. |
+Findings come from the shared [finding catalog](../../../scripts/swarm_audit/catalog.json): each code's
+class, severity rule, live detector and remedy are defined there once (`python3 scripts/swarm_audit.py
+--catalog` prints it as a table). Both harnesses emit the same record, ranked by severity and then priced
+waste. Claude Code detects a cache miss as a rewrite after a gap longer than the cache TTL (a hard
+cache), and `CACHE_MISS` replaces the former `COLD_CACHE`.
 
 Status-line quota readings refresh only when the main session receives a response, so a run spent
 waiting on subagents is quota-blind; the report gives the longest blind gap and compares the

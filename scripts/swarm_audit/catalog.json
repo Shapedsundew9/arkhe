@@ -1,0 +1,249 @@
+[
+ {
+  "code": "TIMEOUT_KILL",
+  "class": "runtime-trap",
+  "dimension": 6,
+  "severity_rule": "integrity",
+  "requires": [
+   "tool_results"
+  ],
+  "live_detector": "W9_LONG_CMD",
+  "remedy": "Scope the gate, or hand it to the verifier with a realistic budget.",
+  "min_secs": 900
+ },
+ {
+  "code": "BASH_EDIT_BYPASS",
+  "class": "missing-mechanism",
+  "dimension": 6,
+  "severity_rule": "integrity",
+  "requires": [
+   "guarded_shell_writes"
+  ],
+  "live_detector": "W3_BASH_EDIT",
+  "remedy": "Extend the guard to Bash; brief the worker."
+ },
+ {
+  "code": "NO_VERIFIER",
+  "class": "policy-conflict",
+  "dimension": 3,
+  "severity_rule": "integrity",
+  "requires": [
+   "tool_calls"
+  ],
+  "live_detector": "post-hoc only: needs the whole run's merge and verifier order",
+  "remedy": "Dispatch the verifier after the last merge."
+ },
+ {
+  "code": "WORKER_FULL_SUITE",
+  "class": "policy-conflict",
+  "dimension": 6,
+  "severity_rule": "hygiene",
+  "requires": [
+   "tool_calls"
+  ],
+  "live_detector": "W10_WORKER_GATE",
+  "remedy": "Run the scoped pre-commit gate; the verifier owns the authoritative full pass."
+ },
+ {
+  "code": "CACHE_MISS",
+  "class": "runtime-trap",
+  "dimension": 4,
+  "severity_rule": "cost",
+  "requires": [
+   "call_tokens"
+  ],
+  "live_detector": "W9_CACHE_MISS",
+  "remedy": "Checkpoint and restart before long waits; run Red commands only on Turn 1 of a fresh agent.",
+  "soft_gap_max_secs": 1800,
+  "hard_min_ctx": 20000,
+  "hard_max_retained": 0.5
+ },
+ {
+  "code": "COMPACTION",
+  "class": "runtime-trap",
+  "dimension": 4,
+  "severity_rule": "contract",
+  "requires": [
+   "compaction"
+  ],
+  "live_detector": "W9_COMPACT",
+  "remedy": "Checkpoint and restart the agent at its EOQ bound before the harness compacts it."
+ },
+ {
+  "code": "CTX_OVER_MAX",
+  "class": "policy-conflict",
+  "dimension": 4,
+  "severity_rule": "contract",
+  "requires": [
+   "call_tokens"
+  ],
+  "live_detector": "W9_CTX",
+  "remedy": "Retire the session at its EOQ target; split the work."
+ },
+ {
+  "code": "WARMUP_HIGH",
+  "class": "policy-conflict",
+  "dimension": 4,
+  "severity_rule": "hygiene",
+  "requires": [
+   "tool_calls"
+  ],
+  "live_detector": "W10_PROGRESS",
+  "remedy": "Cut the brief's reading list to file:line anchors."
+ },
+ {
+  "code": "EFFORT_DRIFT",
+  "class": "policy-conflict",
+  "dimension": 6,
+  "severity_rule": "hygiene",
+  "requires": [
+   "registry_effort"
+  ],
+  "live_detector": "post-hoc only: effort is not visible to the live hooks",
+  "remedy": "Fix the dispatch or the registry effort."
+ },
+ {
+  "code": "MODEL_DRIFT",
+  "class": "policy-conflict",
+  "dimension": 6,
+  "severity_rule": "contract",
+  "requires": [
+   "call_tokens"
+  ],
+  "live_detector": "W1_MODEL",
+  "remedy": "Re-dispatch with the registered role model."
+ },
+ {
+  "code": "REPORT_SIZE",
+  "class": "policy-conflict",
+  "dimension": 3,
+  "severity_rule": "hygiene",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "W1_SIZE",
+  "remedy": "Offload the report body to a scratch file."
+ },
+ {
+  "code": "HOOK_DENIAL",
+  "class": "missing-mechanism",
+  "dimension": 2,
+  "severity_rule": "contract",
+  "requires": [
+   "hook_denials"
+  ],
+  "live_detector": "post-hoc only: the denial is the live detector's own action",
+  "remedy": "Authorize up front, or fix the brief or budget."
+ },
+ {
+  "code": "HARNESS_REFUSAL",
+  "class": "runtime-trap",
+  "dimension": 3,
+  "severity_rule": "contract",
+  "requires": [
+   "hook_denials"
+  ],
+  "live_detector": "post-hoc only: the harness refusal is itself the live signal",
+  "remedy": "Hand over WIP by patch or branch, not by path."
+ },
+ {
+  "code": "GATE_FAIL",
+  "class": "broken-tool",
+  "dimension": 6,
+  "severity_rule": "hygiene",
+  "requires": [
+   "tool_results"
+  ],
+  "live_detector": "post-hoc only: the gate output is itself the live signal",
+  "remedy": "Fix what the gate reports before re-dispatching."
+ },
+ {
+  "code": "LOW_CODEGRAPH",
+  "class": "missing-mechanism",
+  "dimension": 5,
+  "severity_rule": "hygiene",
+  "requires": [
+   "tool_calls"
+  ],
+  "live_detector": "W10_NO_CODEGRAPH",
+  "remedy": "Use CodeGraph before raw reads and greps."
+ },
+ {
+  "code": "FAILED_ATTEMPT",
+  "class": "policy-conflict",
+  "dimension": 3,
+  "severity_rule": "cost",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "post-hoc only: known only when the hand-back arrives",
+  "remedy": "Fix what caused the escalation before re-dispatching."
+ },
+ {
+  "code": "ATTEMPT_BUDGET_EXHAUSTED",
+  "class": "policy-conflict",
+  "dimension": 3,
+  "severity_rule": "contract",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "W11_PREFLIGHT",
+  "remedy": "Escalate to Level 1 before the last attempt."
+ },
+ {
+  "code": "COORD_CONTRACT_READ",
+  "class": "policy-conflict",
+  "dimension": 6,
+  "severity_rule": "hygiene",
+  "requires": [
+   "tool_calls"
+  ],
+  "live_detector": "W10_COORD_READ",
+  "remedy": "Delegate reading src/ and milestone docs."
+ },
+ {
+  "code": "COORD_WARMUP",
+  "class": "policy-conflict",
+  "dimension": 4,
+  "severity_rule": "contract",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "W10_PROGRESS",
+  "remedy": "Trim the coordinator's resume checkpoint."
+ },
+ {
+  "code": "BRIEF_SIZE",
+  "class": "policy-conflict",
+  "dimension": 3,
+  "severity_rule": "hygiene",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "W1_BRIEF_SIZE",
+  "remedy": "Offload the brief to a scratch file."
+ },
+ {
+  "code": "ROUTING_SKIPPED_L1",
+  "class": "policy-conflict",
+  "dimension": 3,
+  "severity_rule": "hygiene",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "post-hoc only: needs the escalation and the next dispatch together",
+  "remedy": "Route worker escalations through the Senior Scientist."
+ },
+ {
+  "code": "IDLE_NO_AGENT",
+  "class": "missing-mechanism",
+  "dimension": 1,
+  "severity_rule": "hygiene",
+  "requires": [
+   "dispatch_reports"
+  ],
+  "live_detector": "post-hoc only: needs the full dispatch timeline",
+  "remedy": "Dispatch the next phase without waiting.",
+  "min_secs": 600
+ }
+]

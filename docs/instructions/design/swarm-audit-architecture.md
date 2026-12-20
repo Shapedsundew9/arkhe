@@ -53,10 +53,10 @@ of either report can't see:
 | Token weights | **Resolved (A1):** registry `token_weights` through `swarm_audit.common.wtok` | **Resolved (A1):** the same `wtok` |
 | Model family | **Resolved (A1):** `agent_roles.model_family`; an unknown model is `unknown` | **Resolved (A1):** the same function |
 | Context ceilings | **Resolved (A1):** `agent_roles.session_bounds` `max_ctx` per model | `agent_roles.session_bounds` per model and TTL |
-| Finding record | `{sev, code, agent, detail}` under `friction.anomalies` | `{sev, code, agent, text, waste_wtok, waste_secs}` under `findings` |
-| Ranking | Severity, then code name | Severity, then priced waste |
-| Cache miss | `W9_CACHE_MISS`: `>= 80K` after a `>= 3 min` wait | `COLD_CACHE`: `>= 20K` rewritten, `< 50%` retained, priced |
-| `MODEL_DRIFT` | `P1` | `P0` |
+| Finding record | **Resolved (A3):** the §6.2 record under `findings` | **Resolved (A3):** the same record |
+| Ranking | **Resolved (A3):** severity, then priced waste | **Resolved (A3):** the same |
+| Cache miss | **Resolved (A3):** `CACHE_MISS`, a soft-cache decay at the live watchdog's thresholds, priced | **Resolved (A3):** `CACHE_MISS`, a rewrite after a gap past the TTL, priced the same way |
+| `MODEL_DRIFT` | **Resolved (A3):** `P1` (`contract`) | **Resolved (A3):** `P1` |
 | Shared helpers | **Resolved (A1):** one copy in `scripts/swarm_audit/common.py` | **Resolved (A1)** |
 | Stage 4 replay | `replay_watchdog_history.py` replays the **live watchdog** | `--all` replays **analyzer findings** only; nothing replays hook decisions |
 | Calibration output | Quota fit, weekly budget | Warmup $X$ and peak only; no $\Delta$, $O$, $k_w$ or response time $g$ |
@@ -319,7 +319,7 @@ finding diff is explained.
 | **A0** *(done)* | Retention first: [.claude/settings.json](../../../.claude/settings.json) sets `cleanupPeriodDays: 120`, so Claude Code transcripts outlive the 30-day default until A2's ledgers take over. | Setting present. |
 | **A1** *(done)* | Extract the shared helpers (full-suite detector, cargo flags, coordinator-read rule) and `wtok` from the registry into `scripts/swarm_audit/`. Antigravity drops its literal weights and local `model_family`. | Replay diff is empty except for documented weight fixes. |
 | **A2** *(done)* | Ledger schema and both adapters. The existing analyzers become `adapter → ledger → existing rules`. | Byte-identical reports on fixtures. |
-| **A3** | `catalog.json`, unified codes and the severity rule, plus priced findings on Antigravity. Harness documents link to catalog remedies. | Parity test passes; the replay diff lists every renamed or re-severitied code. |
+| **A3** *(done)* | `catalog.json`, unified codes and the severity rule, plus priced findings on Antigravity. Harness documents link to catalog remedies. | Parity test passes; the replay diff lists every renamed or re-severitied code. |
 | **A4** | `--calibrate` for $X$, $\Delta$, $O$, $g$ and the runtime tail, and the first Claude Code calibration proposal replacing the borrowed Gemini inputs in strategy §5.3. | Registry diff with `>= 3` runs per cell, approved by the user. |
 | **A5** | Claude Code hook replay, `UNMECHANIZED_RECURRENCE`, and the strategy-table check. | Hook-decision replay over every retained ledger. |
 

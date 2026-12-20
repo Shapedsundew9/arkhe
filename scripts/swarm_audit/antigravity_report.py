@@ -1,7 +1,7 @@
 """Antigravity report rendering: Markdown report, weekly budget and member timelines.
 
-Consumes the swarm summary from ``swarm_audit.adapters.antigravity`` (A3 moves the rules onto the
-ledger and merges them with the Claude Code rules).
+Consumes the swarm summary from ``swarm_audit.adapters.antigravity``; findings come from
+``swarm_audit.rules`` over the Run Ledger and render through ``swarm_audit.render``.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from swarm_audit.adapters.antigravity import (  # noqa: E402
     EXIT_CODE_RE, fmt_hm, load_json, load_jsonl,
 )
+from swarm_audit.render import findings_section, header_lines  # noqa: E402
 
 
 def render_markdown(rep: dict[str, Any]) -> str:
@@ -22,6 +23,8 @@ def render_markdown(rep: dict[str, Any]) -> str:
     tot = rep["totals"]
     lines: list[str] = []
     lines.append(f"# Swarm Telemetry Report: {rep['title']} (`{rep['swarm_id'][:8]}`)")
+    lines.append("")
+    lines += header_lines(rep)
     lines.append("")
     lines.append("## 1. Wall-Clock & Stall Breakdown")
     lines.append("")
@@ -168,12 +171,6 @@ def render_markdown(rep: dict[str, Any]) -> str:
         alert_summary = ", ".join(f"`{tag}`: {count}" for tag, count in watchdog_counts.items())
         lines.append(f"- **Watchdog W1-W12 alerts:** `{rep['friction'].get('watchdog_alert_total', 0)}` total ({alert_summary})")
 
-    anomalies = rep["friction"].get("anomalies") or []
-    if anomalies:
-        lines.append(f"- **Ranked Anomalies (`{len(anomalies)}`):**")
-        for an in anomalies[:12]:
-            lines.append(f"  - **{an['sev']} {an['code']}** (`{an['agent']}`): {an['detail']}")
-
     cold_heavy = [a for a in rep["agents"] if a.get("cold_calls", 0) >= 3 and a.get("cold_unc_in", 0) >= 100_000]
     if cold_heavy:
         cold_heavy.sort(key=lambda a: -a["cold_unc_in"])
@@ -219,6 +216,7 @@ def render_markdown(rep: dict[str, Any]) -> str:
             for sc in rs["large_scripts"]:
                 lines.append(f"  - `{sc['path']}`: `{sc['lines']}L` (`{sc['bytes']:,}` B)")
 
+    lines += findings_section(rep)
     return "\n".join(lines)
 
 

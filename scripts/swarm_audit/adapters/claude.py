@@ -14,7 +14,7 @@ import os
 import re
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -22,13 +22,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import agent_roles  # noqa: E402
 from repo_structure import scan_repo_structure  # noqa: E402
 from swarm_audit.common import (  # noqa: E402,F401
-    FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, is_full_cargo_suite, tool_kind, wtok,
+    FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, dur, hms, is_full_cargo_suite, ktok, tool_kind, wtok,
 )
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
 
 HARNESS = "claude"
 CACHE_MODEL = agent_roles.cache_model(HARNESS)
 CAPABILITIES = {
+    "call_tokens", "tool_calls", "tool_results", "dispatch_reports", "registry_effort",
     "cache_write_split", "compaction", "hook_denials", "guarded_shell_writes", "per_agent_cache_ttl",
     "response_time", "status_line_quota",
 }  # design §7 flags this harness can evidence
@@ -92,27 +93,6 @@ def parse_ts(raw: Any) -> float | None:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
-
-
-def hms(epoch: float | None) -> str:
-    if epoch is None:
-        return "?"
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%H:%M:%S")
-
-
-def dur(secs: float | None) -> str:
-    if secs is None:
-        return "?"
-    secs = int(round(secs))
-    if secs < 60:
-        return f"{secs}s"
-    if secs < 3600:
-        return f"{secs // 60}m{secs % 60:02d}s"
-    return f"{secs // 3600}h{(secs % 3600) // 60:02d}m"
-
-
-def ktok(n: float) -> str:
-    return f"{n / 1000:.1f}K" if n < 100_000 else f"{n / 1000:.0f}K"
 
 
 def content_text(content: Any) -> str:
@@ -554,7 +534,8 @@ def _signals(aid: str, parsed: dict[str, Any]) -> list[Signal]:
             out.append(Signal(aid, e["end"], "refusal", None, bound(f"{e['name']}: {e['text']}")))
     gates = Counter(f for e in parsed["events"] if e["name"] != "Read" for f in set(FAIL_RE.findall(e["text"])))
     out += [Signal(aid, None, "gate_fail", code, "", n) for code, n in sorted(gates.items())]
-    out += [Signal(aid, c["ts"], "compaction", None, f"trigger={c['trigger']} pre_tokens={c['pre_tokens']}")
+    out += [Signal(aid, c["ts"], "compaction", None, f"trigger={c['trigger']} pre_tokens={c['pre_tokens']}",
+                      value=c["pre_tokens"])
             for c in parsed["compactions"]]
     return out
 
@@ -571,21 +552,29 @@ def build_ledger(path: Path, rep: dict[str, Any], sink: dict[str, Any], *, qdir:
             efforts=sorted(a["efforts"]), cache_ttl=a["ttl"], start=a["start"], end=a["end"],
             parent=None if is_coord else "coordinator", dispatch_bytes=a.get("prompt_bytes"),
             report_tag=a["report_tag"], report_bytes=a["report_bytes"], commit=a["commit"],
-            subphase=a.get("subphase"), attempt=a.get("attempt")))
+            subphase=a.get("subphase"), attempt=a.get("attempt"), name=a["agent_type"] or (AGENT_PREFIX + a["role"] if a["role"] else None),
+            model=a["model"], model_ref=agent_roles.model_family(a["model"]) if a["model"] else None,
+            label=a["label"], report_head=a["report_head"]))
         parsed = sink[aid]
         for c in parsed["calls"]:
             run.calls.append(Call(aid, c["ts"], c["model"], c["effort"], c["in"], c["cw"], c["cw1h"], c["cr"], c["out"]))
         for e in parsed["events"]:
             cmd = e.get("cmd") if "cmd" in e else None
+            if e["name"] == "Read":
+                cmd = str(e["input"].get("file_path") or "")
             kind = tool_kind(e["name"], str(e["input"].get("command") or "") if e["name"] == "Bash" else None)
+            merge = bool(is_coord and e["name"] == "Bash" and "merge --ff-only" in str(cmd) and "Fast-forward" in e["text"])
             run.tool_events.append(ToolEvent(
                 aid, e["ts"], e["end"], e["name"], kind, bound(cmd) if cmd else None, e["exit"], e["error"],
-                len(e["text"].encode()), bool(e["bash_edit"]) if "bash_edit" in e else None))
+                len(e["text"].encode()), bool(e["bash_edit"]) if "bash_edit" in e else None,
+                bool(e.get("full_suite")), bool(e.get("timeout_kill")), merge, list(e.get("bash_edit") or [])))
         run.signals += _signals(aid, parsed)
     for d in rep["dispatches"]:
-        run.messages.append(Message(d["ts"], "coordinator", d.get("agent"), None, d["prompt_bytes"]))
+        run.messages.append(Message(d["ts"], "coordinator", d.get("agent"), None, d["prompt_bytes"],
+                                    text=bound(f"{d['role']}: {d['description']}")))
     for a in rep["agents"]:
-        run.messages.append(Message(a.get("returned"), a["key"], "coordinator", a["report_tag"], a["report_bytes"]))
+        run.messages.append(Message(a.get("returned"), a["key"], "coordinator", a["report_tag"], a["report_bytes"],
+                                    text=bound(a["report_head"])))
     if qdir:
         for r in sorted(load_jsonl(qdir / "quota_history.jsonl"), key=lambda r: float(r.get("ts") or 0)):
             ts = float(r.get("ts") or 0)

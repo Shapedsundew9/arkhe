@@ -12,13 +12,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from swarm_audit import antigravity_report as _report  # noqa: E402
+from swarm_audit import cli as _cli  # noqa: E402
 from swarm_audit import ledger as _ledger  # noqa: E402
 from swarm_audit.adapters import antigravity as _adapter  # noqa: E402
 from swarm_audit.adapters import antigravity_ledger as _aledger  # noqa: E402
 from swarm_audit.adapters import antigravity_quota as _quota  # noqa: E402
 
 az = types.SimpleNamespace(
-    analyze_swarm=_adapter.analyze_swarm, compute_weekly_budget=_quota.compute_weekly_budget,
+    analyze_swarm=lambda brain, sid, repo_dir: _cli._ag_analyze(Path(brain), sid, repo_dir)[0], compute_weekly_budget=_quota.compute_weekly_budget,
     normalize_read_path=_adapter.normalize_read_path, parse_models_quota_sample=_quota.parse_models_quota_sample,
     render_markdown=_report.render_markdown, render_timeline=_report.render_timeline,
     scan_repo_structure=_adapter.scan_repo_structure,
@@ -553,16 +554,16 @@ class AnalyzeSwarmTests(unittest.TestCase):
         rep = az.analyze_swarm(self.brain, self.swarm_id, repo_dir=self.repo)
         self.assertEqual(rep["friction"]["watchdog_alert_counts"].get("W8_PAUSE"), 1)
         self.assertEqual(rep["friction"]["watchdog_alert_counts"].get("W9_MONITOR_RESET"), 1)
-        codes = {(a["code"], a["agent"]) for a in rep["friction"]["anomalies"]}
+        codes = {(a["code"], a["agent"]) for a in rep["findings"]}
         self.assertIn(("MODEL_DRIFT", "coordinator"), codes)
         self.assertIn(("CTX_OVER_MAX", "worker1"), codes)
-        self.assertIn(("W9_CACHE_MISS", "worker1"), codes)
+        self.assertIn(("CACHE_MISS", "worker1"), codes)
         self.assertIn(("WORKER_FULL_SUITE", "worker1"), codes)
         self.assertIn(("COORD_CONTRACT_READ", "coordinator"), codes)
         self.assertIn(("NO_VERIFIER", "coordinator"), codes)
         md = az.render_markdown(rep)
-        self.assertIn("Ranked Anomalies", md)
-        self.assertIn("W9_CACHE_MISS", md)
+        self.assertIn("Anomalies (ranked", md)
+        self.assertIn("CACHE_MISS", md)
 
 
 if __name__ == "__main__":

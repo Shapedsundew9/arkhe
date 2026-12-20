@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Parity and catalog tests for the shared swarm-audit rules (scripts/swarm_audit/rules.py)."""
+
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import agent_roles  # noqa: E402
+from swarm_audit import metrics, rules  # noqa: E402
+from swarm_audit.adapters import antigravity as _ag  # noqa: E402
+from swarm_audit.adapters import claude as _cc  # noqa: E402
+from swarm_audit.ledger import Agent, Call, Run, ToolEvent  # noqa: E402
+
+ROOT_CAUSE_CLASSES = {"missing-mechanism", "broken-tool", "runtime-trap", "structural-drag", "policy-conflict"}
+SEVERITY_CLASSES = {"integrity", "contract", "cost", "hygiene"}
+GAP = 600.0  # over the 5m Claude TTL and inside the Antigravity 3-30 min window
+
+
+def scenario(harness: str) -> Run:
+    """One worker with a cache miss, an over-ceiling context and an unscoped suite; identical on both harnesses."""
+    hard = harness == "claude"
+    model = agent_roles.resolve_model("implementation-worker", harness)
+    ref = agent_roles.model_family(model) if hard else model
+    bounds = agent_roles.session_bounds(ref, harness, "5m" if hard else None)
+    run = Run(harness=harness, run_id="s", start=0.0, end=2000.0, coordinator_agent="coordinator",
+              cache_model=agent_roles.cache_model(harness))
+    run.agents = [Agent("worker", role="implementation-worker", name="worker", model=model, model_ref=ref,
+                        cache_ttl="5m" if hard else None, start=0.0, end=2000.0, report_tag="done")]
+    ctx = 200_000
+    first = Call("worker", 0.0, model, None, 0 if hard else 10_000, 0, 0, ctx - (0 if hard else 10_000), 100)
+    miss = Call("worker", GAP, model, None, 0 if hard else 100_000, 100_000 if hard else 0, 0, 0, 100)
+    over = Call("worker", GAP + 10, model, None, bounds["max_ctx"] + 1, 0, 0, 0, 100)
+    run.calls = [first, miss, over]
+    run.tool_events = [ToolEvent("worker", 5.0, 9.0, "Bash" if hard else "run_command", "shell", "cargo test",
+                                 full_suite=True)]
+    return run
+
+
+class ParityTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.found = {h: rules.evaluate(scenario(h), caps)[0]
+                      for h, caps in (("claude", _cc.CAPABILITIES), ("antigravity", _ag.CAPABILITIES))}
+
+    def test_same_scenario_gives_same_codes(self) -> None:
+        codes = {h: sorted({f["code"] for f in fs}) for h, fs in self.found.items()}
+        self.assertEqual(codes["claude"], codes["antigravity"])
+        self.assertEqual(codes["claude"], ["CACHE_MISS", "CTX_OVER_MAX", "WORKER_FULL_SUITE"])
+
+    def test_cache_miss_price_is_write_minus_read_times_rewritten(self) -> None:
+        for harness, fs in self.found.items():
+            w = agent_roles.token_weights(harness)
+            miss = next(f for f in fs if f["code"] == "CACHE_MISS")
+            self.assertEqual(miss["waste_wtok"], int(100_000 * (w["write"] - w["cache_read"])), harness)
+
+    def test_findings_carry_the_full_record_and_rank_by_severity_then_waste(self) -> None:
+        keys = {"code", "sev", "class", "dimension", "agent_id", "agent", "role", "harness", "evidence", "text",
+                "waste_wtok", "waste_secs", "live_detector", "remedy"}
+        for fs in self.found.values():
+            for f in fs:
+                self.assertEqual(set(f), keys)
+                self.assertLessEqual(len(f["text"]), 200)
+                self.assertEqual(set(f["evidence"]), {"ts", "ref"})
+            order = [(rules.SEV_ORDER[f["sev"]], -f["waste_wtok"]) for f in fs]
+            self.assertEqual(order, sorted(order))
+
+    def test_cost_severity_prices_against_fixed_cost_when_a_profile_has_one(self) -> None:
+        miss = next(f for f in self.found["claude"] if f["code"] == "CACHE_MISS")
+        fixed = agent_roles.session_bounds(agent_roles.model_family(agent_roles.resolve_model(
+            "implementation-worker", "claude")), "claude", "5m")["fixed_cost_wtok"]
+        self.assertEqual(miss["sev"], "P1" if miss["waste_wtok"] >= fixed else "P2")
+
+    def test_model_drift_is_p1_on_both_harnesses(self) -> None:
+        for harness in ("claude", "antigravity"):
+            run = scenario(harness)
+            run.agents[0].model = run.agents[0].model_ref = "totally-other-model"
+            drift = [f for f in rules.evaluate(run, _cc.CAPABILITIES | _ag.CAPABILITIES)[0] if f["code"] == "MODEL_DRIFT"]
+            self.assertEqual([f["sev"] for f in drift], ["P1"], harness)
+
+    def test_unmet_capability_is_not_measurable_not_zero(self) -> None:
+        findings, blind = rules.evaluate(scenario("antigravity"), _ag.CAPABILITIES)
+        self.assertIn("EFFORT_DRIFT", {b["code"] for b in blind})
+        self.assertNotIn("EFFORT_DRIFT", {f["code"] for f in findings})
+
+
+class CatalogTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.catalog = rules.load_catalog()
+
+    def test_every_rule_has_a_catalog_entry_and_back(self) -> None:
+        self.assertEqual(set(rules.RULES), set(self.catalog))
+
+    def test_entries_use_the_defined_vocabulary(self) -> None:
+        caps = _cc.CAPABILITIES | _ag.CAPABILITIES
+        for code, e in self.catalog.items():
+            self.assertIn(e["class"], ROOT_CAUSE_CLASSES, code)
+            self.assertIn(e["severity_rule"], SEVERITY_CLASSES, code)
+            self.assertTrue(set(e["requires"]) <= caps, code)
+            self.assertTrue(1 <= e["dimension"] <= 8, code)
+            self.assertTrue(e["remedy"], code)
+
+    def test_live_detectors_name_a_real_watchdog_code_or_say_post_hoc_only(self) -> None:
+        sources = [SCRIPTS / "swarm_watchdog.py", SCRIPTS / "claude_watchdog.py", *sorted((SCRIPTS / "watchdog").glob("*.py"))]
+        live = set(re.findall(r"\[(W\d+_[A-Z0-9_]+)\]", "\n".join(p.read_text() for p in sources)))
+        for code, e in self.catalog.items():
+            det = e["live_detector"]
+            if det.startswith("post-hoc only:"):
+                self.assertGreater(len(det), len("post-hoc only: ") + 8, code)
+            else:
+                self.assertIn(det, live, code)
+
+    def test_emitted_codes_exist_in_the_catalog(self) -> None:
+        for harness, caps in (("claude", _cc.CAPABILITIES), ("antigravity", _ag.CAPABILITIES)):
+            for f in rules.evaluate(scenario(harness), caps)[0]:
+                self.assertIn(f["code"], self.catalog)
+
+    def test_thresholds_come_from_the_live_watchdog_not_new_literals(self) -> None:
+        self.assertEqual(metrics.watchdog_default("cache_miss_ctx_min"), 80_000)
+
+
+if __name__ == "__main__":
+    unittest.main()

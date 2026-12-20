@@ -37,7 +37,7 @@ DEFAULT_BRAIN_DIR = "/home/vscode/.gemini/antigravity-cli/brain"
 DEFAULT_REPO_DIR = "/workspaces/arkhe"
 HARNESS = "antigravity"
 CACHE_MODEL = agent_roles.cache_model(HARNESS)
-CAPABILITIES = {"compaction", "message_bus", "sidecar_cost", "live_quota", "response_time"}  # design §7 flags
+CAPABILITIES = {"call_tokens", "tool_calls", "compaction", "message_bus", "sidecar_cost", "live_quota", "response_time"}  # design §7 flags
 
 QUOTA_RE = re.compile(
     r"\[quota\]\s+model\s+(?P<model>\S+)\s+is low on quota\s+"
@@ -846,72 +846,6 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
     weekly_caps = classify_weekly_caps(models_samples)
     calibration_fit = fit_quota_calibration(models_samples, all_planner_events)
 
-    anomalies: list[dict[str, Any]] = []
-    for a in agent_stats:
-        if a["model"] != "?":
-            ok_m, detail_m = agent_roles.check_model(a["name"], a["model"], harness="antigravity", strict=False)
-            if not ok_m:
-                anomalies.append({"sev": "P1", "code": "MODEL_DRIFT", "agent": a["name"], "detail": detail_m})
-            else:
-                rname = agent_roles.role_for_member(a["name"])
-                if rname in ("coordinator", "watchdog"):
-                    prefixes = agent_roles.tier_prefixes(rname, "antigravity")
-                    if prefixes and not any(a["model"].startswith(p) for p in prefixes):
-                        anomalies.append(
-                            {
-                                "sev": "P2",
-                                "code": "MODEL_DRIFT",
-                                "agent": a["name"],
-                                "detail": f"{rname} expected {' or '.join(prefixes)}, got {a['model']}",
-                            }
-                        )
-        if a["peak_ctx"] > a["ctx_ceiling"]:
-            anomalies.append(
-                {
-                    "sev": "P1",
-                    "code": "CTX_OVER_MAX",
-                    "agent": a["name"],
-                    "detail": f"peak {a['peak_ctx']:,} > ceiling {a['ctx_ceiling']:,}",
-                }
-            )
-        if a.get("mid_cache_misses"):
-            anomalies.append(
-                {
-                    "sev": "P1",
-                    "code": "W9_CACHE_MISS",
-                    "agent": a["name"],
-                    "detail": f"{a['mid_cache_misses']} active mid-session cache miss(es) >=80K after >=3m wait",
-                }
-            )
-        if a.get("full_cargo_tests"):
-            anomalies.append(
-                {
-                    "sev": "P2",
-                    "code": "WORKER_FULL_SUITE",
-                    "agent": a["name"],
-                    "detail": f"{a['full_cargo_tests']} unscoped `cargo test` run(s) in worker",
-                }
-            )
-    if coord_forbidden_reads:
-        anomalies.append(
-            {
-                "sev": "P2",
-                "code": "COORD_CONTRACT_READ",
-                "agent": "coordinator",
-                "detail": "read " + ", ".join(coord_forbidden_reads[:4]),
-            }
-        )
-    if merge_timestamps and not any(vt > max(merge_timestamps) for vt in verifier_timestamps):
-        anomalies.append(
-            {
-                "sev": "P1",
-                "code": "NO_VERIFIER",
-                "agent": "coordinator",
-                "detail": f"{len(merge_timestamps)} merge(s) with no verifier run after the last merge",
-            }
-        )
-    anomalies.sort(key=lambda x: ({"P0": 0, "P1": 1, "P2": 2}.get(x["sev"], 9), x["code"], x["agent"]))
-
     return {
         "swarm_id": swarm_id,
         "title": members_doc.get("title") or "(untitled)",
@@ -962,7 +896,7 @@ def analyze_swarm(brain_dir: Path, swarm_id: str, repo_dir: Path | None = None) 
             "still_running_after_done": still_running_after_done,
             "watchdog_alert_counts": dict(sorted(watchdog_alert_counts.items())),
             "watchdog_alert_total": sum(watchdog_alert_counts.values()),
-            "anomalies": anomalies,
+            
         },
         "repo_structure": scan_repo_structure(repo_dir),
     }

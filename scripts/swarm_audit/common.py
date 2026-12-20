@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
@@ -74,7 +75,7 @@ def is_full_cargo_suite(cmd: str) -> bool:
 def tool_kind(tool: str, cmd: str | None = None) -> str:
     """Ledger ``ToolEvent.kind`` for a harness tool name (Claude Code and Antigravity spellings)."""
     low = tool.lower()
-    if "codegraph" in low or (cmd and "codegraph" in cmd):
+    if "codegraph" in low or (low == "call_mcp_tool" and cmd and "codegraph" in cmd):
         return "codegraph"
     if low in ("read", "read_file"):
         return "read"
@@ -85,3 +86,28 @@ def tool_kind(tool: str, cmd: str | None = None) -> str:
     if low in ("agent", "task"):
         return "dispatch"
     return "other"
+
+
+def hms(epoch: float | None) -> str:
+    if epoch is None:
+        return "?"
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%H:%M:%S")
+
+
+def dur(secs: float | None) -> str:
+    if secs is None:
+        return "?"
+    secs = int(round(secs))
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m{secs % 60:02d}s"
+    return f"{secs // 3600}h{(secs % 3600) // 60:02d}m"
+
+
+def ktok(n: float) -> str:
+    return f"{n / 1000:.1f}K" if n < 100_000 else f"{n / 1000:.0f}K"
+
+
+def short_name(name: str | None) -> str:
+    return (name or "main").removeprefix("arkhe-claude-")

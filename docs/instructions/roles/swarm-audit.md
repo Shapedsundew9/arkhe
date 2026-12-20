@@ -42,7 +42,7 @@ Do **not** dump full transcripts into context. Use the analyzer's output to pinp
 
 ### Stage 2 — Targeted Forensic & Structural Deep-Dive
 
-Inspect **only** the top anomalies surfaced by Stage 1, cross-referencing [`repo-common.md`](../repo-common.md), applicable [scientific rules](../scientific-integrity.md), the [role documents](README.md), and [`scripts/`](../../../scripts/) across **five root-cause classes**:
+Inspect **only** the top anomalies surfaced by Stage 1 (ranked by severity, then priced waste; cite each by its `evidence.ref`, never by pasting transcript text), cross-referencing [`repo-common.md`](../repo-common.md), applicable [scientific rules](../scientific-integrity.md), the [role documents](README.md), and [`scripts/`](../../../scripts/) across **five root-cause classes**:
 
 | Root Cause Class | Diagnostic Question | Typical Remedy |
 | :--- | :--- | :--- |

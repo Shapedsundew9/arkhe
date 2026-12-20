@@ -24,12 +24,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from swarm_audit import claude_report as _report  # noqa: E402
 from swarm_audit import cli as _cli  # noqa: E402
 from swarm_audit import ledger as _ledger  # noqa: E402
+from swarm_audit import rules as _rules  # noqa: E402
 from swarm_audit.adapters import claude as _adapter  # noqa: E402
 
 audit = types.SimpleNamespace(
     analyze_session=_report.analyze_session, parse_transcript=_adapter.parse_transcript,
     parse_ts=_adapter.parse_ts, resolve_session=_adapter.resolve_session, summarize_agent=_adapter.summarize_agent,
-    SEV_ORDER=_report.SEV_ORDER, main=lambda argv: _cli.main(["--harness", "claude", *argv]),
+    SEV_ORDER=_rules.SEV_ORDER, main=lambda argv: _cli.main(["--harness", "claude", *argv]),
 )
 
 def ts(minute: int, second: int = 0) -> str:
@@ -153,7 +154,7 @@ class AnalyzeRunTest(unittest.TestCase):
                 {"ts": start + 9000, "five_hour": {"resets_at": 1, "used": 55.0}, "seven_day": {"resets_at": 2, "used": 7.0}}]
         (qdir / "quota_history.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         self.path = audit.resolve_session(self.pdir, None)
-        self.rep = audit.analyze_session(self.path, qdir=qdir)
+        self.rep = _cli._cc_analyze(self.pdir, self.path.stem, types.SimpleNamespace(watchdog_dir=qdir), None)[0]
         self.codes = {(f["code"], f["agent"].split(":")[-1][:8]) for f in self.rep["findings"]}
 
     def test_split_assistant_rows_count_once(self) -> None:
@@ -175,15 +176,15 @@ class AnalyzeRunTest(unittest.TestCase):
         expected = {
             ("TIMEOUT_KILL", "bbbbbbbb"), ("BASH_EDIT_BYPASS", "aaaaaaaa"), ("HOOK_DENIAL", "aaaaaaaa"),
             ("HARNESS_REFUSAL", "bbbbbbbb"), ("FAILED_ATTEMPT", "aaaaaaaa"), ("WORKER_FULL_SUITE", "aaaaaaaa"),
-            ("REPORT_SIZE", "aaaaaaaa"), ("COLD_CACHE", "coordina"), ("NO_VERIFIER", "coordina"),
+            ("REPORT_SIZE", "aaaaaaaa"), ("CACHE_MISS", "coordina"), ("NO_VERIFIER", "coordina"),
             ("GATE_FAIL", "coordina"), ("EFFORT_DRIFT", "coordina"), ("COORD_CONTRACT_READ", "coordina"),
             ("BRIEF_SIZE", "coordina"),
         }
         self.assertTrue(expected <= self.codes, expected - self.codes)
         self.assertNotIn(("FAILED_ATTEMPT", "bbbbbbbb"), self.codes)
-        sevs = [audit.SEV_ORDER[f["sev"]] for f in self.rep["findings"]]
+        sevs = [_rules.SEV_ORDER[f["sev"]] for f in self.rep["findings"]]
         self.assertEqual(sevs, sorted(sevs))
-        cold = next(f for f in self.rep["findings"] if f["code"] == "COLD_CACHE")
+        cold = next(f for f in self.rep["findings"] if f["code"] == "CACHE_MISS")
         self.assertEqual(cold["waste_wtok"], int(96_000 * (2.0 - 0.1)))
 
     def test_formatter_rewrites_are_not_bash_edit_bypass(self) -> None:
