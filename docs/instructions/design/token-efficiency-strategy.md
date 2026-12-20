@@ -2,11 +2,12 @@
 
 This design document provides the mathematical foundation and empirical calibration behind Arkhe's
 agent session sizing, cache-timeout isolation, and per-model cost budgets across
-[`agent_roles.json`](instructions/agent_roles.json), [`antigravity.md`](instructions/harness/antigravity.md),
-[`claude.md`](instructions/harness/claude.md), [`copilot.md`](instructions/harness/copilot.md),
-[`scripts/swarm_watchdog.py`](../scripts/swarm_watchdog.py), and
-[`scripts/claude_watchdog.py`](../scripts/claude_watchdog.py). The principles are the same on every
-harness; the inputs differ. Claude Code's cache has a hard, per-agent TTL instead of Gemini's soft
+[`agent_roles.json`](../agent_roles.json), [`antigravity.md`](../harness/antigravity.md),
+[`claude.md`](../harness/claude.md), [`copilot.md`](../harness/copilot.md),
+[`scripts/swarm_watchdog.py`](../../../scripts/swarm_watchdog.py), and
+[`scripts/claude_watchdog.py`](../../../scripts/claude_watchdog.py). The principles are the same on every
+harness; the inputs differ, and the [swarm audit](swarm-audit-architecture.md) is how they are measured and
+recalibrated. Claude Code's cache has a hard, per-agent TTL instead of Gemini's soft
 decay, so §4.3 and §5.3 restate the gate and the session sizes for it.
 
 ## 1. Optimization Objective
@@ -21,11 +22,11 @@ where:
 - $U$: uncached input tokens (and cache-write tokens on explicit-cache APIs)
 - $C_{\text{read}}$: prompt-cache-read input tokens, with cache price ratio $C = 1 / w_c$
 - $O$: output tokens (including hidden reasoning/thinking tokens)
-- **Arkhe Antigravity Gemini-4 calibrated weights** ([`scripts/watchdog/config.py`](../scripts/watchdog/config.py)):
+- **Arkhe Antigravity Gemini-4 calibrated weights** ([`scripts/watchdog/config.py`](../../../scripts/watchdog/config.py)):
   $w_{\text{write}} = 1.0$, $w_c = 0.05$ ($C = 20$), $w_o = 3.0$ ($60\times$ cached input).
 - **Claude Code weights** (list-price ratios): $w_{\text{write}} = 1.25$ (5-minute cache) or $2.0$
   (1-hour cache), $w_c = 0.10$ ($C = 10$), $w_o = 5.0$.
-- **Calibrated 5-hour quota pool burn rates** ([`agent_roles.json`](instructions/agent_roles.json)):
+- **Calibrated 5-hour quota pool burn rates** ([`agent_roles.json`](../agent_roles.json)):
   `hydrogen = 4.9`, `neon = 9.7` (`~2.0×`), `carbon = 51.3` (`~10.5×`) quota percentage points per
   `1M` weighted tokens (`Mwtok`).
 
@@ -160,7 +161,7 @@ debugging turns.
 
 This 3-tier gate assumes the soft retention curve of §4.1. A hard TTL needs a different gate (§4.3).
 
-**Parallel suite execution & effort step-down:** [`scripts/check_retained_baselines.py`](../scripts/check_retained_baselines.py)
+**Parallel suite execution & effort step-down:** [`scripts/check_retained_baselines.py`](../../../scripts/check_retained_baselines.py)
 runs independent retained verification suites concurrently (`--jobs`, defaulting to
 `min(suites, cpu_count)`) so baseline rebuilds finish well inside cache windows without serial
 stalls. Reserve `xhigh` effort strictly for short core-algorithm design sub-phases and step down to
@@ -243,7 +244,7 @@ above would not suit it.*
 
 ### 5.3 Arkhe Claude Code Profiles
 
-*Weights from the [registry](instructions/agent_roles.json): $C = 10$, $w_{\text{write}} = 1.25$
+*Weights from the [registry](../agent_roles.json): $C = 10$, $w_{\text{write}} = 1.25$
 (5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$.
 Output and $\Delta$ reuse the §5.1 empirical values for the matching role until Claude ledgers
 replace them.*
@@ -283,9 +284,9 @@ quota charges 1-hour writes at the `2×` list ratio is unverified; calibration m
 
 | Control | Source of Truth | Enforcement |
 | :--- | :--- | :--- |
-| Model cost weights & EOQ session bounds | [`docs/instructions/agent_roles.json`](instructions/agent_roles.json) | `scripts/agent_roles.py bounds <model>` & `W8`/`W9` |
-| Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`implementation-worker.md`](instructions/roles/implementation-worker.md), [`verifier.md`](instructions/roles/verifier.md), [`antigravity.md`](instructions/harness/antigravity.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
-| Finite-Horizon finish rule & clean-boundary handoffs | [`coordinator.md`](instructions/roles/coordinator.md), [`antigravity.md`](instructions/harness/antigravity.md) | Coordinator lifecycle dispatch + `scratch/handoff_<phase>.md` |
-| Pre-edit warmup discipline ($X \le 60\text{–}90\text{K}$) | [`senior-scientist.md`](instructions/roles/senior-scientist.md) (`file:line` anchors), [`implementation-worker.md`](instructions/roles/implementation-worker.md) | `swarm_watchdog.py` `W10_PROGRESS_WARN` / `W10_PROGRESS` |
-| Claude Code cache TTL, hard-TTL long-command gate, EOQ handoff, price step and quota (`W8`) | [`claude.md`](instructions/harness/claude.md), `claude_agent.cache_ttl` and `auto_compact_window` in the registry | Generated `cacheTtl` frontmatter; `scripts/claude_watchdog.py` hooks: `PreToolUse` deny (5-minute caches) or a foreground `timeout`, `[W9_EOQ]`, `[W9_PRICE_STEP]`, `[W9_COMPACT_WINDOW]` and status-line quota verdicts |
-| Forensic audit of misses, warmup $X$, and session sizing | [`swarm-audit.md`](instructions/roles/swarm-audit.md) | `.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py` (Antigravity), `scripts/claude_swarm_audit.py` (Claude Code) |
+| Model cost weights & EOQ session bounds | [`docs/instructions/agent_roles.json`](../agent_roles.json) | `scripts/agent_roles.py bounds <model>` & `W8`/`W9` |
+| Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`implementation-worker.md`](../roles/implementation-worker.md), [`verifier.md`](../roles/verifier.md), [`antigravity.md`](../harness/antigravity.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
+| Finite-Horizon finish rule & clean-boundary handoffs | [`coordinator.md`](../roles/coordinator.md), [`antigravity.md`](../harness/antigravity.md) | Coordinator lifecycle dispatch + `scratch/handoff_<phase>.md` |
+| Pre-edit warmup discipline ($X \le 60\text{–}90\text{K}$) | [`senior-scientist.md`](../roles/senior-scientist.md) (`file:line` anchors), [`implementation-worker.md`](../roles/implementation-worker.md) | `swarm_watchdog.py` `W10_PROGRESS_WARN` / `W10_PROGRESS` |
+| Claude Code cache TTL, hard-TTL long-command gate, EOQ handoff, price step and quota (`W8`) | [`claude.md`](../harness/claude.md), `claude_agent.cache_ttl` and `auto_compact_window` in the registry | Generated `cacheTtl` frontmatter; `scripts/claude_watchdog.py` hooks: `PreToolUse` deny (5-minute caches) or a foreground `timeout`, `[W9_EOQ]`, `[W9_PRICE_STEP]`, `[W9_COMPACT_WINDOW]` and status-line quota verdicts |
+| Forensic audit of misses, warmup $X$, session sizing, and calibration of this document's inputs | [`swarm-audit.md`](../roles/swarm-audit.md); architecture in [`swarm-audit-architecture.md`](swarm-audit-architecture.md) | `.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py` (Antigravity), `scripts/claude_swarm_audit.py` (Claude Code) |

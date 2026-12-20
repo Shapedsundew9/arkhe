@@ -15,7 +15,7 @@ or evidence.
    `check_retained_baselines.py --require-clean --rebuild --json-out <scratch-dir>/retained_<phase>.json`;
    give it a timeout that covers the build and every suite, in the foreground). Starting long
    suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
-   [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md)).
+   [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md)).
 3. Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]`.
 4. Audit the diff: `git show --stat <commit>` and `git diff <base>..<head>`; query only touched

@@ -37,7 +37,7 @@ work.
        genuine problem-class scale expansion.
    - Phase completion (`[done]`), context-ceiling handoffs (`[checkpoint]`), and quota pauses
      (`[quota-checkpoint]`) go to `coordinator` so it can merge, retire, or respawn cleanly. Follow
-     the [EOQ & Finite-Horizon rules](../../token_efficiency_strategy.md): do **not** hand off
+     the [EOQ & Finite-Horizon rules](../design/token-efficiency-strategy.md): do **not** hand off
      mid-edit or when `<= 10` turns remain to commit; **do** land a clean `[checkpoint]` when
      approaching your model's target/ceiling context with substantial work remaining, or before
      running any `>= 5 min` sweep/rebuild while above `80K` context. Write a `<= 2 KB`

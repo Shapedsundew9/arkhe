@@ -171,7 +171,7 @@ growth per dispatch cycle, one session covers about `18` dispatches.
 
 ## Long commands and session size
 
-Follow the [long-command context gate](../../token_efficiency_strategy.md#43-hard-ttl-caches-claude-code).
+Follow the [long-command context gate](../design/token-efficiency-strategy.md#43-hard-ttl-caches-claude-code).
 Claude's prompt cache has a **hard** TTL: entries survive until it expires and are gone after it,
 with no soft decay as on Gemini. The TTL depends on who sends the request:
 
@@ -199,7 +199,7 @@ the hook raises `timeout` to `BASH_MAX_TIMEOUT_MS` for Red and to `600000` for A
 permission mode) so long suites finish synchronously in the foreground without auto-backgrounding.
 
 `python3 scripts/agent_roles.py bounds <model> --harness claude [--ttl 5m|1h]` gives the
-[EOQ bounds](../../token_efficiency_strategy.md#53-arkhe-claude-code-profiles) for each Claude model
+[EOQ bounds](../design/token-efficiency-strategy.md#53-arkhe-claude-code-profiles) for each Claude model
 profile. The watchdog applies the bounds for each agent's own TTL. `haiku`, `sonnet` and `opus` all
 have 1M-token windows. Haiku's list price steps up `5×` for a whole request above `100K` input, so
 the coordinator is capped at `95K` and `[W9_PRICE_STEP]` fires there. Sonnet showed no step up to
@@ -244,7 +244,8 @@ Agent and session hooks can both fire for one event; the watchdog processes it o
 ## Swarm audit
 
 `/arkhe-claude-swarm-audit` applies the [swarm audit contract](../roles/swarm-audit.md) to a
-coordinator run. It runs inline on the invoking session's model with no watchdog hooks, so the
+coordinator run (architecture: [swarm-audit-architecture.md](../design/swarm-audit-architecture.md)).
+It runs inline on the invoking session's model with no watchdog hooks, so the
 audit never registers as a live agent; run it in a fresh session, not inside the run being audited.
 [`scripts/claude_swarm_audit.py`](../../../scripts/claude_swarm_audit.py) is the Stage 1 analyzer:
 
@@ -259,7 +260,8 @@ It reads `~/.claude/projects/<repo-path>/<session>.jsonl` (honouring `CLAUDE_CON
 subagent's `subagents/agent-<id>.jsonl` and `.meta.json` (linked to its dispatch by `toolUseId`), and
 the watchdog's `quota_history.jsonl`. Tokens are counted once per API message (the transcript
 splits one response over several rows) and weighted with the watchdog's `call_wtok`; quota points
-use the registry priors. `--json` emits the whole report; unit tests are
+use the registry priors. [Project settings](../../../.claude/settings.json) keep transcripts for
+`120` days (`cleanupPeriodDays`), which bounds how far back `--all` can replay. `--json` emits the whole report; unit tests are
 `python3 scripts/test_claude_swarm_audit.py`. The Stage 3 `<artifact-dir>` is the auditing session's
 scratchpad: give the user the file's full path, and keep only the refactoring plan in `docs/`.
 

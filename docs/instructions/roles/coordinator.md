@@ -71,7 +71,7 @@ roles own that context.
    - `W9_CHIEF_WRAP` (`150K` soft wrap): post `[finish-ruling]` to Chief Scientist — do **not** kill or
      respawn mid-ruling unless entering a quota pause or hitting the `220K` hard cap (`W9_CTX`).
    - `W9_CTX` / `W9_COMPACT` / `W9_MONITOR_RESET`: respect the
-     [Finite-Horizon Finish Rule](../../token_efficiency_strategy.md#22-finite-horizon-finish-rule-when-r-turns-remain)
+     [Finite-Horizon Finish Rule](../design/token-efficiency-strategy.md#22-finite-horizon-finish-rule-when-r-turns-remain)
      — do not kill a worker with `<= 10` turns left to commit unless it hit a hard ceiling,
      compaction, or quota pause; otherwise direct the worker to land a clean checkpoint (with a
      `<= 2 KB` `scratch-dir/handoff_<phase>.md`), `retire` it, and `spawn-fresh` a replacement

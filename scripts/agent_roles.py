@@ -431,7 +431,7 @@ def projected_session_pts(model: str, harness: str = DEFAULT_HARNESS) -> int:
 
 
 def eoq_bounds(eoq: dict[str, Any], weights: dict[str, Any], defaults: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Derive session bounds from EOQ inputs (docs/token_efficiency_strategy.md §2.1).
+    """Derive session bounds from EOQ inputs (docs/instructions/design/token-efficiency-strategy.md §2.1).
 
     F = w_write X + k_w X / (2C) + w_o (k_w O + O_handoff), W* = sqrt(2 C F Δ),
     S_min = X + W*/2, S* = X + W*, S_max = min(X + 3W*/2, price cliff); context values round to 5K.

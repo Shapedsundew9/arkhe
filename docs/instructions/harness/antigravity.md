@@ -99,7 +99,7 @@ sleep with `mentions_only: true`.
 
 ## Lifecycle, EOQ session bounds & context ceilings
 
-Derived from [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md) ($S^* = X + \sqrt{2 C F \Delta}$
+Derived from [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md) ($S^* = X + \sqrt{2 C F \Delta}$
 with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_roles.py bounds <model>`):
 
 | Model & Effort | Role | Rate (`pts/Mwtok`) | Warmup $X$ | Min $S_{\min}$ | Target $S^*$ | Hard Max $S_{\max}$ | Action |
@@ -160,7 +160,8 @@ alert → action table.
 
 ## Swarm audit
 
-`/arkhe-swarm-audit` applies the [swarm audit contract](../roles/swarm-audit.md). Its Stage 1
+`/arkhe-swarm-audit` applies the [swarm audit contract](../roles/swarm-audit.md) (architecture:
+[swarm-audit-architecture.md](../design/swarm-audit-architecture.md)). Its Stage 1
 analyzer, [analyze_swarm.py](../../../.agents/skills/arkhe-swarm-audit/scripts/analyze_swarm.py),
 parses `members.json`, `board.jsonl`, `messages/*.json` and every member's `transcript.jsonl`
 (including per-agent `CHECKPOINT` compaction tokens):

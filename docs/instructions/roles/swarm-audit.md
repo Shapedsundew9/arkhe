@@ -4,7 +4,9 @@
 > signals, mapped in its harness document's **Swarm audit** section
 > ([Antigravity](../harness/antigravity.md#swarm-audit): `/arkhe-swarm-audit`;
 > [Claude Code](../harness/claude.md#swarm-audit): `/arkhe-claude-swarm-audit`). This contract is
-> the shared method; the structural audit and refactoring plan apply on any harness.
+> the shared method; the structural audit and refactoring plan apply on any harness. The
+> [audit architecture](../design/swarm-audit-architecture.md) explains how the analyzers, finding
+> catalog and calibration loop fit together; follow it when changing an analyzer.
 
 Use this skill periodically after completing a milestone or multi-agent swarm run to continuously push operations toward **deterministic mechanization, zero avoidable stalls, lean codebase/doc modularity, and minimal total token expenditure to reach Charter §§0–1 goals** — **without compromising scientific rigor, retained invariant coverage, or verification independence**.
 When auditing scientific policy or evidence, read [Scientific Integrity & Research Rules](../scientific-integrity.md).
@@ -13,7 +15,7 @@ When auditing scientific policy or evidence, read [Scientific Integrity & Resear
 
 ## Core Optimization Principles
 
-1. **Optimize Total Tokens to Achieve Charter Goals (Not Just Uncached Reads — [`token_efficiency_strategy.md`](../../token_efficiency_strategy.md)):**
+1. **Optimize Total Tokens to Achieve Charter Goals (Not Just Uncached Reads — [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md)):**
    Across an $N$-turn agent run, total weighted cost is $\sum_{t=1}^N (w_{\text{write}} U_t + w_c C_t + w_o O_t)$, where cached history $C_t \approx \sum_{j<t}(U_j + O_j)$ typically exceeds uncached input $U_t$ by `15–25x`, and extra turns/escalations $N$ multiply every term. Optimal session sizing follows the Session EOQ law $S^* = X + \sqrt{2 C F \Delta}$ (never naive $C X$) plus the Finite-Horizon Finish Rule ($S > X_h + C F / R$). Early context bloat (oversized monoliths, inline `#[cfg(test)]` sprawl, wide historical Markdown tables) raises warmup $X$, creates a **quadratic/triangular cached-token tax**, accelerates compactions, and inflates `xhigh` reasoning tokens $O_t$. Conversely, naive micro-splitting into dozens of tiny files increases cross-file hops and turns — aim for **cohesive `500–1,500`-line domain modules**, **isolated unit test files**, and **`<= 40 KB` hot operational docs** separated from cold `docs/archive/` ledgers.
 2. **Zero Legacy Sacredness; Delete Dead Code; Eliminate Transient Duplication ([`repo-common.md`](../repo-common.md) §§Freedoms & Requirements; [scientific evidence hygiene](../scientific-integrity.md#scientific-code-and-evidence-hygiene)):**
    Nothing external depends on this repository's layout. Folders, modules, files, functions, CLI subcommands, and docs may be freely restructured or deleted whenever doing so speeds progress toward Charter §§0–1. One-off exploratory subcommands (`census-*`, `pilot-*`, `explore-*`) and pre-pilot scaffolding from closed `S4` milestones carry zero preservation value once confirmatory `verify-m*` gates are registered. Copy-pasting verification harnesses across milestones may look transiently fast for one turn, but causes split-brain invariant drift, burned confirmation banks, and expensive Level-2 escalations — unify shared runners and guards instead.

@@ -732,7 +732,7 @@ def duration_key(cmd: str) -> str | None:
 def classify_cmd(
     cmd: str, durations: dict[str, Any], cfg: WatchdogConfig, *, tail_max: bool = False
 ) -> tuple[str, str, str]:
-    """Return (tier, label, reason) with tier green, amber or red (token_efficiency_strategy.md §4.2–4.3).
+    """Return (tier, label, reason) with tier green, amber or red (token-efficiency-strategy.md §4.2–4.3).
 
     On a soft cache (Antigravity, or a 1-hour Claude cache) an observed tier needs two slow runs: the
     second-slowest of the last ``RECENT_DURATIONS`` runs decides, so one compile-inclusive outlier never gates.
