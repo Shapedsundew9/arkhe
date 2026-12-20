@@ -241,6 +241,40 @@ def _append_gate_failures(
         lines.append(f"      ... (+{len(matched) - max_failures} more)")
 
 
+def _fmt_opt(value: Any, digits: int = 3) -> str:
+    return "n/a" if value is None else f"{value:.{digits}f}"
+
+
+def _summarize_explore_m6(doc: dict[str, Any], lines: list[str], task_filter: str | None) -> None:
+    """Per-cell F1-F4 table of an `explore-m6` feasibility report (M6 plan §2.2(1))."""
+    totals = doc.get("totals") or {}
+    lines.append(
+        f"EXPLORE_M6: mode={doc.get('mode')} seeds={doc.get('seed_offset')}+{doc.get('banks')}x"
+        f"{doc.get('seeds_per_bank')} horizon={doc.get('horizon')} threads={doc.get('threads_used')} "
+        f"cells={totals.get('cells')} blocked_max_nodes={totals.get('sprout_blocked_max_nodes')} "
+        f"wall={_fmt_opt(totals.get('wall_clock_seconds'), 1)}s cpu={_fmt_opt(totals.get('cpu_seconds'), 1)}s "
+        f"t20={_fmt_opt(totals.get('t_20_projection_seconds'), 1)}s within_gate={totals.get('t_20_within_gate')}"
+    )
+    lines.append(_fmt_bound_counters(totals.get("cliff")))
+    for cell in doc.get("cells") or []:
+        label = f"{cell.get('task')}/k{cell.get('width_bits')}/{cell.get('regime')}"
+        if task_filter and task_filter not in label:
+            continue
+        f1, f2, f3, f4 = cell.get("f1") or {}, cell.get("f2") or {}, cell.get("f3") or {}, cell.get("f4") or {}
+        sched = " ".join(
+            f"{s.get('schedule')}={s.get('recovered')}/{s.get('runs')}" for s in f3.get("schedules") or []
+        )
+        lines.append(
+            f"  CELL {label} n={cell.get('seeds')} "
+            f"F1[W={_fmt_opt(f1.get('rate_wake'), 2)} A={_fmt_opt(f1.get('rate_sleep_a'), 2)} "
+            f"B={_fmt_opt(f1.get('rate_sleep_b'), 2)} pooled={_fmt_opt(f1.get('rate_pooled'), 2)}] "
+            f"F2[mean={_fmt_opt(f2.get('mean_bits_per_symbol'))} p95={_fmt_opt(f2.get('p95_bits_per_symbol'))}] "
+            f"F3[{sched} any={_fmt_opt(f3.get('any_schedule_rate'), 2)} censored={f3.get('x_censored')}] "
+            f"F4[mean={_fmt_opt(f4.get('mean_x'), 2)} max={f4.get('max_x')}] "
+            f"blocked={cell.get('sprout_blocked_max_nodes')} wall={_fmt_opt(cell.get('wall_seconds'), 1)}s"
+        )
+
+
 def summarize_artifact(
     path: Path,
     *,
@@ -264,6 +298,10 @@ def summarize_artifact(
         lines.append(
             f"PROVENANCE: commit={commit} git_dirty={dirty} src_fnv1a128={src_dig} lock_fnv1a128={lock_dig}"
         )
+
+    if doc.get("suite") == "explore-m6" and isinstance(doc.get("cells"), list):
+        _summarize_explore_m6(doc, lines, task_filter)
+        return "\n".join(lines)
 
     # Case 1: retained_baselines_*.json report
     if "suites" in doc and "golden_traces" in doc and isinstance(doc.get("suites"), dict):

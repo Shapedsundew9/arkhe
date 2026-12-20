@@ -1,0 +1,513 @@
+//! Interactive wake-sleep arm loop, per-port lock tracker and per-seed M6 Phase 1 records
+//! (M6 plan §2.1(3), §2.2(1), §3.1, §3.3).
+//!
+//! [`EpisodeState`] is behaviour-identical to `run_wake_sleep_episode_core`
+//! (`structural::sleep`) when every action is `ActionFrame::Passive`, but steps an
+//! [`InteractiveNoisyEnvironment`] and is `Clone`, so the `X` control can fork the `P-S(S-A)` twin
+//! at its lock tick with byte-identical pre-fork state.
+
+use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
+
+use crate::baselines::{PredictorBaseline, TickBudget};
+use crate::config::CliffCountersSummary;
+use crate::env::interactive::{ActionFrame, InteractiveNoisyEnvironment};
+use crate::env::interactive_tasks::{M6Generator, M6TaskKind};
+use crate::harness::action_tasks::{
+    ActionTaskSpec, ConeSignatureTracker, EVAL_CAUSAL_STREAM, FrozenView, LOCK_PROBE_STREAM,
+    RolloutOutcome, XSchedule, XTape, eval_tape, frozen_rollout, port_is_driven,
+};
+use crate::rng::SeedBank;
+use crate::structural::growth::effective_diagnostic_window;
+use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
+use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
+use crate::substrate::WireDelayMode;
+
+/// Streak tracker of one port: `W_diag(k)` consecutive wake ticks on which the port is driven and
+/// its prediction equals the **clean** target (observation noise must not break the streak).
+///
+/// Lifted from `verify_m4c::controls::run_wake_until_lock` (the M4c lock definition, M6 plan
+/// §2.1(3)) and made generic over the port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortLockTracker {
+    w_diag: usize,
+    streak: usize,
+    t_lock: Option<u64>,
+}
+
+impl PortLockTracker {
+    /// Creates a tracker requiring a streak of `w_diag` ticks.
+    #[must_use]
+    pub const fn new(w_diag: usize) -> Self {
+        Self {
+            w_diag,
+            streak: 0,
+            t_lock: None,
+        }
+    }
+
+    /// Feeds one wake tick; returns `true` on the tick the lock is first established.
+    pub fn update(&mut self, tick: u64, port_driven: bool, prediction_matches_clean: bool) -> bool {
+        if port_driven && prediction_matches_clean {
+            self.streak += 1;
+            if self.streak >= self.w_diag && self.t_lock.is_none() {
+                self.t_lock = Some(tick);
+                return true;
+            }
+        } else {
+            self.streak = 0;
+        }
+        false
+    }
+
+    /// First tick at which the lock was established, if any.
+    #[must_use]
+    pub const fn t_lock(&self) -> Option<u64> {
+        self.t_lock
+    }
+
+    /// Whether the current streak is at least `W_diag` (the lock is currently held).
+    #[must_use]
+    pub const fn holds_lock(&self) -> bool {
+        self.streak >= self.w_diag
+    }
+}
+
+/// Learning arms of the Phase 1 census (plan §3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PassiveArm {
+    /// `P-W`: wake-only (`SleepSchedule::None`).
+    Wake,
+    /// `P-S(S-A)`: `ConsistencyOnly` sleep.
+    SleepA,
+    /// `P-S(S-B)`: `ConsistencyReplay` sleep.
+    SleepB,
+}
+
+impl PassiveArm {
+    /// Sleep schedule of the arm.
+    #[must_use]
+    pub const fn schedule(self) -> SleepSchedule {
+        match self {
+            Self::Wake => SleepSchedule::None,
+            Self::SleepA => SleepSchedule::ConsistencyOnly,
+            Self::SleepB => SleepSchedule::ConsistencyReplay,
+        }
+    }
+
+    /// Report label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Wake => "P-W",
+            Self::SleepA => "P-S(S-A)",
+            Self::SleepB => "P-S(S-B)",
+        }
+    }
+}
+
+/// Wake-tick trace captured for equivalence tests.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WakeTrace {
+    /// Predictions per wake tick.
+    pub predictions: Vec<Vec<u64>>,
+    /// Observed frames per wake tick.
+    pub observations: Vec<Vec<u64>>,
+    /// Clean frames per wake tick.
+    pub clean_frames: Vec<Vec<u64>>,
+}
+
+/// Where [`EpisodeState::run`] stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunUntil {
+    /// Run the whole episode budget.
+    End,
+    /// Stop after the iteration in which the target port first locks (or at the episode end).
+    FirstLock,
+}
+
+/// Resumable, clonable wake-sleep episode over an interactive environment.
+#[derive(Clone)]
+pub struct EpisodeState {
+    /// The learner under test.
+    pub learner: ArkheLearner,
+    /// The interactive environment (stepped on wake ticks only).
+    pub env: InteractiveNoisyEnvironment<M6Generator>,
+    spec: ActionTaskSpec,
+    seed: u64,
+    budget: TickBudget,
+    start_ticks: u64,
+    total_ticks: u64,
+    w_wake: u64,
+    w_sleep: u64,
+    schedule: SleepSchedule,
+    env_steps: u64,
+    wake_in_segment: u64,
+    lock: PortLockTracker,
+    signatures: ConeSignatureTracker,
+    lock_sensitive: Option<bool>,
+    trace: Option<WakeTrace>,
+}
+
+impl EpisodeState {
+    /// Builds a fresh episode of `total_ticks` substrate ticks for `spec` at `seed`.
+    ///
+    /// `node_eval_cap` is the paired `P-W` episode node-eval total (`R2`): sleep arms are capped
+    /// at it exactly as in `run_paired_task_seed`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if the environment or learner cannot be built.
+    pub fn new(
+        spec: ActionTaskSpec,
+        seed: u64,
+        schedule: SleepSchedule,
+        total_ticks: u64,
+        node_eval_cap: Option<u64>,
+    ) -> Result<Self, String> {
+        let env = spec.build_env(seed)?;
+        let econ = EconomyConfig::default();
+        let growth = GrowthConfig {
+            sleep_schedule: schedule,
+            ..GrowthConfig::default()
+        };
+        let w_diag = effective_diagnostic_window(spec.width, &growth);
+        let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ, &growth);
+        let mut learner = ArkheLearner::new_with_config(
+            spec.width,
+            spec.kind.channels(),
+            WireDelayMode::Combinational,
+            econ,
+            growth,
+            SeedBank::new(seed),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let start_ticks = learner.compute_ledger().total_substrate_ticks();
+        let start_evals = learner.compute_ledger().total_node_evals();
+        let cap_evals = node_eval_cap
+            .or(learner.max_episode_node_evals())
+            .map(|budget| start_evals.saturating_add(budget));
+        learner.set_episode_node_eval_envelope(
+            cap_evals,
+            Some(start_ticks.saturating_add(total_ticks)),
+        );
+        Ok(Self {
+            learner,
+            env,
+            spec,
+            seed,
+            budget: TickBudget::new(u64::MAX),
+            start_ticks,
+            total_ticks,
+            w_wake,
+            w_sleep,
+            schedule,
+            env_steps: 0,
+            wake_in_segment: 0,
+            lock: PortLockTracker::new(w_diag),
+            signatures: ConeSignatureTracker::default(),
+            lock_sensitive: None,
+            trace: None,
+        })
+    }
+
+    /// Enables wake-tick trace capture (equivalence tests).
+    pub fn enable_trace(&mut self) {
+        self.trace = Some(WakeTrace::default());
+    }
+
+    /// Captured trace, if enabled.
+    #[must_use]
+    pub const fn trace(&self) -> Option<&WakeTrace> {
+        self.trace.as_ref()
+    }
+
+    /// Wake (environment) ticks executed so far.
+    #[must_use]
+    pub const fn env_steps(&self) -> u64 {
+        self.env_steps
+    }
+
+    /// Substrate ticks (wake + sleep) elapsed in this episode.
+    #[must_use]
+    pub fn elapsed_ticks(&self) -> u64 {
+        self.learner
+            .compute_ledger()
+            .total_substrate_ticks()
+            .saturating_sub(self.start_ticks)
+    }
+
+    /// Whether the episode budget is exhausted.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.elapsed_ticks() >= self.total_ticks
+    }
+
+    /// Lock tick (wake-tick index, 1-based) of the target port, if established.
+    #[must_use]
+    pub const fn t_lock(&self) -> Option<u64> {
+        self.lock.t_lock()
+    }
+
+    /// Runs wake ticks (and sleep segments per the schedule) until `until`.
+    ///
+    /// `next_action` receives the generator state before each tick and returns that tick's action;
+    /// pass `|_| ActionFrame::Passive` for the passive arms.
+    pub fn run(
+        &mut self,
+        until: RunUntil,
+        mut next_action: impl FnMut(&M6Generator) -> ActionFrame,
+    ) {
+        let channels = usize::from(self.spec.kind.channels());
+        let width = self.spec.width;
+        let target = self.spec.kind.target_port();
+        let input = self.spec.kind.actionable_channel();
+        let mut clean = vec![0u64; channels];
+        let mut obs = vec![0u64; channels];
+        while !self.is_finished() {
+            let action = next_action(self.env.generator());
+            let pred = self.learner.predict(&mut self.budget);
+            self.env.step_frame(&action, &mut clean, &mut obs);
+            let _ = self.learner.observe(&obs, &mut self.budget);
+            self.env_steps += 1;
+            self.wake_in_segment += 1;
+            if let Some(trace) = &mut self.trace {
+                trace.predictions.push(pred.clone());
+                trace.observations.push(obs.clone());
+                trace.clean_frames.push(clean.clone());
+            }
+
+            let t = usize::from(target);
+            let driven = port_is_driven(self.learner.editable().circuit(), target);
+            let matches = width.normalize(pred[t]) == width.normalize(clean[t]);
+            let newly_locked = self.lock.update(self.env_steps, driven, matches);
+            self.signatures
+                .observe(&self.learner, target, input, self.lock.holds_lock());
+            if newly_locked {
+                self.record_lock_probe();
+            }
+
+            let remaining = self.total_ticks.saturating_sub(self.elapsed_ticks());
+            if remaining == 0 {
+                break;
+            }
+            if self.schedule != SleepSchedule::None && self.wake_in_segment >= self.w_wake {
+                self.wake_in_segment = 0;
+                if self.learner.has_eligible_consolidation_trigger_for_sleep() {
+                    let _ = self.learner.run_sleep_segment(self.w_sleep.min(remaining));
+                } else {
+                    self.learner.record_skipped_sleep_segment();
+                }
+            }
+            if until == RunUntil::FirstLock && newly_locked {
+                return;
+            }
+        }
+    }
+
+    /// Behavioural sensitivity of the target to `A` on the learner snapshot at the lock tick.
+    fn record_lock_probe(&mut self) {
+        let kind = self.spec.kind;
+        if kind.uses_queries() {
+            self.lock_sensitive = Some(false);
+            return;
+        }
+        let tape = eval_tape(
+            kind,
+            self.spec.width,
+            self.seed,
+            LOCK_PROBE_STREAM,
+            self.spec.eval_horizon(),
+        );
+        let outcome = frozen_rollout(
+            FrozenView::of(&self.learner),
+            &self.env,
+            kind.target_port(),
+            Some(kind.actionable_channel()),
+            &tape,
+        );
+        self.lock_sensitive = Some(outcome.sensitive_to_input);
+    }
+
+    /// Freezes the learner (growth, pruning, sleep and actions off) and scores it (plan §3.3).
+    #[must_use]
+    pub fn finalize(&self, label: &str, wall_seconds: f64) -> ArmRecord {
+        let kind = self.spec.kind;
+        let width = self.spec.width;
+        let horizon = self.spec.eval_horizon();
+        let view = FrozenView::of(&self.learner);
+        let target = kind.target_port();
+        let probe = (!kind.uses_queries()).then_some(kind.actionable_channel());
+        let passive = frozen_rollout(
+            view,
+            &self.env,
+            target,
+            None,
+            &vec![ActionFrame::Passive; horizon as usize],
+        );
+        let tape = eval_tape(kind, width, self.seed, EVAL_CAUSAL_STREAM, horizon);
+        let causal = frozen_rollout(view, &self.env, target, probe, &tape);
+        let recovered = true_mechanism_recovered(kind, &causal);
+        let tel = self.learner.telemetry();
+        let cliff = CliffCountersSummary::from(&tel);
+        let ledger = self.learner.compute_ledger();
+        let l_causal = causal.loss_bits_per_symbol(width);
+        let l_oracle = causal.oracle_bits_per_symbol(width);
+        ArmRecord {
+            arm: label.to_owned(),
+            t_lock_b: self.lock.t_lock(),
+            spurious_locked_pre_action: self.lock.t_lock().is_some()
+                && (kind.uses_queries() || self.lock_sensitive.unwrap_or(false)),
+            l_eval_passive: passive.loss_bits_per_symbol(width),
+            l_eval_causal: l_causal,
+            l_oracle_causal: l_oracle,
+            causal_regret_vs_oracle: l_causal - l_oracle,
+            final_sensitive_to_a: causal.sensitive_to_input,
+            true_mechanism_recovered: recovered,
+            a_dependent_cone_signatures: self.signatures.distinct(),
+            sprout_blocked_max_nodes: cliff.sprout_blocked_max_nodes,
+            cliff,
+            wake_ticks: self.env_steps,
+            total_node_evals: ledger.total_node_evals(),
+            sleep_segments_executed: self.learner.sleep_telemetry().sleep_segments_executed,
+            wall_seconds,
+        }
+    }
+}
+
+/// Exact true-mechanism criterion of plan §3.3 on the causal roll-out.
+#[must_use]
+pub const fn true_mechanism_recovered(kind: M6TaskKind, causal: &RolloutOutcome) -> bool {
+    match kind {
+        M6TaskKind::SpuriousFork | M6TaskKind::SpuriousComparatorPair => {
+            !causal.sensitive_to_input && causal.exact_on_clean_inputs
+        }
+        M6TaskKind::TrueCausalChain => causal.sensitive_to_input && causal.exact_on_clean_inputs,
+        M6TaskKind::ActiveQueryTransducer => causal.exact_on_clean_inputs,
+    }
+}
+
+/// Per-arm record of one `(task, k, regime, seed)`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArmRecord {
+    /// Arm label (`P-W`, `P-S(S-A)`, `P-S(S-B)`, `X-U`, `X-O`, `X-dB`).
+    pub arm: String,
+    /// First tick the target port locked (wake-tick index), if ever.
+    pub t_lock_b: Option<u64>,
+    /// Locked at `t_lock` and (C1-C3) behaviourally sensitive to `A` at that tick (C4: `O` locked).
+    pub spurious_locked_pre_action: bool,
+    /// Frozen passive loss in bits per symbol on the target.
+    pub l_eval_passive: f64,
+    /// Frozen causal-roll-out loss in bits per symbol on the target.
+    pub l_eval_causal: f64,
+    /// Clean-oracle causal loss (noise floor) in bits per symbol.
+    pub l_oracle_causal: f64,
+    /// `l_eval_causal - l_oracle_causal`.
+    pub causal_regret_vs_oracle: f64,
+    /// Final frozen circuit is behaviourally sensitive to `A` on the causal roll-out.
+    pub final_sensitive_to_a: bool,
+    /// Plan §3.3 true-mechanism criterion.
+    pub true_mechanism_recovered: bool,
+    /// Distinct `A`-dependent cone signatures of the target that held a lock (`F4`).
+    pub a_dependent_cone_signatures: usize,
+    /// Hard compute guardrail counter (`SproutBlockedMaxNodes`, must be 0).
+    pub sprout_blocked_max_nodes: u64,
+    /// All binding counters of the arm.
+    pub cliff: CliffCountersSummary,
+    /// Wake (environment) ticks executed.
+    pub wake_ticks: u64,
+    /// Total raw node evaluations of the episode.
+    pub total_node_evals: u64,
+    /// Executed sleep segments.
+    pub sleep_segments_executed: u64,
+    /// Wall-clock seconds spent on the arm (training plus frozen evaluation).
+    pub wall_seconds: f64,
+}
+
+/// All records of one `(task, k, regime, seed)` unit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeedRecord {
+    /// Task id (`C1`..`C4`).
+    pub task: String,
+    /// Symbol width $k$.
+    pub width_bits: u8,
+    /// Regime label.
+    pub regime: String,
+    /// Master seed.
+    pub seed: u64,
+    /// `P-W`, `P-S(S-A)` and `P-S(S-B)` records.
+    pub passive_arms: Vec<ArmRecord>,
+    /// Lock tick of the `P-S(S-A)` twin at which `X` was forked (`None`: `X` not run, `F3` censored).
+    pub x_start: Option<u64>,
+    /// One record per `X` schedule run from the fork.
+    pub x_arms: Vec<ArmRecord>,
+    /// Wall-clock seconds of the whole unit.
+    pub wall_seconds: f64,
+}
+
+/// Runs one Phase 1 unit: `P-W`, `P-S(S-A)` (forked for `X` at its lock tick) and `P-S(S-B)`.
+///
+/// # Errors
+///
+/// Returns a message if an environment or learner cannot be built.
+pub fn run_seed_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<SeedRecord, String> {
+    let unit_start = Instant::now();
+
+    let arm_start = Instant::now();
+    let mut wake = EpisodeState::new(spec, seed, SleepSchedule::None, horizon, None)?;
+    wake.run(RunUntil::End, |_| ActionFrame::Passive);
+    let wake_evals = wake.learner.compute_ledger().total_node_evals();
+    let wake_record = wake.finalize(PassiveArm::Wake.label(), arm_start.elapsed().as_secs_f64());
+
+    let arm_start = Instant::now();
+    let mut sa = EpisodeState::new(
+        spec,
+        seed,
+        SleepSchedule::ConsistencyOnly,
+        horizon,
+        Some(wake_evals),
+    )?;
+    sa.run(RunUntil::FirstLock, |_| ActionFrame::Passive);
+    let mut sa_seconds = arm_start.elapsed().as_secs_f64();
+    let mut x_arms = Vec::new();
+    let x_start = sa.t_lock();
+    if x_start.is_some() && !sa.is_finished() {
+        for &schedule in XSchedule::for_kind(spec.kind) {
+            let x_arm_start = Instant::now();
+            let mut fork = sa.clone();
+            let mut tape = XTape::new(schedule, spec.kind, spec.width, SeedBank::new(seed));
+            fork.run(RunUntil::End, |g| tape.next_action(g));
+            x_arms.push(fork.finalize(schedule.label(), x_arm_start.elapsed().as_secs_f64()));
+        }
+    }
+    let resume = Instant::now();
+    sa.run(RunUntil::End, |_| ActionFrame::Passive);
+    sa_seconds += resume.elapsed().as_secs_f64();
+    let sa_record = sa.finalize(PassiveArm::SleepA.label(), sa_seconds);
+
+    let arm_start = Instant::now();
+    let mut sb = EpisodeState::new(
+        spec,
+        seed,
+        SleepSchedule::ConsistencyReplay,
+        horizon,
+        Some(wake_evals),
+    )?;
+    sb.run(RunUntil::End, |_| ActionFrame::Passive);
+    let sb_record = sb.finalize(
+        PassiveArm::SleepB.label(),
+        arm_start.elapsed().as_secs_f64(),
+    );
+
+    Ok(SeedRecord {
+        task: spec.kind.id().to_owned(),
+        width_bits: spec.width.bits(),
+        regime: spec.regime.label().to_owned(),
+        seed,
+        passive_arms: vec![wake_record, sa_record, sb_record],
+        x_start,
+        x_arms,
+        wall_seconds: unit_start.elapsed().as_secs_f64(),
+    })
+}

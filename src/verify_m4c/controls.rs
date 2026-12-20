@@ -9,9 +9,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::baselines::PredictorBaseline;
+use crate::env::interactive_tasks::step_lfsr;
 use crate::env::{
     FiniteStateGenerator, FiniteStateSpec, NoiseModel, NoisyEnvironment, SpecExportError,
 };
+use crate::harness::action_runner::PortLockTracker;
 use crate::harness::study::m4c_unbounded_tick_budget;
 use crate::metrics::mdl::{AxiomLibrary, HierarchicalMacroBody};
 use crate::metrics::{MacroDef, MacroNode, PaletteCircuit, expand_macros_to_primitives};
@@ -215,16 +217,6 @@ fn macro_two_tap_eqz_delay_sum(width: Width) -> MacroDef {
     }
 }
 
-fn step_lfsr(state: &mut u32, bits: u32, mask: u32) -> u64 {
-    let feedback = (*state >> (bits - 1)) & 1;
-    let tap = ((*state & mask).count_ones()) & 1;
-    *state = ((*state << 1) | (feedback ^ tap)) & ((1u32 << bits) - 1);
-    if *state == 0 {
-        *state = 1;
-    }
-    u64::from(*state & 1)
-}
-
 #[derive(Clone, Debug)]
 struct WitnessParityTargetGen {
     lfsr0: u32,
@@ -285,8 +277,7 @@ fn run_wake_until_lock(
 ) -> Option<u64> {
     let mut budget = m4c_unbounded_tick_budget();
     let mut frame = vec![0u64; 3];
-    let mut clean_streak = 0usize;
-    let mut t_lock = None;
+    let mut tracker = PortLockTracker::new(w_diag);
     for t in 1..=horizon {
         let pred = learner.predict(&mut budget);
         generator.next_clean_frame(&mut frame);
@@ -297,16 +288,9 @@ fn run_wake_until_lock(
             .edges()
             .iter()
             .any(|e| e.dst == SignalSink::BoundaryOut(2));
-        if port_driven && pred[2] == frame[2] {
-            clean_streak += 1;
-            if clean_streak >= w_diag && t_lock.is_none() {
-                t_lock = Some(t);
-            }
-        } else {
-            clean_streak = 0;
-        }
+        tracker.update(t, port_driven, pred[2] == frame[2]);
     }
-    t_lock
+    tracker.t_lock()
 }
 
 /// Canonical M4b witness (`m4b_f0f7c250777c612d`) archive recheck + wake-speedup control.

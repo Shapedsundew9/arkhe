@@ -310,7 +310,7 @@ pub(crate) fn uniform_u64_below(rng: &mut ChaCha8Rng, bound: u64) -> u64 {
 }
 
 /// Samples a symbol uniformly from $\mathbb{Z}_{2^k} \setminus \{\text{clean}\}$.
-fn sample_distinct_symbol(rng: &mut ChaCha8Rng, width: Width, clean: u64) -> u64 {
+pub(crate) fn sample_distinct_symbol(rng: &mut ChaCha8Rng, width: Width, clean: u64) -> u64 {
     match width.bits() {
         1 => (clean & 1) ^ 1,
         64 => loop {

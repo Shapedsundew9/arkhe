@@ -26,6 +26,12 @@ pub enum StreamDomain {
     SensitivityProbe { tick_block: u64 },
     /// Deterministic tie-breaking during structural growth.
     StructuralGrowth { epoch: u32 },
+    /// Seeded open-loop `do(A)` / query schedule applied by the M6 `X` exogenous-intervention
+    /// control, one independent stream per `arm` (`M6` plan §2.2(1)).
+    InterventionSchedule { arm: u32 },
+    /// Held-out interventional / query evaluation roll-out tape (`M6` plan §3.3), one stream per
+    /// evaluation `stream`.
+    EvalRollout { stream: u32 },
 }
 
 impl StreamDomain {
@@ -38,6 +44,9 @@ impl StreamDomain {
             // Tags 1..=4 are part of the Milestone 0 stream protocol.
             Self::SensitivityProbe { tick_block } => (5, tick_block),
             Self::StructuralGrowth { epoch } => (6, epoch as u64),
+            // Tags 7..=8 are the Milestone 6 interventional-schedule streams (tags 1..=6 are frozen).
+            Self::InterventionSchedule { arm } => (7, arm as u64),
+            Self::EvalRollout { stream } => (8, stream as u64),
         }
     }
 }

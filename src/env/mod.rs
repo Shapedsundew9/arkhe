@@ -2,6 +2,8 @@
 
 pub mod epsilon_machine;
 pub mod generator;
+pub mod interactive;
+pub mod interactive_tasks;
 pub mod noise;
 pub mod reeds_sloane;
 pub mod tiers;
@@ -18,6 +20,8 @@ pub use generator::{
     DEFAULT_MAX_EXPORT_STATES, EpsilonMachineScope, FiniteStateGenerator, FiniteStateSpec,
     SpecExportError,
 };
+pub use interactive::{ActionFrame, InteractiveGenerator, InteractiveNoisyEnvironment};
+pub use interactive_tasks::{M6Generator, M6TaskKind, PeriodicPattern};
 pub use noise::{NoiseError, NoiseModel, NoiseModelIdentity, NoisyEnvironment};
 pub use reeds_sloane::{ReedsSloaneSynthesizer, odd_inverse_mod_pow2};
 pub use tiers::{

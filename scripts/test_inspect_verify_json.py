@@ -536,6 +536,66 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("SOURCE_ACCOUNTING: status=Clear cov=True tel=True stop=False", out)
             self.assertIn("TAIL_METRICS: ALL_FINITE", out)
 
+    def test_summarizes_explore_m6_report_with_per_cell_f1_to_f4_table(self) -> None:
+        cell = {
+            "task": "C1",
+            "width_bits": 2,
+            "regime": "clean",
+            "seeds": 20,
+            "f1": {"rate_wake": 1.0, "rate_sleep_a": 0.9, "rate_sleep_b": 0.95, "rate_pooled": 0.95},
+            "f2": {"mean_bits_per_symbol": 1.985, "p95_bits_per_symbol": 2.01},
+            "f3": {
+                "schedules": [
+                    {"schedule": "X-U", "runs": 18, "recovered": 9, "rate": 0.5, "mean_causal_regret": 0.4},
+                    {"schedule": "X-O", "runs": 18, "recovered": 12, "rate": 0.667, "mean_causal_regret": 0.2},
+                ],
+                "x_runs": 18,
+                "x_censored": 2,
+                "any_schedule_rate": 0.7,
+            },
+            "f4": {"mean_x": 1.5, "max_x": 3, "mean_passive": 1.0},
+            "sprout_blocked_max_nodes": 0,
+            "cliff": {},
+            "wall_seconds": 12.0,
+        }
+        other = dict(cell, task="C3", f3={"schedules": [], "x_runs": 0, "x_censored": 20, "any_schedule_rate": None})
+        report = {
+            "suite": "explore-m6",
+            "mode": "feasibility",
+            "horizon": 2000,
+            "seed_offset": 0,
+            "seeds_per_bank": 20,
+            "banks": 1,
+            "threads_used": 4,
+            "cells": [cell, other],
+            "totals": {
+                "seeds": 20,
+                "cells": 2,
+                "sprout_blocked_max_nodes": 0,
+                "cliff": {"sprout_blocked_max_nodes": 0},
+                "cpu_seconds": 24.0,
+                "wall_clock_seconds": 6.0,
+                "t_20_projection_seconds": 6.0,
+                "t_20_within_gate": True,
+            },
+            "records": [],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "explore_m6.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            out = ivj.summarize_artifact(path)
+            self.assertIn("EXPLORE_M6: mode=feasibility seeds=0+1x20 horizon=2000", out)
+            self.assertIn("t20=6.0s within_gate=True", out)
+            self.assertIn("CELL C1/k2/clean n=20", out)
+            self.assertIn("F1[W=1.00 A=0.90 B=0.95 pooled=0.95]", out)
+            self.assertIn("F2[mean=1.985 p95=2.010]", out)
+            self.assertIn("F3[X-U=9/18 X-O=12/18 any=0.70 censored=2]", out)
+            self.assertIn("F4[mean=1.50 max=3]", out)
+            self.assertIn("CELL C3/k2/clean", out)
+            self.assertIn("any=n/a censored=20", out)
+            filtered = ivj.summarize_artifact(path, task_filter="C3")
+            self.assertNotIn("CELL C1/", filtered)
+
 
 if __name__ == "__main__":
     unittest.main()

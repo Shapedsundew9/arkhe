@@ -1,0 +1,571 @@
+//! M6 task cells, open-loop `X` schedules, frozen evaluators and structural cone signatures
+//! (M6 plan §2.2(1), §3.1, §3.3; `explore-m6` Phase 1).
+
+use std::collections::BTreeSet;
+
+use rand_chacha::ChaCha8Rng;
+use serde::Serialize;
+
+use crate::env::interactive::{ActionFrame, InteractiveNoisyEnvironment};
+use crate::env::interactive_tasks::{C4_QUERY_MEMORY_DEPTH, M6Generator, M6TaskKind};
+use crate::env::noise::{symbol_epsilon_for_per_bit_q, uniform_u64_below};
+use crate::env::{FiniteStateGenerator, NoiseError, NoiseModel};
+use crate::metrics::facts_code_bits;
+use crate::rng::{SeedBank, StreamDomain};
+use crate::structural::growth::observation_horizon_for_width;
+use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
+use crate::substrate::{
+    Circuit, CompiledCircuit, NodeId, ScalarState, SignalSink, SignalSource, Width,
+};
+
+/// Widths $k$ evaluated by M6 (plan §2.2(2): `k in {1, 2, 4}`).
+pub const M6_WIDTH_BITS: [u8; 3] = [1, 2, 4];
+/// Matched per-bit substitution rates `q` of the `Noisy` regimes (plan §2.2(2)).
+pub const M6_NOISY_PER_BIT_Q: [f64; 2] = [0.01, 0.025];
+/// `EvalRollout` stream index of the held-out causal evaluation tape (plan §3.3).
+pub const EVAL_CAUSAL_STREAM: u32 = 0;
+/// `EvalRollout` stream index of the lock-tick behavioural sensitivity probe tape.
+pub const LOCK_PROBE_STREAM: u32 = 1;
+/// `InterventionSchedule` arm index of the seeded uniform `X-U` / `X-O` tape.
+pub const X_UNIFORM_ARM: u32 = 0;
+
+/// Observation-noise regime of a cell (`Clean` or matched per-bit `Noisy`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub enum M6Regime {
+    /// Noiseless observations.
+    Clean,
+    /// Matched per-bit `q = M6_NOISY_PER_BIT_Q[0]`.
+    NoisyLow,
+    /// Matched per-bit `q = M6_NOISY_PER_BIT_Q[1]`.
+    NoisyHigh,
+}
+
+impl M6Regime {
+    /// All regimes in report order.
+    pub const ALL: [Self; 3] = [Self::Clean, Self::NoisyLow, Self::NoisyHigh];
+
+    /// Report label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::NoisyLow => "noisy_q0.01",
+            Self::NoisyHigh => "noisy_q0.025",
+        }
+    }
+
+    /// Per-bit flip probability (`None` for `Clean`).
+    #[must_use]
+    pub const fn per_bit_q(self) -> Option<f64> {
+        match self {
+            Self::Clean => None,
+            Self::NoisyLow => Some(M6_NOISY_PER_BIT_Q[0]),
+            Self::NoisyHigh => Some(M6_NOISY_PER_BIT_Q[1]),
+        }
+    }
+}
+
+/// One `(task, k, regime)` cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ActionTaskSpec {
+    /// Task family.
+    pub kind: M6TaskKind,
+    /// Symbol width $k$.
+    pub width: Width,
+    /// Noise regime.
+    pub regime: M6Regime,
+}
+
+impl ActionTaskSpec {
+    /// All `4 x 3 x 3` cells in report order.
+    #[must_use]
+    pub fn all_cells() -> Vec<Self> {
+        let mut cells = Vec::new();
+        for kind in M6TaskKind::ALL {
+            for bits in M6_WIDTH_BITS {
+                for regime in M6Regime::ALL {
+                    cells.push(Self {
+                        kind,
+                        width: Width::new(bits).expect("M6 widths are valid"),
+                        regime,
+                    });
+                }
+            }
+        }
+        cells
+    }
+
+    /// Channels observed through noise: every channel except the `C4` query echo `Q`.
+    #[must_use]
+    pub fn noisy_channels(&self) -> Vec<u16> {
+        let skip_query = self
+            .kind
+            .uses_queries()
+            .then_some(self.kind.actionable_channel());
+        (0..self.kind.channels())
+            .filter(|c| Some(*c) != skip_query)
+            .collect()
+    }
+
+    /// Declared noise model of the cell.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error string if the matched symbol epsilon is invalid.
+    pub fn noise_model(&self) -> Result<NoiseModel, String> {
+        match self.regime.per_bit_q() {
+            None => Ok(NoiseModel::None),
+            Some(q) => Ok(NoiseModel::IndependentSubstitution {
+                epsilon: symbol_epsilon_for_per_bit_q(q, self.width.bits())?,
+                channels: self.noisy_channels(),
+            }),
+        }
+    }
+
+    /// Builds the interactive environment for `seed`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NoiseError`] if the noise model fails validation.
+    pub fn build_env(&self, seed: u64) -> Result<InteractiveNoisyEnvironment<M6Generator>, String> {
+        let seeds = SeedBank::new(seed);
+        let generator = M6Generator::new(self.kind, self.width, seeds);
+        InteractiveNoisyEnvironment::new(generator, self.noise_model()?, seeds)
+            .map_err(|e: NoiseError| e.to_string())
+    }
+
+    /// Frozen evaluation horizon $T_{\text{eval}} = W_{\text{obs}}(k)$ (plan §3.3).
+    #[must_use]
+    pub fn eval_horizon(&self) -> u64 {
+        observation_horizon_for_width(
+            self.width,
+            &EconomyConfig::default(),
+            &GrowthConfig::default(),
+        ) as u64
+    }
+
+    /// Cell label `C1/k1/clean`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        format!(
+            "{}/k{}/{}",
+            self.kind.id(),
+            self.width.bits(),
+            self.regime.label()
+        )
+    }
+}
+
+/// Open-loop exogenous schedules of the `X` control (plan §2.2(1)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub enum XSchedule {
+    /// Seeded uniform `do(A := a_t)` (or uniform query) every tick.
+    Uniform,
+    /// The `Uniform` tape restricted to ticks where the planted spurious and true laws differ.
+    Oracle,
+    /// `C4` de Bruijn query sequence of order `d_q`, repeated.
+    DeBruijn,
+}
+
+impl XSchedule {
+    /// Report label (`X-U`, `X-O`, `X-dB`).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Uniform => "X-U",
+            Self::Oracle => "X-O",
+            Self::DeBruijn => "X-dB",
+        }
+    }
+
+    /// Schedules defined for `kind` (`C3`: `X-U` only; `C4`: `X-U` and `X-dB`).
+    #[must_use]
+    pub const fn for_kind(kind: M6TaskKind) -> &'static [Self] {
+        match kind {
+            M6TaskKind::SpuriousFork | M6TaskKind::SpuriousComparatorPair => {
+                &[Self::Uniform, Self::Oracle]
+            }
+            M6TaskKind::TrueCausalChain => &[Self::Uniform],
+            M6TaskKind::ActiveQueryTransducer => &[Self::Uniform, Self::DeBruijn],
+        }
+    }
+}
+
+/// Generates the de Bruijn sequence `B(alphabet, order)` (each length-`order` word once, cyclic).
+#[must_use]
+pub fn de_bruijn_sequence(alphabet: usize, order: usize) -> Vec<u64> {
+    fn db(t: usize, p: usize, n: usize, k: usize, a: &mut [usize], out: &mut Vec<u64>) {
+        if t > n {
+            if n.is_multiple_of(p) {
+                out.extend(a[1..=p].iter().map(|&x| x as u64));
+            }
+        } else {
+            a[t] = a[t - p];
+            db(t + 1, p, n, k, a, out);
+            for j in (a[t - p] + 1)..k {
+                a[t] = j;
+                db(t + 1, t, n, k, a, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut a = vec![0usize; alphabet * order + 1];
+    db(1, 1, order, alphabet, &mut a, &mut out);
+    out
+}
+
+/// Stateful open-loop action tape for an `X` schedule.
+#[derive(Clone, Debug)]
+pub struct XTape {
+    schedule: XSchedule,
+    kind: M6TaskKind,
+    width: Width,
+    rng: ChaCha8Rng,
+    db: Vec<u64>,
+    index: usize,
+}
+
+impl XTape {
+    /// Creates the tape for `schedule` on `kind` at `width`, seeded from `seeds`.
+    #[must_use]
+    pub fn new(schedule: XSchedule, kind: M6TaskKind, width: Width, seeds: SeedBank) -> Self {
+        let db = if schedule == XSchedule::DeBruijn {
+            let alphabet = 1usize << width.bits();
+            de_bruijn_sequence(alphabet, C4_QUERY_MEMORY_DEPTH)
+        } else {
+            Vec::new()
+        };
+        Self {
+            schedule,
+            kind,
+            width,
+            rng: seeds.stream(StreamDomain::InterventionSchedule { arm: X_UNIFORM_ARM }),
+            db,
+            index: 0,
+        }
+    }
+
+    /// Next action given the generator state *before* the tick (needed by `X-O` to peek the
+    /// passive value of `A`, which is known by construction).
+    pub fn next_action(&mut self, generator: &M6Generator) -> ActionFrame {
+        let alphabet = 1u64 << self.width.bits();
+        let channel = self.kind.actionable_channel();
+        match self.schedule {
+            XSchedule::DeBruijn => {
+                let q = self.db[self.index % self.db.len()];
+                self.index += 1;
+                ActionFrame::QuerySymbols(vec![q])
+            }
+            XSchedule::Uniform | XSchedule::Oracle => {
+                let value = uniform_u64_below(&mut self.rng, alphabet);
+                if self.kind.uses_queries() {
+                    return ActionFrame::QuerySymbols(vec![value]);
+                }
+                let differs = self.schedule == XSchedule::Uniform
+                    || generator.peek_passive_frame()[usize::from(channel)] != value;
+                if differs {
+                    ActionFrame::ChannelOverride { channel, value }
+                } else {
+                    ActionFrame::Passive
+                }
+            }
+        }
+    }
+}
+
+/// Deterministic held-out intervention/query tape of length `len` from `EvalRollout { stream }`.
+#[must_use]
+pub fn eval_tape(
+    kind: M6TaskKind,
+    width: Width,
+    seed: u64,
+    stream: u32,
+    len: u64,
+) -> Vec<ActionFrame> {
+    let mut rng = SeedBank::new(seed).stream(StreamDomain::EvalRollout { stream });
+    let alphabet = 1u64 << width.bits();
+    (0..len)
+        .map(|_| {
+            let value = uniform_u64_below(&mut rng, alphabet);
+            if kind.uses_queries() {
+                ActionFrame::QuerySymbols(vec![value])
+            } else {
+                ActionFrame::ChannelOverride {
+                    channel: kind.actionable_channel(),
+                    value,
+                }
+            }
+        })
+        .collect()
+}
+
+/// Borrowed view of a learner's frozen circuit state (growth, pruning, sleep and actions off).
+#[derive(Clone, Copy)]
+pub struct FrozenView<'a> {
+    circuit: &'a Circuit,
+    compiled: &'a CompiledCircuit,
+    registers: &'a [u64],
+    prev_observed: &'a [u64],
+}
+
+impl<'a> FrozenView<'a> {
+    /// Freezes the current circuit, registers and previous observed frame of `learner`.
+    #[must_use]
+    pub fn of(learner: &'a ArkheLearner) -> Self {
+        Self {
+            circuit: learner.editable().circuit(),
+            compiled: learner.editable().compiled(),
+            registers: learner.editable().state().registers(),
+            prev_observed: learner.prev_observed_frame(),
+        }
+    }
+
+    /// Wraps an explicit circuit (used by hand-built oracle circuits in tests).
+    #[must_use]
+    pub const fn from_parts(
+        circuit: &'a Circuit,
+        compiled: &'a CompiledCircuit,
+        registers: &'a [u64],
+        prev_observed: &'a [u64],
+    ) -> Self {
+        Self {
+            circuit,
+            compiled,
+            registers,
+            prev_observed,
+        }
+    }
+
+    /// The frozen circuit.
+    #[must_use]
+    pub const fn circuit(&self) -> &Circuit {
+        self.circuit
+    }
+}
+
+/// Result of one frozen roll-out (plan §3.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct RolloutOutcome {
+    /// Roll-out length in ticks.
+    pub ticks: u64,
+    /// Frozen-circuit mismatches against the observed target.
+    pub target_mismatches: u64,
+    /// Clean-oracle mismatches against the observed target (the noise floor).
+    pub oracle_mismatches: u64,
+    /// Whether the frozen circuit, fed the *clean* frames of the roll-out, predicted the clean
+    /// target exactly on every tick (mechanism exactness independent of observation noise).
+    pub exact_on_clean_inputs: bool,
+    /// Whether the target prediction changes when only the actionable input channel is replaced by
+    /// its passive value (`false` when no input channel was probed).
+    pub sensitive_to_input: bool,
+}
+
+impl RolloutOutcome {
+    /// Frozen facts-code loss in bits per symbol on the target.
+    #[must_use]
+    pub fn loss_bits_per_symbol(&self, width: Width) -> f64 {
+        facts_code_bits(width, self.ticks, self.target_mismatches) / self.ticks.max(1) as f64
+    }
+
+    /// Clean-oracle loss (noise floor) in bits per symbol on the target.
+    #[must_use]
+    pub fn oracle_bits_per_symbol(&self, width: Width) -> f64 {
+        facts_code_bits(width, self.ticks, self.oracle_mismatches) / self.ticks.max(1) as f64
+    }
+}
+
+/// Rolls the frozen circuit over `tape` starting from a clone of `env` (the end-of-training state).
+///
+/// Three frozen states advance together: one fed observed frames (scored on `target`), one fed
+/// the same frames except that `probe_input` carries its passive-twin value (behavioural
+/// sensitivity, B's own observed history identical), and one fed clean frames (exactness).
+#[must_use]
+pub fn frozen_rollout(
+    view: FrozenView<'_>,
+    env: &InteractiveNoisyEnvironment<M6Generator>,
+    target: u16,
+    probe_input: Option<u16>,
+    tape: &[ActionFrame],
+) -> RolloutOutcome {
+    let width = view.circuit.width();
+    let num_in = usize::from(view.circuit.num_inputs());
+    let num_out = usize::from(view.circuit.num_outputs());
+    let channels = usize::from(env.generator().channels());
+    let target_idx = usize::from(target);
+
+    let mut st_obs = ScalarState::new(view.compiled);
+    let mut st_ref = ScalarState::new(view.compiled);
+    let mut st_clean = ScalarState::new(view.compiled);
+    for st in [&mut st_obs, &mut st_ref, &mut st_clean] {
+        st.set_registers(view.compiled, view.registers)
+            .expect("valid live registers for frozen roll-out");
+    }
+    let mut env_do = env.clone();
+    let mut env_twin = env.clone();
+    let mut in_obs = view.prev_observed.to_vec();
+    in_obs.resize(num_in, 0);
+    let mut in_ref = in_obs.clone();
+    let mut in_clean = in_obs.clone();
+    let (mut pred_obs, mut pred_ref, mut pred_clean) = (
+        vec![0u64; num_out],
+        vec![0u64; num_out],
+        vec![0u64; num_out],
+    );
+    let (mut clean, mut obs) = (vec![0u64; channels], vec![0u64; channels]);
+    let (mut twin_clean, mut twin_obs) = (vec![0u64; channels], vec![0u64; channels]);
+
+    let mut outcome = RolloutOutcome {
+        ticks: tape.len() as u64,
+        target_mismatches: 0,
+        oracle_mismatches: 0,
+        exact_on_clean_inputs: true,
+        sensitive_to_input: false,
+    };
+    for action in tape {
+        st_obs
+            .step(view.compiled, &in_obs, &mut pred_obs)
+            .expect("frozen step");
+        st_clean
+            .step(view.compiled, &in_clean, &mut pred_clean)
+            .expect("frozen step");
+        if probe_input.is_some() {
+            st_ref
+                .step(view.compiled, &in_ref, &mut pred_ref)
+                .expect("frozen step");
+        }
+        env_do.step_frame(action, &mut clean, &mut obs);
+        if probe_input.is_some() {
+            env_twin.step_frame(&ActionFrame::Passive, &mut twin_clean, &mut twin_obs);
+        }
+        let truth_obs = width.normalize(obs[target_idx]);
+        if width.normalize(pred_obs[target_idx]) != truth_obs {
+            outcome.target_mismatches += 1;
+        }
+        if width.normalize(clean[target_idx]) != truth_obs {
+            outcome.oracle_mismatches += 1;
+        }
+        if width.normalize(pred_clean[target_idx]) != width.normalize(clean[target_idx]) {
+            outcome.exact_on_clean_inputs = false;
+        }
+        if probe_input.is_some()
+            && width.normalize(pred_ref[target_idx]) != width.normalize(pred_obs[target_idx])
+        {
+            outcome.sensitive_to_input = true;
+        }
+        for (dst, &v) in in_obs.iter_mut().zip(obs.iter()) {
+            *dst = width.normalize(v);
+        }
+        for (dst, &v) in in_clean.iter_mut().zip(clean.iter()) {
+            *dst = width.normalize(v);
+        }
+        if let Some(a) = probe_input {
+            in_ref.clone_from(&in_obs);
+            in_ref[usize::from(a)] = width.normalize(twin_obs[usize::from(a)]);
+        }
+    }
+    outcome
+}
+
+/// `true` if some edge drives `BoundaryOut(port)`.
+#[must_use]
+pub fn port_is_driven(circuit: &Circuit, port: u16) -> bool {
+    circuit
+        .edges()
+        .iter()
+        .any(|e| e.dst == SignalSink::BoundaryOut(port))
+}
+
+fn source_expr(
+    circuit: &Circuit,
+    src: SignalSource,
+    hops: u16,
+    on_path: &mut Vec<NodeId>,
+) -> String {
+    let hop = if hops > 0 {
+        format!("@{hops}")
+    } else {
+        String::new()
+    };
+    match src {
+        SignalSource::BoundaryIn(c) => format!("in{c}{hop}"),
+        SignalSource::NodeOut { node, port } => {
+            if on_path.contains(&node) {
+                return format!("^{hop}");
+            }
+            on_path.push(node);
+            let mut inputs: Vec<(u8, String)> = circuit
+                .edges()
+                .iter()
+                .filter_map(|e| match e.dst {
+                    SignalSink::NodeIn { node: n, port: p } if n == node => {
+                        Some((p, e.src, e.hops))
+                    }
+                    _ => None,
+                })
+                .map(|(p, s, h)| (p, source_expr(circuit, s, h, on_path)))
+                .collect();
+            on_path.pop();
+            inputs.sort();
+            let args: Vec<String> = inputs.into_iter().map(|(_, s)| s).collect();
+            format!(
+                "{:?}.{port}({}){hop}",
+                circuit.nodes()[node.index()],
+                args.join(",")
+            )
+        }
+    }
+}
+
+/// Canonical, node-id-free structural signature of `port`'s causal cone and whether the cone
+/// depends on boundary input channel `input` (`None` if the port is undriven).
+#[must_use]
+pub fn cone_signature(circuit: &Circuit, port: u16, input: u16) -> Option<(String, bool)> {
+    let mut exprs: Vec<String> = Vec::new();
+    let mut mask = 0u64;
+    for edge in circuit
+        .edges()
+        .iter()
+        .filter(|e| e.dst == SignalSink::BoundaryOut(port))
+    {
+        exprs.push(source_expr(circuit, edge.src, edge.hops, &mut Vec::new()));
+        mask |= crate::structural::cone_channel_mask(circuit, edge.src);
+    }
+    if exprs.is_empty() {
+        return None;
+    }
+    exprs.sort();
+    let depends = usize::from(input) < 64 && (mask >> input) & 1 == 1;
+    Some((exprs.join("|"), depends))
+}
+
+/// Tracks distinct `A`-dependent cone signatures of a port while it holds a lock (`F4`).
+#[derive(Clone, Debug, Default)]
+pub struct ConeSignatureTracker {
+    seen: BTreeSet<String>,
+    cached_epoch: Option<u64>,
+    cached: Option<String>,
+}
+
+impl ConeSignatureTracker {
+    /// Records the port's cone signature when `lock_held` and the cone depends on `input`.
+    pub fn observe(&mut self, learner: &ArkheLearner, port: u16, input: u16, lock_held: bool) {
+        if !lock_held {
+            return;
+        }
+        let epoch = learner.editable().structure_epoch();
+        if self.cached_epoch != Some(epoch) {
+            self.cached_epoch = Some(epoch);
+            self.cached = cone_signature(learner.editable().circuit(), port, input)
+                .and_then(|(sig, depends)| depends.then_some(sig));
+        }
+        if let Some(sig) = &self.cached {
+            self.seen.insert(sig.clone());
+        }
+    }
+
+    /// Number of distinct `A`-dependent signatures that held a lock.
+    #[must_use]
+    pub fn distinct(&self) -> usize {
+        self.seen.len()
+    }
+}

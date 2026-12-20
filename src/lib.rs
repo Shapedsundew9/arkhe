@@ -197,6 +197,30 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Run the non-gating Milestone 6 Phase 1 feasibility census (`F1`-`F4`, owner-scoped seeds `5_000..=5_199`).
+    ExploreM6 {
+        /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
+        #[arg(long, default_value_t = 0)]
+        seed_offset: u64,
+        /// Number of master seeds evaluated per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of consecutive seed banks to score.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Census mode (only `feasibility` is defined).
+        #[arg(long, default_value = "feasibility")]
+        mode: String,
+        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Validate the seed span and exit without running the census.
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        /// Optional path to write the JSON `M6ExploreReport` (prints to stdout when omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Run Milestone 4c Phase 4 confirmatory transfer verification gates (`G4C.1`–`G4C.5`, `DR #62`).
     VerifyM4c {
         /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
@@ -522,6 +546,37 @@ where
                 }
             },
         ),
+        Some(Commands::ExploreM6 {
+            seed_offset,
+            seeds,
+            banks,
+            mode,
+            threads,
+            dry_run,
+            output,
+        }) => {
+            // Non-gating: findings are data, so a completed census always exits 0.
+            let report = harness::m6_explore::run_explore_m6(
+                seed_offset,
+                seeds,
+                banks,
+                &mode,
+                threads,
+                dry_run,
+            )?;
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(out_path, json)?;
+            } else {
+                println!("{json}");
+            }
+            Ok(())
+        }
         Some(Commands::VerifyM4c {
             seed_offset,
             seeds,
