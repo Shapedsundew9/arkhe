@@ -38,7 +38,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--repo", type=Path, help="repository for the structural scan (Antigravity default: this repo)")
     p.add_argument("--catalog", action="store_true", help="print the finding catalog as Markdown")
     p.add_argument("--observe", action="store_true", help="append findings to the efficiency register")
-    p.add_argument("--register", type=Path, default=None, help="efficiency register path (with --observe)")
+    p.add_argument("--no-observe", action="store_true", help="with --calibrate: skip recording input observations")
+    p.add_argument("--register", type=Path, default=None, help="efficiency register path (with --observe/--calibrate)")
+    p.add_argument("--calibrate", action="store_true", help="aggregate retained ledgers and emit calibration proposals")
     p.add_argument("--backfill-ledgers", action="store_true", help="write ledgers for every retained run")
     p.add_argument("--weekly-since", help="Antigravity: cross-swarm calibrated quota budget since an ISO-8601 time")
     p.add_argument("--brain-dir", default=ag.DEFAULT_BRAIN_DIR, help="Antigravity brain root directory")
@@ -232,11 +234,35 @@ def run_antigravity(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_calibrate(args: argparse.Namespace) -> int:
+    from swarm_audit import calibrate
+
+    harnesses = list(HARNESSES) if args.harness == "auto" else [args.harness]
+    runs = calibrate.load_ledgers_for_calibration(harnesses, _since_epoch(args.since))
+    cal = calibrate.calibrate_runs(runs)
+    if args.json:
+        print(json.dumps(cal, indent=2, default=str))
+    else:
+        sys.stdout.write(calibrate.render_markdown(cal))
+    if not args.no_observe and cal["cells"]:
+        import efficiency_register
+
+        packet = calibrate.calibration_observations(cal)
+        res = efficiency_register.observe_report(packet, register_path=args.register)
+        reopen = f" reopened={','.join(res['reopened'])}" if res["reopened"] else ""
+        stream = sys.stderr if args.json else sys.stdout
+        print(f"OBSERVE created={res['created']} added={res['added']} skipped={res['skipped']}{reopen} total={res['total']}",
+              file=stream)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.catalog:
         sys.stdout.write(render.catalog_markdown())
         return 0
+    if args.calibrate:
+        return run_calibrate(args)
     pdir = args.projects_dir or cc.projects_dir(args.repo_root)
     status = 0
     for harness in resolve_harness(args, pdir):
