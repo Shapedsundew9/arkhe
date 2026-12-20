@@ -55,6 +55,21 @@ class CliTest(unittest.TestCase):
         self.assertEqual(len(ledger.list_ledgers("claude")), len(runs))
         self.assertIn(f"{len(runs)} ledger(s) written", buf.getvalue())
 
+    def test_observe_flag_appends_to_register_idempotently(self) -> None:
+        pdir = build_run(self.root)
+        reg = self.root / "efficiency_register.json"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cli.main(["--harness", "claude", "--projects-dir", str(pdir), "--watchdog-dir", str(self.root / "wd"),
+                      "--all", "--observe", "--register", str(reg)])
+        self.assertIn("OBSERVE ", buf.getvalue())
+        self.assertTrue(reg.exists())
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            cli.main(["--harness", "claude", "--projects-dir", str(pdir), "--watchdog-dir", str(self.root / "wd"),
+                      "--all", "--observe", "--register", str(reg)])
+        self.assertIn("added=0", buf2.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

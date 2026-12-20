@@ -37,6 +37,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print the full report as JSON")
     p.add_argument("--repo", type=Path, help="repository for the structural scan (Antigravity default: this repo)")
     p.add_argument("--catalog", action="store_true", help="print the finding catalog as Markdown")
+    p.add_argument("--observe", action="store_true", help="append findings to the efficiency register")
+    p.add_argument("--register", type=Path, default=None, help="efficiency register path (with --observe)")
     p.add_argument("--backfill-ledgers", action="store_true", help="write ledgers for every retained run")
     p.add_argument("--weekly-since", help="Antigravity: cross-swarm calibrated quota budget since an ISO-8601 time")
     p.add_argument("--brain-dir", default=ag.DEFAULT_BRAIN_DIR, help="Antigravity brain root directory")
@@ -93,6 +95,18 @@ def _save(run: Run) -> None:
     write_ledger(run)
 
 
+def _observe(rep: dict[str, Any], args: argparse.Namespace) -> None:
+    if not args.observe:
+        return
+    import efficiency_register
+
+    res = efficiency_register.observe_report(rep, register_path=args.register)
+    reopen = f" reopened={','.join(res['reopened'])}" if res["reopened"] else ""
+    stream = sys.stderr if args.json else sys.stdout
+    print(f"OBSERVE created={res['created']} added={res['added']} skipped={res['skipped']}{reopen} total={res['total']}",
+          file=stream)
+
+
 # ------------------------------------------------------------------ Claude Code
 
 
@@ -135,6 +149,7 @@ def run_claude(args: argparse.Namespace, pdir: Path) -> int:
                 continue
             rep, run, _ = _cc_analyze(pdir, s["id"], args, None)
             _save(run)
+            _observe(rep, args)
             written += 1
             if args.all:
                 codes = Counter(f"{f['sev']} {f['code']}" for f in rep["findings"])
@@ -156,6 +171,8 @@ def run_claude(args: argparse.Namespace, pdir: Path) -> int:
     else:
         sys.stdout.write(claude_report.render(rep))
     _save(run)
+    if not args.timeline:
+        _observe(rep, args)
     return 0
 
 
@@ -189,6 +206,7 @@ def run_antigravity(args: argparse.Namespace) -> int:
                 continue
             rep, run = _ag_analyze(brain, s["swarm_id"], repo)
             _save(run)
+            _observe(rep, args)
             written += 1
             if args.all:
                 codes = Counter(f"{f['sev']} {f['code']}" for f in rep["findings"])
@@ -210,6 +228,7 @@ def run_antigravity(args: argparse.Namespace) -> int:
         report, run = _ag_analyze(brain, swarm_id, repo)
         print(json.dumps(report, indent=2, sort_keys=True) if args.json else antigravity_report.render_markdown(report))
         _save(run)
+        _observe(report, args)
     return 0
 
 
