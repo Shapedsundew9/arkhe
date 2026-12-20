@@ -193,7 +193,7 @@ class SyncAgentShimsTest(unittest.TestCase):
     def test_claude_agent_and_skill_inventory_and_links(self) -> None:
         expected = sync_agent_shims.expected_shims()
         agents = {"coordinator", "senior-scientist", "chief-scientist", "worker", "verifier"}
-        skills = {"orchestrator", "senior-scientist", "chief-scientist", "instructions", "swarm-audit"}
+        skills = {"orchestrator", "senior-scientist", "chief-scientist", "instructions", "swarm-audit", "efficiency-steward"}
         paths = {sync_agent_shims.CLAUDE_AGENTS_DIR / f"arkhe-claude-{name}.md" for name in agents}
         paths.update(sync_agent_shims.CLAUDE_SKILLS_DIR / f"arkhe-claude-{name}" / "SKILL.md" for name in skills)
         self.assertEqual({p for p in expected if p.is_relative_to(sync_agent_shims.REPO_ROOT / ".claude")}, paths)

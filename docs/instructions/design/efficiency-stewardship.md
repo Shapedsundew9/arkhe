@@ -1,9 +1,8 @@
 # Efficiency Stewardship: Separating Observation from Change
 
-> **Status:** Proposed, 2026-12-20; user decisions recorded in §11. This is design rationale, not an
-> instruction set. It proposes a new role, the [Efficiency Steward](../roles/efficiency-steward.md)
-> (draft, not yet registered), and a narrower [swarm audit](../roles/swarm-audit.md). Nothing here takes
-> effect until migration E2 (§9) lands.
+> **Status:** Accepted, 2026-12-20; user decisions recorded in §11. This is design rationale, not an
+> instruction set. It specifies the [Efficiency Steward](../roles/efficiency-steward.md) and the
+> narrowed [swarm audit](../roles/swarm-audit.md). Migration E2 (§9) is landed.
 
 ## 1. Problem
 

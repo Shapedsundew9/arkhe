@@ -14,6 +14,7 @@ points here; this guide is the source of truth.
 | Tool-specific mechanics | [`harness/`](harness/antigravity.md) | Map role primitives to concrete tools. Keep these details out of portable role contracts. |
 | Design rationale: the [token-efficiency cost model](design/token-efficiency-strategy.md) and the [swarm-audit architecture](design/swarm-audit-architecture.md) | [`design/`](design/swarm-audit-architecture.md) | Explains and derives; never on an agent's default read list. Roles and harness documents link to specific sections. Numbers live in the registry, not here. |
 | Roles, tiers, effort, model IDs, and generated-shim metadata | [`agent_roles.json`](agent_roles.json) | This is the single source for role-to-tier and per-harness model mappings. Do not copy model IDs into portable instructions. |
+| Cross-audit efficiency observations and stewardship decisions | [`efficiency_register.json`](efficiency_register.json) | Data store edited only through `scripts/efficiency_register.py` (`observe`, `list`, `decide`, `check`); never on an agent's default read list. |
 | Milestone-specific invariants and historical lessons | [`../milestone_invariants.md`](../milestone_invariants.md), the Charter, and milestone plans | Keep temporary phase and milestone details out of repository-wide and reusable role guidance. |
 | Vendor entry points | [`GEMINI.md`](../../GEMINI.md), [`CLAUDE.md`](../../CLAUDE.md) and [Copilot instructions](../../.github/copilot-instructions.md) | Keep these aligned and limited to pointers to shared instructions. |
 | Installed skill and custom-agent entry files | `.agents/skills/*/SKILL.md`, `.github/agents/*.agent.md`, `.claude/agents/*.md` and `.claude/skills/*/SKILL.md` | Generated shims are disposable. Never edit them by hand. |
@@ -92,7 +93,7 @@ For Claude changes, also run `claude plugin validate --strict .claude/agents` an
 `claude plugin validate --strict .claude/skills` with a current Claude Code CLI. These check
 component files, not live delegation or frontmatter hooks; `python3 -m unittest
 scripts/test_claude_watchdog.py` covers the hook contract. In Claude Code check the five agents in the `@` picker and
-the five skills in `/skills` against the [harness guide](harness/claude.md#entry-points).
+the six skills in `/skills` against the [harness guide](harness/claude.md#entry-points).
 
 Also run Markdown lint and size-budget checks for the edited files. The pre-commit hook checks staged
 size budgets, generated-shim freshness, and the portable-instruction model-name rule. Resolve any

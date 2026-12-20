@@ -507,7 +507,7 @@
         "antigravity",
         "claude"
       ],
-      "description": "Milestone-agnostic forensic workflow, wall-clock, quota, total-token, and repository-architecture efficiency auditor for swarm runs. Activate after a milestone or major swarm session (or via /arkhe-swarm-audit) to quantify stalls, quota burn, no-op wakeups, context drag, grind loops, tool gaps, monoliths, dead code, and harness duplication, producing a forensic audit artifact and a conflict-checked docs/pre_<next>_refactoring_plan.md.",
+      "description": "Milestone-agnostic forensic workflow, wall-clock, quota, total-token, and repository-architecture efficiency auditor for swarm runs. Activate after a milestone or major swarm session (or via /arkhe-swarm-audit) to quantify stalls, quota burn, no-op wakeups, context drag, grind loops, tool gaps, monoliths, dead code, and harness duplication. Records observations to the efficiency register via swarm_audit.py --observe, keeps analyzer changes on the fast path, emits candidate remedies for the efficiency steward, and produces the structural docs/pre_<next>_refactoring_plan.md.",
       "skill": {
         "name": "arkhe-swarm-audit",
         "frontmatter": {}
@@ -518,6 +518,29 @@
         "model_invocable": true,
         "description": "Use after a Claude Code Arkhe coordinator run (/arkhe-claude-orchestrator or claude --agent arkhe-claude-coordinator), or when asked to audit, review or explain what a coordinator and its subagent team did, to find mistakes, stalls, quota and token waste, and propose instruction, hook and tooling changes.",
         "instruction": "Audit the Claude Code coordinator session named below (default: the latest one) in the main conversation. Run the analyzer first; present findings and the remediation plan for approval before changing production files."
+      }
+    },
+    "efficiency-steward": {
+      "title": "Efficiency Steward",
+      "doc": "docs/instructions/roles/efficiency-steward.md",
+      "tier": null,
+      "model_check": "none",
+      "member_names": [],
+      "harnesses": [
+        "antigravity",
+        "claude"
+      ],
+      "description": "System-level maintainer of Arkhe's agent-efficiency system across runs and harnesses. Sits above the swarm roles, answers to the User directly, and holds no scientific authority. Reads theory before register observations, designs cross-harness remedies across strategy, registry, catalog, contracts, and enforcement, requires user approval except >= 3-run input recalibrations, and records decisions in docs/instructions/efficiency_register.json.",
+      "skill": {
+        "name": "arkhe-efficiency-steward",
+        "frontmatter": {}
+      },
+      "claude_skill": {
+        "name": "arkhe-claude-efficiency-steward",
+        "context": "inline",
+        "model_invocable": false,
+        "description": "User-invoked system-level steward for Arkhe's efficiency register, strategy, registry bounds, finding catalog, contracts, and enforcement across runs and harnesses. Run only in a fresh session, never the audit session.",
+        "instruction": "Run the efficiency steward workflow in a fresh main session on the invoking model. Follow the role contract's theory-first reading order before reading register observations, and stop for user approval before production edits except qualifying >= 3-run input recalibrations."
       }
     }
   }

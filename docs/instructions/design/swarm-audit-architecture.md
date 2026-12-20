@@ -36,6 +36,7 @@ second harness's audit matches the first and doesn't become a re-implementation.
 | **Contracts** | [role documents](../roles/README.md) | Behaviour in harness-neutral primitives | A finding shows a behaviour rule is missing or wrong |
 | **Enforcement** | `swarm_watchdog.py` (sidecar), `claude_watchdog.py` (hooks) | Live `W*` detection, denial and steering | A recurring finding can be caught while the run is live |
 | **Measurement** | swarm-audit analyzers + this design | Post-hoc evidence, pricing, calibration records | A finding needs a number the analyzer can't yet produce |
+| **Decision** | [Efficiency Steward](../roles/efficiency-steward.md) + [efficiency register](../efficiency_register.json) | Cross-run triage, harness parity, parameter/contract/enforcement change decisions | Audit observations cross evidence thresholds, or on user request |
 
 A healthy cycle runs: run → analyzer → finding priced in `wtok` → remedy lands in the lowest layer
 that can hold it (the leverage order in the role contract) → replay shows the remedy catches the
@@ -224,7 +225,10 @@ listed in that harness's document.
 - **Refactoring plan:** `docs/pre_<next>_refactoring_plan.md`, committed, as the role contract
   specifies.
 - **Calibration proposal:** a registry diff together with the `--calibrate` table that justifies
-  it (§9). It is committed only after the user approves it, like any other remedy.
+  it (§9). `--calibrate` records each cell as a `kind: "input"` observation in the efficiency
+  register and never edits the registry directly; applying it is the
+  [Efficiency Steward](../roles/efficiency-steward.md)'s job (landing without user approval only for
+  `>= 3` isolated runs per cell).
 
 ## 7. Harness capability matrix
 
@@ -308,6 +312,7 @@ silently.
 | Finding semantics, severity, remedy, live detector | `catalog.json` | Prose tables in harness documents |
 | Every number | [agent_roles.json](../agent_roles.json) | Analyzer literals, role contracts |
 | Cost model and derivations | [token-efficiency-strategy.md](token-efficiency-strategy.md) | Role contract (link only) |
+| Cross-audit observations, decisions, rationale | [efficiency_register.json](../efficiency_register.json) | Uncommitted audit artifacts, `docs/evidence/`, `decision_records.md` |
 
 ## 12. Migration
 
@@ -320,8 +325,8 @@ finding diff is explained.
 | **A1** *(done)* | Extract the shared helpers (full-suite detector, cargo flags, coordinator-read rule) and `wtok` from the registry into `scripts/swarm_audit/`. Antigravity drops its literal weights and local `model_family`. | Replay diff is empty except for documented weight fixes. |
 | **A2** *(done)* | Ledger schema and both adapters. The existing analyzers become `adapter → ledger → existing rules`. | Byte-identical reports on fixtures. |
 | **A3** *(done)* | `catalog.json`, unified codes and the severity rule, plus priced findings on Antigravity. Harness documents link to catalog remedies. | Parity test passes; the replay diff lists every renamed or re-severitied code. |
-| **A4** | `--calibrate` for $X$, $\Delta$, $O$, $g$ and the runtime tail, and the first Claude Code calibration proposal replacing the borrowed Gemini inputs in strategy §5.3. | Registry diff with `>= 3` runs per cell, approved by the user. |
-| **A5** | Claude Code hook replay, `UNMECHANIZED_RECURRENCE`, and the strategy-table check. | Hook-decision replay over every retained ledger. |
+| **A4** *(done)* | `--calibrate` for $X$, $k_w$, $\Delta$, $O$, $F$, $g$, runtime tail, and quota rate; emits proposal diff and records `kind: "input"` observations in the register for the steward ([stewardship design §9](efficiency-stewardship.md#9-migration)). | `scripts/swarm_audit/calibrate.py`, tests, and `--calibrate` output over retained ledgers. |
+| **A5** *(done)* | Claude Code hook replay (`--hook-replay`), `UNMECHANIZED_RECURRENCE` computed from the register, and `scripts/check_strategy_tables.py` wired into tests and pre-commit. | Hook replay diff on retained Claude ledger, rule test, strategy-table check green. |
 
 A0 bought `120` days of transcript history. A2's retained ledgers are what make history
 permanent, so A2 should land before the oldest audited run reaches that age. The first audit after A3 should be the first one
@@ -329,9 +334,9 @@ whose two harness reports can be read side by side.
 
 ## 13. Open decisions
 
-1. **Ledger location.** A local directory outside the repo (proposed), or committed summaries
-   under `docs/evidence/`? Committing them mixes operational telemetry with scientific evidence,
-   so the proposal keeps them out of the repo.
+1. ~~**Ledger location.**~~ Decided 2026-12-20: keep ledgers in a local directory outside the
+   repo (`$ARKHE_AUDIT_LEDGER_DIR`, default `~/.arkhe/swarm-ledgers/<harness>/<run_id>.json.gz`) so
+   operational telemetry does not mix with scientific evidence in `docs/evidence/`.
 2. **Severity rule.** Is "cost above one restart's $F$" the right threshold for `P1`? It is
    derived rather than arbitrary, but on Claude Code it makes worker findings need `~150–210K
    wtok` to reach `P1`.

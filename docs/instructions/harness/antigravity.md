@@ -200,3 +200,12 @@ spilled output, or `codegraph node`/`callers`); worktree `.codegraph/codegraph.d
 spawns at `<= 25%`, and Chief spawn gates (`< 32%` `neon`, `< 52%` `carbon`, `<= 30%` live `carbon`
 freeze); unnecessary `shepherd` spawns instead of a direct `--ff-only` merge. Cite findings by board
 `#seq` and step number.
+
+## Efficiency steward
+
+`/arkhe-efficiency-steward` applies the [efficiency steward contract](../roles/efficiency-steward.md)
+(design: [efficiency-stewardship.md](../design/efficiency-stewardship.md)) inline on the invoking
+model. Always invoke it in a **fresh session, never the audit session**, and never inside a live
+swarm run. It reads theory and `python3 scripts/efficiency_register.py list --status open,deferred,rejected`
+before examining new observations, and stops for user approval before production edits except
+`>= 3`-run `input` recalibrations.

@@ -23,6 +23,11 @@ the instruction system itself, follow the [authoring guide](../README.md).
 
 ## Roles
 
+**System level (outside the Level 1/2 chain):** the [Efficiency Steward](efficiency-steward.md)
+(Antigravity, Claude Code; user-invoked) sits **above** the repository's swarm roles and answers to
+the User directly. It maintains the efficiency rules, operational registry bounds, finding catalog,
+and watchdogs that every role below runs inside, and holds no scientific authority.
+
 | Role | Decision level | Harnesses | Document |
 | :--- | :--- | :--- | :--- |
 | Implementation Worker | Executes one phase brief; 2-strike bounded | all | [implementation-worker.md](implementation-worker.md) |

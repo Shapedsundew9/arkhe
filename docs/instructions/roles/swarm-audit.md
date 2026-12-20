@@ -72,7 +72,8 @@ Produce **two coordinated outputs** (presenting both for user review before edit
 1. **Session Forensic Audit Artifact (`<artifact-dir>/swarm_efficiency_audit_<session_id[:8]>.md`):**
    - **Executive Scorecard:** Wall-clock split, total/per-model/compaction token usage (cached + uncached + output), quantified waste, and delta vs prior audit.
    - **Evidence-Backed Findings (`P0` / `P1` / `P2`):** Citing exact agent IDs, board or message sequence numbers, transcript timestamps, and token/time quantities.
-   - **Prioritized Workflow/Tooling Remediation Plan & "No Quality Regression" Gate.**
+   - **Candidate Remedies for the Efficiency Steward & "No Quality Regression" Gate:** Mark each finding with a proposed triage kind and candidate remedy (with target layer) rather than implementing policy/contract/registry/enforcement changes directly.
+   - **Record Observations:** Append the run's priced findings to the durable efficiency register with `python3 scripts/swarm_audit.py --run <id> --observe` (idempotent per `(run, code, role)`).
 2. **Pre-Next-Milestone Structural & Token-Efficiency Plan (`docs/pre_<next_milestone>_refactoring_plan.md`, when structural/duplication/doc drag is material):**
    - **Total-Token Physics Diagnosis:** Quantify how current monoliths, inline tests, duplicated harnesses, dead exploratory code, and bloated docs inflate `uncached + cached + output/thinking + escalation turns` (avoiding micro-file over-fragmentation).
    - **Dead-Code, Intermediate-JSON & Harness Unification:** List obsolete exploratory subcommands/files and non-canonical `docs/evidence/` JSON dumps (`census_*`, `explore_*`, `pilot_*`, `*_dev*`, `*_conf*`, `*_pre_s3*`) to delete, and duplicated `verify_m*` / holdout-guard plumbing to unify into `src/harness/` and `src/stats.rs` (keeping `src/verify_m*` at top-level `src/`).
@@ -82,15 +83,28 @@ Produce **two coordinated outputs** (presenting both for user review before edit
 
 ---
 
-### Stage 4 — Implementation & Historical Replay Verification (On User Approval)
+### Stage 4 — Fast-Path Analyzer Fixes & Structural Plan (No Steward-Path Changes)
 
-When the user approves implementing the remediation plan:
+Stage 4 is limited to the [fast path](../design/efficiency-stewardship.md#6-fast-path-vs-steward-path):
+L0 adapter and fixture updates for transcript-format changes, rule false-positive/negative fixes
+with replay proof, and analyzer rendering/CLI ergonomics. Everything else (strategy text, registry
+numbers, catalog semantics, role contracts, harness efficiency rules, watchdog/hook behavior, and
+cross-harness parity) goes to the [Efficiency Steward](efficiency-steward.md) in a **fresh session**
+via the efficiency register. Record fast-path fixes in the register as `tooling` / `mechanized`.
 
-1. Implement deterministic script/tooling fixes first with unit tests covering every newly discovered failure mode.
-2. **All-Session Historical Replay Proof:** Replay updated watchdog/analyzer logic across **all** local historical sessions with the harness's replay command (zero LLM tokens, catches cross-session edge cases across both short and long runs) plus targeted assertions on the audited run's *actual* transcripts to prove mechanically that all real failures are caught with zero false positives.
-3. Write/update `docs/pre_<next_milestone>_refactoring_plan.md` and align [`repo-common.md`](../repo-common.md), applicable [scientific rules](../scientific-integrity.md), and the [role](README.md) and harness ([Antigravity](../harness/antigravity.md), [Claude Code](../harness/claude.md)) documents (then `python3 scripts/sync_agent_shims.py`) so zero rule/plan contradictions remain.
+When implementing a fast-path fix (or updating the structural refactoring plan):
+
+1. Add deterministic unit tests covering the newly discovered failure mode.
+2. **All-Session Historical Replay Proof:** Replay updated analyzer logic with
+   `swarm_audit.py --all` (and, when verifying historical hook behavior,
+   `swarm_audit.py --hook-replay` on Claude Code or `replay_watchdog_history.py --all` on
+   Antigravity) across **all** local historical runs to prove the real case is fixed with no new
+   false positives elsewhere.
+3. Commit `docs/pre_<next_milestone>_refactoring_plan.md` when structural/duplication/doc drag is
+   material (keeping it consistent with [`repo-common.md`](../repo-common.md), applicable
+   [scientific rules](../scientific-integrity.md), and the [role](README.md) and harness documents).
 4. Run repository validation checks:
-   - Unit tests for all modified/added Python scripts (`python3 -m unittest discover -s scripts -p "test_*.py"`, plus the harness analyzer's tests named in its harness document)
+   - Unit tests for all modified/added Python scripts (`python3 -m unittest discover -s scripts -p "test_*.py"`)
    - `npx markdownlint-cli2 --fix` on all added/modified `.md` files
    - `python3 scripts/check_doc_links.py`
    - `codegraph index` (when scripts or code symbols changed)

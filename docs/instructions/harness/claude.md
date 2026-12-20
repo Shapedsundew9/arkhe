@@ -25,6 +25,7 @@ agents; its `Agent(...)` allowlist applies when it runs as the main agent, not a
 | `/arkhe-claude-chief-scientist <brief>` | Send the decision request, stage and evidence pointers to a fresh Chief Scientist. |
 | `/arkhe-claude-instructions` | Follow the [authoring guide](../README.md). Also available automatically for instruction work. |
 | `/arkhe-claude-swarm-audit [session]` | Audit a finished coordinator run ([swarm audit](#swarm-audit)). Also available automatically when asked to review a run. |
+| `/arkhe-claude-efficiency-steward` | User-invoked system-level steward ([efficiency steward](#efficiency-steward)); manual only, fresh session. |
 
 The three role commands require manual invocation. The scientist skills use Claude's
 [named skill subagents](https://code.claude.com/docs/en/skills#run-skills-in-a-subagent):
@@ -278,3 +279,13 @@ cache), and `CACHE_MISS` replaces the former `COLD_CACHE`.
 Status-line quota readings refresh only when the main session receives a response, so a run spent
 waiting on subagents is quota-blind; the report gives the longest blind gap and compares the
 observed change with the registry priors.
+
+## Efficiency steward
+
+`/arkhe-claude-efficiency-steward` applies the [efficiency steward contract](../roles/efficiency-steward.md)
+(design: [efficiency-stewardship.md](../design/efficiency-stewardship.md)) inline on the invoking
+model with no watchdog hooks and `model_invocable: false` (manual slash invocation only). Always
+invoke it in a **fresh session, never the audit session**, and never inside a live coordinator run.
+It reads theory and `python3 scripts/efficiency_register.py list --status open,deferred,rejected`
+before examining new observations, and stops for user approval before production edits except
+`>= 3`-run `input` recalibrations.

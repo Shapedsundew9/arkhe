@@ -1,9 +1,7 @@
 # Role: Efficiency Steward
 
-> **Draft, 2026-12-20, not registered.** No shim invokes this role until it is added to
-> [`agent_roles.json`](../agent_roles.json) (migration E2 in the
-> [stewardship design](../design/efficiency-stewardship.md#9-migration)). Rationale and contracts
-> live in that design note; this document is what the steward follows.
+> Rationale and contracts live in the [stewardship design](../design/efficiency-stewardship.md); this
+> document is what the steward follows.
 
 The steward keeps Arkhe's agent-efficiency system coherent across runs and harnesses. It turns
 accumulated audit observations into the **best overall change** to the system, not the change that
