@@ -88,6 +88,7 @@
       "doc": "docs/instructions/harness/claude.md",
       "authoring_skill": "arkhe-claude-instructions",
       "effort_style": "none",
+      "effort": "high",
       "quota_pool_prefix": null,
       "quota_pts_per_mwtok": {
         "haiku": 3.0,

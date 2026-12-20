@@ -5,7 +5,7 @@ description: >-
   its brief, runs the single authoritative full test + golden-trace pass, inspects verification
   JSON deterministically, and returns an evidence-linked verdict without editing code.
 model: sonnet
-effort: medium
+effort: high
 maxTurns: 40
 experimental:
   cacheTtl: 1h

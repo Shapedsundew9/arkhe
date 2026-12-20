@@ -58,7 +58,7 @@ def build_run(root: Path) -> Path:
     sid = "11111111-2222-3333-4444-555555555555"
     sub = pdir / sid / "subagents"
     sub.mkdir(parents=True)
-    coord = Transcript("claude-haiku-5-5", "high")
+    coord = Transcript("claude-haiku-5-5", "medium")
     coord.rows.append({"type": "agent-setting", "agentSetting": "arkhe-claude-coordinator"})
     coord.rows.append({"type": "user", "timestamp": ts(0), "message": {"content": "Execute the M6 plan."}})
     coord.tool(ts(0, 3), ts(0, 4), "Read", {"file_path": "/repo/docs/milestone_6_execution.md"}, "x" * 4096,
@@ -160,7 +160,7 @@ class AnalyzeRunTest(unittest.TestCase):
         self.assertEqual(coord["calls"], 7)
         self.assertEqual(coord["tok"]["cw1h"], 30_000 + 30_000 + 96_000)
         self.assertEqual(coord["ttl"], "1h")
-        self.assertEqual(coord["efforts"], {"high": 7})
+        self.assertEqual(coord["efforts"], {"medium": 7})
 
     def test_dispatches_carry_preflight_attempts_and_link_to_agents(self) -> None:
         d1, d2 = self.rep["dispatches"]

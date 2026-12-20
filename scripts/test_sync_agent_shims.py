@@ -129,6 +129,17 @@ class AgentRolesTest(unittest.TestCase):
         copilot = agent_roles.resolve_model("implementation-worker", "copilot", "high")
         self.assertEqual(copilot, agent_roles.tier_models("implementation-worker", "copilot")[0])
 
+    def test_claude_effort_is_a_harness_floor_that_leaves_other_harnesses_alone(self) -> None:
+        self.assertEqual(agent_roles.load_registry()["harnesses"]["claude"]["effort"], "high")
+        for role in ("coordinator", "senior-scientist", "verifier", "implementation-worker", "chief-scientist"):
+            self.assertEqual(agent_roles.claude_effort(role), "high")
+            _, agent = sync_agent_shims.render_claude_agent(role)
+            self.assertIn("\neffort: high\n", agent)
+        self.assertEqual(agent_roles.role("verifier")["effort"], "medium")  # shared role value is unchanged
+        registry = copy.deepcopy(agent_roles.load_registry())
+        registry["harnesses"]["claude"]["effort"] = "turbo"
+        self.assertIn("claude.effort", "\n".join(agent_roles.validate_registry(registry)))
+
     def test_claude_stage_resolution_and_namespaced_member_checks(self) -> None:
         for stage in ("s2", "s3", "s4"):
             for opt_in in (False, True):
@@ -206,7 +217,7 @@ class SyncAgentShimsTest(unittest.TestCase):
             with self.subTest(role=key):
                 _, text = sync_agent_shims.render_claude_agent(key)
                 model = agent_roles.resolve_model(key, "claude")
-                self.assertIn(f"\nmodel: {model}\neffort: {role['effort']}\n", text)
+                self.assertIn(f"\nmodel: {model}\neffort: {agent_roles.claude_effort(key)}\n", text)
                 self.assertIn("harness/claude.md", text)
                 self.assertNotIn("harness/copilot.md", text)
                 ttl = role["claude_agent"].get("cache_ttl")

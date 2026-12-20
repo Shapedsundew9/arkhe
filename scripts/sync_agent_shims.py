@@ -161,7 +161,7 @@ def _claude_front(role_name: str, name: str, *, include_model: bool, description
         or f"Claude Code only. {role['description']}"
     front = ["---", f"name: {name}", *_folded("description", description)]
     if include_model:
-        front += [f"model: {agent_roles.resolve_model(role_name, 'claude')}", f"effort: {role['effort']}"]
+        front += [f"model: {agent_roles.resolve_model(role_name, 'claude')}", f"effort: {agent_roles.claude_effort(role_name)}"]
     return front
 
 

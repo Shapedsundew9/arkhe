@@ -8,13 +8,13 @@ an editor discovers both formats. Use these entries in Claude Code only.
 ## Entry points
 
 Start or resume a milestone from the repository root with
-`claude --agent arkhe-claude-coordinator --effort medium` and a one-line prompt such as
+`claude --agent arkhe-claude-coordinator --effort high` and a one-line prompt such as
 `Run M6 from its resume checkpoint; stop when weekly quota is below 75%.` This applies the
 coordinator model, hooks (with `--as arkhe-claude-coordinator`) and tool list to the main session
 without mid-session model switching (which invalidates the prompt cache). Pass `--effort`
 explicitly: a user-level `modelSettings.<model>.effortLevel` overrides the agent's frontmatter
-`effort` for the main session (run 71d8078e ran the coordinator at `high`, and output tokens weigh
-`5×`). Never `@`-attach a milestone document: the whole file stays in the coordinator's context for
+`effort` for the main session, so the flag keeps the run on the repository's setting whatever the
+user's global settings say. Never `@`-attach a milestone document: the whole file stays in the coordinator's context for
 the entire run, and the `UserPromptSubmit` hook blocks such a prompt. Only this role dispatches
 agents; its `Agent(...)` allowlist applies when it runs as the main agent, not as a nested subagent.
 
@@ -51,8 +51,11 @@ notifications.
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Before dispatch, resolve the role
    with `python3 scripts/agent_roles.py model <role> --harness claude` (add
    `--stage s2|s3|s4` and, when authorized, `--opt-in` for the Chief Scientist). Match the agent,
-   model and effort to the registry. The agent definition sets the default `effort`; the `Agent`
-   tool also accepts a per-call `effort` (and `model`) override. For `verification-only: true`
+   model and effort to the registry. Every Claude Code role runs at `high`: the registry's
+   `harnesses.claude.effort` overrides the shared role `effort`, so role-contract step-downs to
+   `medium` (verification-only continuations, the verifier) do not apply here, while authorized
+   `xhigh` opt-ins still do. The agent definition sets that default `effort`; the `Agent` tool also
+   accepts a per-call `effort` (and `model`) override for an opt-in. For `verification-only: true`
    continuations, dispatch `arkhe-claude-verifier` instead of a full worker. Check `/tasks` for actual selection when available; `W1_MODEL` also audits the
    provider-reported model in the transcript. Stop and report unavailable roles or model mismatches.
 3. Before every dispatch, run
@@ -162,7 +165,7 @@ Haiku bills a whole request at `5×` above `100K` input, so the coordinator is c
 at every phase boundary (`<= 3 KB`: phase status, next dispatch, open rulings). The watchdog state
 (attempt budgets, authorizations, a pending verifier) persists in `$ARKHE_CLAUDE_WATCHDOG_DIR`
 across sessions. At `[W9_EOQ]`, once no agent is running, the coordinator stops with a one-line
-restart prompt naming the milestone. The user relaunches `claude --agent arkhe-claude-coordinator --effort medium` with that prompt, and the new
+restart prompt naming the milestone. The user relaunches `claude --agent arkhe-claude-coordinator --effort high` with that prompt, and the new
 session warms up from `claude_watchdog.py resume` at about `40K`. With slim startup and `<= 3K`
 growth per dispatch cycle, one session covers about `18` dispatches.
 

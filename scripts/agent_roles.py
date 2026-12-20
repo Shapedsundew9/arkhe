@@ -69,6 +69,8 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
             val = gate.get("slow_cmd_runtime_secs")
             if not isinstance(val, (int, float)) or isinstance(val, bool) or not 0 < val < 300:
                 errors.append("claude.five_min_cache_gate.slow_cmd_runtime_secs must be a number in (0, 300)")
+    if harness.get("effort") not in (None, *("low", "medium", "high", "xhigh", "max")):
+        errors.append("claude.effort must be one of low, medium, high, xhigh, max")
     window = harness.get("auto_compact_window")
     if window is not None and (not isinstance(window, int) or isinstance(window, bool) or window < 100000):
         errors.append("claude.auto_compact_window must be an integer >= 100000")
@@ -108,7 +110,7 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
         max_turns = agent.get("max_turns")
         if max_turns is not None and (not isinstance(max_turns, int) or isinstance(max_turns, bool) or max_turns <= 0):
             errors.append(f"{name}.claude_agent.max_turns must be a positive integer")
-        if spec.get("effort") not in ("low", "medium", "high", "xhigh", "max"):
+        if (harness.get("effort") or spec.get("effort")) not in ("low", "medium", "high", "xhigh", "max"):
             errors.append(f"role {name} requires a valid Claude effort")
         if name == "chief-scientist":
             stages = spec.get("stage_models")
@@ -246,6 +248,11 @@ def role(name: str) -> dict[str, Any]:
     if name not in roles:
         raise KeyError(f"unknown role {name!r}; known: {', '.join(sorted(roles))}")
     return roles[name]
+
+
+def claude_effort(role_name: str) -> str:
+    """Claude Code effort for a role: the harness-wide ``harnesses.claude.effort`` floor, else the role's."""
+    return str(load_registry()["harnesses"]["claude"].get("effort") or role(role_name)["effort"])
 
 
 def tier_models(role_name: str, harness: str = DEFAULT_HARNESS) -> list[str]:

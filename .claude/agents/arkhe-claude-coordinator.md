@@ -4,7 +4,7 @@ description: >-
   Run as the main Claude Code session for Arkhe milestone dispatch, preflight, merges and phase
   tracking. Delegate technical decisions to the scientists; do not perform scientific work.
 model: haiku
-effort: medium
+effort: high
 tools:
   - 'Agent(arkhe-claude-senior-scientist, arkhe-claude-chief-scientist, arkhe-claude-worker, arkhe-claude-verifier)'
   - 'Read'

@@ -364,7 +364,7 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
     shell_reads = sum(1 for e in bash if re.match(r"\s*(?:sed -n|cat |head |tail |grep |rg )", e["cmd"]))
     return {
         "key": key, "label": label, "role": role, "agent_type": agent_type, "model": model,
-        "efforts": dict(efforts), "registry_effort": (agent_roles.role(role).get("effort") if role else None),
+        "efforts": dict(efforts), "registry_effort": (agent_roles.claude_effort(role) if role else None),
         "ttl": ttl, "bounds": {k: bounds.get(k) for k in ("target_warmup_ctx", "target_ctx", "max_ctx")},
         "start": start, "end": end, "secs": (end - start) if end and start else None,
         "calls": len(calls), "tok": tok, "wtok": int(call_wtok(tok, weights)),
