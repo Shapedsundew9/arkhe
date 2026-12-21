@@ -143,25 +143,23 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-20. `main` at `5c4bb26` (Phase 0b code `4738392`).
+**Checkpoint:** 2026-12-21. `main` at `c88273d` (Phase 1a).
 
 ### 6.1 Status
 
-- **Phase 0a:** complete (`9802862`, `d758160`).
-- **Phase 0b:** complete. Fresh verifier PASS on `5c4bb26`: `cargo test` (`433` passed),
-  `golden_traces` ok, `check_retained_baselines.py --require-clean --rebuild` passed. Authorizations
-  cleared. Merged worktree `agent-a9d17e35537777710` removed.
-- **Stale worktree `agent-a2edc3bcec9944ef8`:** disposition **discard, never merge**. It holds the
-  superseded, non-compliant earlier Phase 0b attempt (base `e9a63a7`, 9 uncommitted files); verified
-  `4738392` replaces it. The coordinator may save its diff to scratch for the audit trail, then runs
-  `git worktree remove --force` and deletes branch `worktree-agent-a2edc3bcec9944ef8`.
-- **Phase 1:** split into **1a** (build: interactive env, `C1`–`C4`, `explore-m6` harness, timing probe)
-  and **1b** (fresh worker, Turn 1: `t_20` smoke on `0..=19` and the census on `5_000..=5_099`, F1–F4
-  tables in plan §2.2). After 1b the Senior Scientist sends the `DR #70` packet to the Chief Scientist.
-  1a brief: scratch `m6_sr1/brief_1.md` (`requires-auth: none`, effort `high`, subphase `1a`).
-  L1 grants in it: additive `StreamDomain` tags in `src/rng.rs`; visibility-only
-  `sample_distinct_symbol` in `src/env/noise.rs`. L1 ruling for DR #70 ratification: `X-dB` order is
-  the planted query-memory depth `d_q`, because the literal order `W_obs(k)` is infeasible.
+- **Phase 0a, 0b:** complete (`9802862`, `d758160`; `4738392`, verified on `5c4bb26`).
+- **Phase 1a:** complete, `c88273d` (fast-forward from worker checkpoint `26b2c82`, then
+  `aa788b2d41112d945`). Fresh verifier PASS: `cargo test`, `golden_traces`, `m4c_pilot` release,
+  `check_retained_baselines.py --require-clean --rebuild`, `fmt`, `clippy`. Timing probe: `t_20`
+  = 65.6 s (gate 1,800 s), `0` `SproutBlockedMaxNodes`. Log in §4.1.
+- **Phase 1b:** next. A fresh worker runs, on Turn 1, the `t_20` smoke on `0..=19` and the census
+  on `5_000..=5_099`, then writes the F1–F4 tables in plan §2.2 (doc-only commit).
+  Brief: scratch `m6_sr1/brief_1b.md` (`requires-auth: none`, effort `high`, subphase `1b`).
+- **`DR #70` items open (separate from 1b):** the §4.1 harness choices (X-dB order `d_q = 1`, two
+  Noisy `q` levels giving 36 cells, C4 query echo excluded from noise, C4 causal scoring on `O`
+  only, plus 4 secondary items). Packet: scratch `m6_sr1/l2_dr70_1a_items.md`. The Chief Scientist
+  rules on them before the census is interpreted. The census can run first; an amendment that
+  changes code means a fix worker and a census rerun.
 
 ### 6.2 Level-2 rulings recorded
 
@@ -172,10 +170,11 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatches
 
-1. Remove the stale worktree per §6.1.
-2. `preflight --role implementation-worker --subphase 1a --brief <scratch>/m6_sr1/brief_1.md`, then
-   `arkhe-claude-worker` (effort `high`) on Phase 1a.
-3. On merge: fresh verifier (full suite, `golden_traces`, `m4c_pilot`, retained baselines), then a
-   Senior Scientist writes `brief_1b.md`.
+1. `[request-l2]` Chief Scientist (stage `s2`) on scratch `m6_sr1/l2_dr70_1a_items.md`. It may run
+   in parallel with step 2.
+2. `preflight --role implementation-worker --subphase 1b --brief <scratch>/m6_sr1/brief_1b.md`, then
+   `arkhe-claude-worker` (effort `high`) on Phase 1b.
+3. On merge: fresh doc verifier (per the brief's `verifier:` line), then a Senior Scientist sends the
+   `DR #70` go / revisit / `M6a`–`M6b` packet with the F1–F4 tables and the item rulings.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 50%.`
