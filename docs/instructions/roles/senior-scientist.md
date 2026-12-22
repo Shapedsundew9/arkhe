@@ -40,7 +40,8 @@ At the start of each phase (when spawned fresh by the Coordinator):
    - Exact scope, file allowlist, parameters/formulas, and acceptance tests;
    - **CodeGraph-verified `file:line` anchors** for every symbol the worker must edit so the worker starts
      editing within `<= 60K` tokens instead of full-scanning large modules;
-   - Recommended effort tier (`high` default; `xhigh` opt-in **only** for novel core-engine
+   - Recommended effort tier, using your harness document's values and opt-in rule where it sets them
+     (otherwise `high` default; `xhigh` opt-in **only** for novel core-engine
      algorithmic design sub-phases — step back down to `high` for `--lifecycle w9` wiring/test
      continuations, or `medium` when `verification-only: true`);
    - **Zero `@` tokens outside line 1** (use plain role names in brief prose; preflight lint rejects

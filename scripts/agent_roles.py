@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = REPO_ROOT / "docs" / "instructions" / "agent_roles.json"
 DEFAULT_HARNESS = "antigravity"
 MODEL_CHECKS = {"exact", "tier", "none"}
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 @lru_cache(maxsize=None)
@@ -69,8 +70,8 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
             val = gate.get("slow_cmd_runtime_secs")
             if not isinstance(val, (int, float)) or isinstance(val, bool) or not 0 < val < 300:
                 errors.append("claude.five_min_cache_gate.slow_cmd_runtime_secs must be a number in (0, 300)")
-    if harness.get("effort") not in (None, *("low", "medium", "high", "xhigh", "max")):
-        errors.append("claude.effort must be one of low, medium, high, xhigh, max")
+    if "effort" in harness:
+        errors.append("claude.effort is not supported: effort belongs to the role definition")
     window = harness.get("auto_compact_window")
     if window is not None and (not isinstance(window, int) or isinstance(window, bool) or window < 100000):
         errors.append("claude.auto_compact_window must be an integer >= 100000")
@@ -113,8 +114,7 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
         max_turns = agent.get("max_turns")
         if max_turns is not None and (not isinstance(max_turns, int) or isinstance(max_turns, bool) or max_turns <= 0):
             errors.append(f"{name}.claude_agent.max_turns must be a positive integer")
-        if (harness.get("effort") or spec.get("effort")) not in ("low", "medium", "high", "xhigh", "max"):
-            errors.append(f"role {name} requires a valid Claude effort")
+        errors.extend(_validate_claude_effort(name, spec, agent))
         if name == "chief-scientist":
             stages = spec.get("stage_models")
             if not isinstance(stages, dict) or not {"s2", "s3", "s4"}.issubset(stages):
@@ -125,6 +125,30 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
                 errors.append(f"{name}.claude_skill requires context inline or fork")
             else:
                 check_name(skill.get("name"), skills, f"{name}.claude_skill.name")
+    return errors
+
+
+def _validate_claude_effort(name: str, spec: dict[str, Any], agent: dict[str, Any]) -> list[str]:
+    """Every effort Claude can read from a role: ``effort``, ``effort_opt_in``, the agent's override and stages."""
+    errors: list[str] = []
+    if agent.get("effort") is None and spec.get("effort") is None:
+        errors.append(f"role {name} requires a valid Claude effort")
+    found = {key: spec[key] for key in ("effort", "effort_opt_in") if key in spec}
+    if "effort" in agent:
+        found["claude_agent.effort"] = agent["effort"]
+    stage_effort = agent.get("stage_effort", {})
+    if not isinstance(stage_effort, dict):
+        errors.append(f"{name}.claude_agent.stage_effort must be an object")
+    else:
+        for stage, value in stage_effort.items():
+            found[f"claude_agent.stage_effort.{stage}"] = value
+            if stage not in (spec.get("stage_models") or {}):
+                errors.append(f"{name}.claude_agent.stage_effort.{stage} is not a stage of the role")
+    errors += [
+        f"{name}.{key} must be one of {', '.join(CLAUDE_EFFORTS)}"
+        for key, value in found.items()
+        if value not in CLAUDE_EFFORTS
+    ]
     return errors
 
 
@@ -279,9 +303,37 @@ def role(name: str) -> dict[str, Any]:
     return roles[name]
 
 
-def claude_effort(role_name: str) -> str:
-    """Claude Code effort for a role: the harness-wide ``harnesses.claude.effort`` floor, else the role's."""
-    return str(load_registry()["harnesses"]["claude"].get("effort") or role(role_name)["effort"])
+def claude_effort(role_name: str, stage: str | None = None, opt_in: bool = False) -> str | None:
+    """Claude Code effort for a role, read from its definition only (``None`` when it registers none).
+
+    A stage listed in ``claude_agent.stage_effort`` fixes its effort, opted in or not. Otherwise ``effort_opt_in``
+    applies when opted in, else ``claude_agent.effort``, else the role's ``effort``. No stage means ``s2``.
+    """
+    spec = role(role_name)
+    agent = spec.get("claude_agent") or {}
+    stages = spec.get("stage_models")
+    if isinstance(stages, dict):
+        key = (stage or "s2").lower()
+        if key not in stages:
+            raise KeyError(f"role {role_name!r} has no stage {key!r}; known: {', '.join(sorted(stages))}")
+        if effort := (agent.get("stage_effort") or {}).get(key):
+            return str(effort)
+    if opt_in and spec.get("effort_opt_in"):
+        return str(spec["effort_opt_in"])
+    effort = agent.get("effort") or spec.get("effort")
+    return str(effort) if effort else None
+
+
+def claude_settings(role_name: str) -> set[tuple[str, str]]:
+    """Every ``(model, effort)`` a Claude dispatch of the role may use: default, each stage and opt-ins."""
+    spec = load_registry()["roles"].get(role_name) or {}
+    if "claude_agent" not in spec:
+        return set()
+    return {
+        (resolve_model(role_name, "claude", stage=stage, opt_in=opt_in), str(claude_effort(role_name, stage, opt_in)))
+        for stage in (None, *(spec.get("stage_models") or {}))
+        for opt_in in (False, True)
+    }
 
 
 def tier_models(role_name: str, harness: str = DEFAULT_HARNESS) -> list[str]:

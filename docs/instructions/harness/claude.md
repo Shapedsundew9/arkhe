@@ -49,20 +49,35 @@ notifications.
    Senior Scientist to trim it). Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
    or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near the `40K`
    warmup target.
-2. Run `python3 scripts/agent_roles.py list --harness claude`. Before dispatch, resolve the role
-   with `python3 scripts/agent_roles.py model <role> --harness claude` (add
-   `--stage s2|s3|s4` and, when authorized, `--opt-in` for the Chief Scientist). Match the agent,
-   model and effort to the registry. Every Claude Code role runs at `high`: the registry's
-   `harnesses.claude.effort` overrides the shared role `effort`, so role-contract step-downs to
-   `medium` (verification-only continuations, the verifier) do not apply here, while authorized
-   `xhigh` opt-ins still do. The agent definition sets that default `effort`; the `Agent` tool also
-   accepts a per-call `effort` (and `model`) override for an opt-in. For `verification-only: true`
-   continuations, dispatch `arkhe-claude-verifier` instead of a full worker. Check `/tasks` for actual selection when available; `W1_MODEL` also audits the
-   provider-reported model in the transcript. Stop and report unavailable roles or model mismatches.
+2. Run `python3 scripts/agent_roles.py list --harness claude`. Model and effort come from the
+   [role definitions](../agent_roles.json) alone; there is no Claude-wide effort setting. `preflight`
+   (step 3) resolves them and prints the exact `model=` and `effort=` for the dispatch:
+
+   | Role | Default | `--opt-in` |
+   | :--- | :--- | :--- |
+   | Coordinator | `haiku` `high` | none |
+   | Senior Scientist | `opus` `medium` | `opus` `high` |
+   | Chief Scientist, `--stage s2` or none | `opus` `high` | `opus` `xhigh` |
+   | Chief Scientist, `--stage s3\|s4` | `opus` `xhigh` | none |
+   | Implementation Worker | `sonnet` `medium` | `opus` `medium` |
+   | Verifier | `sonnet` `medium` | `sonnet` `high` |
+
+   The agent definition carries the default. Pass the printed `model` and `effort` to the `Agent`
+   call whenever they differ from it. The hook denies a call whose effective model or effort differs
+   from the role's last preflight, or from the default if there is none (`W1_DISPATCH`). Role-contract
+   effort values and step-downs don't apply here: use what `preflight` prints.
+
+   **Worker opt-in:** only for a retry after a capability failure (wrong logic, failing tests, verifier
+   rejection), requested by the Senior Scientist, who names that failure. Never use it for a first
+   attempt, or after a missing authorization, a harness refusal, a context ceiling or a size budget:
+   fix that cause instead. `--lifecycle w9` continuations return to the default. For `verification-only: true`
+   continuations, dispatch `arkhe-claude-verifier` instead of a full worker. Check `/tasks` for actual
+   selection when available; `W1_MODEL` also audits the provider-reported model in the transcript.
+   Stop and report unavailable roles or model mismatches.
 3. Before every dispatch, run
-   `python3 scripts/claude_watchdog.py preflight --role <role> [--subphase <id>] [--lifecycle initial|fix|w9|quota] [--brief <path>]`
+   `python3 scripts/claude_watchdog.py preflight --role <role> [--stage s2|s3|s4] [--opt-in] [--subphase <id>] [--lifecycle initial|fix|w9|quota] [--brief <path>]`
    (checks clean `main` ignoring `.claude/worktrees/`, CodeGraph `indexed_head`, `W12` size budgets,
-   `W8` quota gate, a pending post-merge verifier, and the 3-attempt subphase spawn budget; override
+   `W8` quota gate for the model being dispatched, a pending post-merge verifier, and the 3-attempt subphase spawn budget; override
    only with `--budget-override "DR #<n>"`). On `OK` and `FAIL` it also prints the pending watchdog
    alerts (consuming them, act on each `ACTION=`) and the `STATUS` quota line, so run no separate
    `report` or `quota` call before dispatch. An `indexed_head` behind `main` passes when every path
@@ -124,7 +139,8 @@ Claude Code exposes subscription usage only to the status line. The project
 `statusline` refreshes `state["quota"]` and clears `wtok_since_quota` **only when `rate_limits`
 actually changes** (ignoring identical UI redraws), and immediately re-runs `calibrate`. Hooks record
 a `rate_limit` API failure (`StopFailure`). `quota --role <role>` exits 0 only for `QUOTA_OK` and
-applies the [Antigravity thresholds](antigravity.md):
+applies the [Antigravity thresholds](antigravity.md). The Opus rows
+apply to whatever is dispatched on Opus, including an opted-in worker:
 
 | Verdict | Condition | Coordinator action |
 | :--- | :--- | :--- |
@@ -138,7 +154,7 @@ A 429 without a known reset pauses until `quota --clear-rate-limit`. Readings re
 main session receives a response, so while a subagent runs the watchdog subtracts live weighted token
 burn from both `five_hour` (`burn`) and `seven_day` (`burn / 3.4`) using conservative registry priors
 (`quota_pts_per_mwtok` / `projected_session_pts`) until `calibrate` accumulates 3 isolated runs per
-model/role. Each `SubagentStop` appends the agent's weighted tokens to `ledger.jsonl`. On a pause,
+model version and effort (and role). Runs of different versions or efforts are never averaged. Each `SubagentStop` appends the agent's weighted tokens to `ledger.jsonl`. On a pause,
 working agents receive `[W8_PAUSE]` or `[W8_WEEKLY_CAP]`, and any running Opus agent at `<= 30%`
 effective remaining receives `[W8_OPUS_FREEZE]`: `PreToolUse` then blocks further code edits and
 tests so the agent writes its handoff/findings to scratch and returns `[quota-checkpoint]`
@@ -228,11 +244,12 @@ role ceilings are capped at the profile's maximum.
 `scripts/sync_agent_shims.py` writes the registry's `watchdog_hooks` into every `arkhe-claude-*`
 agent (with `--as arkhe-claude-coordinator` on both the coordinator agent and inline skill). The
 hook spends no model tokens. It never blocks a tool because of its own failure; errors go to
-`errors.log` in `$ARKHE_CLAUDE_WATCHDOG_DIR` (default `/tmp/arkhe_claude_watchdog`).
+`errors.log` in `$ARKHE_CLAUDE_WATCHDOG_DIR` (default `/tmp/arkhe_claude_watchdog`; the dev container keeps it in the persistent `~/.claude` volume).
 
 | Codes | Event | Effect |
 | :--- | :--- | :--- |
 | `W1_MODEL` | Transcript ingest | Flags provider/alias model-tier mismatch to the coordinator. |
+| `W1_DISPATCH` | `PreToolUse` (`Agent`) | Denies a dispatch whose model or effort differs from the role's preflight or default. |
 | `W1_SIZE`, `W7_BASELINE`, `W7_PROSE`, `W7_EXCLUDED` | `SubagentStop` | Report above 3 KB, missing `--require-clean` S3/S4 provenance, or nonzero `excluded_cases`. |
 | `W2_GRIND`, `W2_THRASH`, `W2_COMPILE` | Bash result (`PostToolUse` / `PostToolUseFailure`) | Delivers halt via `additionalContext` and sets persistent halt state so `PreToolUse` denies further edits/tests. |
 | `W3_GOLDEN`, `W3_HOLDOUT`, `W4_GUARDRAIL`, `W12_BUDGET` | `PreToolUse` (`Edit\|Write\|MultiEdit`) | Pre-emptively denies unauthorized golden/holdout/size-budget edits or guardrail counter removals. |

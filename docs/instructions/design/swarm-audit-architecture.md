@@ -280,7 +280,8 @@ Claude Code, `/arkhe-claude-swarm-audit`. Both are thin generated shims onto the
 ## 9. Calibration: closing the strategy loop
 
 `--calibrate` aggregates ledgers per `(harness, role, model_family, cache_ttl)` and emits the
-strategy's inputs as medians with IQR and the sample count:
+strategy's inputs as medians with IQR and the sample count. Claude cells also split by model version
+and effort, which are never mixed, and their observation codes carry both:
 
 | Input | Ledger derivation |
 | :--- | :--- |
@@ -294,7 +295,8 @@ strategy's inputs as medians with IQR and the sample count:
 | Quota rate | Points per `Mwtok` against quota samples (supersedes the separate fits) |
 
 A proposal is emitted only with `>= 3` isolated runs per cell, matching the watchdog's `calibrate`
-rule. The output is a registry diff plus the `agent_roles.py bounds` before and after. After it
+rule, and on Claude only from a cell of the current model version at a model and effort the role
+registers. The output is a registry diff plus the `agent_roles.py bounds` before and after. After it
 lands, the strategy's §5 tables must match `agent_roles.py bounds`. A follow-up check
 (`check_strategy_tables.py`) should fail when they drift, so the theory document can't go stale
 silently.

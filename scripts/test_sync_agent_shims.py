@@ -174,16 +174,60 @@ class AgentRolesTest(unittest.TestCase):
         copilot = agent_roles.resolve_model("implementation-worker", "copilot", "high")
         self.assertEqual(copilot, agent_roles.tier_models("implementation-worker", "copilot")[0])
 
-    def test_claude_effort_is_a_harness_floor_that_leaves_other_harnesses_alone(self) -> None:
-        self.assertEqual(agent_roles.load_registry()["harnesses"]["claude"]["effort"], "high")
-        for role in ("coordinator", "senior-scientist", "verifier", "implementation-worker", "chief-scientist"):
-            self.assertEqual(agent_roles.claude_effort(role), "high")
+    def test_claude_effort_comes_from_the_role_definition(self) -> None:
+        self.assertNotIn("effort", agent_roles.load_registry()["harnesses"]["claude"])
+        expected = {
+            "coordinator": "high", "senior-scientist": "medium", "chief-scientist": "high",
+            "implementation-worker": "medium", "verifier": "medium",
+        }
+        for role, effort in expected.items():
+            self.assertEqual(agent_roles.claude_effort(role), effort, role)
             _, agent = sync_agent_shims.render_claude_agent(role)
-            self.assertIn("\neffort: high\n", agent)
-        self.assertEqual(agent_roles.role("verifier")["effort"], "medium")  # shared role value is unchanged
-        registry = copy.deepcopy(agent_roles.load_registry())
-        registry["harnesses"]["claude"]["effort"] = "turbo"
-        self.assertIn("claude.effort", "\n".join(agent_roles.validate_registry(registry)))
+            self.assertIn(f"\neffort: {effort}\n", agent)
+        self.assertEqual(agent_roles.role("implementation-worker")["effort"], "high")  # shared value unchanged
+        self.assertEqual(agent_roles.role("coordinator")["effort"], "medium")
+
+    def test_claude_model_and_effort_table(self) -> None:
+        def pair(role: str, stage: str | None = None, opt_in: bool = False) -> tuple[str, str | None]:
+            return (agent_roles.resolve_model(role, "claude", stage=stage, opt_in=opt_in),
+                    agent_roles.claude_effort(role, stage, opt_in))
+
+        table = {
+            ("coordinator", None): (("haiku", "high"), ("haiku", "high")),
+            ("senior-scientist", None): (("opus", "medium"), ("opus", "high")),
+            ("chief-scientist", None): (("opus", "high"), ("opus", "xhigh")),
+            ("chief-scientist", "s2"): (("opus", "high"), ("opus", "xhigh")),
+            ("chief-scientist", "s3"): (("opus", "xhigh"), ("opus", "xhigh")),
+            ("chief-scientist", "s4"): (("opus", "xhigh"), ("opus", "xhigh")),
+            ("implementation-worker", None): (("sonnet", "medium"), ("opus", "medium")),
+            ("verifier", None): (("sonnet", "medium"), ("sonnet", "high")),
+        }
+        for (role, stage), (default, opted) in table.items():
+            self.assertEqual((pair(role, stage), pair(role, stage, True)), (default, opted), (role, stage))
+        with self.assertRaises(KeyError):
+            agent_roles.claude_effort("chief-scientist", "s9")
+        self.assertEqual(agent_roles.claude_settings("implementation-worker"), {("sonnet", "medium"), ("opus", "medium")})
+        self.assertEqual(agent_roles.claude_settings("efficiency-steward"), set())
+
+    def test_claude_effort_validation(self) -> None:
+        def errors(mutate) -> str:
+            registry = copy.deepcopy(agent_roles.load_registry())
+            mutate(registry)
+            return "\n".join(agent_roles.validate_registry(registry))
+
+        self.assertEqual(errors(lambda r: None), "")
+        self.assertIn("effort belongs to the role", errors(lambda r: r["harnesses"]["claude"].update(effort="high")))
+        cases = {
+            "verifier.effort must": lambda r: r["roles"]["verifier"].update(effort="turbo"),
+            "verifier.effort_opt_in must": lambda r: r["roles"]["verifier"].update(effort_opt_in="turbo"),
+            "claude_agent.effort must": lambda r: r["roles"]["coordinator"]["claude_agent"].update(effort="turbo"),
+            "stage_effort.s3 must": lambda r: r["roles"]["chief-scientist"]["claude_agent"]["stage_effort"].update(s3="turbo"),
+            "stage_effort.s9 is not a stage": lambda r: r["roles"]["chief-scientist"]["claude_agent"]["stage_effort"].update(s9="high"),
+            "stage_effort must be an object": lambda r: r["roles"]["chief-scientist"]["claude_agent"].update(stage_effort="xhigh"),
+            "verifier requires a valid Claude effort": lambda r: r["roles"]["verifier"].pop("effort"),
+        }
+        for message, mutate in cases.items():
+            self.assertIn(message, errors(mutate))
 
     def test_claude_stage_resolution_and_namespaced_member_checks(self) -> None:
         for stage in ("s2", "s3", "s4"):

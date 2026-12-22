@@ -37,8 +37,8 @@ roles own that context.
 1. **Spawning (`[request-spawn]` / `[request-l2]`):** when the Senior Scientist requests an
    [Implementation Worker](implementation-worker.md), diagnostic worker, or
    [Chief Scientist](chief-scientist.md) (or a `W9_CTX` respawn using `--lifecycle w9`), resolve the model
-   (passing `--stage s2|s3|s4 [--opt-in]` for Chief Scientist), run the harness preflight check on the
-   brief, and `spawn-fresh` the requested agent pointing at its `scratch-dir` brief/handoff file. Every
+   and effort (passing `--stage s2|s3|s4` for Chief Scientist, and `--opt-in` when authorized), run the
+   harness preflight check on the brief, and `spawn-fresh` the requested agent pointing at its `scratch-dir` brief/handoff file. Every
    token in the brief's `requires-auth:` line must be authorized **before** dispatch: a Chief
    Scientist ruling plus any harness `authorize` step. A brief that needs an unruled token goes back
    to the Senior Scientist as `[request-l2]`. Hand over partial WIP only as a scratch patch or a committed WIP
@@ -56,7 +56,7 @@ roles own that context.
      3-attempt fix budget) pointing at its `scratch-dir/handoff_<phase>.md` (which instructs Turn-1
      execution of any stacked slow commands before reading `src/`). Step effort down from `xhigh` to
      `high` on `--lifecycle w9` continuations (or `medium` if `verification-only: true`) unless the
-     Senior Scientist explicitly keeps `xhigh`.
+     Senior Scientist explicitly keeps `xhigh` or your harness document sets other values.
 3. **Verifier verdicts:**
    - On verifier `[done]` PASS: `retire` the verifier, run phase hygiene / ledger updates, **retire the
      completed phase's Senior Scientist**, and `spawn-fresh` a fresh Senior Scientist for the next phase.

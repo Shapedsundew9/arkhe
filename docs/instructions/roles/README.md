@@ -47,7 +47,8 @@ Each role names a capability **tier** (`frontier-reasoning`, `senior-reasoning`,
 `sidecar`) and a default **effort** (`high`, `medium`, or `low`; some roles allow an opt-in). Each
 harness maps tiers to its own model IDs. Never hard-code a model ID in a role document, script, or
 brief: resolve it with `python3 scripts/agent_roles.py model <role> [--harness <h>] [--effort <e>]`.
-Effort tiering:
+A role definition may set a different effort for one harness. That harness's document gives the
+resulting values, may restrict an opt-in further, and takes precedence over the defaults below:
 
 - **Coordinator (Mechanical Dispatcher):** `sidecar` tier at `medium` — purely mechanical
   spawning, merges, ledger, and quota timers with minimal context growth over 15–20 hour runs.

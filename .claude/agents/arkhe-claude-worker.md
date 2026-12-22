@@ -6,7 +6,7 @@ description: >-
   every limit binding, and escalates with a structured <=3 KB report instead of weakening tests or
   tuning constants.
 model: sonnet
-effort: high
+effort: medium
 isolation: worktree
 maxTurns: 80
 experimental:

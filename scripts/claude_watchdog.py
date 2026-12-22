@@ -13,7 +13,7 @@ CLI:
   python3 scripts/claude_watchdog.py preflight --role R [...]    # W11/W12 pre-dispatch check
   python3 scripts/claude_watchdog.py stamp-index                 # stamp indexed_head = main HEAD
   python3 scripts/claude_watchdog.py authorize TOKEN             # authorize W3/W12 guarded edit
-  python3 scripts/claude_watchdog.py calibrate                   # quota burn per role/model family
+  python3 scripts/claude_watchdog.py calibrate                   # quota burn per role/model/effort
 
 State lives in ``$ARKHE_CLAUDE_WATCHDOG_DIR`` (default ``/tmp/arkhe_claude_watchdog``). Hooks never
 fail loudly: errors go to ``errors.log`` and the tool call proceeds.
@@ -28,7 +28,6 @@ import fcntl
 import json
 import os
 import re
-import statistics
 import sys
 import time
 import traceback
@@ -46,7 +45,7 @@ from watchdog.claude_guards import (
     check_subagent_report_evidence,
     run_claude_preflight,
 )
-from watchdog import claude_coord, claude_lifecycle
+from watchdog import claude_calibration, claude_coord, claude_dispatch, claude_lifecycle
 from watchdog.config import (
     CODEGRAPH_CMD_RE,
     TEST_FAIL_RE,
@@ -203,83 +202,19 @@ def call_wtok(tok: dict[str, int], weights: dict[str, float] | None = None) -> f
 
 
 def calibrate(sdir: Path) -> dict[str, Any]:
-    """Median 5h-window points per role and per model family from non-overlapping subagent runs."""
-    rows = sorted(_read_jsonl(sdir / "ledger.jsonl"), key=lambda r: float(r.get("start_ts", 0)))
-    hist = sorted(
-        (h for h in _read_jsonl(sdir / "quota_history.jsonl") if isinstance(h.get("five_hour"), dict)),
-        key=lambda h: float(h["ts"]),
+    """Median 5h-window points per role and per model, never mixing model versions or efforts."""
+    return claude_calibration.calibrate(
+        _read_jsonl(sdir / "ledger.jsonl"), _read_jsonl(sdir / "quota_history.jsonl"),
+        max_gap_secs=CALIBRATION_MAX_GAP_SECS, min_samples=CALIBRATION_MIN_SAMPLES,
     )
-    roles: dict[str, list[float]] = {}
-    fams: dict[str, list[float]] = {}
-    for row in rows:
-        start, stop = float(row.get("start_ts", 0)), float(row.get("stop_ts", 0))
-        if any(
-            o is not row and float(o.get("start_ts", 0)) < stop and start < float(o.get("stop_ts", 0)) for o in rows
-        ):
-            continue
-        before = next((h for h in reversed(hist) if float(h["ts"]) <= start), None)
-        after = next((h for h in hist if float(h["ts"]) >= stop), None)
-        if not before or not after:
-            continue
-        if start - float(before["ts"]) > CALIBRATION_MAX_GAP_SECS or float(after["ts"]) - stop > CALIBRATION_MAX_GAP_SECS:
-            continue
-        if before["five_hour"].get("resets_at") != after["five_hour"].get("resets_at"):
-            continue
-        delta = float(after["five_hour"]["used"]) - float(before["five_hour"]["used"])
-        if delta < 0:
-            continue
-        roles.setdefault(str(row.get("role")), []).append(delta)
-        if float(row.get("wtok", 0)) > 0:
-            fam = agent_roles.model_family(str(row.get("model") or ""))
-            fams.setdefault(fam, []).append(delta / (float(row["wtok"]) / 1e6))
-
-    def summarize(groups: dict[str, list[float]], field: str) -> dict[str, Any]:
-        return {
-            k: {"n": len(v), field: round(statistics.median(v), 2)}
-            for k, v in sorted(groups.items())
-            if len(v) >= CALIBRATION_MIN_SAMPLES
-        }
-
-    return {"roles": summarize(roles, "median_pts"), "models": summarize(fams, "pts_per_mwtok")}
 
 
 # ---------------------------------------------------------------- quota (W8)
 
 
-def _effective_rates(state: dict[str, Any]) -> dict[str, float]:
-    """Per-model-family pts/Mwtok: calibrated medians override conservative registry priors."""
-    reg = agent_roles.load_registry()["harnesses"].get(CLAUDE) or {}
-    rates = {str(k): float(v) for k, v in (reg.get("quota_pts_per_mwtok") or {}).items()}
-    for fam, rec in ((state.get("calibration") or {}).get("models") or {}).items():
-        if isinstance(rec, dict) and rec.get("pts_per_mwtok") is not None:
-            rates[str(fam)] = float(rec["pts_per_mwtok"])
-    return rates
-
-
-def _role_projection(state: dict[str, Any], role: str | None) -> tuple[float | None, str]:
-    if not role:
-        return None, "uncalibrated"
-    cal = ((state.get("calibration") or {}).get("roles") or {}).get(role, {}).get("median_pts")
-    if cal is not None:
-        return float(cal), str(cal)
-    reg_roles = agent_roles.load_registry().get("roles") or {}
-    if role in reg_roles and reg_roles[role].get("tier") is not None:
-        model = agent_roles.resolve_model(role, CLAUDE)
-        prior = float(agent_roles.projected_session_pts(model, CLAUDE))
-        return prior, f"{prior:g}(prior)"
-    return None, "uncalibrated"
-
-
-def _is_opus_role(role: str | None) -> bool:
-    if not role:
-        return False
-    reg_roles = agent_roles.load_registry().get("roles") or {}
-    if role not in reg_roles or reg_roles[role].get("tier") is None:
-        return False
-    return agent_roles.model_family(agent_roles.resolve_model(role, CLAUDE)) == "opus"
-
-
-def quota_status(state: dict[str, Any], now: float, role: str | None = None) -> dict[str, Any]:
+def quota_status(
+    state: dict[str, Any], now: float, role: str | None = None, model: str | None = None, effort: str | None = None
+) -> dict[str, Any]:
     """Return the W8 verdict: QUOTA_OK, QUOTA_SPAWN_FREEZE, QUOTA_PAUSE, QUOTA_WEEKLY_CAP or QUOTA_UNKNOWN."""
     from swarm_preflight import DEFAULT_MIN_QUOTA_PCT
 
@@ -295,7 +230,7 @@ def quota_status(state: dict[str, Any], now: float, role: str | None = None) -> 
         out["windows"][win] = {"remaining": round(remaining, 1), "resets_at": reset}
     if quota.get("ts"):
         out["reading_age_secs"] = int(now - float(quota["ts"]))
-    rates = _effective_rates(state)
+    rates = claude_calibration.effective_rates(state)
     burn = sum(float(w) / 1e6 * rates[f] for f, w in state["wtok_since_quota"].items() if f in rates)
     five = out["windows"].get("five_hour")
     if five and burn > 0.0 and not (five["resets_at"] and now >= float(five["resets_at"])):
@@ -309,8 +244,9 @@ def quota_status(state: dict[str, Any], now: float, role: str | None = None) -> 
         rl = None
     if not out["windows"] and not rl:
         return out
-    proj, proj_label = _role_projection(state, role)
-    if _is_opus_role(role):
+    model, effort = claude_calibration.dispatched(role, model, effort)
+    proj, proj_label = claude_calibration.role_projection(state, role, model, effort)
+    if model and agent_roles.model_family(model) == "opus":
         min_pct = max(cfg.carbon_freeze_pct, cfg.quota_pause_pct + (proj or 0))
     else:
         min_pct = max(DEFAULT_MIN_QUOTA_PCT, cfg.quota_pause_pct + (proj or 0))
@@ -612,6 +548,8 @@ def ingest(inst: dict[str, Any], path: Path | None, cfg: WatchdogConfig, state: 
         if row.get("type") != "assistant" or (row.get("isSidechain") and not inst.get("agent_id")):
             continue
         msg = row.get("message") or {}
+        if row.get("effort"):
+            inst["effort"] = row["effort"] if inst.get("effort") in (None, row["effort"]) else "mixed"
         for block in msg.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_use" and str(block.get("name", "")).startswith("mcp__codegraph"):
                 _count_cg(inst, str(block.get("id") or ""))
@@ -786,6 +724,7 @@ def pre_tool_use(
     auth = set(state.get("authorized_tokens") or [])
     for check in (
         lambda: claude_coord.check_coordinator_pre_tool(inst["name"], payload, repo),
+        lambda: claude_dispatch.check_agent_dispatch(inst["name"], payload, state),
         lambda: check_edit_integrity(inst, payload, state, repo),
         lambda: claude_coord.check_worker_gate(inst, payload),
         lambda: claude_coord.check_bash_write(inst["name"], cmd, auth) if is_bash else None,
@@ -1034,7 +973,7 @@ def _count_cg(inst: dict[str, Any], tid: str) -> None:
 def _quota_self_check(inst: dict[str, Any], state: dict[str, Any], cfg: WatchdogConfig, now: float) -> list[str]:
     if is_coordinator(inst["name"]):
         return []
-    status = quota_status(state, now, inst["role"])
+    status = quota_status(state, now, inst["role"], instance_model(inst), inst.get("effort"))
     if status["verdict"] in ("QUOTA_PAUSE", "QUOTA_WEEKLY_CAP"):
         akey = f"w8:{status['verdict']}:{status.get('resume_at')}"
         if inst["alerted_keys"].get(akey):
@@ -1123,6 +1062,7 @@ def _subagent_stop(inst: dict[str, Any], payload: dict[str, Any], state: dict[st
         "name": inst["name"],
         "role": inst["role"],
         "model": instance_model(inst),
+        "effort": inst.get("effort"),
         "start_ts": inst.get("first_ts", inst["created"]),
         "stop_ts": now,
         "calls": inst["calls"],
@@ -1280,6 +1220,8 @@ def main(argv: list[str] | None = None) -> int:
     p_pre.add_argument("--budget-override")
     p_pre.add_argument("--brief", type=Path, help="brief file: checks requires-auth and worktree-path hand-overs")
     p_pre.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
+    p_pre.add_argument("--stage", help="chief-scientist stage (s2, s3, s4)")
+    p_pre.add_argument("--opt-in", action="store_true", help="dispatch the role's registered opt-in")
     p_resume = sub.add_parser("resume", help="print the latest milestone Resume Checkpoint section (bounded)")
     p_resume.add_argument("--doc", type=Path)
     p_resume.add_argument("--repo", type=Path, default=DEFAULT_REPO_DIR)
@@ -1331,10 +1273,13 @@ def main(argv: list[str] | None = None) -> int:
                 quota_status_fn=quota_status,
                 now=now,
                 brief=args.brief,
+                stage=args.stage,
+                opt_in=args.opt_in,
             )
             budget = REPORT_MAX_LINES - 1 - len(text.splitlines())
             lines = claude_lifecycle.drain_alerts(state, max(1, budget))
-            status = quota_status(state, now, args.role)
+            sent = (state.get("dispatch") or {}).get(args.role) or {}
+            status = quota_status(state, now, args.role, sent.get("model"), sent.get("effort"))
         print("\n".join([text, *lines, f"STATUS {quota_line(status)}"]))
         return code
     if args.cmd == "resume":

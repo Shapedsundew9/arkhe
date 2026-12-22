@@ -7,10 +7,10 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
-import agent_roles
 from swarm_preflight import DR_RE, EXEMPT_BUDGET_ROLES
 
 from .claude_coord import check_brief
+from .claude_dispatch import resolve_dispatch
 from .config import (
     GUARDRAIL_MASK_PATTERNS,
     PROTECTED_HOLDOUT_PATTERNS,
@@ -213,12 +213,19 @@ def run_claude_preflight(
     subphase: str | None,
     lifecycle: str,
     budget_override: str | None,
-    quota_status_fn: Callable[[dict[str, Any], float, str | None], dict[str, Any]],
+    quota_status_fn: Callable[..., dict[str, Any]],
     now: float,
     brief: Path | None = None,
+    stage: str | None = None,
+    opt_in: bool = False,
 ) -> tuple[str, int]:
     """W11 + W12 mechanical pre-dispatch preflight for Claude Code coordinator."""
     state.setdefault("spawn_history", [])
+    state.setdefault("dispatch", {}).pop(role, None)  # only a passing preflight leaves a dispatch record
+    try:
+        model, effort = resolve_dispatch(role, stage, opt_in)
+    except ValueError as exc:
+        return f"PREFLIGHT_FAIL claude dispatch: {exc} hint=drop --stage/--opt-in or use a role that registers it", 1
     branch = _git(repo, "branch", "--show-current")
     if branch.returncode != 0 or branch.stdout.strip() != "main":
         detail = branch.stdout.strip() or branch.stderr.strip()
@@ -256,7 +263,8 @@ def run_claude_preflight(
     if res.alerts:
         return f"PREFLIGHT_FAIL claude size_budgets: {res.alerts[0]} hint=fix size budgets before dispatch", 1
 
-    qstatus = quota_status_fn(state, now, role)
+    known = model != "?"
+    qstatus = quota_status_fn(state, now, role, model if known else None, effort if known else None)
     if qstatus["verdict"] in ("QUOTA_SPAWN_FREEZE", "QUOTA_PAUSE", "QUOTA_WEEKLY_CAP"):
         return (
             f"PREFLIGHT_FAIL claude quota: {qstatus['verdict']} ({qstatus.get('reason') or 'below minimum'}) "
@@ -321,9 +329,10 @@ def run_claude_preflight(
         state["spawn_history"] = state["spawn_history"][-200:]
 
     attempt_note = f" attempt={prior_count + 1}/3" if not is_exempt else ""
-    model = agent_roles.resolve_model(role, "claude") if role in agent_roles.load_registry()["roles"] else "?"
+    if known:
+        state["dispatch"][role] = {"ts": now, "model": model, "effort": effort}
     return (
-        f"PREFLIGHT_OK claude role={role} model={model} quota={qstatus['verdict']}"
+        f"PREFLIGHT_OK claude role={role} model={model} effort={effort} quota={qstatus['verdict']}"
         f"{attempt_note} head={main_head[:10]}{brief_note}",
         0,
     )

@@ -169,10 +169,10 @@ def _effort(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     for v in ctx.vs.values():
         if not v.agent.role or ctx.run.harness != "claude":
             continue
-        want = agent_roles.claude_effort(v.agent.role)
-        drift = [e for e in v.agent.efforts if e != want]
-        if drift:
-            yield Hit(v.agent.agent_id, f"ran at effort {'/'.join(drift)}; registry says {want}.",
+        want = {effort for _, effort in agent_roles.claude_settings(v.agent.role)}
+        drift = [e for e in v.agent.efforts if e not in want]
+        if want and drift:
+            yield Hit(v.agent.agent_id, f"ran at effort {'/'.join(drift)}; registry allows {'/'.join(sorted(want))}.",
                       None, f"agent {v.agent.agent_id[:8]}")
 
 

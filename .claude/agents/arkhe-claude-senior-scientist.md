@@ -4,7 +4,7 @@ description: >-
   Handle Level 1 technical decisions in Claude Code. Write Arkhe phase briefs, triage worker
   escalations and prepare evidence for Level 2. Return tagged requests through the coordinator.
 model: opus
-effort: high
+effort: medium
 maxTurns: 40
 tools:
   - 'Read'

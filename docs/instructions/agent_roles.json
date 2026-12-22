@@ -89,7 +89,6 @@
       "doc": "docs/instructions/harness/claude.md",
       "authoring_skill": "arkhe-claude-instructions",
       "effort_style": "none",
-      "effort": "high",
       "quota_pool_prefix": null,
       "quota_pts_per_mwtok": {
         "haiku": 3.0,
@@ -247,6 +246,7 @@
       },
       "claude_agent": {
         "name": "arkhe-claude-coordinator",
+        "effort": "high",
         "description": "Run as the main Claude Code session for Arkhe milestone dispatch, preflight, merges and phase tracking. Delegate technical decisions to the scientists; do not perform scientific work.",
         "tools": ["Agent", "Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
       },
@@ -385,6 +385,7 @@
       },
       "claude_agent": {
         "name": "arkhe-claude-chief-scientist",
+        "stage_effort": {"s3": "xhigh", "s4": "xhigh"},
         "max_turns": 15,
         "tools": ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "ToolSearch", "mcp__codegraph__*"]
       },
@@ -410,7 +411,8 @@
       "tier": "implementer",
       "effort": "high",
       "model_opt_in": {
-        "antigravity": "gemini-4-neon-medium"
+        "antigravity": "gemini-4-neon-medium",
+        "claude": "opus"
       },
       "model_check": "tier",
       "member_names": [],
@@ -422,6 +424,7 @@
       "description": "2-strike-bounded Arkhe implementation worker. Implements exactly one phase brief (parameters, formulas, file scope, tests), runs the deduplicated pre-commit gate, reports every limit binding, and escalates with a structured <=3 KB report instead of weakening tests or tuning constants.",
       "claude_agent": {
         "name": "arkhe-claude-worker",
+        "effort": "medium",
         "cache_ttl": "1h",
         "isolation": "worktree",
         "max_turns": 80,

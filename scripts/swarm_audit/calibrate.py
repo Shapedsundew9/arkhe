@@ -1,6 +1,6 @@
 """Cross-run calibration over retained Run Ledgers (architecture §9).
 
-Aggregates `(harness, role, model_family, cache_ttl)` cells and emits medians, IQR, sample counts,
+Aggregates `(harness, role, model_family, cache_ttl)` cells (Claude adds model version and effort) and emits medians, IQR, sample counts,
 tool runtime tails, quota rates, a proposal registry diff (never modifying `agent_roles.json`),
 and `kind: "input"` observations for the efficiency register.
 """
@@ -267,11 +267,28 @@ def _quota_rate_samples(run: Run, vs: dict[str, metrics.AgentView]) -> list[dict
     return out
 
 
-def _cell_key(run: Run, agent: Any) -> tuple[str, str, str, str]:
+def _cell_key(run: Run, view: metrics.AgentView) -> tuple[str, str, str, str, str, str]:
+    """Cell identity; only Claude splits by model version and effort (empty elsewhere)."""
+    agent = view.agent
     role = agent.role or "unknown"
     fam = agent.model_family or "unknown"
     ttl = agent.cache_ttl or ("soft" if run.cache_model == "soft" else "default")
-    return (run.harness, role, fam, ttl)
+    version = effort = ""
+    if run.harness == "claude":
+        version = "/".join(sorted({c.model for c in view.calls if c.model})) or "?"
+        effort = "/".join(sorted({c.effort for c in view.calls if c.effort})) or "?"
+    return (run.harness, role, fam, ttl, version, effort)
+
+
+def _current_versions(runs: list[Run]) -> dict[str, str]:
+    """Latest concrete Claude model id seen per family."""
+    seen = sorted((c.ts or 0.0, c.model) for r in runs if r.harness == "claude" for c in r.calls if c.model)
+    return {agent_roles.model_family(m): m for _, m in seen if m != agent_roles.model_family(m)}
+
+
+def _is_registered(role: str, family: str, version: str, effort: str, current: dict[str, str]) -> bool:
+    """True for a single current model version at a model and effort the role registers."""
+    return version == current.get(family, family) and (family, effort) in agent_roles.claude_settings(role)
 
 
 def _propose_registry_diff(cells: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
@@ -283,7 +300,7 @@ def _propose_registry_diff(cells: list[dict[str, Any]]) -> tuple[str, list[dict[
     bounds_changes: list[dict[str, Any]] = []
 
     for cell in cells:
-        if not cell["eligible"]:
+        if not cell["eligible"] or not cell.get("registered", True):
             continue
         h, fam, ttl = cell["harness"], cell["model_family"], cell["cache_ttl"]
         hspec = proposed.get("harnesses", {}).get(h)
@@ -329,7 +346,7 @@ def _propose_registry_diff(cells: list[dict[str, Any]]) -> tuple[str, list[dict[
 
 def calibrate_runs(runs: list[Run]) -> dict[str, Any]:
     """Compute §9 calibration statistics across ``runs``."""
-    buckets: dict[tuple[str, str, str, str], dict[str, Any]] = defaultdict(lambda: {
+    buckets: dict[tuple[str, ...], dict[str, Any]] = defaultdict(lambda: {
         "runs": set(), "agents": 0, "warmup_x": [], "warmup_kw": [], "warmup_o": [],
         "delta": [], "output": [], "handoff_o": [], "fixed_f": [], "gen_time": [], "dates": [],
     })
@@ -343,7 +360,7 @@ def calibrate_runs(runs: list[Run]) -> dict[str, Any]:
         for v in vs.values():
             if not v.calls:
                 continue
-            key = _cell_key(run, v.agent)
+            key = _cell_key(run, v)
             b = buckets[key]
             b["runs"].add(f"{run.harness}:{run.run_id}")
             b["dates"].append(run_date)
@@ -375,7 +392,8 @@ def calibrate_runs(runs: list[Run]) -> dict[str, Any]:
             quota_buckets[(q["harness"], q["pool"])].append(q["pts_per_mwtok"])
 
     cells: list[dict[str, Any]] = []
-    for (h, role, fam, ttl), b in sorted(buckets.items()):
+    current = _current_versions(runs)
+    for (h, role, fam, ttl, version, effort), b in sorted(buckets.items()):
         n_runs = len(b["runs"])
         x_s, kw_s, d_s, o_s = stats(b["warmup_x"]), stats(b["warmup_kw"]), stats(b["delta"]), stats(b["output"])
         f_s, g_s = stats(b["fixed_f"]), stats(b["gen_time"])
@@ -387,6 +405,9 @@ def calibrate_runs(runs: list[Run]) -> dict[str, Any]:
             "warmup_x": x_s, "k_w": kw_s, "warmup_o": ow_s, "delta": d_s,
             "output": o_s, "handoff_o": oh_s, "fixed_f": f_s, "gen_time_s": g_s,
         })
+        if h == "claude":
+            cells[-1].update(model_version=version, effort=effort,
+                             registered=_is_registered(role, fam, version, effort, current))
 
     runtime_tails = []
     for (h, cmd), items in sorted(cmd_runtimes.items()):
@@ -432,6 +453,9 @@ def calibration_observations(cal: dict[str, Any]) -> dict[str, Any]:
     obs = []
     for c in cal["cells"]:
         code = f"CALIBRATION:{c['harness']}:{c['model_family']}:{c['cache_ttl']}"
+        extra = {k: c[k] for k in ("model_version", "effort", "registered") if k in c}
+        if extra:
+            code += f":{c['model_version']}:{c['effort']}"
         summary = (
             f"n_runs={c['runs']} n_agents={c['agents']} "
             f"X={c['warmup_x']['median']} d={c['delta']['median']} "
@@ -454,7 +478,7 @@ def calibration_observations(cal: dict[str, Any]) -> dict[str, Any]:
                 "harness": c["harness"], "role": c["role"], "model_family": c["model_family"],
                 "cache_ttl": c["cache_ttl"], "warmup_x": c["warmup_x"], "k_w": c["k_w"],
                 "delta": c["delta"], "output": c["output"], "fixed_f": c["fixed_f"],
-                "gen_time_s": c["gen_time_s"], "eligible": c["eligible"],
+                "gen_time_s": c["gen_time_s"], "eligible": c["eligible"], **extra,
             },
         })
     return {"harness": "multi", "run": "calibration", "registry_hash": cal["registry_hash"], "observations": obs}
@@ -482,8 +506,12 @@ def render_markdown(cal: dict[str, Any]) -> str:
     ]
     for c in cal["cells"]:
         status = "eligible" if c["eligible"] else f"open (<{MIN_ISOLATED_RUNS})"
+        model = c["model_family"]
+        if "effort" in c:
+            model = f"{c['model_version']} @{c['effort']}"
+            status += "" if c["registered"] else ", off-registry"
         lines.append(
-            f"| {c['harness']} | {c['role']} | {c['model_family']} | {c['cache_ttl']} | {c['runs']} | "
+            f"| {c['harness']} | {c['role']} | {model} | {c['cache_ttl']} | {c['runs']} | "
             f"{_fmt_stat(c['warmup_x'], scale=1000)} | {_fmt_stat(c['k_w'])} | "
             f"{_fmt_stat(c['delta'], scale=1000)} | {_fmt_stat(c['output'])} | "
             f"{_fmt_stat(c['fixed_f'], scale=1000)} | {_fmt_stat(c['gen_time_s'])} | {status} |"

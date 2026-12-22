@@ -22,13 +22,13 @@ from swarm_audit.ledger import Agent, Call, QuotaSample, Run, ToolEvent  # noqa:
 
 def _make_run(run_id: str, start: float, harness: str = "claude", model_family: str = "sonnet",
               ttl: str = "1h", role: str = "implementation-worker", x: int = 60_000, delta: int = 2_000,
-              out: int = 1_000) -> Run:
+              out: int = 1_000, effort: str = "medium") -> Run:
     calls = [
-        Call("a1", start + 0, model_family, "high", in_=0, cw=20_000, cr=0, out=500),
-        Call("a1", start + 10, model_family, "high", in_=0, cw=x - 20_000, cr=20_000, out=600),
-        Call("a1", start + 25, model_family, "high", in_=0, cw=delta, cr=x, out=out),
-        Call("a1", start + 45, model_family, "high", in_=0, cw=delta, cr=x + delta, out=out),
-        Call("a1", start + 70, model_family, "high", in_=0, cw=delta, cr=x + 2 * delta, out=out + 200),
+        Call("a1", start + 0, model_family, effort, in_=0, cw=20_000, cr=0, out=500),
+        Call("a1", start + 10, model_family, effort, in_=0, cw=x - 20_000, cr=20_000, out=600),
+        Call("a1", start + 25, model_family, effort, in_=0, cw=delta, cr=x, out=out),
+        Call("a1", start + 45, model_family, effort, in_=0, cw=delta, cr=x + delta, out=out),
+        Call("a1", start + 70, model_family, effort, in_=0, cw=delta, cr=x + 2 * delta, out=out + 200),
     ]
     events = [
         ToolEvent("a1", start + 12, start + 13, "Edit", "edit", cmd="src/lib.rs"),

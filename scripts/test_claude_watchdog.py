@@ -301,8 +301,8 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertEqual(self.hook("PreToolUse", "g2", tool="Edit", tool_input={"file_path": "tests/golden_traces.rs", "old_string": "a", "new_string": "b"}), "")
 
     def test_w1_model_mismatch_w7_evidence_w8_opus_freeze_and_precompact_checkpoint(self) -> None:
-        # Worker unexpectedly running opus triggers W1_MODEL.
-        self.row(self.sub, 30_000, model="claude-opus-4-6")
+        # Worker running a model it does not register triggers W1_MODEL (opus is its registered opt-in).
+        self.row(self.sub, 30_000, model="claude-haiku-4-5")
         self.hook("PostToolUse", "m1", cmd="ls", tool_response={"stdout": ""}, duration_ms=10)
         self.assertIn("[W1_MODEL]", self.alerts())
         # PreCompact at the ceiling locks the worker into checkpoint mode (blocks src/ edit, allows git commit).
@@ -401,8 +401,8 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertNotIn("verifier", result["roles"])  # the overlapping pair leaves only two isolated spans
         (self.sdir / "ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows[:3]))
         result = cw.calibrate(self.sdir)
-        self.assertEqual(result["roles"]["verifier"], {"n": 3, "median_pts": 4.0})
-        self.assertEqual(result["models"]["sonnet"], {"n": 3, "pts_per_mwtok": 2.0})
+        self.assertEqual(result["roles"], {"verifier|claude-sonnet-4-6|?": {"n": 3, "median_pts": 4.0}})
+        self.assertEqual(result["models"], {"claude-sonnet-4-6|?": {"n": 3, "pts_per_mwtok": 2.0}})
 
     def test_duplicate_and_foreign_events_are_ignored(self) -> None:
         for _ in range(2):
