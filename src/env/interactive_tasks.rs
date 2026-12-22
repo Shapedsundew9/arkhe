@@ -43,8 +43,6 @@ pub const G_ADD: u64 = 1;
 pub const H_MUL: u64 = 1;
 /// Offset of the `C3` parent map `h`.
 pub const H_ADD: u64 = 0;
-/// `C4` query-memory depth `d_q`: `O(t+1)` depends on the current query `q_t` only.
-pub const C4_QUERY_MEMORY_DEPTH: usize = 1;
 
 const _: () = assert!(G_ADD <= SMALL_CONST_CANDIDATE_CAP);
 const _: () = assert!(

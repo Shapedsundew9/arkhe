@@ -7,13 +7,13 @@ use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
 
 use crate::env::interactive::{ActionFrame, InteractiveNoisyEnvironment};
-use crate::env::interactive_tasks::{C4_QUERY_MEMORY_DEPTH, M6Generator, M6TaskKind};
+use crate::env::interactive_tasks::{M6Generator, M6TaskKind};
 use crate::env::noise::{symbol_epsilon_for_per_bit_q, uniform_u64_below};
 use crate::env::{FiniteStateGenerator, NoiseError, NoiseModel};
 use crate::metrics::facts_code_bits;
 use crate::rng::{SeedBank, StreamDomain};
 use crate::structural::growth::observation_horizon_for_width;
-use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
+use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig, port_cone_register_depth};
 use crate::substrate::{
     Circuit, CompiledCircuit, NodeId, ScalarState, SignalSink, SignalSource, Width,
 };
@@ -163,7 +163,7 @@ pub enum XSchedule {
     Uniform,
     /// The `Uniform` tape restricted to ticks where the planted spurious and true laws differ.
     Oracle,
-    /// `C4` de Bruijn query sequence of order `d_q`, repeated.
+    /// `C4` de Bruijn query sequence of the derived order [`x_db_order`], repeated.
     DeBruijn,
 }
 
@@ -214,6 +214,20 @@ pub fn de_bruijn_sequence(alphabet: usize, order: usize) -> Vec<u64> {
     out
 }
 
+/// Derived order of the `X-dB` query sequence (DR #70.1): the least `n` with
+/// `2^(k*(n-1)) > max(max_ring_period, deepening_max_lag)`.
+#[must_use]
+pub fn x_db_order(width: Width, growth: &GrowthConfig) -> usize {
+    let bound = growth
+        .max_ring_period
+        .max(usize::from(growth.deepening_max_lag));
+    let mut n = 1;
+    while 1usize << (usize::from(width.bits()) * (n - 1)) <= bound {
+        n += 1;
+    }
+    n
+}
+
 /// Stateful open-loop action tape for an `X` schedule.
 #[derive(Clone, Debug)]
 pub struct XTape {
@@ -231,7 +245,7 @@ impl XTape {
     pub fn new(schedule: XSchedule, kind: M6TaskKind, width: Width, seeds: SeedBank) -> Self {
         let db = if schedule == XSchedule::DeBruijn {
             let alphabet = 1usize << width.bits();
-            de_bruijn_sequence(alphabet, C4_QUERY_MEMORY_DEPTH)
+            de_bruijn_sequence(alphabet, x_db_order(width, &GrowthConfig::default()))
         } else {
             Vec::new()
         };
@@ -353,8 +367,15 @@ pub struct RolloutOutcome {
     /// Clean-oracle mismatches against the observed target (the noise floor).
     pub oracle_mismatches: u64,
     /// Whether the frozen circuit, fed the *clean* frames of the roll-out, predicted the clean
-    /// target exactly on every tick (mechanism exactness independent of observation noise).
+    /// target exactly on every tick from `warmup_ticks` on (mechanism exactness independent of
+    /// observation noise). `false` if the warm-up covers the whole tape.
+    ///
+    /// The warm-up only flushes pre-roll-out state out of an acyclic cone. A self-sustained ring
+    /// never flushes its state, so a wrong phase still fails.
     pub exact_on_clean_inputs: bool,
+    /// Warm-up $W = d + 1$ (DR #70.6), `d` the register depth of the frozen target cone. Only
+    /// `exact_on_clean_inputs` uses it.
+    pub warmup_ticks: u64,
     /// Whether the target prediction changes when only the actionable input channel is replaced by
     /// its passive value (`false` when no input channel was probed).
     pub sensitive_to_input: bool,
@@ -414,14 +435,19 @@ pub fn frozen_rollout(
     let (mut clean, mut obs) = (vec![0u64; channels], vec![0u64; channels]);
     let (mut twin_clean, mut twin_obs) = (vec![0u64; channels], vec![0u64; channels]);
 
+    // Step `t` reads the inputs of steps `t-d..=t`; only the step-0 input and the registers
+    // predate the roll-out (DR #70.6).
+    let warmup = port_cone_register_depth(view.circuit, target) + 1;
+
     let mut outcome = RolloutOutcome {
         ticks: tape.len() as u64,
         target_mismatches: 0,
         oracle_mismatches: 0,
-        exact_on_clean_inputs: true,
+        exact_on_clean_inputs: warmup < tape.len(),
+        warmup_ticks: warmup as u64,
         sensitive_to_input: false,
     };
-    for action in tape {
+    for (t, action) in tape.iter().enumerate() {
         st_obs
             .step(view.compiled, &in_obs, &mut pred_obs)
             .expect("frozen step");
@@ -444,7 +470,9 @@ pub fn frozen_rollout(
         if width.normalize(clean[target_idx]) != truth_obs {
             outcome.oracle_mismatches += 1;
         }
-        if width.normalize(pred_clean[target_idx]) != width.normalize(clean[target_idx]) {
+        if t >= warmup
+            && width.normalize(pred_clean[target_idx]) != width.normalize(clean[target_idx])
+        {
             outcome.exact_on_clean_inputs = false;
         }
         if probe_input.is_some()

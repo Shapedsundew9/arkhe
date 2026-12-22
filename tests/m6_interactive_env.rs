@@ -2,17 +2,23 @@
 
 use arkhe::env::interactive_tasks::{G_ADD, law_g};
 use arkhe::env::{
-    ActionFrame, FiniteStateGenerator, InteractiveGenerator, M6Generator, M6TaskKind,
-    NoisyEnvironment, PeriodicPattern,
+    ActionFrame, FiniteStateGenerator, InteractiveGenerator, InteractiveNoisyEnvironment,
+    M6Generator, M6TaskKind, NoisyEnvironment, PeriodicPattern,
 };
 use arkhe::harness::action_runner::{EpisodeState, PortLockTracker, RunUntil};
-use arkhe::harness::action_tasks::{ActionTaskSpec, M6Regime};
+use arkhe::harness::action_tasks::{
+    ActionTaskSpec, EVAL_CAUSAL_STREAM, FrozenView, M6Regime, RolloutOutcome, XSchedule, XTape,
+    de_bruijn_sequence, eval_tape, frozen_rollout, x_db_order,
+};
 use arkhe::harness::tasks::DEFAULT_M4A_PL_HORIZON;
 use arkhe::metrics::circuit_code_bits_with_tax;
 use arkhe::rng::SeedBank;
 use arkhe::structural::sleep::{SleepSchedule, run_wake_sleep_episode};
-use arkhe::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
-use arkhe::substrate::{Circuit, Primitive, SignalSink, SignalSource, Width, WireDelayMode};
+use arkhe::structural::{ArkheLearner, EconomyConfig, GrowthConfig, port_cone_register_depth};
+use arkhe::substrate::{
+    Circuit, Primitive, ScalarState, SignalSink, SignalSource, Width, WireDelayMode,
+};
+use std::collections::{BTreeSet, HashMap};
 
 fn width(k: u8) -> Width {
     Width::new(k).unwrap()
@@ -369,4 +375,216 @@ fn explore_m6_cli_enforces_owner_scoped_seed_ranges() {
         arkhe::run_with_args(["arkhe", "explore-m6", "--holdout"]).is_err(),
         "no --holdout flag"
     );
+}
+
+/// Collects the `X-dB` query tape of one `C4` generator over `len` ticks.
+fn x_db_queries(k: u8, len: usize) -> Vec<u64> {
+    let w = width(k);
+    let seeds = SeedBank::new(0);
+    let generator = M6Generator::new(M6TaskKind::ActiveQueryTransducer, w, seeds);
+    let mut tape = XTape::new(
+        XSchedule::DeBruijn,
+        M6TaskKind::ActiveQueryTransducer,
+        w,
+        seeds,
+    );
+    (0..len)
+        .map(|_| match tape.next_action(&generator) {
+            ActionFrame::QuerySymbols(v) => v[0],
+            other => panic!("X-dB emits queries, got {other:?}"),
+        })
+        .collect()
+}
+
+/// `true` if `q_t - q_(t-d)` takes one value over the whole cycle.
+fn lag_difference_is_constant(w: Width, cycle: &[u64], d: usize) -> bool {
+    let n = cycle.len();
+    let diff = |t: usize| w.normalize(cycle[t].wrapping_sub(cycle[(t + n - d % n) % n]));
+    (1..n).all(|t| diff(t) == diff(0))
+}
+
+/// `true` if the query-blind law `O(t+1) = O(t+1-P) + P` fits `C4` under the repeated `queries`.
+fn query_blind_law_fits(k: u8, period: usize, queries: &[u64]) -> bool {
+    let w = width(k);
+    let mut g = (0..256u64)
+        .map(|seed| M6Generator::new(M6TaskKind::ActiveQueryTransducer, w, SeedBank::new(seed)))
+        .find(|g| g.pattern().unwrap().period() == period)
+        .expect("a seed with the requested ring period");
+    let mut out = vec![0u64; 2];
+    let o: Vec<u64> = (0..2 * queries.len() + 2 * period)
+        .map(|t| {
+            let action = ActionFrame::QuerySymbols(vec![queries[t % queries.len()]]);
+            g.next_frame_with_action(&action, &mut out);
+            out[1]
+        })
+        .collect();
+    // Skip the cold-start `q_(-1) = 0` output.
+    (period + 1..o.len()).all(|t| o[t] == w.add(o[t - period], period as u64))
+}
+
+#[test]
+fn x_db_tape_has_the_derived_order_and_covers_every_word_once() {
+    let growth = GrowthConfig::default();
+    for (k, n) in [(1u8, 5usize), (2, 3), (4, 2)] {
+        assert_eq!(x_db_order(width(k), &growth), n, "k={k}");
+        let period = 1usize << (usize::from(k) * n);
+        let q = x_db_queries(k, 2 * period);
+        assert_eq!(q[..period], q[period..], "k={k}: tape period");
+        let words: BTreeSet<Vec<u64>> = (0..period)
+            .map(|t| (0..n).map(|i| q[(t + i) % period]).collect())
+            .collect();
+        assert_eq!(words.len(), period, "k={k}: every length-{n} word once");
+    }
+}
+
+#[test]
+fn x_db_breaks_the_lag_and_query_blind_aliases_of_order_one() {
+    let growth = GrowthConfig::default();
+    for k in [1u8, 2, 4] {
+        let w = width(k);
+        let period = 1usize << (usize::from(k) * x_db_order(w, &growth));
+        let derived = x_db_queries(k, period);
+        let order_one = de_bruijn_sequence(1 << k, 1);
+        for d in 1..=usize::from(growth.deepening_max_lag) {
+            assert!(!lag_difference_is_constant(w, &derived, d), "k={k} d={d}");
+            assert!(lag_difference_is_constant(w, &order_one, d), "k={k} d={d}");
+        }
+        for p in growth.min_ring_period..=growth.max_ring_period {
+            assert!(!query_blind_law_fits(k, p, &derived), "k={k} P={p}");
+            assert!(query_blind_law_fits(k, p, &order_one), "k={k} P={p}");
+        }
+    }
+}
+
+/// Rewires every fan-out of 2 through a `SPLIT` so a length-counting cone (`c2_cone`, `c1_true`)
+/// compiles and evaluates.
+fn split_fan_out(c: &Circuit) -> Circuit {
+    let mut out = Circuit::new(c.width(), c.num_inputs(), c.num_outputs(), c.wire_delay());
+    for node in c.nodes() {
+        out.add_node(*node);
+    }
+    let mut split = HashMap::new();
+    for edge in c.edges() {
+        let fan_out = c.edges().iter().filter(|e| e.src == edge.src).count();
+        assert!(fan_out <= 2);
+        let src = if fan_out == 2 {
+            let (node, used) = split.entry(edge.src).or_insert_with(|| {
+                let node = out.add_node(Primitive::Split);
+                out.connect(edge.src, SignalSink::NodeIn { node, port: 0 });
+                (node, 0u8)
+            });
+            *used += 1;
+            SignalSource::NodeOut {
+                node: *node,
+                port: *used - 1,
+            }
+        } else {
+            edge.src
+        };
+        out.connect(src, edge.dst);
+    }
+    out
+}
+
+/// End-of-training state of a hand-built circuit fed `ticks` clean passive frames.
+fn warmed_state(
+    c: &Circuit,
+    env: &mut InteractiveNoisyEnvironment<M6Generator>,
+    ticks: usize,
+) -> (Vec<u64>, Vec<u64>) {
+    let compiled = c.compile().unwrap();
+    let mut state = ScalarState::new(&compiled);
+    let channels = usize::from(env.generator().channels());
+    let (mut prev, mut pred) = (vec![0u64; channels], vec![0u64; channels]);
+    let (mut clean, mut obs) = (vec![0u64; channels], vec![0u64; channels]);
+    for _ in 0..ticks {
+        state.step(&compiled, &prev, &mut pred).unwrap();
+        env.step_frame(&ActionFrame::Passive, &mut clean, &mut obs);
+        prev.clone_from(&obs);
+    }
+    (state.registers().to_vec(), prev)
+}
+
+fn rollout(
+    c: &Circuit,
+    env: &InteractiveNoisyEnvironment<M6Generator>,
+    target: u16,
+    registers: &[u64],
+    prev: &[u64],
+    tape: &[ActionFrame],
+) -> RolloutOutcome {
+    let compiled = c.compile().unwrap();
+    let view = FrozenView::from_parts(c, &compiled, registers, prev);
+    frozen_rollout(view, env, target, None, tape)
+}
+
+#[test]
+fn warm_up_forgives_corrupted_pre_rollout_context_of_the_true_c2_cone() {
+    let w = width(2);
+    let cell = spec(M6TaskKind::SpuriousComparatorPair, 2, M6Regime::Clean);
+    let c = split_fan_out(&c2_cone(w, false));
+    let mut env = cell.build_env(1).unwrap();
+    let (regs, mut prev) = warmed_state(&c, &mut env, 32);
+    prev[0] = w.add(prev[0], 1);
+    let tape = vec![ActionFrame::Passive; 64];
+
+    let out = rollout(&c, &env, 2, &regs, &prev, &tape);
+    assert_eq!(port_cone_register_depth(&c, 2), 1);
+    assert_eq!(out.warmup_ticks, 2);
+    assert!(out.exact_on_clean_inputs);
+
+    // Without the warm-up the same roll-out is inexact: replay its first `W` ticks.
+    let compiled = c.compile().unwrap();
+    let mut state = ScalarState::new(&compiled);
+    state.set_registers(&compiled, &regs).unwrap();
+    let mut replay = env.clone();
+    let (mut input, mut pred) = (prev.clone(), vec![0u64; 3]);
+    let (mut clean, mut obs) = (vec![0u64; 3], vec![0u64; 3]);
+    let mismatches = (0..out.warmup_ticks)
+        .filter(|_| {
+            state.step(&compiled, &input, &mut pred).unwrap();
+            replay.step_frame(&ActionFrame::Passive, &mut clean, &mut obs);
+            input.clone_from(&clean);
+            pred[2] != clean[2]
+        })
+        .count();
+    assert_eq!(mismatches, 1);
+    // Losses still use every tick.
+    assert_eq!(out.target_mismatches, 1);
+
+    // A warm-up covering the whole tape certifies nothing.
+    assert!(!rollout(&c, &env, 2, &regs, &prev, &tape[..2]).exact_on_clean_inputs);
+}
+
+#[test]
+fn warm_up_does_not_rescue_the_spurious_c2_cone_or_a_wrong_phase_ring() {
+    let w = width(2);
+    let cell = spec(M6TaskKind::SpuriousComparatorPair, 2, M6Regime::Clean);
+    let c = split_fan_out(&c2_cone(w, true));
+    let mut env = cell.build_env(1).unwrap();
+    let (regs, prev) = warmed_state(&c, &mut env, 32);
+    let tape = eval_tape(cell.kind, w, 1, EVAL_CAUSAL_STREAM, 64);
+    let out = rollout(&c, &env, 2, &regs, &prev, &tape);
+    assert_eq!(out.warmup_ticks, port_cone_register_depth(&c, 2) as u64 + 1);
+    assert!(!out.exact_on_clean_inputs);
+
+    let cell = spec(M6TaskKind::SpuriousFork, 2, M6Regime::Clean);
+    let mut env = cell.build_env(1).unwrap();
+    let pattern = env.generator().pattern().unwrap().clone();
+    let c = split_fan_out(&c1_true(w, &pattern));
+    let p = pattern.minimal_period();
+    let ticks = 32;
+    let (_, prev) = warmed_state(&c, &mut env, ticks);
+    // The ring reads node `(-t) mod p` at step `t` and must emit `U(ticks + t - 1)`.
+    let phase = |shift: usize| -> Vec<u64> {
+        (0..p)
+            .map(|i| pattern.symbols()[(ticks + shift + p - 1 - i) % p])
+            .collect()
+    };
+    let tape = vec![ActionFrame::Passive; 64];
+    let right = rollout(&c, &env, 1, &phase(0), &prev, &tape);
+    assert_eq!(port_cone_register_depth(&c, 1), p);
+    assert_eq!(right.warmup_ticks, p as u64 + 1);
+    assert!(right.exact_on_clean_inputs, "right-phase control");
+    assert!(!rollout(&c, &env, 1, &phase(1), &prev, &tape).exact_on_clean_inputs);
 }
