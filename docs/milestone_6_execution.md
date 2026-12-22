@@ -39,7 +39,7 @@ Every new or evolved constant enters [`docs/parameter_inventory.md`](parameter_i
 | **`max_ring_period` (`UMQ-M6-0`, carried from `DR #68`)** | Carried-over Rule-5 `(b)` obligation | Phase 2 Chief Scientist (`DR #69`) rules whether fixed scalar `max_ring_period = 6` evolves into a derived horizon/width scaling law (`W_diag(k)`) or is formally scoped to Charter v4 (`M7+`) with written rationale. | `ring_period_bound` | Bit-identical on `golden_traces` (`k <= 2`) or Rule-4 re-blessing with `m2a`–`m5` proof. |
 | **`action_output_count` & `ActionConfig` (`UMQ-M6-1`)** | Experimental config (`0` / `Disabled` default) | Separates prediction ports `BoundaryOut(0..K_obs)` from un-scored action/query ports `BoundaryOut(K_obs..K_obs + K_act)` written by the meta-level planner, plus unscored efference-copy `BoundaryIn` inputs carrying the realised action vector to every arm ([Plan §2.1(1)](milestone_6_plan.md#21-minimal-parameter-free-interventional-design-45-dr-69-target)). | `interventional_ticks_used`, `action_query_node_evals` | Bit-identical to M0–M5 and `golden_traces` when `Disabled` (`action_output_count == 0`, no efference inputs). |
 | **Self-intervened port reward mask (`UMQ-M6-2`)** | Derived epistemic invariant ([§3.1.4](foundational_research_charter_v3.md#314-reward-calibrated-point-forecast-surprisal-relative-to-a-null-model)) | On `ActionFrame::ChannelOverride { channel: c, .. }`, port $c$ skips prediction reward and null-model update on tick $t$ (`EpistemicAuditEvent::InterventionalTick`), guaranteeing `0.0` self-fulfilling reward and exact $\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$. | `self_intervened_masked_ticks`, `max_epistemic_mdl_err` | Inactive (`mask == 0`) on all passive runs; bit-identical on `golden_traces`. |
-| **`counterexample_buffer_capacity` & retention (`UMQ-M6-3`)** | Derived (`DR #69`; sized from Phase 1 `F4`) | Tagged interventional counterexamples, each with its full `W_obs(k)` input context, so lagged variants of a refuted dependence are also excluded. Retention keeps `>= 1` minimal witness per refuted hypothesis (never FIFO-evicts a sole witness). The earlier `W_diag(k)` sizing had no causal justification and was dropped. Enforced in `replay.rs`, `sprout.rs`, and as a schedule-independent promotion hard gate (`S-A` and `S-B`); interventional frames are excluded from passive `FactBuffer` statistics. | `counterexamples_stored`, `counterexample_buffer_evictions` (Rule-5 binding), `counterexample_rejections` | Empty (`0` entries) on passive runs; bit-identical on `golden_traces`. |
+| **`counterexample_buffer_capacity` & retention (`UMQ-M6-3`)** | Derived (`DR #69`, from the enumerable lag and `g` variants; Phase 1 `F4` is descriptive only and may not size it, `DR #70.7`) | Tagged interventional counterexamples, each with its full `W_obs(k)` input context, so lagged variants of a refuted dependence are also excluded. Retention keeps `>= 1` minimal witness per refuted hypothesis (never FIFO-evicts a sole witness). The earlier `W_diag(k)` sizing had no causal justification and was dropped. Enforced in `replay.rs`, `sprout.rs`, and as a schedule-independent promotion hard gate (`S-A` and `S-B`); interventional frames are excluded from passive `FactBuffer` statistics. | `counterexamples_stored`, `counterexample_buffer_evictions` (Rule-5 binding), `counterexample_rejections` | Empty (`0` entries) on passive runs; bit-identical on `golden_traces`. |
 | **Sequential refutation & corroboration law (`UMQ-M6-3`)** | Derived (`DR #69`, reuses `PrequentialKt`) | Ville-bounded test martingale $\Lambda_n = \sum_i [\log_2 p_{\text{alt}} - \log_2 p_H]$ (KT mixture vs. KT-smoothed calibrated `q_hat`). Refute at $\Lambda_n \ge L(H)$, the cone's own description length, giving $P(\text{false refutation}) \le 2^{-L(H)}$; corroborate symmetrically. A bare `log-BF > 0` trigger is forbidden because it has no error control under optional stopping. One law serves `C1`/`C2`/`C4`; `excise_port_comparator` and cone prune are its actuators, and `ComparatorWakeWindow` thresholds are not on the refutation path. | `interventional_refutations`, `interventional_corroborations`, `ticks_to_refutation`, `refutation_evidence_bits` | Inactive when `ActionMode::Disabled`. |
 | **`ActionSelectionMode` (`G6.3b` ablation)** | Experimental config (`EpistemicGuided` default) | Optional `RandomExploratory` comparator matching action budget with uniform random `(channel, value)` interventions to isolate sensitivity/comparator-guided query efficiency. | `g63b_*` paired ablation metrics | Default `EpistemicGuided`; inactive outside `G6.3b` ablation cells. |
 | **Global M6 owner-scoped seed registry** | Pre-registered ([§2.8](foundational_research_charter_v3.md#28-statistical-policy-holdout-governance-and-retained-baseline-regression-gate)) | Global Phase 0b reservations in [`src/stats.rs`](../src/stats.rs) for `5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, and globally blocked `60_400..=60_499`, with immediate post-consumption sealing. | CLI refusal telemetry & `tests/m6_seed_guard.rs` | Additive in [`src/stats.rs`](../src/stats.rs). |
@@ -109,7 +109,7 @@ Regimes: `Clean`, Noisy `q = 0.01`, Noisy `q = 0.025` (3 regimes) x 4 tasks x `k
 
 Probe (1 seed x 36 cells, 16 threads): wall 3.28 s, cpu 35.2 s, projected `t_20` = 65.6 s (gate 1800 s); `sprout_blocked_max_nodes = 0`. Binding discoveries (1 seed, all arms; per-cell attribution in JSON `cells[].cliff`): `candidate_list_truncated = 2266`, `eval_cap_exhausted = 476`, `episode_envelope_exhausted = 656`. No hoisting needed.
 
-Rulings flagged for Senior Scientist / `DR #70`:
+Items flagged for `DR #70`, all ruled in [`DR #70.1`–`70.9`](decision_records.md) (the list below is the Phase 1a record; the rulings govern):
 
 - X-dB order is `d_q = C4_QUERY_MEMORY_DEPTH = 1` (literal order `W_obs(k)` is infeasible, `2^(k*W_obs)` symbols); needs `DR #70` ratification.
 - Noisy regime is two `q` levels; the C4 query echo `Q` is excluded from observation noise.
@@ -147,36 +147,33 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.1 Status
 
-- **Phase 0a, 0b:** complete (`9802862`, `d758160`; `4738392`, verified on `5c4bb26`).
-- **Phase 1a:** complete, `c88273d`. Fresh verifier PASS: `cargo test`, `golden_traces`, `m4c_pilot`
-  release, `check_retained_baselines.py --require-clean --rebuild`, `fmt`, `clippy`. Timing probe:
-  `t_20` = 65.6 s (gate 1,800 s), `0` `SproutBlockedMaxNodes`. Log in §4.1.
-- **Phase 1b:** next, brief ready. A fresh worker runs, on Turn 1, the `t_20` smoke on `0..=19` and
-  the census on `5_000..=5_099`, then writes the F1–F4 tables in plan §2.2 (doc-only commit).
-  `requires-auth: none`, subphase `1b`; model and effort as `preflight` prints.
-- **`DR #70` items open (separate from 1b):** the §4.1 harness choices (X-dB order `d_q = 1`, two
-  Noisy `q` levels giving 36 cells, C4 query echo excluded from noise, C4 causal scoring on `O`
-  only, plus 4 secondary items) and one added item (lock definition under noise). The Chief
-  Scientist rules on them before the census is interpreted. The census can run first; an amendment
-  that changes code means a fix worker and a census rerun.
+- **Phase 0a, 0b, 1a:** complete and verified (`d758160`, `4738392`, `c88273d`). Log in §3.2, §4.1.
+- **Phase 1b (census):** worker running, not reported. `brief_1b.md` alone cannot commit: the F1–F4
+  tables exceed the plan's 40,960-byte budget. `amend_1b.md` moves them to
+  `docs/evidence/m6/phase1_feasibility_census.md` and has the worker rebase onto `main`.
+- **Phase 1c (harness fixes):** brief ready, not dispatched. Derived X-dB order (`DR #70.1`) and
+  derived warm-up (`DR #70.6`), then a census rerun. Runs after the 1b merge.
+- **`DR #70`:** items 70.1–70.9 ruled ([decision records](decision_records.md)). The go / revisit /
+  `M6a`–`M6b` ruling is open.
 
-### 6.2 Level-2 rulings recorded
+### 6.2 Open obligations from `DR #70`
 
-- **Phase 0b holdout guard (Chief Scientist, DR # none):** `seal` scope as logged in §3.2; the token
-  was cleared after the verified commit.
-- **Option A (`tests/cli.rs`):** `upper_safe = 60_500` for the `(60_000, 60_399)` row and `20_900`
-  for the `(20_100, 20_799)` row.
+- 70.6 warm-up: required before the Phase 4 census and before ruling on a Noisy `F3` failure.
+- 70.1 order: required before a go/split packet that rests on `C4` failing `F3`.
+- `DR #69` must derive the counterexample capacity from the enumerable lag and `g` variants, not `F4`
+  (70.7), and address a noise-calibrated lock trigger (70.9: no Rule-9 basis at `k = 4`, `q = 0.025`).
 
 ### 6.3 Next dispatches
 
-Scratch `<S>` = `/tmp/claude-1000/s/814403288440/scratchpad/m6_sr1b.99ax` (volatile: if it is gone, a
-Senior Scientist rewrites both files from §4.1 and plan §2.2).
+Volatile scratch: `<S>` = `/tmp/claude-1000/s/814403288440/scratchpad/m6_sr1b.99ax`,
+`<R>` = `/tmp/claude-1000/s/814403288440/scratchpad/m6_ss_dr70.A37L`. If gone, a
+Senior Scientist rewrites the briefs from `DR #70.1`–`70.9` and plan §2.2.
 
-1. `[request-l2]` Chief Scientist (stage `s2`) on `<S>/l2_dr70_1a_items.md`. It may run in parallel
-   with step 2.
-2. `preflight --role implementation-worker --subphase 1b --brief <S>/brief_1b.md`, then
-   `arkhe-claude-worker` on Phase 1b.
-3. On merge: fresh doc verifier (per the brief's `verifier:` line), then a Senior Scientist sends the
-   `DR #70` go / revisit / `M6a`–`M6b` packet with the F1–F4 tables and the item rulings.
+1. Phase 1b: relay `<R>/amend_1b.md` to the worker when it returns, or give it to a continuation with
+   `<S>/brief_1b.md`. Merge, then a fresh doc verifier (the amendment's `verifier:` line).
+2. Phase 1c: `preflight --role implementation-worker --subphase 1c --brief <R>/brief_1c.md`, then
+   `arkhe-claude-worker`. `requires-auth: none`. The dispatch names `<S>/m6_1b_census.json`. Merge,
+   then a fresh verifier (the brief's `verifier:` line).
+3. A fresh Senior Scientist sends the `DR #70` go / revisit / split packet (Chief Scientist, `s2`).
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
