@@ -143,35 +143,34 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-22. Phase 1a code at `c88273d`; `src/` and `tests/` unchanged on `main` since.
+**Checkpoint:** 2026-12-22. Phase 1c triaged and cleared for merge; post-merge verifier pending.
 
 ### 6.1 Status
 
 - **Phase 0a, 0b, 1a:** complete and verified (`d758160`, `4738392`, `c88273d`). Log in §3.2, §4.1.
 - **Phase 1b (census):** complete and verified (`9517a96`, doc verifier PASS). Tables:
   [F1-F4 census](evidence/m6/phase1_feasibility_census.md).
-- **Phase 1c (harness fixes):** dispatched from `9517a96`, worker running, not reported. Derived X-dB
-  order (`DR #70.1`) and derived warm-up (`DR #70.6`), then a census rerun.
+- **Phase 1c (harness fixes, census rerun):** triage cleared; not yet verified. The census document
+  cites build `2a4de01`, the pre-rebase hash (branch `m6-1c-prerebase`); the rebased commit has the
+  same `src/`, `tests/` and Cargo trees, so no rerun is needed.
 - **`DR #70`:** items 70.1–70.9 ruled ([decision records](decision_records.md)). The go / revisit /
   `M6a`–`M6b` ruling is open.
 
 ### 6.2 Open obligations from `DR #70`
 
-- 70.6 warm-up: required before the Phase 4 census and before ruling on a Noisy `F3` failure.
-- 70.1 order: required before a go/split packet that rests on `C4` failing `F3`.
+- 70.6 warm-up and 70.1 order: implemented in Phase 1c, closed on verifier PASS.
 - `DR #69` must derive the counterexample capacity from the enumerable lag and `g` variants, not `F4`
   (70.7), and address a noise-calibrated lock trigger (70.9: no Rule-9 basis at `k = 4`, `q = 0.025`).
 
 ### 6.3 Next dispatches
 
 Volatile scratch, under `/tmp/claude-1000/s/814403288440/scratchpad/`: `<S>` = `m6_sr1b.99ax`,
-`<R>` = `m6_ss_dr70.A37L`, `<N>` = `m6_ss1c.AU10`. If gone, a Senior Scientist rewrites the
-files from `DR #70.1`–`70.9`, plan §2.2 and the census document.
+`<R>` = `m6_ss_dr70.A37L`, `<N>` = `m6_ss1c.AU10`, `<C>` = `m6_1c.NsMW`. If gone, a Senior Scientist
+rewrites the files from `DR #70.1`–`70.9`, plan §2.2 and the census document.
 
-1. Phase 1c (`<R>/brief_1c.md`, 1b census `<S>/m6_1b_census.json`): on return, the worker rebases onto
-   `main` if it moved. A Senior Scientist triages the report before the merge.
-2. After the merge, a fresh verifier on the merged commit (the brief's `verifier:` line).
-3. On verifier PASS, a Senior Scientist fills `<N>/l2_dr70_go_split.md` with the 1c values; then
+1. Fresh verifier on merged `main`: the `verifier:` line of `<R>/brief_1c.md`; invariance between
+   `<S>/m6_1b_census.json` and `<C>/m6_1c_census.json`.
+2. On verifier PASS, a Senior Scientist fills `<N>/l2_dr70_go_split.md` with the 1c values; then
    `[request-l2]` for the `DR #70` go / revisit / split ruling (Chief Scientist, `s2`).
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
