@@ -143,23 +143,22 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-21. `main` at `c88273d` (Phase 1a).
+**Checkpoint:** 2026-12-22. Phase 1a code at `c88273d`; `src/` and `tests/` unchanged since.
 
 ### 6.1 Status
 
 - **Phase 0a, 0b:** complete (`9802862`, `d758160`; `4738392`, verified on `5c4bb26`).
-- **Phase 1a:** complete, `c88273d` (fast-forward from worker checkpoint `26b2c82`, then
-  `aa788b2d41112d945`). Fresh verifier PASS: `cargo test`, `golden_traces`, `m4c_pilot` release,
-  `check_retained_baselines.py --require-clean --rebuild`, `fmt`, `clippy`. Timing probe: `t_20`
-  = 65.6 s (gate 1,800 s), `0` `SproutBlockedMaxNodes`. Log in §4.1.
-- **Phase 1b:** next. A fresh worker runs, on Turn 1, the `t_20` smoke on `0..=19` and the census
-  on `5_000..=5_099`, then writes the F1–F4 tables in plan §2.2 (doc-only commit).
-  Brief: scratch `m6_sr1/brief_1b.md` (`requires-auth: none`, effort `high`, subphase `1b`).
+- **Phase 1a:** complete, `c88273d`. Fresh verifier PASS: `cargo test`, `golden_traces`, `m4c_pilot`
+  release, `check_retained_baselines.py --require-clean --rebuild`, `fmt`, `clippy`. Timing probe:
+  `t_20` = 65.6 s (gate 1,800 s), `0` `SproutBlockedMaxNodes`. Log in §4.1.
+- **Phase 1b:** next, brief ready. A fresh worker runs, on Turn 1, the `t_20` smoke on `0..=19` and
+  the census on `5_000..=5_099`, then writes the F1–F4 tables in plan §2.2 (doc-only commit).
+  `requires-auth: none`, subphase `1b`; model and effort as `preflight` prints.
 - **`DR #70` items open (separate from 1b):** the §4.1 harness choices (X-dB order `d_q = 1`, two
   Noisy `q` levels giving 36 cells, C4 query echo excluded from noise, C4 causal scoring on `O`
-  only, plus 4 secondary items). Packet: scratch `m6_sr1/l2_dr70_1a_items.md`. The Chief Scientist
-  rules on them before the census is interpreted. The census can run first; an amendment that
-  changes code means a fix worker and a census rerun.
+  only, plus 4 secondary items) and one added item (lock definition under noise). The Chief
+  Scientist rules on them before the census is interpreted. The census can run first; an amendment
+  that changes code means a fix worker and a census rerun.
 
 ### 6.2 Level-2 rulings recorded
 
@@ -170,11 +169,14 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatches
 
-1. `[request-l2]` Chief Scientist (stage `s2`) on scratch `m6_sr1/l2_dr70_1a_items.md`. It may run
-   in parallel with step 2.
-2. `preflight --role implementation-worker --subphase 1b --brief <scratch>/m6_sr1/brief_1b.md`, then
-   `arkhe-claude-worker` (effort `high`) on Phase 1b.
+Scratch `<S>` = `/tmp/claude-1000/s/814403288440/scratchpad/m6_sr1b.99ax` (volatile: if it is gone, a
+Senior Scientist rewrites both files from §4.1 and plan §2.2).
+
+1. `[request-l2]` Chief Scientist (stage `s2`) on `<S>/l2_dr70_1a_items.md`. It may run in parallel
+   with step 2.
+2. `preflight --role implementation-worker --subphase 1b --brief <S>/brief_1b.md`, then
+   `arkhe-claude-worker` on Phase 1b.
 3. On merge: fresh doc verifier (per the brief's `verifier:` line), then a Senior Scientist sends the
    `DR #70` go / revisit / `M6a`–`M6b` packet with the F1–F4 tables and the item rulings.
 
-**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 50%.`
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
