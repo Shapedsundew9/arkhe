@@ -144,33 +144,36 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-22. Phase 1 complete; `DR #70` closed. Next: `DR #69`.
+**Checkpoint:** 2026-12-22. Phase 1 complete; `DR #70` and `DR #69` ruled. Next: Phase 2 brief (not yet written).
 
 ### 6.1 Status
 
-- **Phase 0a, 0b, 1a:** complete and verified (`d758160`, `4738392`, `c88273d`). Log in §3.2, §4.1.
-- **Phase 1b (census):** complete and verified (`9517a96`). Tables:
-  [F1-F4 census](evidence/m6/phase1_feasibility_census.md).
-- **Phase 1c (harness fixes, census rerun):** complete; merged and verified at `68a114f`. The census
-  document cites build `2a4de01`, the pre-rebase hash (branch `m6-1c-prerebase`); same source trees.
-- **`DR #70`:** closed, rows 70.1–70.14 ([decision records](decision_records.md)). `C1`–`C3` go; `C4`
-  opens Phase 2 as exploratory; no split now; the split rule for `DR #71` is in 70.12.
-- **Phase 2:** not started. No implementation before `DR #69` is ruled.
+- **Phases 0a, 0b, 1a, 1b:** complete (`d758160`, `4738392`, `c88273d`, `9517a96`). Logs in §3.2, §4.1.
+- **Phase 1c:** verified and merged at `68a114f`
+  ([F1-F4 census](evidence/m6/phase1_feasibility_census.md)). The census cites build `2a4de01`, the
+  pre-rebase hash (branch `m6-1c-prerebase`); same source trees.
+- **`DR #70`:** closed (`c97563f`, rows 70.10–70.14). `C1`–`C3` go; `C4` exploratory; no split now.
+- **`DR #69`:** recorded (`bd7f805`, rows 69.1–69.8, [decision records](decision_records.md)) and applied
+  to this document and the plan (`0daa4c3`).
+- **Phase 2:** not started.
 
 ### 6.2 Open obligations
 
-- **`DR #69` (Chief Scientist, `s2`)** locks the port/masking/efference contract, the refutation law
-  (plan §2.1(4)), the counterexample capacity and retention law, the lock trigger, and the
-  `max_ring_period` disposition. Inputs: the §2 capacity and lock-trigger rows (70.13), plan §1.2(6).
-- `C4`-only code lands last, in separate commits; if it cannot be separated, return for the split (70.12).
+- **Pre-registration sign-off (plan §6):** open, `Pending User / PI approval`. Only the user can close it.
+- **Size budget:** the plan is at 40,489 of 40,960 bytes (471 free). Keep plan edits net-neutral.
+- The 69.3 trigger replay must be recorded, and its decision rule applied, before the Phase 3 brief.
+- `C4`-only code lands last, in separate commits; if inseparable, return for the split (70.12).
 - `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
 - Phase 4: separate refutation and re-learning columns; `X-dB` diagnostic, non-blocking (70.11, 70.14).
 
-### 6.3 Next dispatches
+### 6.3 Next dispatch
 
-1. Senior Scientist: write the `DR #69` packet to scratch from §2, §4 (Phase 2 row) and plan §2.1; return
-   `[request-l2]`.
-2. Chief Scientist (`s2`): rule `DR #69`.
-3. Senior Scientist: record `DR #69` and write the Phase 2 worker brief.
+Senior Scientist: write the Phase 2 worker brief from §4 (Phase 2 row) and `DR #69`. Fix these stale
+items, left over from applying `DR #69`, with it:
+
+1. §4 Phase 1 row: "until the Phase 2 efference typing lands"; it lands last in Phase 3 (69.8).
+2. §4 Phase 2 row: the golden re-blessing clauses; `max_ring_period` stays 6 (69.7).
+3. Plan §2.1 heading: "`DR #69` Target"; the design is now locked.
+4. Plan §2.1(4): the bullet "Any alternative law proposed in `DR #69`"; the law is ruled (69.4).
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
