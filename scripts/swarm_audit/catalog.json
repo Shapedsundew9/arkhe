@@ -133,6 +133,7 @@
    "hook_denials"
   ],
   "live_detector": "post-hoc only: the denial is the live detector's own action",
+  "self_signal": true,
   "remedy": "Authorize up front, or fix the brief or budget."
  },
  {
@@ -144,6 +145,7 @@
    "hook_denials"
   ],
   "live_detector": "post-hoc only: the harness refusal is itself the live signal",
+  "self_signal": true,
   "remedy": "Hand over WIP by patch or branch, not by path."
  },
  {
@@ -155,6 +157,7 @@
    "tool_results"
   ],
   "live_detector": "post-hoc only: the gate output is itself the live signal",
+  "self_signal": true,
   "remedy": "Fix what the gate reports before re-dispatching."
  },
  {

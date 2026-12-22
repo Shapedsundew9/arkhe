@@ -239,8 +239,16 @@ def _failed(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     for v in ctx.with_role(WORKER):
         a = v.agent
         if a.report_tag != "done":
-            yield Hit(a.agent_id, f"attempt {a.attempt or '?'} ended [{a.report_tag}] after {dur(v.secs())}: "
-                      f"{a.report_head[:120]}", a.end, f"agent {a.agent_id[:8]}", waste_wtok=v.wtok,
+            waste, note = v.wtok, ""
+            if a.report_tag == "checkpoint":
+                # A checkpoint's work carries over; what it wastes is at most one restart.
+                fixed = metrics.fixed_cost_wtok(v)
+                if fixed is None:
+                    note = " (full spend: profile has no fixed cost F)"
+                else:
+                    waste, note = min(v.wtok, fixed), " (priced at min(spend, one restart F))"
+            yield Hit(a.agent_id, f"attempt {a.attempt or '?'} ended [{a.report_tag}] after {dur(v.secs())}{note}: "
+                      f"{a.report_head[:120]}", a.end, f"agent {a.agent_id[:8]}", waste_wtok=waste,
                       waste_secs=v.secs() or 0.0)
 
 
@@ -354,6 +362,8 @@ def _unmechanized(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
         if code == "UNMECHANIZED_RECURRENCE" or code not in catalog:
             continue
         if not str(catalog[code].get("live_detector") or "").startswith("post-hoc only:"):
+            continue
+        if catalog[code].get("self_signal"):
             continue
         if e.get("status") in ("mechanized", "superseded"):
             continue

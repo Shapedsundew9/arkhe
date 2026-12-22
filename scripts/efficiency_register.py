@@ -13,6 +13,7 @@ import json
 import os
 import pkgutil
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +27,7 @@ from swarm_audit import rules  # noqa: E402
 from swarm_audit.common import dur  # noqa: E402
 
 SCHEMA_VERSION = 1
+REPO_DIR = SCRIPTS_DIR.parent
 DEFAULT_REGISTER_PATH = SCRIPTS_DIR.parent / "docs" / "instructions" / "efficiency_register.json"
 MAX_OBSERVATIONS = 5
 MAX_RATIONALE_CHARS = 300
@@ -126,6 +128,23 @@ def _iso_date(raw: Any) -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def _iso_time(raw: Any) -> str | None:
+    """UTC ISO timestamp for an epoch or ISO datetime; ``None`` when ``raw`` carries no time of day."""
+    if isinstance(raw, (int, float)):
+        return datetime.fromtimestamp(float(raw), tz=timezone.utc).isoformat()
+    if isinstance(raw, str) and "T" in raw:
+        try:
+            dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+    return None
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 def _extract_report_meta(report: dict[str, Any]) -> tuple[str, str, str, str | None, str | None]:
     """Return ``(run_key, harness, date, analyzer_version, registry_hash)`` from a report or packet."""
     header = report.get("header") or {}
@@ -156,6 +175,9 @@ def _aggregate_observations(report: dict[str, Any]) -> list[dict[str, Any]]:
     cat = rules.load_catalog()
     caps = adapter_capabilities()
     default_run, default_harness, default_date, default_av, default_rh = _extract_report_meta(report)
+    default_start = report.get("start")
+    if default_start is None:
+        default_start = (report.get("wall_clock") or {}).get("start")
     raw_items = report.get("observations")
     if raw_items is None:
         raw_items = report.get("findings") or []
@@ -198,6 +220,10 @@ def _aggregate_observations(report: dict[str, Any]) -> list[dict[str, Any]]:
                 "waste_secs": waste_secs,
                 "hits": int(item.get("hits") or 1),
             }
+            # The report's start time describes only the report's own run.
+            started = _iso_time(item.get("started") or (default_start if run_key == default_run else None))
+            if started:
+                obs["started"] = started
             if ev_ref:
                 obs["evidence_ref"] = ev_ref[:200]
             if item.get("analyzer_version") or default_av:
@@ -227,18 +253,52 @@ def _aggregate_observations(report: dict[str, Any]) -> list[dict[str, Any]]:
     return list(grouped.values())
 
 
-def _should_reopen(entry: dict[str, Any], obs_date: str) -> bool:
+def _commit_epoch(commit: str, repo: Path) -> int | None:
+    """Committer time of ``commit`` in ``repo``, or ``None`` when git cannot resolve it."""
+    res = subprocess.run(
+        ["git", "-C", str(repo), "log", "-1", "--format=%ct", "--end-of-options", f"{commit}^{{commit}}"],
+        capture_output=True, text=True, check=False,
+    )
+    return int(res.stdout.strip()) if res.returncode == 0 else None
+
+
+def _should_reopen(entry: dict[str, Any], obs: dict[str, Any], repo: Path) -> bool:
+    """A landed entry reopens on a run that started after its newest commit; by day when that is unknowable."""
     dec = entry.get("decision")
     if not isinstance(dec, dict) or not dec.get("date"):
         return False
     status = entry.get("status")
     commits = dec.get("commits") or []
     is_landed = status == "mechanized" or (status == "accepted" and len(commits) > 0)
-    return is_landed and obs_date > str(dec["date"])
+    if not is_landed:
+        return False
+    started = obs.get("started")
+    if started and commits:
+        times = [t for t in (_commit_epoch(str(c), repo) for c in commits) if t is not None]
+        if len(times) == len(commits):
+            return datetime.fromisoformat(started).timestamp() > max(times)
+    return obs["date"] > str(dec["date"])
 
 
-def observe_report(report: dict[str, Any], register_path: Path | None = None) -> dict[str, Any]:
-    """Append observations from a report/packet dict to the register (idempotent per ``(run, code, role)``)."""
+def _decided_after(entry: dict[str, Any], observed_at: str | None) -> bool:
+    """Whether the decision is newer than the observation. A row with no ``observed_at`` predates any ``decided_at``."""
+    decided_at = (entry.get("decision") or {}).get("decided_at")
+    if not decided_at:
+        return False
+    return not observed_at or datetime.fromisoformat(decided_at) > datetime.fromisoformat(observed_at)
+
+
+def _reopen(entry: dict[str, Any], run: str) -> None:
+    entry["status"] = "open"
+    entry["loop_failure"] = True
+    entry["reopened_by"] = run
+
+
+def observe_report(report: dict[str, Any], register_path: Path | None = None,
+                   repo: Path = REPO_DIR) -> dict[str, Any]:
+    """Append observations from a report/packet dict to the register (idempotent per ``(run, code, role)``).
+
+    A repeated run adds nothing but is still checked for reopening, unless the entry was decided since."""
     doc = load_register(register_path)
     entries: list[dict[str, Any]] = doc.setdefault("entries", [])
     by_key = {_entry_key(e["code"], e.get("role")): e for e in entries}
@@ -276,8 +336,13 @@ def observe_report(report: dict[str, Any], register_path: Path | None = None) ->
 
         if obs["run"] in entry["audits"]:
             skipped += 1
+            prior = next((o for o in entry.get("observations") or [] if o.get("run") == obs["run"]), {})
+            if not _decided_after(entry, prior.get("observed_at")) and _should_reopen(entry, obs, repo):
+                _reopen(entry, obs["run"])
+                reopened.append(entry["id"])
             continue
 
+        obs["observed_at"] = _now()
         entry["audits"].append(obs["run"])
         entry["count"] = int(entry.get("count") or 0) + 1
         if not entry.get("first_seen") or obs["date"] < entry["first_seen"]:
@@ -289,10 +354,8 @@ def observe_report(report: dict[str, Any], register_path: Path | None = None) ->
         entry["observations"] = obs_list[-MAX_OBSERVATIONS:]
         added += 1
 
-        if _should_reopen(entry, obs["date"]):
-            entry["status"] = "open"
-            entry["loop_failure"] = True
-            entry["reopened_by"] = obs["run"]
+        if _should_reopen(entry, obs, repo):
+            _reopen(entry, obs["run"])
             reopened.append(entry["id"])
 
     save_register(doc, register_path)
@@ -340,6 +403,7 @@ def decide_entry(
 
     dec: dict[str, Any] = {
         "date": _iso_date(date) if date else _iso_date(None),
+        "decided_at": _now(),
         "by": by,
         "rationale": clean_rationale,
         "layers": [x for x in (s.strip() for s in layers) if x],

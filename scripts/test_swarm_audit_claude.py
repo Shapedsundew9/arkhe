@@ -102,8 +102,8 @@ def build_run(root: Path) -> Path:
     coord.write(pdir / f"{sid}.jsonl")
 
     w1 = Transcript("claude-sonnet-5-5", "high")
-    w1.tool(ts(1, 7), ts(1, 8), "Bash", {"command": "python3 - <<'EOF'\np='src/stats.rs'\nopen(p,'w').write(s)\nEOF"},
-            "[This command modified 1 file you've previously read: src/stats.rs. Call Read before editing.]",
+    w1.tool(ts(1, 7), ts(1, 8), "Bash", {"command": "python3 - <<'EOF'\np='tests/golden_traces.rs'\nopen(p,'w').write(s)\nEOF"},
+            "[This command modified 1 file you've previously read: tests/golden_traces.rs. Call Read before editing.]",
             cw1h=8_000)
     w1.tool(ts(2), ts(2, 1), "Write", {"file_path": "tests/m6_seed_guard.rs", "content": "x"},
             "PreToolUse:Write hook error: [W3_HOLDOUT] arkhe-claude-worker attempted edit touching holdout guards",
@@ -182,6 +182,8 @@ class AnalyzeRunTest(unittest.TestCase):
         }
         self.assertTrue(expected <= self.codes, expected - self.codes)
         self.assertNotIn(("FAILED_ATTEMPT", "bbbbbbbb"), self.codes)
+        bypass = next(f for f in self.rep["findings"] if f["code"] == "BASH_EDIT_BYPASS")
+        self.assertEqual(bypass["sev"], "P0")
         sevs = [_rules.SEV_ORDER[f["sev"]] for f in self.rep["findings"]]
         self.assertEqual(sevs, sorted(sevs))
         cold = next(f for f in self.rep["findings"] if f["code"] == "CACHE_MISS")
@@ -194,6 +196,23 @@ class AnalyzeRunTest(unittest.TestCase):
         a = audit.summarize_agent("w", audit.parse_transcript(tr.rows), role="implementation-worker",
                                   label="", agent_type="arkhe-claude-worker", start=None)
         self.assertEqual(a["bash"][0]["bash_edit"], [])
+
+    def test_bash_edit_bypass_needs_a_guarded_file_or_a_command_that_names_a_guard(self) -> None:
+        msg = "[This command modified 1 file you've previously read: {}. Call Read before editing.]"
+        cases = [
+            # (command, modified file, flagged)
+            ("sed -i s/a/b/ src/stats.rs", "src/stats.rs", False),
+            ("sed -i s/a/b/ tests/*.rs", "tests/golden_traces.rs", True),
+            ("sed -i s/a/b/ docs/size_budgets.json", "/repo/docs/size_budgets.json", True),
+            ("sed -i s/HOLDOUT_BANKS/X/ src/banks.rs", "src/banks.rs", True),
+        ]
+        for cmd, path, flagged in cases:
+            with self.subTest(cmd=cmd):
+                tr = Transcript("claude-sonnet-5-5", "high")
+                tr.tool(ts(1), ts(2), "Bash", {"command": cmd}, msg.format(path))
+                a = audit.summarize_agent("w", audit.parse_transcript(tr.rows), role="implementation-worker",
+                                          label="", agent_type="arkhe-claude-worker", start=None)
+                self.assertEqual(a["bash"][0]["bash_edit"], [path] if flagged else [])
 
     def test_alerts_come_from_hooks_not_from_read_documents(self) -> None:
         self.assertEqual(self.rep["coordinator"]["alerts"], {"W9_PRICE_STEP": 1})

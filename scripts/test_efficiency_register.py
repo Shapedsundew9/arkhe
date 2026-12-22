@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -112,6 +114,57 @@ class EfficiencyRegisterTest(unittest.TestCase):
             {"code": "CACHE_MISS", "role": "verifier", "sev": "P1", "waste_wtok": 1000},
         ]), self.reg)
         self.assertEqual(r_landed["reopened"], ["ER-0001"])
+
+    def _commit_at(self, when: str) -> tuple[Path, str]:
+        repo = self.reg.parent / "repo"
+        env = {**os.environ, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when}
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+               "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "fix"], check=True, env=env)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+        return repo, head.stdout.strip()
+
+    def _observe_at(self, run: str, start: str, repo: Path) -> list[str]:
+        rep = _report(run, start[:10], [{"code": "CACHE_MISS", "role": "verifier", "sev": "P1"}])
+        del rep["date"]
+        rep["start"] = start
+        return er.observe_report(rep, self.reg, repo=repo)["reopened"]
+
+    def _land(self, commits: list[str]) -> None:
+        er.decide_entry("ER-0001", status="mechanized", rationale="Landed", layers=["enforcement"],
+                        harnesses=["claude"], by="user", commits=commits, date="2026-12-05", register_path=self.reg)
+
+    def test_same_day_run_reopens_only_when_it_started_after_the_commit(self) -> None:
+        repo, commit = self._commit_at("2026-12-05T12:00:00+00:00")
+        self._observe_at("r1", "2026-12-01T00:00:00+00:00", repo)
+        self._land([commit])
+        self.assertEqual(self._observe_at("before", "2026-12-05T11:00:00+00:00", repo), [])
+        self.assertEqual(self._observe_at("after", "2026-12-05T13:00:00+00:00", repo), ["ER-0001"])
+
+    def test_next_day_run_reopens_when_a_commit_is_unresolvable_or_absent(self) -> None:
+        repo, commit = self._commit_at("2026-12-05T12:00:00+00:00")
+        self._observe_at("r1", "2026-12-01T00:00:00+00:00", repo)
+        for i, commits in enumerate(([], [commit, "0000000"])):
+            with self.subTest(commits=commits):
+                self._land(commits)
+                self.assertEqual(self._observe_at(f"same{i}", "2026-12-05T13:00:00+00:00", repo), [])
+                self.assertEqual(self._observe_at(f"next{i}", "2026-12-06T01:00:00+00:00", repo), ["ER-0001"])
+
+    def test_repeated_run_reopens_unless_the_entry_was_decided_since(self) -> None:
+        repo, commit = self._commit_at("2026-12-05T12:00:00+00:00")
+        self._observe_at("r1", "2026-12-05T13:00:00+00:00", repo)
+        self._land([commit])
+        # The decision is newer than the observation: re-observing must not undo it.
+        self.assertEqual(self._observe_at("r1", "2026-12-05T13:00:00+00:00", repo), [])
+        # A register row written before timestamps existed: the same run is evaluated.
+        doc = er.load_register(self.reg)
+        del doc["entries"][0]["decision"]["decided_at"]
+        er.save_register(doc, self.reg)
+        self.assertEqual(self._observe_at("r1", "2026-12-05T13:00:00+00:00", repo), ["ER-0001"])
+        entry = er.load_register(self.reg)["entries"][0]
+        self.assertEqual((entry["count"], len(entry["observations"]), entry["audits"]), (1, 1, ["claude:r1"]))
+        self.assertEqual(er.validate_register(er.load_register(self.reg)), [])
 
     def test_decide_guards(self) -> None:
         er.observe_report(_report("r1", "2026-12-01", [

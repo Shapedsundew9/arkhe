@@ -25,6 +25,8 @@ from swarm_audit.common import (  # noqa: E402,F401
     FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, dur, hms, is_full_cargo_suite, ktok, tool_kind, wtok,
 )
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
+from watchdog.claude_coord import GUARDED_FILES  # noqa: E402
+from watchdog.config import PROTECTED_HOLDOUT_PATTERNS  # noqa: E402
 
 HARNESS = "claude"
 CACHE_MODEL = agent_roles.cache_model(HARNESS)
@@ -104,6 +106,15 @@ def content_text(content: Any) -> str:
 
 
 # ---------------------------------------------------------------- command classification
+
+
+def guarded_edits(cmd: str, modified: list[str]) -> list[str]:
+    """Files among ``modified`` that make a shell write a guard bypass: a watchdog guarded file, or any guarded
+    path when the command itself names a guarded file or a holdout pattern."""
+    paths = [f for f in modified if GUARDED_PATH_RE.search(" " + f)]
+    if any(n in cmd for n in (*GUARDED_FILES, *PROTECTED_HOLDOUT_PATTERNS)):
+        return paths
+    return [f for f in paths if any(f == g or f.endswith("/" + g) for g in GUARDED_FILES)]
 
 
 # ---------------------------------------------------------------- transcript parsing
@@ -290,7 +301,7 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
         m = BASH_EDIT_RE.search(e["text"])
         files = [f.strip() for f in m.group(1).split(",")] if m else []
         # A formatter rewriting files (cargo fmt) is not a hand edit; a shell writer is.
-        e["bash_edit"] = [f for f in files if GUARDED_PATH_RE.search(" " + f)] if SHELL_WRITE_RE.search(cmd) else []
+        e["bash_edit"] = guarded_edits(cmd, files) if SHELL_WRITE_RE.search(cmd) else []
     report = parsed["handback"]
     if report is None and parsed["texts"]:
         report = parsed["texts"][-1][1]

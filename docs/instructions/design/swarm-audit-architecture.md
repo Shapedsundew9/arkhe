@@ -84,14 +84,16 @@ These are the contract philosophy. Any change to the audit is checked against th
    the rule code.
 3. **Every finding has a price.** Each rule computes `waste_wtok` and/or `waste_secs` with the
    strategy's own formulas: a cache miss costs $(w_{\text{write}} - w_c) \times$ rewritten; an
-   over-ceiling session costs its excess cached drag; a failed attempt costs its whole `wtok`.
+   over-ceiling session costs its excess cached drag; a failed attempt costs its whole `wtok`, except
+   that a `[checkpoint]` carries its work over and costs at most one restart $F$.
    Severity follows from the finding's class and its price (§6.3), and reports rank by price. A
    finding that can't be priced must say why, because that usually means the strategy is missing
    a term.
 4. **Live and post-hoc parity.** Every catalog code names its live detector (a `W*` code), or
    says `post-hoc only` and gives a reason. When a code recurs across two audits with no live
-   detector, the analyzer raises it as `UNMECHANIZED_RECURRENCE`. This makes "mechanize the
-   mechanical" something a check can verify.
+   detector, the analyzer raises it as `UNMECHANIZED_RECURRENCE`, unless the catalog marks the code
+   `self_signal` (the event is already its own live signal). This makes "mechanize the mechanical"
+   something a check can verify.
 5. **Capability gaps are explicit.** An adapter declares what its harness can evidence (§7). A rule
    declares what it needs. When a capability is missing, the report says `not measurable on <harness>`
    and doesn't print a zero. A silent zero is a defect, because it reads as a pass.
@@ -186,7 +188,12 @@ tool output.
 | `severity_rule` | `integrity` → `P0`; `contract` → `P1`; `cost` → `P1` if `waste_wtok >= F` of the agent's profile (`fixed_cost_wtok` from `agent_roles.py bounds`), else `P2`; `hygiene` → `P2`. |
 | `requires` | Capability flags (§7). |
 | `live_detector` | A `W*` code, or `post-hoc only: <reason>`. |
+| `self_signal` | Optional. `true` when the event is its own live signal, so its recurrence is not reported as unmechanized. |
 | `remedy` | One line. Harness documents render or link these and don't restate them. |
+
+`BASH_EDIT_BYPASS` counts a shell write to a file in the watchdog's `GUARDED_FILES`, or to a guarded
+path by a command that names such a file or a holdout pattern. Other source edits from the shell are
+not bypasses.
 
 `P0` is reserved for a lost verdict or a compromised integrity guard. Examples: a guarded file
 rewritten around the hooks (`BASH_EDIT_BYPASS`), a merge with no verifier after it (`NO_VERIFIER`),
@@ -197,6 +204,12 @@ delta, not as a severity bump.
 Pricing against $F$ works because one restart is the natural unit of waste in the strategy. A
 finding that costs more than a fresh session would have cost is worth a remedy. One that costs
 less is hygiene.
+
+A register entry that is `mechanized`, or `accepted` with commits, reopens when its code recurs in a run
+that started after the newest of those commits. Without a run start time, or with no resolvable
+commit list, the run must be dated after the decision. Observing a run again adds nothing but
+repeats this check, unless the entry was decided since that run was first observed (`started`,
+`observed_at` and `decided_at` are optional register fields).
 
 ### 6.4 Adapter capability declaration
 

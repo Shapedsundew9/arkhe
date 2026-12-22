@@ -144,6 +144,28 @@ class CatalogTest(unittest.TestCase):
         self.assertIn("ER-0001", rec[0]["text"])
         self.assertEqual(rec[0]["evidence"]["ref"], "register ER-0001")
 
+    def test_self_signalling_codes_are_not_unmechanized_recurrences(self) -> None:
+        entries = [{"id": f"ER-000{i}", "code": code, "role": None, "status": "open",
+                    "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]}
+                   for i, code in enumerate(("HOOK_DENIAL", "HARNESS_REFUSAL", "GATE_FAIL", "EFFORT_DRIFT"), 1)]
+        found, _ = rules.evaluate(scenario("claude"), _cc.CAPABILITIES, register_entries=entries)
+        self.assertEqual([f["evidence"]["ref"] for f in found if f["code"] == "UNMECHANIZED_RECURRENCE"],
+                         ["register ER-0004"])
+
+    def test_checkpoint_attempt_is_priced_at_most_at_one_restart(self) -> None:
+        run = scenario("claude")
+        worker = run.agents[0]
+        spent = metrics.views(run)["worker"]
+        fixed = metrics.fixed_cost_wtok(spent)
+        self.assertLess(fixed, spent.wtok)
+        for tag, waste in (("checkpoint", fixed), ("escalation", spent.wtok)):
+            with self.subTest(tag=tag):
+                worker.report_tag = tag
+                found, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=[])
+                failed = next(f for f in found if f["code"] == "FAILED_ATTEMPT")
+                self.assertEqual(failed["waste_wtok"], waste)
+                self.assertEqual("one restart" in failed["text"], tag == "checkpoint")
+
     def test_only_authorization_escalations_may_skip_level_1(self) -> None:
         budget = "[escalation] census passed, but the tables break the 40,960 B size budget."
         cases = [
