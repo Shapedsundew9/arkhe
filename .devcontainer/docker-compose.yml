@@ -15,6 +15,11 @@ services:
     environment:
       # Keep Claude Code's ~/.claude.json inside the persisted claude-config volume.
       CLAUDE_CONFIG_DIR: /home/vscode/.claude
+      # Keep swarm run ledgers, watchdog state and quota history in that volume too.
+      ARKHE_AUDIT_LEDGER_DIR: /home/vscode/.claude/arkhe/swarm-ledgers
+      ARKHE_CLAUDE_WATCHDOG_DIR: /home/vscode/.claude/arkhe/watchdog
+    # PID 1 must reap orphans: `sleep` leaves a stopped CodeGraph daemon as a zombie.
+    init: true
     command: sleep infinity
 
   neo4j:
