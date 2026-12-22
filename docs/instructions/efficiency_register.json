@@ -730,25 +730,27 @@
         "antigravity",
         "claude"
       ],
-      "status": "mechanized",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:12.595850+00:00",
         "by": "user",
-        "rationale": "Uniform W10_NO_CODEGRAPH live detector and CLI+MCP CodeGraph call counting on both harnesses.",
+        "rationale": "Shell reads count in W10_NO_CODEGRAPH on both harnesses; worktree index seeded by first hook. Effect on real workers not yet measured.",
         "layers": [
           "enforcement",
-          "measurement"
+          "harness"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "e9a63a7",
-          "7fdfc9d"
+          "4387b1c"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0008",
@@ -811,25 +813,24 @@
         "antigravity",
         "claude"
       ],
-      "status": "mechanized",
+      "status": "open",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:23.375644+00:00",
         "by": "user",
-        "rationale": "Uniform W10_NO_CODEGRAPH live detector and CLI+MCP CodeGraph call counting on both harnesses.",
+        "rationale": "Reopened by 20b43fec. W10_NO_CODEGRAPH covers implementation workers only, so the shell-read fix does not reach the senior scientist. Needs its own remedy.",
         "layers": [
-          "enforcement",
-          "measurement"
+          "enforcement"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
-        "commits": [
-          "e9a63a7",
-          "7fdfc9d"
-        ]
+        "commits": []
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0009",
@@ -1037,25 +1038,27 @@
         "antigravity",
         "claude"
       ],
-      "status": "mechanized",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:12.729775+00:00",
         "by": "user",
-        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "rationale": "Shell reads and shell edits now reach the live CodeGraph and progress detectors, and worktrees start with an index. Effect not yet measured.",
         "layers": [
           "enforcement",
-          "contracts"
+          "harness"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "e9a63a7",
-          "7fdfc9d"
+          "4387b1c"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0011",
@@ -1132,25 +1135,27 @@
         "antigravity",
         "claude"
       ],
-      "status": "mechanized",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:12.798615+00:00",
         "by": "user",
-        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "rationale": "Same shell-aware progress detection as ER-0010. Effect on senior-scientist warmup not yet measured.",
         "layers": [
           "enforcement",
-          "contracts"
+          "harness"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "e9a63a7",
-          "7fdfc9d"
+          "4387b1c"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0012",
@@ -1358,25 +1363,25 @@
       ],
       "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:12.866024+00:00",
         "by": "user",
-        "rationale": "Enforced via EOQ session bounds in agent_roles.json, W9_CTX/W9_EOQ live checks on both harnesses, and strategy \u00a75.1 coherence check.",
+        "rationale": "A 10K hand-over reserve below the Haiku price step puts the coordinator target at 85K and its ceiling at 95K.",
         "layers": [
           "registry",
           "enforcement",
           "strategy"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "e9a63a7",
-          "7fdfc9d",
-          "a745c64"
+          "91cfe76"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0014",
@@ -2233,23 +2238,24 @@
       ],
       "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:12.933944+00:00",
         "by": "user",
-        "rationale": "Data-parameterized cache_model: keepwarm timer live on Claude (hard 1h TTL); rejected for Antigravity (soft cache, no 60m cliff) where W9_CACHE_MISS monitors active waits.",
+        "rationale": "Keep-warm measures idle from the last model response, never fires after the TTL, and ignores stopped agents. Unit-tested; not yet seen in a live run.",
         "layers": [
           "enforcement",
           "harness"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d",
-          "e9a63a7"
+          "4387b1c"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0022",
@@ -2799,26 +2805,22 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "rejected",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.954492+00:00",
         "by": "user",
-        "rationale": "Data-parameterized cache_model: W9_LONG_CMD and W9_CACHE_MISS enforced on both harnesses; pre-pause retirement avoids cold-cache wakes.",
+        "rationale": "Strategy 4.3 accepts one re-read after a command longer than the cache TTL; the miss is far below F.",
         "layers": [
-          "enforcement",
-          "harness"
+          "strategy"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
-        "commits": [
-          "e9a63a7",
-          "7fdfc9d"
-        ]
+        "commits": []
       },
-      "reopen_if": null,
-      "loop_failure": true,
+      "reopen_if": "a verifier miss costs at least F",
+      "loop_failure": false,
       "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
@@ -3129,20 +3131,18 @@
       ],
       "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.003556+00:00",
         "by": "user",
-        "rationale": "Uniform guarded-file enforcement: W3_BASH_EDIT on Claude and W3_GOLDEN/W3_HOLDOUT/W4_GUARDRAIL main..branch diff check in Antigravity swarm_merge.py.",
+        "rationale": "The 20b43fec P0 was a false positive. The rule now flags only watchdog guarded files or commands naming a guard; 71d8078e stays P0.",
         "layers": [
-          "enforcement",
-          "harness"
+          "analyzer"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d",
-          "ff146bc"
+          "600a7f7"
         ]
       },
       "reopen_if": null
@@ -3194,23 +3194,24 @@
       ],
       "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.072874+00:00",
         "by": "user",
-        "rationale": "Uniform preflight --brief requires-auth: and cross-worktree handover checks live on both Claude and Antigravity to prevent unauthorized or broken worker attempts.",
+        "rationale": "A [checkpoint] hand-off is priced at min(spend, one restart F), because its work is reused. Other tags keep full price.",
         "layers": [
-          "enforcement",
-          "harness"
+          "analyzer"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d",
-          "ff146bc"
+          "600a7f7"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0035",
@@ -3358,26 +3359,26 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.143659+00:00",
         "by": "user",
-        "rationale": "Uniform preflight brief_handover rejects cross-worktree paths (.claude/worktrees/, /worktrees/) on both Claude and Antigravity; hand over WIP via patch or branch.",
+        "rationale": "Worktrees now branch from local HEAD, removing the reason workers queried the main checkout. The code is marked self-signalling.",
         "layers": [
-          "enforcement",
-          "harness"
+          "harness",
+          "catalog"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d",
-          "ff146bc"
+          "600a7f7",
+          "4387b1c"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
@@ -3427,23 +3428,23 @@
       ],
       "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.212720+00:00",
         "by": "user",
-        "rationale": "Uniform preflight brief_auth verifies declared requires-auth: tokens against watchdog authorized_tokens before dispatch on both harnesses.",
+        "rationale": "Checkpoint lock parses git commands quote-aware: allows && chains of permitted subcommands and -C inside the own worktree only.",
         "layers": [
-          "enforcement",
-          "harness"
+          "enforcement"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d",
-          "ff146bc"
+          "4387b1c"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": false,
+      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
       "id": "ER-0039",
@@ -3590,8 +3591,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.281080+00:00",
+        "by": "user",
+        "rationale": "Preflight accepts Markdown-only index drift. GATE_FAIL is marked self-signalling in the catalog.",
+        "layers": [
+          "enforcement",
+          "catalog"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "600a7f7",
+          "4387b1c"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -3639,25 +3657,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "rejected",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:14.023495+00:00",
         "by": "user",
-        "rationale": "Enforced via W1_SIZE 3-4 KB report limit and scratch offload contract on both harnesses.",
+        "rationale": "No further enforcement: a forced rewrite turn costs more than the few hundred extra coordinator tokens.",
         "layers": [
-          "enforcement",
           "contracts"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
-        "commits": [
-          "4c923d8"
-        ]
+        "commits": []
       },
-      "reopen_if": null,
-      "loop_failure": true,
+      "reopen_if": "a report exceeds 6 KB",
+      "loop_failure": false,
       "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
     },
     {
@@ -5440,9 +5456,21 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
-      "reopen_if": null
+      "status": "rejected",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:14.089098+00:00",
+        "by": "user",
+        "rationale": "No further enforcement: a forced rewrite turn costs more than the few hundred extra coordinator tokens.",
+        "layers": [
+          "contracts"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": []
+      },
+      "reopen_if": "a report exceeds 6 KB"
     },
     {
       "id": "ER-0065",
@@ -5512,8 +5540,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.347656+00:00",
+        "by": "user",
+        "rationale": "Falsified: target equalled ceiling. handoff_reserve_ctx puts W9_EOQ at 85K, telling the coordinator to refresh the checkpoint and stop dispatching.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy",
+          "contracts"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "91cfe76"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5584,8 +5629,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.415674+00:00",
+        "by": "user",
+        "rationale": "Same fix as ER-0021. Late events reviving stopped agents and mtime-based idle were reproduced in a probe; the live trigger was not identified.",
+        "layers": [
+          "enforcement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "4387b1c"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5656,8 +5715,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.485692+00:00",
+        "by": "user",
+        "rationale": "First PreToolUse seeds a missing index (1.8 s in a test clone) and alerts on failure. Not yet proven on a real worker dispatch.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "4387b1c"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5692,8 +5766,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.552339+00:00",
+        "by": "user",
+        "rationale": "Index drift passes when every changed path is Markdown, on both preflights. Claude preflight also prints alerts and quota.",
+        "layers": [
+          "enforcement",
+          "contracts"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "4387b1c"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5728,8 +5818,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.617429+00:00",
+        "by": "user",
+        "rationale": "CHECKPOINT_GIT_RE replaced by a quote-aware allowlist; negative cases tested. Refuses substitution, pipes, redirects and --no-verify.",
+        "layers": [
+          "enforcement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "4387b1c"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5764,8 +5868,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.684649+00:00",
+        "by": "user",
+        "rationale": "Window 400K x observed 0.77 trigger covers the 305K ceiling. PreCompact blocks compaction below the ceiling. The ratio rests on one run.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "91cfe76"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5800,8 +5920,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.754903+00:00",
+        "by": "user",
+        "rationale": "Pricing page read 2026-12-22: 0.05x for Sonnet/Opus 5.5 and 5.6. Repricing the run gives $8.07 against $8.20 reported. Quota weighting unverified.",
+        "layers": [
+          "registry",
+          "strategy",
+          "analyzer"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "91cfe76"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5836,8 +5972,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.822681+00:00",
+        "by": "user",
+        "rationale": "Reopening compares the run start with the newest landed commit. Re-observing 20b43fec reopened 8 entries.",
+        "layers": [
+          "analyzer"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "600a7f7"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5884,6 +6035,52 @@
           "claude"
         ],
         "commits": []
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0077",
+      "code": "WORKTREE_STALE_BASE",
+      "role": "implementation-worker",
+      "kind": "tooling",
+      "observations": [
+        {
+          "run": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-20T20:37:32+00:00",
+          "text": "All 3 worker worktrees were created from origin/main 5c4bb26 while local main was 6458368 or fd70b26: worktree.baseRef defaulted to fresh. 2 merged main first; 1 never did.",
+          "observed_at": "2026-12-22T10:40:12.503241+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-20",
+      "audits": [
+        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [],
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-22",
+        "decided_at": "2026-12-22T10:40:13.889758+00:00",
+        "by": "user",
+        "rationale": "worktree.baseRef set to head, so workers start from local main. Not yet proven on a real worker dispatch.",
+        "layers": [
+          "harness"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "4387b1c"
+        ]
       },
       "reopen_if": null
     }
