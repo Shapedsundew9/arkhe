@@ -115,7 +115,7 @@ Every other nonzero counter in `.totals.cliff` (census totals): `reserve_clipped
 
 Exploratory and non-gating. Fixes: `DR #70.1` (`X-dB` order `n` = 5, 3, 2 for `k` = 1, 2, 4) and `DR #70.6` (exactness ignores the first `d + 1` roll-out ticks). The Phase 1b tables above are unchanged.
 
-Provenance: built at `2a4de01` (`cargo build --release --locked`); smoke `explore-m6 --mode feasibility --seed-offset 0 --banks 1 --seeds 20 --output <S>/m6_1c_smoke.json`; census `explore-m6 --mode feasibility --seed-offset 5000 --banks 5 --seeds 20 --output <S>/m6_1c_census.json`; horizon `T` = 2000; 16 threads; census wall time 261.3 s, `t_20` = 52.3 s, `blocked_max_nodes` = 0. `sha256sum`: smoke `e4bde38a6ff334fabc07a615f041d33f4348bebfe7aeebc9342b6abdaddbc340`, census `ea127ba4a4842d38db329d2fcb67c9ba4be525702adce77b1e009302113f7e7d`. The JSON is uncommitted.
+Provenance: built at `2a4de01` (`cargo build --release --locked`); smoke `explore-m6 --mode feasibility --seed-offset 0 --banks 1 --seeds 20 --output <S>/m6_1c_smoke.json`; census `explore-m6 --mode feasibility --seed-offset 5000 --banks 5 --seeds 20 --output <S>/m6_1c_census.json`; horizon `T` = 2000; 16 threads; census wall time 261.3 s, `t_20` = 52.3 s, `blocked_max_nodes` = 0. `sha256sum`: smoke `e4bde38a6ff334fabc07a615f041d33f4348bebfe7aeebc9342b6abdaddbc340`, census `ea127ba4a4842d38db329d2fcb67c9ba4be525702adce77b1e009302113f7e7d`. The JSON is uncommitted. `2a4de01` was rebased onto `main` as `bae9a74`; `src/`, `tests/`, `Cargo.toml` and `Cargo.lock` are identical in both, so the census was not rerun.
 
 Smoke: `t_20` = 53.5 s, `blocked_max_nodes` = 0.
 
