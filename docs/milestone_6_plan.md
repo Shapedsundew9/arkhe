@@ -88,7 +88,7 @@ Executed via the exploratory CLI `arkhe explore-m6` ([Execution Plan §4](milest
    `DR #70` reviews `F1`–`F4` per task family *before* Phase 2 opens.
 2. **Phase 4 active census (`5_000..=5_199`):** paired equal-compute Arms `P-W`, `P-S` (`S-A`, `S-B`), `X`, `I`, and `I-Rand` on `C1`–`C3` (`5_000..=5_099`) and on `C4` plus promotion safety (`5_100..=5_199`; `0` promoted or re-sprouted refuted structures, `adv_act_6`), at $k \in \{1, 2, 4\}$, `Clean` and matched-per-bit `Noisy` ($q \in \{0.01, 0.025\}$). It records `t_20`, conservation error, compute parity, per-cell refutation rates, refutation latency vs. the §2.1(4) bound, causal KT deltas, `C3` false-refutation rates vs. $2^{-L(H)}$, the gap between `I` and the best `X` schedule (`X*`), and `--binding-trace` attribution.
 
-*(Phase 1 and Phase 4 summary tables are appended here before `DR #70` / `DR #71`.)*
+*(Phase 1: [F1-F4 census](evidence/m6/phase1_feasibility_census.md). Phase 4: here.)*
 
 ---
 
@@ -182,7 +182,7 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 
 - **Pre-registration sign-off:** `Pending User / PI approval`
 - **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
-- **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `<Pending Phase 1>`
+- **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `go/split pending`
 - **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `<Pending Phase 2>`
 - **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** `<Pending Phases 3–4>`
 - **Phase 5 pre-registration gate lock (`DR #71`, `G6.1`–`G6.5`, exact power table, `60_400..=60_499` opened strictly for `verify-m6 --holdout`):** `<Pending Phase 5>`
