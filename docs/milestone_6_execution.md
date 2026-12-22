@@ -143,16 +143,15 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-22. Phase 1a code at `c88273d`; `src/` and `tests/` unchanged since.
+**Checkpoint:** 2026-12-22. Phase 1a code at `c88273d`; `src/` and `tests/` unchanged on `main` since.
 
 ### 6.1 Status
 
 - **Phase 0a, 0b, 1a:** complete and verified (`d758160`, `4738392`, `c88273d`). Log in §3.2, §4.1.
-- **Phase 1b (census):** worker running, not reported. `brief_1b.md` alone cannot commit: the F1–F4
-  tables exceed the plan's 40,960-byte budget. `amend_1b.md` moves them to
-  `docs/evidence/m6/phase1_feasibility_census.md` and has the worker rebase onto `main`.
-- **Phase 1c (harness fixes):** brief ready, not dispatched. Derived X-dB order (`DR #70.1`) and
-  derived warm-up (`DR #70.6`), then a census rerun. Runs after the 1b merge.
+- **Phase 1b (census):** complete and verified (`9517a96`, doc verifier PASS). Tables:
+  [F1-F4 census](evidence/m6/phase1_feasibility_census.md).
+- **Phase 1c (harness fixes):** dispatched from `9517a96`, worker running, not reported. Derived X-dB
+  order (`DR #70.1`) and derived warm-up (`DR #70.6`), then a census rerun.
 - **`DR #70`:** items 70.1–70.9 ruled ([decision records](decision_records.md)). The go / revisit /
   `M6a`–`M6b` ruling is open.
 
@@ -165,15 +164,14 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatches
 
-Volatile scratch: `<S>` = `/tmp/claude-1000/s/814403288440/scratchpad/m6_sr1b.99ax`,
-`<R>` = `/tmp/claude-1000/s/814403288440/scratchpad/m6_ss_dr70.A37L`. If gone, a
-Senior Scientist rewrites the briefs from `DR #70.1`–`70.9` and plan §2.2.
+Volatile scratch, under `/tmp/claude-1000/s/814403288440/scratchpad/`: `<S>` = `m6_sr1b.99ax`,
+`<R>` = `m6_ss_dr70.A37L`, `<N>` = `m6_ss1c.AU10`. If gone, a Senior Scientist rewrites the
+files from `DR #70.1`–`70.9`, plan §2.2 and the census document.
 
-1. Phase 1b: relay `<R>/amend_1b.md` to the worker when it returns, or give it to a continuation with
-   `<S>/brief_1b.md`. Merge, then a fresh doc verifier (the amendment's `verifier:` line).
-2. Phase 1c: `preflight --role implementation-worker --subphase 1c --brief <R>/brief_1c.md`, then
-   `arkhe-claude-worker`. `requires-auth: none`. The dispatch names `<S>/m6_1b_census.json`. Merge,
-   then a fresh verifier (the brief's `verifier:` line).
-3. A fresh Senior Scientist sends the `DR #70` go / revisit / split packet (Chief Scientist, `s2`).
+1. Phase 1c (`<R>/brief_1c.md`, 1b census `<S>/m6_1b_census.json`): on return, the worker rebases onto
+   `main` if it moved. A Senior Scientist triages the report before the merge.
+2. After the merge, a fresh verifier on the merged commit (the brief's `verifier:` line).
+3. On verifier PASS, a Senior Scientist fills `<N>/l2_dr70_go_split.md` with the 1c values; then
+   `[request-l2]` for the `DR #70` go / revisit / split ruling (Chief Scientist, `s2`).
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
