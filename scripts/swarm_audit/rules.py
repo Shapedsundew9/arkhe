@@ -7,6 +7,7 @@ Severity comes from the catalog's ``severity_rule`` class, never from the rule b
 from __future__ import annotations
 
 import json
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -306,6 +307,21 @@ def _no_verifier(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
                   max(merges), f"tool_event coordinator {hms(max(merges))}")
 
 
+# Authorizations only the Chief Scientist can rule on (coordinator.md): headline wording -> the guard that blocks it.
+LEVEL2_AUTH = (
+    (re.compile(r"size[ -]budget", re.I), {"SIZE_BUDGET_FAIL", "W12_BUDGET"}),
+    (re.compile(r"golden", re.I), {"W3_GOLDEN"}),
+    (re.compile(r"holdout|closeout|\bseal", re.I), {"W3_HOLDOUT"}),
+)
+
+
+def _needs_level2_auth(v: Any) -> bool:
+    """The report's headline names a missing authorization and the agent hit that guard. Both are required, so an
+    escalation that only mentions a budget, or that hit a guard among other blockers, still needs Level-1 triage."""
+    hit = {s.code for s in v.signals}
+    return any(rx.search(v.agent.report_head) and codes & hit for rx, codes in LEVEL2_AUTH)
+
+
 @rule("ROUTING_SKIPPED_L1")
 def _routing(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     if not ctx.coord or ctx.coord.agent.role != COORD:
@@ -314,6 +330,8 @@ def _routing(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
                     key=lambda a: a.start or 0)
     seniors = [a.start for a in agents if a.role == SENIOR]
     for esc in (a for a in agents if a.report_tag == "escalation" and a.end):
+        if _needs_level2_auth(ctx.vs[esc.agent_id]):
+            continue
         nxt = next((a for a in agents if a.start > esc.end), None)
         if nxt and nxt.role == CHIEF and not any(esc.end < s < nxt.start for s in seniors):
             yield Hit("coordinator", f"worker {esc.agent_id[:8]} escalation went straight to the Chief Scientist "

@@ -14,7 +14,7 @@ import agent_roles  # noqa: E402
 from swarm_audit import metrics, rules  # noqa: E402
 from swarm_audit.adapters import antigravity as _ag  # noqa: E402
 from swarm_audit.adapters import claude as _cc  # noqa: E402
-from swarm_audit.ledger import Agent, Call, Run, ToolEvent  # noqa: E402
+from swarm_audit.ledger import Agent, Call, Run, Signal, ToolEvent  # noqa: E402
 
 ROOT_CAUSE_CLASSES = {"missing-mechanism", "broken-tool", "runtime-trap", "structural-drag", "policy-conflict"}
 SEVERITY_CLASSES = {"integrity", "contract", "cost", "hygiene"}
@@ -43,7 +43,8 @@ def scenario(harness: str) -> Run:
 
 class ParityTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.found = {h: rules.evaluate(scenario(h), caps)[0]
+        # Empty register: the live one grows with every audit and would add recurrence findings here.
+        self.found = {h: rules.evaluate(scenario(h), caps, register_entries=[])[0]
                       for h, caps in (("claude", _cc.CAPABILITIES), ("antigravity", _ag.CAPABILITIES))}
 
     def test_same_scenario_gives_same_codes(self) -> None:
@@ -142,6 +143,29 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(rec[0]["sev"], "P1")
         self.assertIn("ER-0001", rec[0]["text"])
         self.assertEqual(rec[0]["evidence"]["ref"], "register ER-0001")
+
+    def test_only_authorization_escalations_may_skip_level_1(self) -> None:
+        budget = "[escalation] census passed, but the tables break the 40,960 B size budget."
+        cases = [
+            # (headline, signal code, finding expected)
+            (budget, "SIZE_BUDGET_FAIL", False),
+            ("[escalation] golden re-blessing needed", "W3_GOLDEN", False),
+            ("[escalation] holdout closeout is not authorized", "W3_HOLDOUT", False),
+            (budget, None, True),  # headline alone
+            ("[escalation] Phase 0b blocked, nothing committed.", "W3_HOLDOUT", True),  # guard among other blockers
+            (budget, "W3_HOLDOUT", True),  # a different guard
+        ]
+        for head, code, expected in cases:
+            with self.subTest(head=head, code=code):
+                run = scenario("claude")
+                worker = run.agents[0]
+                worker.start, worker.report_tag, worker.report_head = 1.0, "escalation", head  # 0.0 reads as unset
+                run.agents += [Agent("coordinator", role="coordinator", start=0.0, end=3000.0),
+                               Agent("chief", role="chief-scientist", start=2100.0, end=2200.0, report_tag="done")]
+                if code:
+                    run.signals = [Signal("worker", 1900.0, "gate_fail", code)]
+                found, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=[])
+                self.assertEqual("ROUTING_SKIPPED_L1" in {f["code"] for f in found}, expected)
 
 
 if __name__ == "__main__":
