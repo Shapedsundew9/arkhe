@@ -5,6 +5,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | # | Topic | Earlier Baseline (v1/v2) | Direction (v2/v3) | Why |
 | :--- | :--- | :--- | :--- | :--- |
 | 68 | `M5` `S3` Single-Shot Holdout Authorization (`60_300..=60_399`), Immediate Seal, Phase 7a Cleanup & `S4` Closeout (§2.4, §2.8, §7, Rules 5/6/7) | `2b8d9eb` sealed `M5_Confirmation` (`20_700..=20_799`, `allow_with_flag: false`) after dev (`4_200..=4_399`) and confirmation (`20_700..=20_799`) passed all gates, and passed clean `check_retained_baselines.py --require-clean` (`m2a`–`m4c` `32/32` gates, `golden_traces` PASS, `4ed54d0f7571ab094736c44e83dd7e17`); `M5_HOLDOUT` (`60_300..=60_399`) awaited single-shot execution, sealing, `explore-m5`/`LegacyFixedScaffolding` retirement, and Rule-5 reconciliation | **`S3` AUTHORIZED & EXECUTED (`2026-12-14`); `S4` APPROVED & `M6` AUTHORIZED (`2026-12-18`, Level-2 Chief Scientist):** **(1) `S3` & holdout on clean `2b8d9eb` (`4ed54d0f7571ab094736c44e83dd7e17`, `git_dirty=false`):** [`verify_m5_holdout_60300_60399.json`](evidence/m5/verify_m5_holdout_60300_60399.json) (`sha256=3f00daa39e2cb4299a8e615ff44962b9c52188927f80461431db6d16d22f9207`, `4398.49s`) passed all 6 gates (`G5.1` `5700/5700`, `G5.2` `200/200`, `G5.3a` `2400/2400`, `G5.3b` `1400/1400`, `G5.4` `200/200`, `G5.5` `400/400`), `PairedEffectAudit` (`Clean 38/38,24/24`; `Noisy 32/32,20/20`), `excluded_cases=0`, `sprout_blocked_max_nodes=0`, and `112` finite tail maps. **(2) Witness:** [`reusable_axiom_m5_trunc_witness.json`](evidence/m5/reusable_axiom_m5_trunc_witness.json) (`TRUNC:RhythmRecombination:k4->k1:clean`, seed `60300`, `speedup_ac=36`) re-verified in [`tests/m5_trunc_lifting.rs`](../tests/m5_trunc_lifting.rs). **(3) Seal & Phase 7a cleanup:** `60_300..=60_399` and retired `4_000..=4_199` permanently closed (`allow_with_flag: false` in [`src/stats.rs`](../src/stats.rs)); `explore-m5` and `LegacyFixedScaffolding` deleted; `"m5"` wired into [`retained_baselines.json`](retained_baselines.json) and [`check_retained_baselines.py`](../scripts/check_retained_baselines.py). **(4) Rule-5 dispositions:** `DR #63(b)`/`#64` discharged; `eval_cap_exhausted` (`666`/case on passing `G5.4`), `candidate_list_truncated`, `lag_horizon_bound` take **(a)**; `ring_period_bound` (`T2_MultiView:k4`/noisy) takes **(b)** (owner Chief/Senior Scientist, `M6+`). | Verifies `H9` on untouched single-shot holdout with full Rule-5 reconciliation and permanent seed closure; `S4` closeout ratified (`2026-12-18`) |
+| 69 | M6 interventional design lock (`s2`, 2026-12-22) | Plan §2.1; execution §2 requirements (`DR #70.13`) | **Ruled, rows 69.1-69.8: full text in [DR #69](#dr-69-rows-691698) below.** | See each row. |
 | 70.1 | `C4` `X-dB` order `d_q = 1` | Plan §2.2(1): order `W_obs(k)` (infeasible); code `c88273d`: order 1 | **Ratified as symbol coverage only; packet option (b) (`n = 3, 2, 1`) rejected as written.** Read `C4` `F3` and `F4` from `X-U` alone; an `X-dB` failure is not evidence. If the go/split packet would rest on `C4` failing `F3`, first run `X-dB` at the derived order: least `n` with `2^(k(n-1)) > max(max_ring_period, deepening_max_lag) = 12`, so `n = 5, 3, 2` for `k = 1, 2, 4` (code fix + `C4` rerun). Plan §2.2(1) amended. | On the order-1 cycle `q_t - q_(t-d) = d` for every `d`, so two wrong laws fit `X-dB` exactly at every `k` and `P`: query-blind `O(t+1) = O(t+1-P) + P` and lag-aliased `s(t) + q_(t-d) + d`. Option (b) keeps `n = 1` at `k = 4`, so it keeps both. The aliases are derived, not observed in a run. |
 | 70.2 | Two Noisy `q` levels (36 cells) | Plan §2.2(2) | **Ratified.** Report `q = 0.01` and `q = 0.025` separately; never pool. | As ruled. |
 | 70.3 | Noise-free `C4` query echo `Q` | Plan §2.1(1) | **Ratified.** | `step_frame` also keeps overridden channels exact, so `C1`–`C4` agree. |
@@ -21,3 +22,133 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 70.14 | `G6.3a` denominator and `C2` Noisy support | Plan §3.3(3), §4.1: denominator unstated | **The `spurious_refuted` rate is taken over eligible seeds:** those whose twin `P-S(S-A)` holds the spurious lock at the tick where `I` first becomes eligible to act. Eligibility is read from the twin, never from `I`, and is valid only under `G6.1` digest identity. Other seeds are `spurious_absent`: neither success nor failure, always reported as `n_eligible / N`. The Clean per-seed conjunction runs over a seed's eligible tasks. The paired tests on `L_eval_causal` keep all `N` seeds. `DR #71` computes power at the eligible `n`. Targets are unchanged and provisional; `C2` `k = 1` Noisy is recorded as lacking support at 0.80. Phase 4 reports refutation (zero sensitivity to `A`) and re-learning (causal KT) separately. | Without a pre-action lock, `spurious_refuted` is false for every learner, so over all seeds the rate cannot exceed `F1`: `C1` `k = 1` Clean is 87/100, 99% upper bound 0.942, below 0.95. Eligibility is fixed before the first action, so conditioning on it adds no selection by `I`. Conditioning does not rescue `C2` Noisy: among eligible seeds the best `X` recovers 53/83 and 47/72 at `k = 1` (99% upper bounds 0.769 and 0.790), 52/73 and 50/70 at `k = 2` (0.838 and 0.842). |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made before any census result was seen. Rows 70.10-70.14 close `DR #70`. They were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
+
+## DR #69 (rows 69.1–69.8)
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-22, recorded verbatim (only Markdown layout changed). The plan and execution edits it orders are applied in those documents. "This directory" below is the Chief Scientist's scratch directory; its scripts are not committed.
+
+Status of figures: `h*`, latencies and simulation rates below were recomputed by the Chief Scientist in
+`check.py` and `corr.py` (this directory; closed form and synthetic Bernoulli streams, no learner runs). They
+are not verifier-checked. `L(H)` = 7.17 bits for a one-wire cone is the packet's figure and was not re-derived.
+
+**69.1 Trigger input (Q1).** Arm `I` may not read the clean target. The trigger compares the port's prediction
+with the observed `y`. One trigger serves every arm, including the tick at which `X` forks.
+`PortLockTracker` on the clean target stays as a census label only. A "comparator that agrees" is no longer an
+alternative trigger. Masked ticks are skipped: they are neither a match nor an error. The `DR #70.14` definition
+is unchanged, but "the tick where `I` first becomes eligible" now means this trigger, so Noisy `F1` and the
+eligible counts must be re-read (69.3). Clean is unaffected by the change of input.
+
+**69.2 Lock law (Q2).** For port `p`, over scored ticks since the last evidence reset:
+
+```text
+S_t  = max over starts s <= t of  sum_{i=s..t} [ log2 p_H(y_i) - log2 2^-k ]
+p_H  = existing q_hat form, counts started at s: (M + 1/2) / (n + 2^k / 2) on the predicted symbol,
+       remaining mass uniform on the other symbols
+lock when S_t >= h*(k) and growth_criterion_met == false on the current W_diag(k) window,
+       for every lag band the learner itself searches (progressive_lag_bands, up to deepening_max_lag)
+h*(k) = k*W + sum_{i=0..W-1} log2( (i + 1/2) / (i + 2^k/2) ),  W = W_diag(k)
+```
+
+- `h*` = 60.17 / 118.15 / 470.66 bits at `k` = 1 / 2 / 4. Compute it; do not store the decimals.
+- Counts must restart at `s`. With one running count, an earlier bad stretch lowers `p_H` and can delay the lock.
+- Consequences: an error-free run of `W` always locks at its `W`-th tick, because its window has `zero_error`, so
+  the guard passes. The lock is therefore never later than the streak rule on the same input. It never comes
+  before `W` scored ticks after a reset. It can come earlier than the streak rule only when the run contains errors
+  (one error at `k` = 1: 72 ticks from the start of the run).
+- Reset only on a refutation at `p`. Structural edits do not reset it.
+- False-lock bound: `P(lock by T) <= T * 2^-h*` if the target is uniform given the past. For a non-uniform target
+  there is no such bound. There the lock claims only that passive learning has no admissible step left, not that `H`
+  is true. The truth of `H` is decided by 69.4, whose bound does not depend on the lock.
+- `h = k*W` is rejected: it fails `DR #70.13(i)` on a fresh error-free run.
+
+**69.3 Replay, required before the Phase 3 brief.** Harness only. Run the 69.2 trigger beside the old label on the
+Phase 1 seeds (`5_000..=5_099`), then rerun the census with the `X` fork at the new trigger. Decision rule, fixed now:
+
+- (a) No Clean seed may lock later than under the streak rule. A violation is a defect.
+- (b) No Clean seed may lock a law that makes any error on the frozen Clean passive roll-out, unless the streak rule
+  also locks an inexact law on that seed. A violation rejects 69.2.
+- (c) Clean seeds that lock earlier on an exact law are accepted. Use the re-read `F1`-`F3`.
+- If (b) fails, fall back to the error-free streak of `W` on the observed `y`. Its mean wait at `q` = 0.01 / 0.025 is
+  132 / 497 ticks (`k` = 1), 199 / 1797 (`k` = 2), 3397 / 2.4e6 (`k` = 4), against 1280 wake ticks. So `k` = 2 at
+  `q` = 0.025 and both Noisy `k` = 4 cells would then be non-gating.
+- Open until the replay: whether the growth guard blocks laws wrong on a small share of Clean ticks, and whether it
+  stays quiet under noise. `k` = 4, `q` = 0.025 stays non-gating until then (`DR #70.9`).
+
+**69.4 Refutation law (Q3).** `r_lo` is not needed. Test the claim that intervention does not lower the match rate
+of `H`. Count matches only: `(M_p, N_p)` on passive ticks and `(M_d, N_d)` on do-ticks, both since the port's current
+structure epoch began. A do-tick is a tick on which a tap in the support of `H` reads an overridden sample.
+
+```text
+KT(M, N)  = log2 [ Beta(M + 1/2, N - M + 1/2) / Beta(1/2, 1/2) ]
+Lambda    = KT(M_p, N_p) + KT(M_d, N_d) - max_{theta_d >= theta_p} log2 [ Bern(M_p, N_p; theta_p) Bern(M_d, N_d; theta_d) ]
+            (separate empirical rates if M_d/N_d >= M_p/N_p, otherwise one pooled rate)
+refute    when Lambda >= L(H) + log2( j (j + 1) )      j = 1, 2, ... index of the test on this port in this episode
+corroborate when the same Lambda, with M_d replaced by N_d - M_d, reaches the same threshold
+```
+
+- Basis: the maximised null likelihood is at least the true one for every pair of rates in the null, so Ville applies to
+  passive and do-ticks jointly. No calibration of `q_hat` is assumed.
+- Re-opened tests: `sum_j 1/(j(j+1)) = 1`, so all tests on one port in one episode together have
+  `P(false refutation) <= 2^-L_min`, with `L_min` the smallest `L(H)` tested. A structural change opens test `j + 1` with fresh counts.
+- **Spacing (required).** The bound needs independent match indicators. A law that reads several noisy symbols of one
+  channel makes correlated errors. On synthetic streams with 6 noisy reads the false-refutation rate was 0.13-0.15
+  against a bound of 0.007; with 1 or 2 reads it was within the bound. So count a tick for `H` only if at least `s(H)`
+  ticks have passed since the last counted tick, where `s(H) = 1 +` the largest lag between two reads of the same channel
+  by `H` (the target is a read at lag 0). A one-wire `A -> B` cone has `s = 1`. The choice of tick may not
+  depend on its outcome. Then no noise symbol enters two counted ticks. A cone that holds observations in unbounded state has no
+  finite `s`: it is not tested, and `refutation_span_unbounded` counts it as a failure, not an exclusion.
+- Remaining assumption: a constant match rate per regime. The Phase 2 synthetic test must include multi-tap laws.
+- Clean: a true law matches every do-tick, so `Lambda <= 0` and it is never refuted. A law that misses every probe is
+  refuted after 2 to 3 counted probes at 8.17 bits with `N_p >= 64`.
+- `G6.4`: sufficient. At most three scored ports on `C3` give `<= 3 * 0.007 = 0.021` per Noisy seed, against 0.15
+  allowed by the provisional target. This depends on the packet's `L(H)`; Phase 2 must compute it from `circuit_code_bits`.
+- Corroboration by swapping `p_H` and `p_alt` is withdrawn. The KT alternative also learns "always matches", so it
+  needs about 6600 matching probes for 7.17 bits. The replacement tests against "the target ignores `c`". It counts
+  only do-ticks where `H` predicts a change from its value at the predicted natural input. Its bound is exact only when port `c`'s
+  natural value is predicted correctly; an error there costs power, not soundness.
+- **Defect in plan §2.1(3), Query Type 2:** it picks `a*` different from `x_c(t)`. The action is applied before frame `t`
+  is emitted (`InteractiveNoisyEnvironment::step_frame`), so the learner never sees `x_c(t)` on a do-tick. Use port
+  `c`'s own prediction. If port `c` has no driven prediction, probe any `a*` and do not count it for corroboration.
+
+**69.5 Counterexample capacity (Q4).** The enumerator bound in `DR #70.13` (26 / 195 / 3510 per `(p, c)`) is superseded.
+Store one entry per refutation, not one per enumerable hypothesis. Each refutation resets the lock evidence (69.2), and a
+new lock needs at least `W_diag(k)` scored ticks. So port `p` has at most `floor(T_wake / W_diag(k))` refutations by wake
+tick `T_wake`: 20 at `k` = 1, 2 and 10 at `k` = 4 for 1280 ticks. This holds for multi-tap cones, two-source motifs and
+repeated sprouts, because it counts refutations, not hypotheses. The fallback trigger (69.3) obeys the same bound.
+Capacity is that number per scored port. `counterexample_buffer_evictions` must be 0; any eviction is a defect. The packet's
+two-context argument is correct for functions of `A` alone, but it is not needed.
+
+**69.6 Entry content and exclusion rule (Q5).**
+
+- An entry holds every tick of the refuting test, matches and misses, its `W_obs(k)` input context, and the
+  `deepening_max_lag` ticks after the last probe, so that lagged variants also meet an overridden input.
+  Keeping only misses would select corrupted symbols and void the bound.
+- No exact-match gate. A candidate `H'` is excluded if and only if the 69.4 law refutes it on one stored entry, with its
+  own passive counts from passive replay, its own `L(H')` and `s(H')`, and `j` = the entry's index. A cone with the same
+  signature as the refuted one is excluded by the stored verdict.
+- A variant with a longer code may survive the gate. It must then lock again and face its own probes. `adv_act_6` counts
+  re-sprouts and promotions of hypotheses that this rule excludes.
+- The rule is the same for Clean and Noisy, and for `S-A` and `S-B`.
+- Every tick on which any tap up to `deepening_max_lag` could read an overridden sample is tagged and kept out of the
+  passive `FactBuffer` and the S-B statistics, not only the probe tick.
+
+**69.7 `max_ring_period` (Q6).** Keep 6. Disposition (b): owner Chief Scientist, at the first Charter v4 milestone
+pre-registration (M7). M6 generators draw `P <= 6`, so the bound cannot hide a true M6 law, and changing it would re-bless
+retained suites with no M6 benefit. Decouple the environment: `PeriodicPattern::draw` must read its own
+pre-registered range constants (2 and 6), not `GrowthConfig`, so a later search-bound change cannot alter a registered task.
+Output must stay bit-identical. Phase 4 attributes the M6 bindings.
+
+**69.8 Ports, masking, efference (Q7).** Plan §2.1(1)-(2) is locked with three amendments.
+
+- Efference `BoundaryIn` inputs exist only on query tasks (`C4`), for every arm. On `C1`-`C3` the realised value
+  already arrives on `BoundaryIn(c)`.
+- They land with the other `C4`-only code, last in Phase 3 (`DR #70.12`), not in Phase 2.
+- Masked ticks are also withheld from port `c`'s residual diagnostics, growth targets, lock evidence and match counts.
+
+**Open items:**
+
+| Item | Evidence needed | Blocks |
+| :--- | :--- | :--- |
+| 69.2 guard on Clean and Noisy | The 69.3 replay | Phase 3 brief, not Phase 2 |
+| `k` = 4, `q` = 0.025 as a gate | The 69.3 replay, then Phase 4 | `DR #71` |
+| `L(H)` in code units; bound with multi-tap laws | Phase 2 unit test | Phase 2 exit |
