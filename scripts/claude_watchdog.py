@@ -3,7 +3,7 @@
 
 Claude Code runs ``hook`` from the hooks generated into ``.claude/agents/arkhe-claude-*.md`` and
 ``statusline`` from ``.claude/settings.json``; neither spends model tokens. The coordinator runs
-``report`` before each dispatch and after each result. See docs/instructions/harness/claude.md.
+``preflight`` before each dispatch and ``report`` after each result. See docs/instructions/harness/claude.md.
 
 CLI:
   python3 scripts/claude_watchdog.py hook                        # hook entry point (JSON on stdin)
@@ -42,10 +42,11 @@ from watchdog.claude_guards import (
     _git,
     check_edit_integrity,
     check_halted_pre_tool,
+    is_scratch_path,
     check_subagent_report_evidence,
     run_claude_preflight,
 )
-from watchdog import claude_coord
+from watchdog import claude_coord, claude_lifecycle
 from watchdog.config import (
     CODEGRAPH_CMD_RE,
     TEST_FAIL_RE,
@@ -59,6 +60,7 @@ from watchdog.config import (
     is_verifier,
     parse_iso_utc,
 )
+from watchdog.shell_reads import shell_read_paths
 from watchdog.transcript_checks import (
     evaluate_w9_context,
     evaluate_w10_progress,
@@ -122,6 +124,7 @@ def _init_state(state: dict[str, Any]) -> dict[str, Any]:
     state.setdefault("calibration", {})
     state.setdefault("indexed_head", None)
     state.setdefault("last_budget_head", None)
+    state.setdefault("stopped", {})
     return state
 
 
@@ -891,6 +894,15 @@ def _mark_progress(inst: dict[str, Any], label: str) -> None:
     inst["last_progress_event"][name] = label
 
 
+def _mark_edit(inst: dict[str, Any], docs: bool) -> None:
+    """An edit through an edit tool, or a shell command that changed the repo diff."""
+    inst["ws"]["saw_edit"] = inst["edited"] = True
+    if is_scientific_role(inst["name"]) and docs:
+        _mark_progress(inst, "doc/brief write")
+    elif is_implementation_worker(inst["name"]):
+        _mark_progress(inst, "edit")
+
+
 def _post_bash(
     inst: dict[str, Any], payload: dict[str, Any], state: dict[str, Any], cfg: WatchdogConfig, now: float
 ) -> list[str]:
@@ -908,9 +920,16 @@ def _post_bash(
     _record_duration(state, cmd, secs, now)
     if CODEGRAPH_CMD_RE.search(low):
         inst["cg_calls"] += 1
+    repo = Path(str(payload.get("cwd") or cfg.repo_dir))
+    read_paths = shell_read_paths(cmd, repo)
+    if read_paths:  # one call is one read; a src/ operand decides for the worker detector
+        alerts += claude_lifecycle.count_src_read(inst, min(read_paths, key=lambda p: not p.startswith("src/")), cfg)
     snap = (inst.get("bash_snap") or {}).pop(tid, None) if tid else None
     if snap is not None:
-        repo = Path(str(payload.get("cwd") or cfg.repo_dir))
+        after = claude_coord.bash_write_snapshot(repo)
+        changed = [f for f in snap.keys() | after.keys() if snap.get(f) != after.get(f) and not is_scratch_path(f)]
+        if changed:
+            _mark_edit(inst, any(f.startswith("docs/") for f in changed))
         alerts += claude_coord.bash_write_violations(name, repo, snap, set(state.get("authorized_tokens") or []))
     pending: dict[str, list[tuple[str, str]]] = {}
     failed = TEST_FAIL_RE.findall(text)
@@ -946,7 +965,6 @@ def _post_bash(
     flush_pending_w2_alerts(pending, inst, alerts)
     if is_coordinator(name) and ("git merge" in low or "swarm_merge.py" in low):
         _mark_progress(inst, "merge")
-        repo = Path(str(payload.get("cwd") or cfg.repo_dir))
         touched = _git(repo, "diff", "--name-only", "ORIG_HEAD", "HEAD").stdout.split() if exit_code == 0 else []
         if any(t.startswith(("src/", "tests/")) for t in touched):
             head = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
@@ -963,23 +981,7 @@ def _post_read(inst: dict[str, Any], payload: dict[str, Any], cfg: WatchdogConfi
     name = inst["name"]
     args = payload.get("tool_input") or {}
     path = normalize_read_path(str(args.get("file_path") or ""), Path(str(payload.get("cwd") or cfg.repo_dir)))
-    if is_implementation_worker(name) and path.startswith("src/"):
-        inst["src_reads"] += 1
-        if inst["src_reads"] >= cfg.worker_no_cg_src_reads_warn and inst["cg_calls"] == 0:
-            if not inst["alerted_keys"].get("w10_no_cg"):
-                inst["alerted_keys"]["w10_no_cg"] = True
-                alerts.append(
-                    f"[W10_NO_CODEGRAPH] {name} made {inst['src_reads']} src/ reads with 0 CodeGraph queries; use "
-                    "codegraph_explore before reading files."
-                )
-    if is_chief_scientist(name) and path.startswith(("src/", "tests/")):
-        inst["chief_reads"] += 1
-        if inst["chief_reads"] > cfg.chief_max_src_reads_per_session and not inst["alerted_keys"].get("w10_chief_reads"):
-            inst["alerted_keys"]["w10_chief_reads"] = True
-            alerts.append(
-                f"[W10_CHIEF_READS] {name} read {inst['chief_reads']} src/tests slices (limit "
-                f"{cfg.chief_max_src_reads_per_session}); rely on the evidence packet and diagnostic findings."
-            )
+    alerts += claude_lifecycle.count_src_read(inst, path, cfg)
     if not path.startswith(("docs/instructions/", ".agents/skills/", ".claude/")):
         start = int(args.get("offset") or 0)
         limit = int(args.get("limit") or 0)
@@ -1004,13 +1006,9 @@ def post_tool_use(
     elif tool.startswith("mcp__codegraph"):
         _count_cg(inst, str(payload.get("tool_use_id") or ""))
     elif tool in EDIT_TOOLS:
-        inst["ws"]["saw_edit"] = inst["edited"] = True
         path = str((payload.get("tool_input") or {}).get("file_path") or "")
         rel = normalize_read_path(path, Path(str(payload.get("cwd") or cfg.repo_dir)))
-        if is_scientific_role(name) and (rel.startswith("docs/") or "scratch" in path):
-            _mark_progress(inst, "doc/brief write")
-        elif is_implementation_worker(name):
-            _mark_progress(inst, "edit")
+        _mark_edit(inst, rel.startswith("docs/") or "scratch" in path)
     elif tool in AGENT_TOOLS and is_coordinator(name):
         _mark_progress(inst, "spawn")
         if "verifier" in str((payload.get("tool_input") or {}).get("subagent_type") or ""):
@@ -1133,10 +1131,25 @@ def _subagent_stop(inst: dict[str, Any], payload: dict[str, Any], state: dict[st
     _append_jsonl(sdir / "ledger.jsonl", row)
     state["calibration"] = calibrate(sdir)
     state["agents"].pop(inst["key"], None)
+    if inst.get("agent_id"):
+        claude_lifecycle.record_stopped(state, inst["key"], now)
 
 
 def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | None = None) -> str:
     """Process one hook event and return the stdout Claude Code should receive."""
+    seeds: list[Path] = []
+    out = _dispatch_hook(payload, sdir, now, as_name, seeds)
+    for worktree in seeds:  # outside the state lock: other agents' hooks must not wait on the index copy
+        failure = claude_lifecycle.seed_worktree(worktree)
+        if failure:
+            with locked_state(sdir, now) as state:
+                _add_alert(state, f"[W10_NO_CODEGRAPH] CodeGraph seed failed for {worktree.name}: {failure}", now)
+    return out
+
+
+def _dispatch_hook(
+    payload: dict[str, Any], sdir: Path, now: float, as_name: str | None, seeds: list[Path]
+) -> str:
     event = str(payload.get("hook_event_name") or "")
     if as_name and not payload.get("agent_type") and not payload.get("agent_id"):
         payload = {**payload, "agent_type": as_name}
@@ -1160,7 +1173,7 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
     if not name.startswith(AGENT_PREFIX):
         return ""
     with locked_state(sdir, now) as state:
-        if _dedupe(state, event, payload, now):
+        if claude_lifecycle.is_late_event(state, event, payload) or _dedupe(state, event, payload, now):
             return ""
         inst = get_instance(state, payload, now)
         if payload.get("model"):
@@ -1170,6 +1183,9 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
         for text in ingest(inst, transcript_for(payload), cfg, state):
             _add_alert(state, text, now)
         if event == "PreToolUse":
+            worktree = claude_lifecycle.claim_seed(inst, payload)
+            if worktree:
+                seeds.append(worktree)
             out = pre_tool_use(inst, payload, state, cfg, now)
             return json.dumps(out) if out else ""
         if event == "UserPromptSubmit":
@@ -1205,17 +1221,13 @@ def handle_hook(payload: dict[str, Any], sdir: Path, now: float, as_name: str | 
 
 def report(sdir: Path, now: float, role: str | None, keep: bool) -> tuple[str, int]:
     with locked_state(sdir, now) as state:
-        alerts = [str(a["text"]) for a in state["alerts"]]
-        if not keep:
-            state["alerts"] = []
+        lines = claude_lifecycle.drain_alerts(state, REPORT_MAX_LINES - 1, keep=keep)
         status = quota_status(state, now, role)
         live = sorted(
             f"{a['name'].removeprefix(AGENT_PREFIX)}({_ktok(a.get('last_ctx', 0))})"
             for a in state["agents"].values()
             if now - float(a.get("seen", 0)) < 1800
         )
-    budget = REPORT_MAX_LINES - 1
-    lines = alerts if len(alerts) <= budget else alerts[: budget - 1] + [f"... {len(alerts) - budget + 1} more alerts"]
     lines = lines or ["OK NO_ALERT"]
     lines.append(f"STATUS {quota_line(status)} live={','.join(live) or 'none'}")
     return "\n".join(lines), QUOTA_EXIT[status["verdict"]]
@@ -1306,7 +1318,10 @@ def main(argv: list[str] | None = None) -> int:
                 now=now,
                 brief=args.brief,
             )
-        print(text)
+            budget = REPORT_MAX_LINES - 1 - len(text.splitlines())
+            lines = claude_lifecycle.drain_alerts(state, max(1, budget))
+            status = quota_status(state, now, args.role)
+        print("\n".join([text, *lines, f"STATUS {quota_line(status)}"]))
         return code
     if args.cmd == "resume":
         text, code = claude_coord.resume_section(args.repo.resolve(), args.doc)

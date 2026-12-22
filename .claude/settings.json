@@ -5,6 +5,9 @@
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "280000"
   },
   "cleanupPeriodDays": 120,
+  "worktree": {
+    "baseRef": "head"
+  },
   "statusLine": {
     "type": "command",
     "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/claude_watchdog.py\" statusline"

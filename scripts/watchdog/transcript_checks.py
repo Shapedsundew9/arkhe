@@ -34,6 +34,7 @@ from .config import (
     model_quota_weight,
     parse_iso_utc,
 )
+from .shell_reads import shell_read_paths
 from .quota_and_env_checks import parse_models_quota
 from .w2_grind import (
     ensure_worker_strike_state,
@@ -75,6 +76,37 @@ def read_slice(args: dict[str, Any]) -> tuple[int, int]:
     except (TypeError, ValueError):
         end = 10**9
     return (start, max(start, end))
+
+
+def _count_src_read(
+    name: str, cid: str, path: str, cfg: WatchdogConfig, state: dict[str, Any], res: CheckResult
+) -> None:
+    """Count one ``src/``/``tests/`` read (``read_file`` or shell) for the CodeGraph and chief detectors."""
+    if is_implementation_worker(name) and path.startswith("src/"):
+        w_sreads = int(state["agent_src_reads"].get(cid, 0)) + 1
+        state["agent_src_reads"][cid] = w_sreads
+        if (
+            w_sreads >= cfg.worker_no_cg_src_reads_warn
+            and int(state["agent_cg_calls"].get(cid, 0)) == 0
+        ):
+            cgkey = f"w10_no_cg:{cid}"
+            if not state["alerted_keys"].get(cgkey):
+                state["alerted_keys"][cgkey] = True
+                res.alerts.append(
+                    f"[W10_NO_CODEGRAPH] {name} made {w_sreads} src/ reads with 0 CodeGraph queries; use MCP codegraph_explore (+ read_file on saved output) or 'codegraph node <symbol>' / 'codegraph callers <symbol>' to prevent warmup bloat."
+                )
+    if is_chief_scientist(name) and (
+        path.startswith("src/") or path.startswith("tests/")
+    ):
+        sreads = int(state["chief_src_reads"].get(cid, 0)) + 1
+        state["chief_src_reads"][cid] = sreads
+        if sreads > cfg.chief_max_src_reads_per_session:
+            srkey = f"w10_chief_reads:{cid}:{cfg.chief_max_src_reads_per_session}"
+            if not state["alerted_keys"].get(srkey):
+                state["alerted_keys"][srkey] = True
+                res.alerts.append(
+                    f"[W10_CHIEF_READS] {name} read {sreads} src/tests slices this session (limit {cfg.chief_max_src_reads_per_session}); rely on the L2 packet & diag findings."
+                )
 
 
 def record_agent_reread(
@@ -566,31 +598,7 @@ def scan_member_transcripts(
                                 res.alerts.append(
                                     f"[W10_COORD_READ] {name} invoked read_file on {normalized_path}; delegate milestone/source reads to senior-scientist or a worker."
                                 )
-                        if is_implementation_worker(name) and normalized_path.startswith("src/"):
-                            w_sreads = int(state["agent_src_reads"].get(cid, 0)) + 1
-                            state["agent_src_reads"][cid] = w_sreads
-                            if (
-                                w_sreads >= cfg.worker_no_cg_src_reads_warn
-                                and int(state["agent_cg_calls"].get(cid, 0)) == 0
-                            ):
-                                cgkey = f"w10_no_cg:{cid}"
-                                if not state["alerted_keys"].get(cgkey):
-                                    state["alerted_keys"][cgkey] = True
-                                    res.alerts.append(
-                                        f"[W10_NO_CODEGRAPH] {name} made {w_sreads} src/ read_file calls with 0 CodeGraph queries; use MCP codegraph_explore (+ read_file on saved output) or 'codegraph node <symbol>' / 'codegraph callers <symbol>' to prevent warmup bloat."
-                                    )
-                        if is_chief_scientist(name) and (
-                            normalized_path.startswith("src/") or normalized_path.startswith("tests/")
-                        ):
-                            sreads = int(state["chief_src_reads"].get(cid, 0)) + 1
-                            state["chief_src_reads"][cid] = sreads
-                            if sreads > cfg.chief_max_src_reads_per_session:
-                                srkey = f"w10_chief_reads:{cid}:{cfg.chief_max_src_reads_per_session}"
-                                if not state["alerted_keys"].get(srkey):
-                                    state["alerted_keys"][srkey] = True
-                                    res.alerts.append(
-                                        f"[W10_CHIEF_READS] {name} read {sreads} src/tests slices this session (limit {cfg.chief_max_src_reads_per_session}); rely on the L2 packet & diag findings."
-                                    )
+                        _count_src_read(name, cid, normalized_path, cfg, state, res)
                         if not normalized_path.startswith(REREAD_EXEMPT_PREFIXES):
                             start_line, end_line = read_slice(args)
                             agent_read_count = record_agent_reread(
@@ -627,6 +635,10 @@ def scan_member_transcripts(
                     elif tname == "run_command":
                         last_cmd_str = str(args.get("CommandLine") or args.get("command") or "")
                         command_lower = last_cmd_str.lower()
+                        read_paths = shell_read_paths(last_cmd_str, cfg.repo_dir)
+                        if read_paths:  # one call is one read; a src/ operand decides for the worker detector
+                            read_path = min(read_paths, key=lambda p: not p.startswith("src/"))
+                            _count_src_read(name, cid, read_path, cfg, state, res)
                         if is_coordinator(name) and not last_cmd_str.lstrip().startswith("git ") and COORD_BASH_READ_RE.search(last_cmd_str):
                             target = "docs/milestone_*, src/ or tests/"
                             cr_key = f"w10_coord_read:{name}:{target}"

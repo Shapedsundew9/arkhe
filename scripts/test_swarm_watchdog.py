@@ -1233,6 +1233,32 @@ class SwarmWatchdogTests(unittest.TestCase):
         self.assertEqual(len(cg_alerts), 1, res.alerts)
         self.assertIn("ACTION=WARN_ONLY", cg_alerts[0])
 
+    def test_w10_no_codegraph_counts_shell_reads_of_src_only(self) -> None:
+        state = sw.init_state_dict({})
+        sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
+
+        def rows(start: int, command: str) -> list[dict]:
+            return [
+                {
+                    "step_index": start + idx,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": f"2026-11-25T22:00:{(start + idx) % 60:02d}Z",
+                    "model": "gemini-helium-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 20000,
+                    "output_tokens": 100,
+                    "tool_calls": [{"name": "run_command", "arguments": {"CommandLine": command.format(idx)}}],
+                }
+                for idx in range(15)
+            ]
+
+        self._append_transcript("w-0001", rows(2, "cat docs/file_{}.md"))
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertEqual([a for a in res.alerts if "[W10_NO_CODEGRAPH]" in a], [])
+        self._append_transcript("w-0001", rows(20, "sed -n 1,50p src/file_{}.rs"))
+        res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
+        self.assertEqual(len([a for a in res.alerts if "[W10_NO_CODEGRAPH]" in a]), 1, res.alerts)
+
     def test_w10_no_codegraph_counts_codegraph_node_cli(self) -> None:
         state = sw.init_state_dict({})
         sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])

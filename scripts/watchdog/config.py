@@ -47,6 +47,8 @@ TEST_FAIL_RE = re.compile(r"^test\s+(?P<name>\S+)\s+\.\.\.\s+FAILED\b", re.MULTI
 EXIT_CODE_RE = re.compile(r"Command exited with code\s+(?P<code>\d+)")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
 RG_GREP_PREFIX_RE = re.compile(r'^\s*"?(?:rg|grep)\b')
+# A shell command that reads a file; shared by the live detectors and ``swarm_audit/metrics.py``.
+SHELL_READ_RE = re.compile(r"\s*(?:sed -n|cat |head |tail |grep |rg )")
 CODEGRAPH_CMD_RE = re.compile(
     r"\bcodegraph\s+(?:explore|node|query|callers|callees|impact|context|files|implementations|affected)\b"
 )

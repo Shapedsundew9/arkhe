@@ -326,6 +326,20 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("PREFLIGHT_OK startup", out.getvalue())
 
+    def test_spawn_preflight_accepts_markdown_only_index_drift_but_not_source_drift(self) -> None:
+        def commit(name: str) -> None:
+            (self.repo / name).write_text("x\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", name], check=True)
+
+        commit("notes.md")
+        code, out = self._spawn("worker-md")
+        self.assertEqual(code, 0, out)
+        commit("lib.rs")
+        code, out = self._spawn("worker-src")
+        self.assertEqual(code, 1, out)
+        self.assertIn("indexed_head", out)
+
     def test_worker_preflight_seeds_worktree_codegraph_db_cleanly_and_probes_worktree(self) -> None:
         # Track .codegraph/.gitignore just like the real Arkhe repo and create a live SQLite DB in main repo.
         cg_dir = self.repo / ".codegraph"

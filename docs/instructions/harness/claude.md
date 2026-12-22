@@ -63,8 +63,10 @@ notifications.
    `python3 scripts/claude_watchdog.py preflight --role <role> [--subphase <id>] [--lifecycle initial|fix|w9|quota] [--brief <path>]`
    (checks clean `main` ignoring `.claude/worktrees/`, CodeGraph `indexed_head`, `W12` size budgets,
    `W8` quota gate, a pending post-merge verifier, and the 3-attempt subphase spawn budget; override
-   only with `--budget-override "DR #<n>"`) and `python3 scripts/claude_watchdog.py report --role <role>`.
-   Stop on any `PREFLIGHT_FAIL`. `--brief` is required for `implementation-worker`: the brief must
+   only with `--budget-override "DR #<n>"`). On `OK` and `FAIL` it also prints the pending watchdog
+   alerts (consuming them, act on each `ACTION=`) and the `STATUS` quota line, so run no separate
+   `report` or `quota` call before dispatch. An `indexed_head` behind `main` passes when every path
+   changed since the stamp is Markdown; an unresolvable stamp fails. Stop on any `PREFLIGHT_FAIL`. `--brief` is required for `implementation-worker`: the brief must
    carry a `requires-auth:` line (`none`, or `closeout`, `golden_traces`, `size-budget`), every
    token it names must already be authorized (`PREFLIGHT_FAIL claude auth`), and no brief may name
    another agent's `.claude/worktrees/` path (`PREFLIGHT_FAIL claude handover`). After a merge that
@@ -89,7 +91,7 @@ notifications.
 | `long-lived-service` | Use a background Bash task only in the main session for a needed service. Record ownership and stop it when finished. |
 | `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The one timer is the [coordinator keep-warm](#coordinator-keep-warm). |
 | `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). There is no W8 resume timer. |
-| `codegraph-explore` | `arkhe-claude-worker` runs with `isolation: worktree`, where `.githooks/post-checkout` automatically seeds a local `.codegraph/codegraph.db`. Use the configured `codegraph` MCP server (`codegraph_explore`, `maxFiles: 3–4`, active worktree as `projectPath`) or `codegraph explore -p <worktree> --max-files 3 <query>`. |
+| `codegraph-explore` | `arkhe-claude-worker` runs with `isolation: worktree`, branched from the local `HEAD` ([settings](../../../.claude/settings.json) `worktree.baseRef: "head"`). Its first `PreToolUse` hook seeds a missing `.codegraph/codegraph.db` from the main checkout (no `codegraph init` fallback; a failure only raises an alert), because `.githooks/post-checkout` does not fire when Claude Code creates the worktree. Use the configured `codegraph` MCP server (`codegraph_explore`, `maxFiles: 3–4`, active worktree as `projectPath`) or `codegraph explore -p <worktree> --max-files 3 <query>`. |
 | `scratch-dir` | Create a private, untracked session directory with `mktemp -d`. Pass its absolute path to agents that need it. Never commit scratch files. |
 | `parallel-track` | Serialize by default; `arkhe-claude-worker` uses `isolation: worktree` automatically even when serialized. Only run multiple workers concurrently for file-disjoint scopes with `parallel=yes` (`>= 35%` quota). Inspect the returned branch and commit, merge only with `git merge --ff-only`, and run `codegraph index && python3 scripts/claude_watchdog.py stamp-index` after merging `src/`/`tests/` changes. Stop on divergence. |
 | `watchdog` | Generated [hooks](#watchdog-hooks) run `scripts/claude_watchdog.py` without model tokens. The coordinator runs `preflight` before dispatch and `report` after each result. There is no sidecar; audit runs afterwards with the [swarm audit](#swarm-audit). |
@@ -149,6 +151,10 @@ rewrote its `96.7K` context on return: `184K` wtok, `22 %` of its total. After t
 start `python3 scripts/claude_watchdog.py keepwarm` as a **background** Bash task in the main
 session. It sleeps while the coordinator is active or no agent is running, and exits with one line
 once the coordinator has been idle for `50` minutes (`TTL − 10` min) while an agent is still running.
+Idle time runs from the coordinator's last model response. Once it reaches the one-hour TTL the cache
+is gone, so the timer never fires then; it keeps polling, because any exit wakes the coordinator.
+Late tool results of an agent that already stopped do not mark it running again; a resumed agent
+(its next `PreToolUse`) does.
 Its completion is a task notification, so the coordinator takes one turn that reads the cached
 prefix (`0.1×`) instead of a full `2×` rewrite later:
 
@@ -235,6 +241,13 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | `W9_CACHE_MISS` | Tool result | Reported to the coordinator only. |
 | `W9_COMPACT` | `PreCompact` | Adds Arkhe preservation instructions and locks non-coordinators into checkpoint-only mode. |
 | `W8_429`, `W8_PAUSE`, `W8_WEEKLY_CAP`, `W8_OPUS_FREEZE` | `StopFailure`, tool result | See quota governance; locks subagents into halt mode so they return immediately. |
+
+Shell reads of `src/`/`tests/` files count toward `W10_NO_CODEGRAPH` and `W10_CHIEF_READS` like the
+Read tool, and a shell writer that changes the repository diff (outside scratch) counts as an edit.
+A checkpoint lock (`W9_CTX`, `W9_COMPACT`) still allows `git status|diff|log|rev-parse|branch|show|add|commit`,
+alone or chained with `&&`, with `-C` only inside the agent's own worktree; substitution, pipes, `;`,
+redirects, other global options and `--no-verify` are refused. A halt lock allows one read-only git
+command.
 
 Agents see their own alerts. `report` prints pending alerts with `ACTION=` suffixes and a `STATUS`
 line, then clears them; act on each ACTION under the [coordinator contract](../roles/coordinator.md).

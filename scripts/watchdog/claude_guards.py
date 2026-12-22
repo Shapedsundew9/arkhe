@@ -21,15 +21,14 @@ from .config import (
     is_coordinator,
     is_scientific_role,
 )
+from .git_allow import checkpoint_git_allowed
+from .index_drift import drift_is_markdown_only
 from .quota_and_env_checks import check_size_budgets
 from .transcript_checks import normalize_read_path
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READONLY_GIT_RE = re.compile(
-    r"^\s*git\s+(?:status|diff|log|rev-parse|branch|show)\b[^;&|`$()<>]*$"
-)
-CHECKPOINT_GIT_RE = re.compile(
-    r"^\s*git\s+(?:status|diff|log|rev-parse|branch|show|add|commit)\b[^;&|`$()<>]*$"
+    r"^\s*git\s+(?:status|diff|log|rev-parse|branch|show)\b[^;&|`$()<>\n\r]*$"
 )
 EXCLUDED_NONZERO_RE = re.compile(r"excluded_cases\s*(?:=|:|>)\s*[1-9]")
 
@@ -77,11 +76,15 @@ def check_halted_pre_tool(
 
     if tool == "Bash":
         cmd = str(tool_input.get("command") or "").strip()
-        allowed_re = CHECKPOINT_GIT_RE if mode == "checkpoint" else READONLY_GIT_RE
-        if cmd and allowed_re.fullmatch(cmd):
+        if mode == "checkpoint":
+            allowed = checkpoint_git_allowed(cmd, str(payload.get("cwd") or ""))
+        else:
+            allowed = bool(READONLY_GIT_RE.fullmatch(cmd))
+        if allowed:
             return None
         extra = (
-            "Only clean `git add`/`git commit` checkpointing and read-only `git status`/`git diff` are allowed."
+            "Only clean `git add`/`git commit` checkpointing and read-only `git status`/`git diff` are allowed "
+            "(chain with `&&` only; no pipes, `;`, redirects, substitution or `--no-verify`)."
             if mode == "checkpoint"
             else "Only read-only `git status`/`git diff` inspection is allowed; return your escalation/checkpoint now."
         )
@@ -236,7 +239,12 @@ def run_claude_preflight(
         return "PREFLIGHT_FAIL claude codegraph: .codegraph/codegraph.db missing hint=run codegraph index", 1
 
     indexed_head = str(state.get("indexed_head") or "")
-    if indexed_head and main_head and indexed_head != main_head:
+    if (
+        indexed_head
+        and main_head
+        and indexed_head != main_head
+        and not drift_is_markdown_only(lambda *a: _git(repo, *a), indexed_head)
+    ):
         return (
             f"PREFLIGHT_FAIL claude indexed_head: indexed={indexed_head[:10]} main={main_head[:10]} "
             "hint=run codegraph index && python3 scripts/claude_watchdog.py stamp-index",

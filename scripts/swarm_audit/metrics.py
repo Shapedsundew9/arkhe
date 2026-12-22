@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,11 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
 from swarm_audit.common import wtok  # noqa: E402
 from swarm_audit.ledger import LEDGER_SCHEMA, Agent, Call, Run, Signal, ToolEvent  # noqa: E402
+from watchdog.config import SHELL_READ_RE  # noqa: E402
 
 ANALYZER_VERSION = "3"
 IDLE_GAP_SECS = 60.0
 SHELL_TOOLS = ("Bash", "run_command")
-SHELL_READ_RE = re.compile(r"\s*(?:sed -n|cat |head |tail |grep |rg )")
 TTL_SECS = {"5m": 300.0, "1h": 3600.0}
 
 

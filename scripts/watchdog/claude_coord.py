@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .config import PROTECTED_HOLDOUT_PATTERNS, is_coordinator, is_implementation_worker
+from .config import PROTECTED_HOLDOUT_PATTERNS, is_coordinator, is_implementation_worker, parse_iso_utc
 from .transcript_checks import normalize_read_path
 
 MAX_DISPATCH_PROMPT_BYTES = 3 * 1024  # roles/README.md: briefs and reports stay within 3 KB.
@@ -386,8 +386,33 @@ def resume_section(repo: Path, doc: Path | None = None) -> tuple[str, int]:
 # ---------------------------------------------------------------- keep-warm timer
 
 
+def last_response_ts(path: str, tail_bytes: int = 256 * 1024) -> float:
+    """Timestamp of the latest model response near the end of a transcript (0 when none is found).
+
+    A turn that ends without a tool call fires no hook, so ``last_ts`` alone can lag one response behind.
+    """
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(max(0, fh.seek(0, os.SEEK_END) - tail_bytes))
+            tail = fh.read()
+    except OSError:
+        return 0.0
+    for raw in reversed(tail.splitlines()):
+        if b'"assistant"' not in raw:
+            continue
+        try:
+            row = json.loads(raw)
+            if row.get("type") == "assistant" and not row.get("isSidechain"):
+                stamp = parse_iso_utc(str(row.get("timestamp") or ""))
+                if stamp:
+                    return stamp.timestamp()
+        except (ValueError, AttributeError):
+            continue
+    return 0.0
+
+
 def coordinator_activity(state: dict[str, Any]) -> tuple[float, bool]:
-    """(last coordinator activity epoch, whether any non-coordinator agent is live)."""
+    """(last coordinator model response epoch, whether any non-coordinator agent is live)."""
     last = 0.0
     live = False
     now = time.time()
@@ -395,13 +420,9 @@ def coordinator_activity(state: dict[str, Any]) -> tuple[float, bool]:
         if not isinstance(inst, dict):
             continue
         if is_coordinator(str(inst.get("name") or "")):
-            last = max(last, float(inst.get("last_ts") or 0), float(inst.get("seen") or 0))
-            path = inst.get("transcript")
-            if path:
-                try:
-                    last = max(last, os.path.getmtime(path))
-                except OSError:
-                    pass
+            last = max(last, float(inst.get("last_ts") or 0))
+            if inst.get("transcript"):
+                last = max(last, last_response_ts(str(inst["transcript"])))
         elif now - float(inst.get("seen") or 0) < LIVE_AGENT_SECS:
             live = True
     return last, live
@@ -413,6 +434,7 @@ def keepwarm(
     after: float = KEEPWARM_AFTER_SECS,
     poll: float = KEEPWARM_POLL_SECS,
     max_life: float = KEEPWARM_MAX_LIFE_SECS,
+    ttl: float = COORD_CACHE_TTL_SECS,
     pidfile: Path | None = None,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
@@ -421,7 +443,8 @@ def keepwarm(
 
     Run it in the background from the main session: its exit is a task notification, i.e. one coordinator
     turn that only reads the cached prefix (~0.1x) instead of letting the 1-hour cache expire and paying a
-    full 2x rewrite on the agent's return.
+    full 2x rewrite on the agent's return. Once idle reaches `ttl` the cache is already gone, so it never
+    fires; it keeps polling instead of exiting, because any exit wakes the coordinator.
     """
     start = clock()
     me = str(os.getpid())
@@ -438,14 +461,14 @@ def keepwarm(
                 return "KEEPWARM_SUPERSEDED a newer keep-warm timer is running; nothing to do."
         last, live = coordinator_activity(load_state())
         idle = now - last if last else 0.0
-        if live and idle >= after:
+        if live and after <= idle < ttl:
             return (
                 f"KEEPWARM_FIRE coordinator idle {int(idle // 60)} min with agents running; cache refreshed by this "
                 "turn. Re-arm keep-warm in the background and do nothing else."
             )
         if now - start >= max_life:
             return "KEEPWARM_EXPIRED timer lifetime reached; re-arm only if agents are still running."
-        wait = poll if not live else max(1.0, min(poll, after - idle))
+        wait = poll if not live or idle >= ttl else max(1.0, min(poll, after - idle))
         sleep(wait)
 
 

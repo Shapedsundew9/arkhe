@@ -26,6 +26,7 @@ from swarm_common import (
 )
 from watchdog.claude_coord import HOLDOUT_AUTH, parse_requires_auth
 from watchdog.config import PROTECTED_HOLDOUT_PATTERNS
+from watchdog.index_drift import drift_is_markdown_only
 
 
 Runner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
@@ -299,7 +300,11 @@ def spawn_preflight(
     checks.append(
         (
             "indexed_head",
-            main_head.returncode == 0 and indexed_head == main_head.stdout.strip(),
+            main_head.returncode == 0
+            and (
+                indexed_head == main_head.stdout.strip()
+                or drift_is_markdown_only(lambda *a: _git(root, *a, runner=runner), indexed_head)
+            ),
             indexed_detail,
             "run swarm_merge.py --reindex-only after refreshing CodeGraph",
         )
