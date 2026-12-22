@@ -186,8 +186,8 @@ def _ktok(n: float) -> str:
 # ---------------------------------------------------------------- cost weights & calibration
 
 
-def _weights() -> dict[str, float]:
-    return {k: float(v) for k, v in agent_roles.load_registry()["harnesses"][CLAUDE]["token_weights"].items()}
+def _weights(model: str | None = None) -> dict[str, float]:
+    return agent_roles.token_weights(CLAUDE, model)
 
 
 def call_wtok(tok: dict[str, int], weights: dict[str, float] | None = None) -> float:
@@ -601,7 +601,6 @@ def ingest(inst: dict[str, Any], path: Path | None, cfg: WatchdogConfig, state: 
     if end < 0:
         return alerts
     inst["offset"] = offset + end + 1
-    weights = _weights()
     quota_ts = float((state.get("quota") or {}).get("ts") or 0)
     for raw in data[: end + 1].splitlines():
         if b'"assistant"' not in raw:
@@ -623,7 +622,8 @@ def ingest(inst: dict[str, Any], path: Path | None, cfg: WatchdogConfig, state: 
         out = int(usage.get("output_tokens") or 0)
         ts_dt = parse_iso_utc(str(row.get("timestamp") or ""))
         ts = ts_dt.timestamp() if ts_dt else None
-        fam = agent_roles.model_family(str(msg.get("model") or instance_model(inst)))
+        model = str(msg.get("model") or instance_model(inst))
+        fam, weights = agent_roles.model_family(model), _weights(model)
         if mid and mid == inst.get("last_msg_id"):
             extra = out - int(inst.get("last_out", 0))
             if extra > 0:
@@ -700,9 +700,13 @@ def evaluate_context(inst: dict[str, Any], cfg: WatchdogConfig, bounds: dict[str
     target = int(bounds.get("target_ctx") or 0)
     if target and peak >= target and inst["role"] in EOQ_ROLES and not inst["alerted_keys"].get("w9_eoq"):
         inst["alerted_keys"]["w9_eoq"] = True
+        action = (
+            "have the Senior Scientist refresh the Resume Checkpoint, finish running work and stop dispatching."
+            if is_coordinator(name) else "hand off at the next clean commit if >= 20 turns remain."
+        )
         res.alerts.append(
             f"[W9_EOQ] {name} reached EOQ target {target:,} ctx (band {int(bounds.get('min_restart_ctx', 0)):,}–"
-            f"{int(bounds.get('max_ctx', 0)):,}); hand off at the next clean commit if >= 20 turns remain."
+            f"{int(bounds.get('max_ctx', 0)):,}); {action}"
         )
     cliff = int((bounds.get("eoq") or {}).get("price_cliff_ctx") or 0)
     if cliff and peak >= cliff and not inst["alerted_keys"].get("w9_price_step"):
@@ -1125,7 +1129,7 @@ def _subagent_stop(inst: dict[str, Any], payload: dict[str, Any], state: dict[st
         "first_ctx": inst.get("first_ctx", 0),
         "peak_ctx": inst.get("peak_ctx", 0),
         "tok": inst["tok"],
-        "wtok": round(call_wtok(inst["tok"])),
+        "wtok": round(call_wtok(inst["tok"], _weights(instance_model(inst)))),
         "report_bytes": size,
     }
     _append_jsonl(sdir / "ledger.jsonl", row)
@@ -1173,7 +1177,10 @@ def _dispatch_hook(
     if not name.startswith(AGENT_PREFIX):
         return ""
     with locked_state(sdir, now) as state:
-        if claude_lifecycle.is_late_event(state, event, payload) or _dedupe(state, event, payload, now):
+        if claude_lifecycle.is_late_event(state, event, payload):
+            return ""
+        duplicate = _dedupe(state, event, payload, now)
+        if duplicate and event != "PreCompact":  # a repeated PreCompact must be able to block again
             return ""
         inst = get_instance(state, payload, now)
         if payload.get("model"):
@@ -1203,6 +1210,13 @@ def _dispatch_hook(
             _subagent_stop(inst, payload, state, sdir, now)
             return ""
         if event == "PreCompact":
+            if not is_coordinator(inst["name"]):
+                ctx, cap = int(inst.get("last_ctx", 0)), int(bounds.get("max_ctx") or 0)
+                if payload.get("trigger") != "manual" and 0 < ctx < cap:
+                    reason = f"Arkhe: {inst['name']} is at {ctx:,} ctx, below its {cap:,} ceiling; continue uncompacted."
+                    return json.dumps({"decision": "block", "reason": reason})
+            if duplicate:
+                return ""
             if not is_coordinator(inst["name"]):
                 reason = _add_alert(
                     state,

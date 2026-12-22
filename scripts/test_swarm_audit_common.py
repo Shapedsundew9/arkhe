@@ -58,6 +58,24 @@ class WtokTest(unittest.TestCase):
         self.assertEqual(common.wtok({}, "claude"), 0)
 
 
+class PerModelWtokTest(unittest.TestCase):
+    TOK = {"cr": 100_000}
+
+    def test_each_call_is_priced_by_its_own_model(self) -> None:
+        calls = [("claude-sonnet-5-6", self.TOK), ("claude-haiku-5-5", self.TOK), ("mystery", self.TOK), (None, self.TOK)]
+        self.assertEqual(common.wtok_calls(calls, "claude"), 5_000 + 10_000 * 3)
+        self.assertEqual(common.wtok(self.TOK, "claude", "claude-opus-5-6"), 5_000)
+
+    def test_antigravity_calls_total_like_one_sum(self) -> None:
+        tok = {"in": 7, "cr": 333, "out": 11}
+        calls = [("gemini-helium-high", tok), ("gemini-4-neon-high", tok)]
+        total = {k: 2 * v for k, v in tok.items()}
+        self.assertEqual(common.wtok_calls(calls, "antigravity"), common.wtok(total, "antigravity"))
+
+    def test_no_calls_weigh_nothing(self) -> None:
+        self.assertEqual(common.wtok_calls([], "claude"), 0)
+
+
 class ModelFamilyTest(unittest.TestCase):
     def test_unknown_model_is_not_helium(self) -> None:
         self.assertEqual(agent_roles.model_family("gemini-4-argon-high"), "unknown")

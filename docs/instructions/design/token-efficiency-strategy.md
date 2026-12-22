@@ -25,7 +25,10 @@ where:
 - **Arkhe Antigravity Gemini-4 calibrated weights** ([`scripts/watchdog/config.py`](../../../scripts/watchdog/config.py)):
   $w_{\text{write}} = 1.0$, $w_c = 0.05$ ($C = 20$), $w_o = 3.0$ ($60\times$ cached input).
 - **Claude Code weights** (list-price ratios): $w_{\text{write}} = 1.25$ (5-minute cache) or $2.0$
-  (1-hour cache), $w_c = 0.10$ ($C = 10$), $w_o = 5.0$.
+  (1-hour cache), $w_o = 5.0$, and a per-model cache-read weight: $w_c = 0.05$ ($C = 20$) for Sonnet and
+  Opus, $w_c = 0.10$ ($C = 10$) for Haiku and any unlisted model (profile `token_weights` over the harness
+  default). Every call or agent is priced with its own model's weights. These are list prices: how the
+  subscription quota weighs cache reads is not established.
 - **Calibrated 5-hour quota pool burn rates** ([`agent_roles.json`](../agent_roles.json)):
   `hydrogen = 4.9`, `neon = 9.7` (`~2.0×`), `carbon = 51.3` (`~10.5×`) quota percentage points per
   `1M` weighted tokens (`Mwtok`).
@@ -56,6 +59,12 @@ $$J(N) = \underbrace{\frac{F}{N}}_{\text{amortized restart}} + \underbrace{\left
 Minimizing $\frac{dJ}{dN} = -\frac{F}{N^2} + \frac{\Delta}{2C} = 0$ yields the **Session EOQ Law**:
 
 $$N^* = \sqrt{\frac{2 C F}{\Delta}}, \qquad W^* = N^*\Delta = \sqrt{2 C F \Delta}, \qquad S^* = X + \sqrt{2 C F \Delta}$$
+
+**Price cliff and hand-over reserve.** Where a long-context price step at $S_{\text{cliff}}$ binds
+($X + 1.5\,W^* > S_{\text{cliff}}$), the target also keeps a reserve $R_h$ below it, so the alert at $S^*$
+leaves room to hand over before the step:
+$$S^* = \min\big(X + W^*, \, S_{\text{cliff}} - R_h\big), \qquad S_{\max} = S_{\text{cliff}}$$
+$R_h$ is the profile's `handoff_reserve_ctx` (Haiku: `10K`); without a binding cliff, $S^* = X + W^*$.
 
 Key consequences:
 
@@ -108,8 +117,8 @@ Three distinct write mechanisms enter the optimization:
    - Implicit caching (Gemini, OpenAI) charges $w_{\text{write}} = 1.0\times$.
    - Explicit caching (Anthropic Claude) charges $w_{\text{write}} = 1.25\times$ (5-min TTL) or
      $2.0\times$ (1-hr TTL). The write term dominates $F$, so $W^*$ grows by up to
-     $\sqrt{w_{\text{write}}}$ (`+12%` to `+41%`), though the higher cache-read weight
-     ($w_c = 0.10 \Rightarrow C = 10$) pulls $W^*$ down by $1/\sqrt{2}$.
+     $\sqrt{w_{\text{write}}}$ (`+12%` to `+41%`). Sonnet and Opus share Gemini's $C = 20$; Haiku's
+     higher cache-read weight ($w_c = 0.10 \Rightarrow C = 10$) pulls its $W^*$ down by $1/\sqrt{2}$.
    - On Claude Code the TTL is chosen per agent, which makes it a cost decision in its own right
      (§4.3): a 1-hour cache costs $0.75$ more for every token written, and in return no command
      shorter than an hour can evict it.
@@ -194,9 +203,9 @@ runtime line is $T_{\text{red}} = 300 - 60 - 30 = 210\text{s}$
 
 **Choosing the TTL.** Without misses, a session writes each context token once, about $S_{\text{end}}$
 tokens. A 1-hour cache therefore costs $(2.0 - 1.25)\,S_{\text{end}}$ extra. For a Sonnet worker
-($S^* \approx 190\text{K}$), that is `~140K wtok` per session. One 5-minute miss at a mid-session
+($S^* \approx 230\text{K}$), that is `~170K wtok` per session. One 5-minute miss at a mid-session
 `135K` costs $1.25 \times 135\text{K} \approx 170\text{K}$, and one Red handoff forced by the gate
-costs $F_{5m} \approx 152\text{K}$. The 1-hour cache pays for itself at about `0.8` such events per
+costs $F_{5m} \approx 144\text{K}$. The 1-hour cache pays for itself at about `1.1` such events per
 session:
 
 | Agents | TTL | Reason |
@@ -243,17 +252,17 @@ cooldown rather than woken cold.
 | Pricing Regime | $C$ (`1/w_c`) | Cache Write $w_{\text{write}}$ | Out Weight $w_o$ | Cache TTL | Price Cliff | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
 | :--- | ---: | ---: | ---: | :--- | :--- | ---: | ---: | ---: | ---: |
 | **Gemini API** (2.5/3/4) | `10×` | `1.00×` | `6×` | Soft ~5m | `200K` (`2×`) | ~27 | `100K` | `140K` | `185K` |
-| **Claude API (5m TTL)** | `10×` | `1.25×` | `5×` | **Hard 5m** | None to `257K` (Sonnet 5.5) | ~29 | `105K` | `145K` | `190K` |
-| **Claude API (1h TTL)** | `10×` | `2.00×` | `5×` | **Hard 60m** | None to `257K` (Sonnet 5.5) | ~33 | `110K` | `160K` | `210K` |
-
-*Claude price steps come from §5.3. Haiku 5.5 has a `5×` step at `100K`, so the lean-worker sizes
-above would not suit it.*
+| **Claude API, Sonnet/Opus (5m TTL)** | `20×` | `1.25×` | `5×` | **Hard 5m** | None (flat to `1M`) | ~39 | `120K` | `180K` | `240K` |
+| **Claude API, Sonnet/Opus (1h TTL)** | `20×` | `2.00×` | `5×` | **Hard 60m** | None (flat to `1M`) | ~46 | `130K` | `200K` | `270K` |
 | **OpenAI API** (GPT-5/6) | `10×` | `1.00×` | `8×` | Soft ~5–10m | `256K+` | ~29 | `105K` | `145K` | `190K` |
+
+*Claude prices come from §5.3. Haiku 5.5 ($C = 10$) has a `5×` step at `100K`, so the lean-worker sizes
+above would not suit it.*
 
 ### 5.3 Arkhe Claude Code Profiles
 
-*Weights from the [registry](../agent_roles.json): $C = 10$, $w_{\text{write}} = 1.25$
-(5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$.
+*Weights from the [registry](../agent_roles.json): $C = 20$ (Sonnet, Opus) or $10$ (Haiku),
+$w_{\text{write}} = 1.25$ (5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$.
 Output and $\Delta$ reuse the §5.1 empirical values for the matching role until Claude ledgers
 replace them.*
 
@@ -265,27 +274,34 @@ replace them.*
 | Context window (`haiku`, `sonnet`, `opus` aliases → 5.5 models) | `1,000,000` | No 200K window boundary. |
 | Haiku 5.5 input price by total request input | `$0.10/M` to `98.8K`; `$0.50/M` from `100.4K` (also at `193K`, `217K`, `680K`) | A `5×` step for the **whole** request: cap Haiku at `95K`. |
 | Sonnet 5.5 input price | Flat `$2.00/M` from `95K` to `257K` | No step in its EOQ range; size by EOQ alone. |
-| Opus 5.5 | Not probed above `22K` | EOQ $S_{\max}$ (`195K`) is below `200K`, so any step there wouldn't bind. |
-| Default auto-compact window (Opus 5.5 main session) | `≈398K` (status line: `215K` at `54%`) | Above every ceiling by default. The default is set server-side and could change, so `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is pinned to `280K`. |
+| Opus 5.5 | Not probed above `22K` | Superseded by the pricing page: no step. |
+| Cache-read price (platform.claude.com pricing page, read 2026-12-22) | `0.05×` input for Sonnet and Opus 5.5/5.6; `0.10×` for Haiku 5.5 | $C = 20$ for Sonnet and Opus, $10$ for Haiku. Subscription-quota weighting of cache reads is not established. |
+| Long-context price (same page) | Flat across the 1M window, except Haiku 5.5 | Only Haiku has a price cliff; Opus above `200K` has no step. |
+| Auto-compaction trigger (one run) | `215,941` tokens with a `280,000` window (`0.77`) | `auto_compact_trigger_ratio`; window × ratio must reach every hard ceiling. |
+| Default auto-compact window (Opus 5.5 main session) | `≈398K` (status line: `215K` at `54%`) | Above every ceiling by default. The default is set server-side and could change, so `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is pinned to `400K`. |
 
 | Profile | Roles | Cache TTL | Warmup $X$ | $\Delta$ | Out | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Haiku | Coordinator (main session) | 1h | `40K` | `1.5K` | `444` | `107K` | ~38 | `70K` | `95K` | `95K` *(price step)* |
-| Sonnet | Worker, Verifier | 1h | `80K` | `2.8K` | `1,294` | `212K` | ~39 | `135K` | `190K` | `245K` |
-| Sonnet | Fallback on a 5m cache | 5m | `80K` | `2.8K` | `1,294` | `152K` | ~33 | `125K` | `170K` | `220K` |
-| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `142K` | ~38 | `120K` | `155K` | `195K` |
+| Haiku | Coordinator (main session) | 1h | `40K` | `1.5K` | `444` | `107K` | ~38 | `70K` | `85K` *(reserve)* | `95K` *(price step)* |
+| Sonnet | Worker, Verifier | 1h | `80K` | `2.8K` | `1,294` | `204K` | ~54 | `155K` | `230K` | `305K` |
+| Sonnet | Fallback on a 5m cache | 5m | `80K` | `2.8K` | `1,294` | `144K` | ~45 | `145K` | `205K` | `270K` |
+| Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `134K` | ~52 | `130K` | `185K` | `235K` |
+| Opus | Fallback on a 1h cache | 1h | `80K` | `2.0K` | `794` | `194K` | ~62 | `140K` | `205K` | `265K` |
 
 `python3 scripts/agent_roles.py bounds <model> --harness claude --ttl 5m|1h` reproduces these rows,
-and the watchdog applies the row for each agent's observed TTL. The pinned `280K` auto-compact
-window sits `35K` above the highest hard ceiling (`245K`), which leaves room to checkpoint, so
-compaction is a safety net rather than the session limit. Because the variable is global, the
-Haiku coordinator relies on `[W9_PRICE_STEP]` at `95K`, not on compaction.
+and the watchdog applies the row for each agent's observed TTL. The pinned `400K` auto-compact
+window triggers near `308K` (× `0.77`), just above the highest hard ceiling (`305K`), so compaction is a
+safety net rather than the session limit. If it triggers earlier, the `PreCompact` hook blocks an automatic
+compaction of a subagent still below its own ceiling, and halts it to checkpoint only at the ceiling or when
+its context is unknown. Manual compaction is never blocked. Because the variable is global, the
+Haiku coordinator relies on `[W9_EOQ]` at `85K` and `[W9_PRICE_STEP]` at `95K`, not on compaction.
 
 Long commands follow §4.3: worker and verifier caches last an hour and are not gated. 5-minute
 agents get one Red tier (`>= 210 s` on the slowest recent run, or a known `>= 5m` suite), denied
 above `80K` context. Under a subscription, quota burn starts from conservative registry priors
 (`quota_pts_per_mwtok` / `projected_session_pts`). Empirical `claude_watchdog.py calibrate` medians
-replace them automatically once three isolated runs exist per model/role. Whether the subscription
+replace them automatically once three isolated runs exist per model/role. The priors predate the `0.05`
+Sonnet/Opus cache-read weight, so estimated burn for those models is now lower until calibration. Whether the subscription
 quota charges 1-hour writes at the `2×` list ratio is unverified; calibration measures it.
 
 ## 6. Operational Enforcement Map
@@ -296,6 +312,6 @@ quota charges 1-hour writes at the `2×` list ratio is unverified; calibration m
 | Test-First long-command gate (`> 80K` red / `> 150K` amber) | [`implementation-worker.md`](../roles/implementation-worker.md), [`verifier.md`](../roles/verifier.md), [`antigravity.md`](../harness/antigravity.md) | `swarm_watchdog.py` `[W9_LONG_CMD]` & `[W9_CACHE_MISS]` (runtime tracking `>= 180s`) |
 | Finite-Horizon finish rule & clean-boundary handoffs | [`coordinator.md`](../roles/coordinator.md), [`antigravity.md`](../harness/antigravity.md) | Coordinator lifecycle dispatch + `scratch/handoff_<phase>.md` |
 | Pre-edit warmup discipline ($X \le 60\text{–}90\text{K}$) | [`senior-scientist.md`](../roles/senior-scientist.md) (`file:line` anchors), [`implementation-worker.md`](../roles/implementation-worker.md) | `swarm_watchdog.py` `W10_PROGRESS_WARN` / `W10_PROGRESS` |
-| Claude Code cache TTL, hard-TTL long-command gate, EOQ handoff, price step and quota (`W8`) | [`claude.md`](../harness/claude.md), `claude_agent.cache_ttl` and `auto_compact_window` in the registry | Generated `cacheTtl` frontmatter; `scripts/claude_watchdog.py` hooks: `PreToolUse` deny (5-minute caches) or a foreground `timeout`, `[W9_EOQ]`, `[W9_PRICE_STEP]`, `[W9_COMPACT_WINDOW]` and status-line quota verdicts |
+| Claude Code cache TTL, hard-TTL long-command gate, EOQ handoff, price step and quota (`W8`) | [`claude.md`](../harness/claude.md), `claude_agent.cache_ttl` and `auto_compact_window` in the registry | Generated `cacheTtl` frontmatter; `scripts/claude_watchdog.py` hooks: `PreToolUse` deny (5-minute caches) or a foreground `timeout`, `[W9_EOQ]`, `[W9_PRICE_STEP]`, the `PreCompact` block below the ceiling, `[W9_COMPACT_WINDOW]` and status-line quota verdicts |
 | Forensic audit of misses, warmup $X$, session sizing, and calibration of this document's inputs | [`swarm-audit.md`](../roles/swarm-audit.md); architecture in [`swarm-audit-architecture.md`](swarm-audit-architecture.md) | `scripts/swarm_audit.py` (both harnesses; adapters in `scripts/swarm_audit/adapters/`) |
 | Ownership of changes to this document, cross-run triage, and calibration application | [`efficiency-steward.md`](../roles/efficiency-steward.md); design in [`efficiency-stewardship.md`](efficiency-stewardship.md) | `scripts/efficiency_register.py` + `scripts/check_strategy_tables.py` |

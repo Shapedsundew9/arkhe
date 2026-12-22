@@ -22,11 +22,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import agent_roles  # noqa: E402
 from repo_structure import scan_repo_structure  # noqa: E402
 from swarm_audit.common import (  # noqa: E402,F401
-    FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, dur, hms, is_full_cargo_suite, ktok, tool_kind, wtok,
+    FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, dur, hms, is_full_cargo_suite, ktok, tool_kind, wtok, wtok_calls,
 )
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
 from watchdog.claude_coord import GUARDED_FILES  # noqa: E402
-from watchdog.config import PROTECTED_HOLDOUT_PATTERNS  # noqa: E402
+from watchdog.config import PROTECTED_HOLDOUT_PATTERNS, SHELL_READ_RE  # noqa: E402
 
 HARNESS = "claude"
 CACHE_MODEL = agent_roles.cache_model(HARNESS)
@@ -266,7 +266,6 @@ def ctx_of(call: dict[str, Any]) -> int:
 def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label: str,
                     agent_type: str | None, start: float | None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
     calls = parsed["calls"]
-    weights = agent_roles.token_weights(HARNESS)
     tok = {k: sum(c[k] for c in calls) for k in ("in", "cw", "cw1h", "cr", "out")}
     models = Counter(c["model"] for c in calls if c["model"])
     model = models.most_common(1)[0][0] if models else (meta or {}).get("model")
@@ -285,6 +284,7 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
         pctx = ctx_of(prev)
         wrote = cur["cw"] + cur["cw1h"]
         if pctx >= CACHE_MISS_MIN_CTX and wrote >= CACHE_MISS_MIN_CTX and cur["cr"] < CACHE_MISS_RETAINED * pctx:
+            weights = agent_roles.token_weights(HARNESS, cur["model"] or model)
             w_write = weights["write_1h"] if cur["cw1h"] else weights["write"]
             misses.append({
                 "ts": cur["ts"], "gap": (cur["ts"] - prev["ts"]) if cur["ts"] and prev["ts"] else None,
@@ -310,13 +310,13 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
     first_call = calls[0]["ts"] if calls else None
     start = start or first_call
     cg = sum(n for t, n in tools.items() if "codegraph" in t)
-    shell_reads = sum(1 for e in bash if re.match(r"\s*(?:sed -n|cat |head |tail |grep |rg )", e["cmd"]))
+    shell_reads = sum(1 for e in bash if SHELL_READ_RE.match(e["cmd"]))
     return {
         "key": key, "label": label, "role": role, "agent_type": agent_type, "model": model,
         "efforts": dict(efforts), "registry_effort": (agent_roles.claude_effort(role) if role else None),
         "ttl": ttl, "bounds": {k: bounds.get(k) for k in ("target_warmup_ctx", "target_ctx", "max_ctx")},
         "start": start, "end": end, "secs": (end - start) if end and start else None,
-        "calls": len(calls), "tok": tok, "wtok": int(wtok(tok, HARNESS)),
+        "calls": len(calls), "tok": tok, "wtok": int(wtok_calls(((c["model"] or model, c) for c in calls), HARNESS)),
         "first_ctx": ctx_of(calls[0]) if calls else 0, "peak_ctx": max((ctx_of(c) for c in calls), default=0),
         "last_ctx": ctx_of(calls[-1]) if calls else 0, "ctx_at_first_edit": ctx_at_first_edit,
         "cache_misses": misses, "compactions": parsed["compactions"],
@@ -501,15 +501,16 @@ def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
             "idle_no_agent": idle_total - idle_agents,
             "agent_busy_union": sum(e - s for s, e in busy)}
     by_model: dict[str, dict[str, int]] = {}
-    weights = agent_roles.token_weights(HARNESS)
+    wtok_by_family: Counter[str] = Counter()
     for a in [coord, *agents]:
         fam = agent_roles.model_family(a["model"] or "unknown")
         m = by_model.setdefault(fam, {"in": 0, "cw": 0, "cw1h": 0, "cr": 0, "out": 0})
         for k in m:
             m[k] += a["tok"][k]
+        wtok_by_family[fam] += a["wtok"]
     models = {}
     for fam, tok in by_model.items():
-        w = wtok(tok, HARNESS)
+        w = wtok_by_family[fam]
         try:
             pts = agent_roles.quota_pts_per_mwtok(fam, HARNESS) * w / 1e6
         except (KeyError, ValueError):

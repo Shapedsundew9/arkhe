@@ -7,7 +7,7 @@ import shlex
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent.parent)
 if _SCRIPTS_DIR not in sys.path:
@@ -22,13 +22,13 @@ CARGO_SCOPE_FLAGS = {"--lib", "--test", "--doc", "--bin", "--bins", "--bench", "
                      "--examples", "--tests"}
 
 
-def wtok(tok: Mapping[str, int], harness: str) -> float:
+def wtok(tok: Mapping[str, int], harness: str, model: str | None = None) -> float:
     """Weighted tokens of one call; keys ``in``/``cw``/``cw1h``/``cr``/``out``, weights from the registry.
 
     A harness without a 1-hour write weight (Antigravity) bills ``cw1h`` like ``cw``; it passes only
     ``in``/``cr``/``out`` in practice.
     """
-    w = agent_roles.token_weights(harness)
+    w = agent_roles.token_weights(harness, model)
     return (
         tok.get("in", 0)
         + w.get("write", 1.0) * tok.get("cw", 0)
@@ -36,6 +36,20 @@ def wtok(tok: Mapping[str, int], harness: str) -> float:
         + w["cache_read"] * tok.get("cr", 0)
         + w["output"] * tok.get("out", 0)
     )
+
+
+def wtok_calls(calls: Iterable[tuple[str | None, Mapping[str, int]]], harness: str) -> float:
+    """Weighted tokens of ``(model, tokens)`` calls, each priced by its own model.
+
+    Tokens are summed per distinct weight set before weighting, so one price list means one multiplication.
+    """
+    groups: dict[tuple, tuple[str | None, dict[str, int]]] = {}
+    for model, tok in calls:
+        key = tuple(sorted(agent_roles.token_weights(harness, model).items()))
+        _, total = groups.setdefault(key, (model, dict.fromkeys(("in", "cw", "cw1h", "cr", "out"), 0)))
+        for k in total:
+            total[k] += tok.get(k, 0)
+    return sum(wtok(total, harness, model) for model, total in groups.values())
 
 
 def is_full_cargo_suite(cmd: str) -> bool:

@@ -111,7 +111,7 @@ class ClaudeWatchdogTest(unittest.TestCase):
         inst = {"name": "arkhe-claude-worker", "role": "implementation-worker"}
         self.assertEqual(cw.effective_ttl(inst), "1h")
         _, bounds = cw.config_for(inst, self.root)
-        self.assertEqual(bounds["max_ctx"], 245000)
+        self.assertEqual(bounds["max_ctx"], 305000)
         self.row(self.sub, 150_000, ttl="1h")
         self.hook("PostToolUse", "e1", tool="Edit", tool_input={"file_path": str(self.root / "src/lib.rs")})
         out = self.hook("PreToolUse", "t1", cmd=RETAINED)["hookSpecificOutput"]
@@ -123,6 +123,61 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.hook("PostToolUse", "p1", tool="Read", agent=None, name="arkhe-claude-coordinator", tool_input={"file_path": "x"})
         self.hook("PostToolUse", "p2", tool="Read", agent=None, name="arkhe-claude-coordinator", tool_input={"file_path": "y"})
         self.assertEqual(self.alerts().count("[W9_PRICE_STEP]"), 1)
+
+    def precompact_state(self) -> object:
+        return self.state()["agents"]["a1"].get("halted")
+
+    def test_precompact_below_the_ceiling_blocks_without_halting_every_time(self) -> None:
+        self.row(self.sub, 215_000, ttl="1h")
+        for tid in ("c1", "c2"):  # the second lands inside the dedupe window and must still block
+            out = self.hook("PreCompact", tid, trigger="auto")
+            self.assertEqual(out["decision"], "block")
+            self.assertIn("305,000 ceiling", out["reason"])
+        self.assertFalse(self.precompact_state())
+        self.assertNotIn("[W9_COMPACT]", self.alerts())
+
+    def test_precompact_at_the_ceiling_or_unknown_context_halts(self) -> None:
+        for label, ctx in (("at ceiling", 304_995), ("unknown context", 0)):
+            with self.subTest(label):
+                self.tearDown()
+                self.setUp()
+                if ctx:
+                    self.row(self.sub, ctx, ttl="1h")  # plus 5 uncached tokens: exactly 305K
+                self.assertIn("Arkhe compaction", self.hook("PreCompact", "c1", trigger="auto"))
+                self.assertEqual(self.precompact_state()["mode"], "checkpoint")
+                self.assertEqual(self.alerts().count("[W9_COMPACT]"), 1)
+
+    def test_manual_and_coordinator_compaction_are_never_blocked(self) -> None:
+        self.row(self.sub, 100_000, ttl="1h")
+        self.assertIn("Arkhe compaction", self.hook("PreCompact", "c1", trigger="manual"))
+        self.row(self.main, 50_000, ttl="1h", model="claude-haiku-5-5")
+        out = self.hook("PreCompact", "c2", agent=None, name="arkhe-claude-coordinator", trigger="auto")
+        self.assertIn("Arkhe compaction", out)
+
+    def test_coordinator_eoq_alert_leaves_room_to_hand_over_before_the_price_step(self) -> None:
+        for ctx, tid in ((84_000, "p1"), (86_000, "p2")):
+            self.row(self.main, ctx, ttl="1h", model="claude-haiku-5-5")
+            self.hook("PostToolUse", tid, tool="Read", agent=None, name="arkhe-claude-coordinator",
+                      tool_input={"file_path": tid})
+            self.assertEqual(self.alerts().count("[W9_EOQ]"), int(ctx >= 85_000))
+        self.assertIn("refresh the Resume Checkpoint", self.alerts())
+        self.assertIn("stop dispatching", self.alerts())
+        self.assertNotIn("[W9_PRICE_STEP]", self.alerts())
+
+    def test_worker_eoq_alert_does_not_ask_it_to_stop_dispatching(self) -> None:
+        self.row(self.sub, 231_000, ttl="1h")
+        self.hook("PostToolUse", "p1", tool="Read", tool_input={"file_path": "x"})
+        self.assertIn("hand off at the next clean commit", self.alerts())
+        self.assertNotIn("stop dispatching", self.alerts())
+
+    def test_quota_burn_prices_cache_reads_by_each_calls_model(self) -> None:
+        self.row(self.sub, 0, cr=100_000, model="claude-sonnet-5-6")
+        self.row(self.sub, 0, cr=100_000, model="claude-haiku-5-5")
+        self.hook("PostToolUse", "p1", tool="Read", tool_input={"file_path": "x"})
+        burn = self.state()["wtok_since_quota"]
+        other = 5 + 5 * 100  # uncached input and output of one row
+        self.assertEqual(burn["sonnet"], other + 5_000)
+        self.assertEqual(burn["haiku"], other + 10_000)
 
     def test_statusline_derives_auto_compact_window_and_flags_a_low_one(self) -> None:
         payload = {"model": {"id": "claude-opus-5-5"}, "context_window": {
@@ -250,7 +305,8 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.row(self.sub, 30_000, model="claude-opus-4-6")
         self.hook("PostToolUse", "m1", cmd="ls", tool_response={"stdout": ""}, duration_ms=10)
         self.assertIn("[W1_MODEL]", self.alerts())
-        # PreCompact locks worker into checkpoint mode (blocks src/ edit, allows git commit).
+        # PreCompact at the ceiling locks the worker into checkpoint mode (blocks src/ edit, allows git commit).
+        self.row(self.sub, 240_000, model="claude-opus-4-6")
         guide = self.hook("PreCompact", "c1")
         self.assertIn("Arkhe compaction", guide)
         self.assertEqual(self.hook("PreToolUse", "e_cp", tool="Edit", tool_input={"file_path": "src/lib.rs"})["hookSpecificOutput"]["permissionDecision"], "deny")

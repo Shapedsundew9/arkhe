@@ -54,7 +54,7 @@ class ParityTest(unittest.TestCase):
 
     def test_cache_miss_price_is_write_minus_read_times_rewritten(self) -> None:
         for harness, fs in self.found.items():
-            w = agent_roles.token_weights(harness)
+            w = agent_roles.token_weights(harness, scenario(harness).agents[0].model)
             miss = next(f for f in fs if f["code"] == "CACHE_MISS")
             self.assertEqual(miss["waste_wtok"], int(100_000 * (w["write"] - w["cache_read"])), harness)
 

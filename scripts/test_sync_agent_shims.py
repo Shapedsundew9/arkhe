@@ -65,25 +65,28 @@ class AgentRolesTest(unittest.TestCase):
 
     def test_claude_eoq_bounds_follow_profile_cache_ttl_and_price_cliff(self) -> None:
         # Haiku is capped below its measured 100K whole-request price step; Sonnet/Opus have 1M windows and no step.
-        expected = {"haiku": (70000, 95000, 95000), "sonnet": (125000, 170000, 220000), "opus": (120000, 155000, 195000)}
+        expected = {"haiku": (70000, 85000, 95000), "sonnet": (145000, 205000, 270000), "opus": (130000, 185000, 235000)}
         for model, bounds in expected.items():
             with self.subTest(model=model):
                 b = agent_roles.session_bounds(model, "claude")
                 self.assertEqual((b["min_restart_ctx"], b["target_ctx"], b["max_ctx"]), bounds)
                 self.assertEqual(b["long_cmd_ctx_gate"], 80000)
-        self.assertEqual(agent_roles.session_bounds("claude-sonnet-4-6", "claude")["target_ctx"], 170000)
+        self.assertEqual(agent_roles.session_bounds("claude-sonnet-4-6", "claude")["target_ctx"], 205000)
         claude = agent_roles.load_registry()["harnesses"]["claude"]
         haiku = claude["model_session_profiles"]["haiku"]["eoq"]
         five_min = agent_roles.eoq_bounds({**haiku, "cache_ttl": "5m"}, claude["token_weights"], claude["eoq_defaults"])
         one_hour = agent_roles.eoq_bounds(haiku, claude["token_weights"], claude["eoq_defaults"])
         self.assertGreater(one_hour["fixed_cost_wtok"], five_min["fixed_cost_wtok"])
         sonnet_1h = agent_roles.session_bounds("sonnet", "claude", "1h")
-        self.assertEqual((sonnet_1h["min_restart_ctx"], sonnet_1h["target_ctx"], sonnet_1h["max_ctx"]), (135000, 190000, 245000))
-        # Auto-compaction must stay a safety net beyond every hard ceiling, with room to checkpoint.
+        self.assertEqual((sonnet_1h["min_restart_ctx"], sonnet_1h["target_ctx"], sonnet_1h["max_ctx"]), (155000, 230000, 305000))
+        opus_1h = agent_roles.session_bounds("opus", "claude", "1h")
+        self.assertEqual((opus_1h["min_restart_ctx"], opus_1h["target_ctx"], opus_1h["max_ctx"]), (140000, 205000, 265000))
+        # Auto-compaction fires near window * trigger ratio and must not undercut any hard ceiling.
         window = claude["auto_compact_window"]
+        trigger = window * claude["auto_compact_trigger_ratio"]
         for model in claude["model_session_profiles"]:
             for ttl in ("5m", "1h"):
-                self.assertLessEqual(agent_roles.session_bounds(model, "claude", ttl)["max_ctx"] + 30000, window)
+                self.assertGreaterEqual(trigger, agent_roles.session_bounds(model, "claude", ttl)["max_ctx"])
         settings = json.loads((Path(agent_roles.REPO_ROOT) / ".claude" / "settings.json").read_text(encoding="utf-8"))
         self.assertEqual(int(settings["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]), window)
         self.assertEqual(agent_roles.role_cache_ttl("implementation-worker"), "1h")
@@ -95,6 +98,48 @@ class AgentRolesTest(unittest.TestCase):
         registry = copy.deepcopy(agent_roles.load_registry())
         registry["harnesses"]["claude"]["model_session_profiles"]["haiku"]["eoq"]["cache_ttl"] = "2h"
         self.assertIn("cache_ttl must be 5m or 1h", "\n".join(agent_roles.validate_registry(registry)))
+
+    def test_token_weights_follow_the_models_profile_and_default_when_unknown(self) -> None:
+        for model, cache_read in (("sonnet", 0.05), ("claude-opus-5-6", 0.05), ("claude-haiku-5-5", 0.1),
+                                  ("claude-fable-5-2", 0.1), ("", 0.1), (None, 0.1)):
+            with self.subTest(model=model):
+                weights = agent_roles.token_weights("claude", model)
+                self.assertEqual(weights["cache_read"], cache_read)
+                self.assertEqual(weights["output"], 5.0)
+        base = agent_roles.token_weights("antigravity")
+        for model in agent_roles.load_registry()["harnesses"]["antigravity"]["model_session_profiles"]:
+            self.assertEqual(agent_roles.token_weights("antigravity", model), base)
+
+    def test_weight_override_reserve_and_trigger_ratio_are_validated(self) -> None:
+        def errors(mutate) -> str:
+            registry = copy.deepcopy(agent_roles.load_registry())
+            mutate(registry["harnesses"]["claude"])
+            return "\n".join(agent_roles.validate_registry(registry))
+
+        for bad in ({}, 0.05, {"cache_red": 0.05}, {"cache_read": 0}, {"cache_read": True}):
+            with self.subTest(override=bad):
+                got = errors(lambda c: c["model_session_profiles"]["sonnet"].update(token_weights=bad))
+                self.assertIn("sonnet.token_weights", got)
+        for bad in (0, 95000, "10000"):
+            with self.subTest(reserve=bad):
+                got = errors(lambda c: c["model_session_profiles"]["haiku"]["eoq"].update(handoff_reserve_ctx=bad))
+                self.assertIn("handoff_reserve_ctx", got)
+        got = errors(lambda c: c["model_session_profiles"]["sonnet"]["eoq"].update(handoff_reserve_ctx=1000))
+        self.assertIn("must be below price_cliff_ctx", got)
+        for bad in (0, 1.2, True):
+            with self.subTest(ratio=bad):
+                self.assertIn("auto_compact_trigger_ratio", errors(lambda c: c.update(auto_compact_trigger_ratio=bad)))
+
+    def test_handoff_reserve_applies_only_under_a_binding_price_cliff(self) -> None:
+        claude = agent_roles.load_registry()["harnesses"]["claude"]
+        eoq = claude["model_session_profiles"]["haiku"]["eoq"]
+        args = (claude["token_weights"], claude["eoq_defaults"])
+        without = {k: v for k, v in eoq.items() if k != "handoff_reserve_ctx"}
+        self.assertEqual(agent_roles.eoq_bounds(without, *args)["target_ctx"], 95000)
+        self.assertEqual(agent_roles.eoq_bounds(eoq, *args)["target_ctx"], 85000)
+        loose = {**eoq, "price_cliff_ctx": 500000}
+        unbound = {k: v for k, v in loose.items() if k != "price_cliff_ctx"}
+        self.assertEqual(agent_roles.eoq_bounds(loose, *args), agent_roles.eoq_bounds(unbound, *args))
 
     def test_workers_and_verifiers_need_implementer_tier(self) -> None:
         self.assertTrue(agent_roles.check_model("phase1", "gemini-helium-high")[0])

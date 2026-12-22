@@ -171,8 +171,9 @@ Haiku bills a whole request at `5×` above `100K` input, so the coordinator is c
 (`W9_PRICE_STEP`). The Senior Scientist keeps the milestone's **Resume Checkpoint** section current
 at every phase boundary (`<= 3 KB`: phase status, next dispatch, open rulings). The watchdog state
 (attempt budgets, authorizations, a pending verifier) persists in `$ARKHE_CLAUDE_WATCHDOG_DIR`
-across sessions. At `[W9_EOQ]`, once no agent is running, the coordinator stops with a one-line
-restart prompt naming the milestone. The user relaunches `claude --agent arkhe-claude-coordinator --effort high` with that prompt, and the new
+across sessions. `[W9_EOQ]` fires at `85K`, `10K` below the price step: the coordinator has the Senior
+Scientist refresh the Resume Checkpoint, lets running work finish and dispatches nothing else. Once no
+agent is running, it stops with a one-line restart prompt naming the milestone. The user relaunches `claude --agent arkhe-claude-coordinator --effort high` with that prompt, and the new
 session warms up from `claude_watchdog.py resume` at about `40K`. With slim startup and `<= 3K`
 growth per dispatch cycle, one session covers about `18` dispatches.
 
@@ -210,12 +211,16 @@ permission mode) so long suites finish synchronously in the foreground without a
 profile. The watchdog applies the bounds for each agent's own TTL. `haiku`, `sonnet` and `opus` all
 have 1M-token windows. Haiku's list price steps up `5×` for a whole request above `100K` input, so
 the coordinator is capped at `95K` and `[W9_PRICE_STEP]` fires there. Sonnet showed no step up to
-`257K`, so Sonnet and Opus sizes come from EOQ alone (Sonnet `220K`, or `245K` on a 1-hour cache).
+`257K`, and the pricing page (read 2026-12-22) lists flat pricing across 1M except for Haiku, so Sonnet
+and Opus sizes come from EOQ alone (ceilings: Sonnet `270K`, or `305K` on a 1-hour cache; Opus `235K`, or
+`265K`).
 [.claude/settings.json](../../../.claude/settings.json) pins `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the
-registry's `auto_compact_window` (`280K`), above every hard ceiling, so compaction only acts as a
-safety net. It applies to every Claude Code session in this repository. `[W9_COMPACT_WINDOW]` flags
-a main session that compacts lower. `[W9_EOQ]` fires at the target `S*` for workers, the Senior
-Scientist and the coordinator: hand off at the next clean commit if `>= 20` turns remain. The W9
+registry's `auto_compact_window` (`400K`). Compaction has been observed to trigger at `0.77` of the window
+(`auto_compact_trigger_ratio`, one run), about `308K`, above every hard ceiling, so it only acts as a
+safety net. The setting applies to every Claude Code session in this repository. `[W9_COMPACT_WINDOW]` flags
+a main session that compacts lower. `[W9_EOQ]` fires at the target `S*` for workers and the Senior
+Scientist (hand off at the next clean commit if `>= 20` turns remain) and for the coordinator
+([hand-off](#coordinator-hand-off-at-the-haiku-price-step)). The W9
 role ceilings are capped at the profile's maximum.
 
 ## Watchdog hooks
@@ -239,7 +244,7 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | `W9_COMPACT_WINDOW` | Status line | The main session's observed auto-compact window is below the registry's `auto_compact_window`. |
 | `W10_NO_CODEGRAPH`, `W10_REREAD`, `W10_CHIEF_READS`, `W10_CHIEF_CALLS` | Tool result | Retrieval discipline. |
 | `W9_CACHE_MISS` | Tool result | Reported to the coordinator only. |
-| `W9_COMPACT` | `PreCompact` | Adds Arkhe preservation instructions and locks non-coordinators into checkpoint-only mode. |
+| `W9_COMPACT` | `PreCompact` | Adds Arkhe preservation instructions. A non-coordinator below its own ceiling has automatic compaction blocked and keeps working; at the ceiling, or with unknown context, it is locked into checkpoint-only mode. |
 | `W8_429`, `W8_PAUSE`, `W8_WEEKLY_CAP`, `W8_OPUS_FREEZE` | `StopFailure`, tool result | See quota governance; locks subagents into halt mode so they return immediately. |
 
 Shell reads of `src/`/`tests/` files count toward `W10_NO_CODEGRAPH` and `W10_CHIEF_READS` like the

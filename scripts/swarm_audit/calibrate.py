@@ -111,9 +111,10 @@ def _is_rewrite(prev_ctx: int, cur_ctx: int, cur: Any, cache_model: str) -> bool
     return prev_ctx >= HARD_REWRITE_MIN_CTX and cur.in_ >= HARD_REWRITE_MIN_CTX and cur.cr / max(1, cur_ctx) < HARD_REWRITE_RETAINED
 
 
-def _fixed_cost(x: float, k_w: float, o_w: float, o_handoff: float, harness: str, cache_ttl: str | None) -> float:
+def _fixed_cost(x: float, k_w: float, o_w: float, o_handoff: float, harness: str, cache_ttl: str | None,
+                model: str | None = None) -> float:
     """Strategy §2.1 fixed restart cost F in weighted tokens."""
-    w = agent_roles.token_weights(harness)
+    w = agent_roles.token_weights(harness, model)
     w_write = w.get("write_1h", w["write"]) if cache_ttl == "1h" else w["write"]
     c = 1.0 / w["cache_read"]
     return w_write * x + 0.5 * k_w * x / c + w["output"] * (k_w * o_w + o_handoff)
@@ -230,7 +231,7 @@ def _quota_rate_samples(run: Run, vs: dict[str, metrics.AgentView]) -> list[dict
                 continue
             call_wtoks.append((
                 float(c.ts),
-                metrics.wtok({"in": c.in_, "cw": c.cw, "cw1h": c.cw1h, "cr": c.cr, "out": c.out}, run.harness),
+                metrics.wtok({"in": c.in_, "cw": c.cw, "cw1h": c.cw1h, "cr": c.cr, "out": c.out}, run.harness, c.model),
             ))
     if not call_wtoks:
         return []
@@ -301,12 +302,12 @@ def _propose_registry_diff(cells: list[dict[str, Any]]) -> tuple[str, list[dict[
         o_med = cell["output"]["median"]
         if x_med is None or d_med is None or o_med is None or d_med <= 0:
             continue
-        before = agent_roles.eoq_bounds(eoq, hspec["token_weights"], hspec.get("eoq_defaults"))
+        before = agent_roles.eoq_bounds(eoq, agent_roles.merge_weights(hspec, profs[fam]), hspec.get("eoq_defaults"))
         new_eoq = dict(eoq)
         new_eoq["warmup_ctx"] = int(round(x_med / 1000.0)) * 1000
         new_eoq["delta"] = int(round(d_med))
         new_eoq["out_per_turn"] = int(round(o_med))
-        after = agent_roles.eoq_bounds(new_eoq, hspec["token_weights"], hspec.get("eoq_defaults"))
+        after = agent_roles.eoq_bounds(new_eoq, agent_roles.merge_weights(hspec, profs[fam]), hspec.get("eoq_defaults"))
         if new_eoq != eoq:
             profs[fam]["eoq"] = new_eoq
             bounds_changes.append({
@@ -363,7 +364,8 @@ def calibrate_runs(runs: list[Run]) -> dict[str, Any]:
                 ow = smp["warmup_o"] if smp["warmup_o"] is not None else float(stats(smp["prod_outs"])["median"] or 0.0)
                 oh = smp["handoff_o"] if smp["handoff_o"] is not None else 2000.0
                 ttl = v.agent.cache_ttl if run.cache_model == "hard" else None
-                b["fixed_f"].append(_fixed_cost(smp["warmup_x"], smp["warmup_kw"], ow, oh, run.harness, ttl))
+                b["fixed_f"].append(_fixed_cost(smp["warmup_x"], smp["warmup_kw"], ow, oh, run.harness, ttl,
+                                                v.agent.model_ref))
             for e in v.events:
                 if e.tool in metrics.SHELL_TOOLS and e.ts is not None and e.end is not None and e.end >= e.ts:
                     norm = normalize_command(e.cmd)

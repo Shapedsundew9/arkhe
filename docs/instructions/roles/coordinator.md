@@ -68,6 +68,8 @@ roles own that context.
 4. **Watchdog alerts (`HALT_WORKER`, `KILL_WORKER`, `PAUSE_SWARM`, `NOTIFY_COORDINATOR`):**
    - `KILL_WORKER` (`W11_PREFLIGHT`, `W1_MODEL`): `retire` the offending worker immediately and respawn
      only after correcting preflight/model.
+   - `W9_EOQ` naming you, the coordinator: have the Senior Scientist refresh the Resume Checkpoint,
+     let running work finish, dispatch nothing else, then stop as your harness document describes.
    - `W9_CHIEF_WRAP` (`150K` soft wrap): post `[finish-ruling]` to Chief Scientist — do **not** kill or
      respawn mid-ruling unless entering a quota pause or hitting the `220K` hard cap (`W9_CTX`).
    - `W9_CTX` / `W9_COMPACT` / `W9_MONITOR_RESET`: respect the

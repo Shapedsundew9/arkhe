@@ -115,7 +115,8 @@
       "five_min_cache_gate": {
         "slow_cmd_runtime_secs": 210
       },
-      "auto_compact_window": 280000,
+      "auto_compact_window": 400000,
+      "auto_compact_trigger_ratio": 0.77,
       "model_session_profiles": {
         "haiku": {
           "eoq": {
@@ -123,11 +124,13 @@
             "delta": 1500,
             "out_per_turn": 444,
             "cache_ttl": "1h",
-            "price_cliff_ctx": 95000
+            "price_cliff_ctx": 95000,
+            "handoff_reserve_ctx": 10000
           },
           "long_cmd_ctx_gate": 80000
         },
         "sonnet": {
+          "token_weights": {"cache_read": 0.05},
           "eoq": {
             "warmup_ctx": 80000,
             "delta": 2800,
@@ -136,6 +139,7 @@
           "long_cmd_ctx_gate": 80000
         },
         "opus": {
+          "token_weights": {"cache_read": 0.05},
           "eoq": {
             "warmup_ctx": 80000,
             "delta": 2000,

@@ -74,6 +74,9 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
     window = harness.get("auto_compact_window")
     if window is not None and (not isinstance(window, int) or isinstance(window, bool) or window < 100000):
         errors.append("claude.auto_compact_window must be an integer >= 100000")
+    ratio = harness.get("auto_compact_trigger_ratio")
+    if ratio is not None and (not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or not 0 < ratio <= 1):
+        errors.append("claude.auto_compact_trigger_ratio must be a number in (0, 1]")
     for name, spec in roles.items():
         if "claude" not in spec.get("harnesses", []):
             if "claude_agent" in spec or "claude_skill" in spec:
@@ -125,6 +128,21 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
     return errors
 
 
+def _validate_weight_override(hname: str, m_id: str, override: Any, hspec: dict[str, Any]) -> list[str]:
+    """A profile ``token_weights`` override: a subset of the harness's weight keys with positive values."""
+    field = f"harness {hname} model_session_profiles.{m_id}.token_weights"
+    base = hspec.get("token_weights") or {}
+    if not isinstance(override, dict) or not override:
+        return [f"{field} must be a non-empty object"]
+    errors = [f"{field}.{k} is not a harness token_weights key" for k in override if k not in base]
+    errors += [
+        f"{field}.{k} must be positive number"
+        for k, v in override.items()
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0
+    ]
+    return errors
+
+
 def validate_registry(doc: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     harnesses = doc.get("harnesses") or {}
@@ -160,10 +178,12 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                     if not isinstance(prof, dict):
                         errors.append(f"harness {hname} model_session_profiles.{m_id} must be an object")
                         continue
+                    if "token_weights" in prof:
+                        errors.extend(_validate_weight_override(hname, m_id, prof["token_weights"], hspec))
                     if "eoq" in prof:
                         eoq = prof["eoq"]
                         inputs = ("warmup_ctx", "delta", "out_per_turn")
-                        optional = ("warmup_turns", "handoff_out", "price_cliff_ctx")
+                        optional = ("warmup_turns", "handoff_out", "price_cliff_ctx", "handoff_reserve_ctx")
                         checks = [(f"eoq.{k}", eoq.get(k) if isinstance(eoq, dict) else None) for k in inputs]
                         if isinstance(eoq, dict):
                             checks += [(f"eoq.{k}", eoq[k]) for k in optional if k in eoq]
@@ -171,6 +191,13 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                         for fk, val in checks:
                             if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
                                 errors.append(f"harness {hname} model_session_profiles.{m_id}.{fk} must be positive number")
+                        if isinstance(eoq, dict) and "handoff_reserve_ctx" in eoq:
+                            reserve, cliff = eoq["handoff_reserve_ctx"], eoq.get("price_cliff_ctx")
+                            if not isinstance(cliff, (int, float)) or not isinstance(reserve, (int, float)) or reserve >= cliff:
+                                errors.append(
+                                    f"harness {hname} model_session_profiles.{m_id}.eoq.handoff_reserve_ctx "
+                                    "must be below price_cliff_ctx"
+                                )
                         if isinstance(eoq, dict) and eoq.get("cache_ttl", "5m") not in ("5m", "1h"):
                             errors.append(f"harness {hname} model_session_profiles.{m_id}.eoq.cache_ttl must be 5m or 1h")
                         weights = hspec.get("token_weights")
@@ -432,9 +459,23 @@ def cache_model(harness: str = DEFAULT_HARNESS) -> str:
     return str(load_registry()["harnesses"][harness]["cache_model"])
 
 
-def token_weights(harness: str = DEFAULT_HARNESS) -> dict[str, float]:
-    """Registry ``token_weights`` for ``harness`` (uncached input = 1)."""
-    return {k: float(v) for k, v in load_registry()["harnesses"][harness]["token_weights"].items()}
+def merge_weights(harness_spec: dict[str, Any], profile: dict[str, Any] | None = None) -> dict[str, float]:
+    """Harness ``token_weights`` with a session profile's override applied (uncached input = 1)."""
+    merged = {**harness_spec["token_weights"], **((profile or {}).get("token_weights") or {})}
+    return {k: float(v) for k, v in merged.items()}
+
+
+def token_weights(harness: str = DEFAULT_HARNESS, model: str | None = None) -> dict[str, float]:
+    """Token weights for ``model`` on ``harness``; no model, or an unknown one, gets the harness default.
+
+    The profile is the one named ``model``, else the one named after its model family.
+    """
+    spec = load_registry()["harnesses"][harness]
+    profiles = spec.get("model_session_profiles") or {}
+    profile = None
+    if model:
+        profile = profiles.get(model.lower()) or profiles.get(model_family(model))
+    return merge_weights(spec, profile)
 
 
 def quota_pts_per_mwtok(model: str, harness: str = DEFAULT_HARNESS) -> float:
@@ -460,7 +501,8 @@ def eoq_bounds(eoq: dict[str, Any], weights: dict[str, Any], defaults: dict[str,
 
     F = w_write X + k_w X / (2C) + w_o (k_w O + O_handoff), W* = sqrt(2 C F Δ),
     S_min = X + W*/2, S* = X + W*, S_max = min(X + 3W*/2, price cliff); context values round to 5K.
-    ``cache_ttl: "1h"`` selects the 1-hour cache-write weight.
+    A price cliff that binds S_max also keeps S* ``handoff_reserve_ctx`` below it, so a hand-over fits.
+    ``cache_ttl: "1h"`` selects the 1-hour cache-write weight. Pass ``merge_weights`` for the profile.
     """
     defaults = defaults or {}
     x = float(eoq["warmup_ctx"])
@@ -472,9 +514,11 @@ def eoq_bounds(eoq: dict[str, Any], weights: dict[str, Any], defaults: dict[str,
     c = 1.0 / float(weights["cache_read"])
     fixed = w_write * x + 0.5 * turns * x / c + float(weights["output"]) * (turns * out + handoff)
     w_star = (2.0 * c * fixed * delta) ** 0.5
+    s_star = x + w_star
     s_max = x + 1.5 * w_star
-    if cliff := eoq.get("price_cliff_ctx"):
-        s_max = min(s_max, float(cliff))
+    if (cliff := eoq.get("price_cliff_ctx")) and s_max > float(cliff):
+        s_max = float(cliff)
+        s_star = min(s_star, s_max - float(eoq.get("handoff_reserve_ctx", 0)))
 
     def r5k(v: float) -> int:
         return int(round(v / 5000.0)) * 5000
@@ -484,7 +528,7 @@ def eoq_bounds(eoq: dict[str, Any], weights: dict[str, Any], defaults: dict[str,
         "eoq_turns": int(round(w_star / delta)),
         "target_warmup_ctx": int(x),
         "min_restart_ctx": r5k(x + 0.5 * w_star),
-        "target_ctx": r5k(x + w_star),
+        "target_ctx": r5k(s_star),
         "max_ctx": r5k(s_max),
     }
 
@@ -496,7 +540,7 @@ def _resolve_profile(harness_spec: dict[str, Any], profile: dict[str, Any], ttl:
         if ttl:
             eoq["cache_ttl"] = ttl
             out["eoq"] = eoq
-        out.update(eoq_bounds(eoq, harness_spec["token_weights"], harness_spec.get("eoq_defaults")))
+        out.update(eoq_bounds(eoq, merge_weights(harness_spec, profile), harness_spec.get("eoq_defaults")))
     return out
 
 

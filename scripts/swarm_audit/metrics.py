@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
-from swarm_audit.common import wtok  # noqa: E402
+from swarm_audit.common import wtok, wtok_calls  # noqa: E402,F401
 from swarm_audit.ledger import LEDGER_SCHEMA, Agent, Call, Run, Signal, ToolEvent  # noqa: E402
 from watchdog.config import SHELL_READ_RE  # noqa: E402
 
@@ -55,7 +55,9 @@ class AgentView:
 
     @property
     def wtok(self) -> int:
-        return int(wtok(self.tokens, self.harness))
+        return int(wtok_calls(
+            ((c.model or self.agent.model_ref, {"in": c.in_, "cw": c.cw, "cw1h": c.cw1h, "cr": c.cr, "out": c.out})
+             for c in self.calls), self.harness))
 
     harness: str = ""
 
@@ -126,7 +128,6 @@ def cache_misses(view: AgentView, cache_model: str, cat: dict[str, Any]) -> list
     floor, after a gap of the slow-command threshold up to ``soft_gap_max_secs``, with retention
     below the watchdog's ratio. Thresholds are the live watchdog's, so audit and W9 agree.
     """
-    w = agent_roles.token_weights(view.harness)
     hard = cache_model == "hard"
     min_ctx = int(cat["hard_min_ctx"]) if hard else int(watchdog_default("cache_miss_ctx_min"))
     ratio = float(cat["hard_max_retained"]) if hard else float(watchdog_default("cache_miss_retention_ratio"))
@@ -145,6 +146,7 @@ def cache_misses(view: AgentView, cache_model: str, cat: dict[str, Any]) -> list
                     and cur.cr / max(1, cctx) < ratio)
         if not miss:
             continue
+        w = agent_roles.token_weights(view.harness, cur.model or view.agent.model_ref)
         w_write = w.get("write_1h", w["write"]) if cur.cw1h else w["write"]
         out.append({"ts": cur.ts, "gap": gap, "ctx": pctx, "rewritten": rewritten, "call": i,
                     "waste_wtok": int(rewritten * (w_write - w["cache_read"]))})

@@ -18,6 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_watchdog as cw  # noqa: E402
 import swarm_audit.metrics as metrics  # noqa: E402
+from swarm_audit.adapters import claude as claude_adapter  # noqa: E402
 from watchdog import claude_coord as cc, claude_lifecycle, config, shell_reads  # noqa: E402
 from watchdog.claude_guards import check_halted_pre_tool  # noqa: E402
 from watchdog.git_allow import checkpoint_git_allowed  # noqa: E402
@@ -233,6 +234,7 @@ class WorktreeSeedTest(Base):
 class ShellReadAndEditTest(Base):
     def test_one_pattern_is_shared_with_the_audit_and_only_source_paths_count(self) -> None:
         self.assertIs(metrics.SHELL_READ_RE, config.SHELL_READ_RE)
+        self.assertIs(claude_adapter.SHELL_READ_RE, config.SHELL_READ_RE)
         repo = Path("/r")
         for cmd, want in (
             ("cat /r/src/a.rs", ["src/a.rs"]), ("cd /r && sed -n 1,9p tests/b.rs | head", ["tests/b.rs"]),

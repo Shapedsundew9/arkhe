@@ -264,7 +264,7 @@ class AnalyzeRunTest(unittest.TestCase):
             calls = [c for c in run.calls if c.agent_id == a["key"]]
             self.assertEqual(len(calls), a["calls"])
             self.assertEqual(int(sum(_adapter.wtok({"in": c.in_, "cw": c.cw, "cw1h": c.cw1h, "cr": c.cr, "out": c.out},
-                                                   "claude") for c in calls)), a["wtok"])
+                                                   "claude", c.model) for c in calls)), a["wtok"])
             self.assertEqual(len([e for e in run.tool_events if e.agent_id == a["key"] and e.tool == "Bash"]),
                              len(a["bash"]))
             self.assertEqual(len([s for s in run.signals if s.agent_id == a["key"] and s.type == "hook_denial"]),
