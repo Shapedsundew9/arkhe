@@ -144,34 +144,33 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-22. Phase 1c triaged and cleared for merge; post-merge verifier pending.
+**Checkpoint:** 2026-12-22. Phase 1 complete; `DR #70` closed. Next: `DR #69`.
 
 ### 6.1 Status
 
 - **Phase 0a, 0b, 1a:** complete and verified (`d758160`, `4738392`, `c88273d`). Log in §3.2, §4.1.
-- **Phase 1b (census):** complete and verified (`9517a96`, doc verifier PASS). Tables:
+- **Phase 1b (census):** complete and verified (`9517a96`). Tables:
   [F1-F4 census](evidence/m6/phase1_feasibility_census.md).
-- **Phase 1c (harness fixes, census rerun):** triage cleared; not yet verified. The census document
-  cites build `2a4de01`, the pre-rebase hash (branch `m6-1c-prerebase`); the rebased commit has the
-  same `src/`, `tests/` and Cargo trees, so no rerun is needed.
-- **`DR #70`:** items 70.1–70.9 ruled ([decision records](decision_records.md)). The go / revisit /
-  `M6a`–`M6b` ruling is open.
+- **Phase 1c (harness fixes, census rerun):** complete; merged and verified at `68a114f`. The census
+  document cites build `2a4de01`, the pre-rebase hash (branch `m6-1c-prerebase`); same source trees.
+- **`DR #70`:** closed, rows 70.1–70.14 ([decision records](decision_records.md)). `C1`–`C3` go; `C4`
+  opens Phase 2 as exploratory; no split now; the split rule for `DR #71` is in 70.12.
+- **Phase 2:** not started. No implementation before `DR #69` is ruled.
 
-### 6.2 Open obligations from `DR #70`
+### 6.2 Open obligations
 
-- 70.6 warm-up and 70.1 order: implemented in Phase 1c, closed on verifier PASS.
-- `DR #69` must derive the counterexample capacity from the enumerable lag and `g` variants, not `F4`
-  (70.7), and address a noise-calibrated lock trigger (70.9: no Rule-9 basis at `k = 4`, `q = 0.025`).
+- **`DR #69` (Chief Scientist, `s2`)** locks the port/masking/efference contract, the refutation law
+  (plan §2.1(4)), the counterexample capacity and retention law, the lock trigger, and the
+  `max_ring_period` disposition. Inputs: the §2 capacity and lock-trigger rows (70.13), plan §1.2(6).
+- `C4`-only code lands last, in separate commits; if it cannot be separated, return for the split (70.12).
+- `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
+- Phase 4: separate refutation and re-learning columns; `X-dB` diagnostic, non-blocking (70.11, 70.14).
 
 ### 6.3 Next dispatches
 
-Volatile scratch, under `/tmp/claude-1000/s/814403288440/scratchpad/`: `<S>` = `m6_sr1b.99ax`,
-`<R>` = `m6_ss_dr70.A37L`, `<N>` = `m6_ss1c.AU10`, `<C>` = `m6_1c.NsMW`. If gone, a Senior Scientist
-rewrites the files from `DR #70.1`–`70.9`, plan §2.2 and the census document.
-
-1. Fresh verifier on merged `main`: the `verifier:` line of `<R>/brief_1c.md`; invariance between
-   `<S>/m6_1b_census.json` and `<C>/m6_1c_census.json`.
-2. On verifier PASS, a Senior Scientist fills `<N>/l2_dr70_go_split.md` with the 1c values; then
-   `[request-l2]` for the `DR #70` go / revisit / split ruling (Chief Scientist, `s2`).
+1. Senior Scientist: write the `DR #69` packet to scratch from §2, §4 (Phase 2 row) and plan §2.1; return
+   `[request-l2]`.
+2. Chief Scientist (`s2`): rule `DR #69`.
+3. Senior Scientist: record `DR #69` and write the Phase 2 worker brief.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
