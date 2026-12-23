@@ -3,9 +3,9 @@
 //! Every family is a deterministic [`InteractiveGenerator`]; `ActionFrame::Passive` reproduces the
 //! passive stream bit-for-bit. Periodic latent sequences are the motif class already solved
 //! passively in `m2a` (`MultiChannelPeriodicGenerator`, `verify_m2a`): a period
-//! `P in [min_ring_period, max_ring_period]` (`GrowthConfig`, so the learner's autonomous
-//! delay-ring proposer covers it) with a pattern drawn from `StreamDomain::GeneratorInit` that has
-//! at least two distinct symbols. Exogenous drivers reuse the M4c witness LFSR ([`step_lfsr`]).
+//! `P in [MIN_PATTERN_PERIOD, MAX_PATTERN_PERIOD]` (the default ring search bounds, so the
+//! learner's delay-ring proposer covers it, but independent of them, DR #69.7) with a pattern drawn
+//! from `StreamDomain::GeneratorInit` that has at least two distinct symbols. Exogenous drivers reuse the M4c witness LFSR ([`step_lfsr`]).
 //!
 //! - `C1` [`M6TaskKind::SpuriousFork`]: `A(t) = U(t)`, `B(t+1) = U(t)`; spurious `B(t+1) = A(t)`.
 //! - `C2` [`M6TaskKind::SpuriousComparatorPair`]: `A(t) = C(t-1)`, `B(t+1) = g(C(t-1))`; spurious
@@ -19,7 +19,6 @@ use crate::env::generator::{FiniteStateGenerator, FiniteStateSpec, SpecExportErr
 use crate::env::interactive::{ActionFrame, InteractiveGenerator};
 use crate::env::noise::uniform_u64_below;
 use crate::rng::{SeedBank, StreamDomain};
-use crate::structural::GrowthConfig;
 use crate::structural::growth::SMALL_CONST_CANDIDATE_CAP;
 use crate::substrate::Width;
 
@@ -154,7 +153,13 @@ impl M6TaskKind {
     }
 }
 
-/// Periodic latent pattern with period `P in [min_ring_period, max_ring_period]`.
+/// Smallest latent pattern period `P`. A generator constant, independent of the learner's ring
+/// search bounds (DR #69.7).
+pub const MIN_PATTERN_PERIOD: u64 = 2;
+/// Largest latent pattern period `P` (DR #69.7).
+pub const MAX_PATTERN_PERIOD: u64 = 6;
+
+/// Periodic latent pattern with period `P in [MIN_PATTERN_PERIOD, MAX_PATTERN_PERIOD]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PeriodicPattern {
     symbols: Vec<u64>,
@@ -164,8 +169,7 @@ impl PeriodicPattern {
     /// Draws the period and pattern from `StreamDomain::GeneratorInit` with `>= 2` distinct symbols.
     #[must_use]
     pub fn draw(width: Width, seeds: SeedBank) -> Self {
-        let growth = GrowthConfig::default();
-        let (lo, hi) = (growth.min_ring_period as u64, growth.max_ring_period as u64);
+        let (lo, hi) = (MIN_PATTERN_PERIOD, MAX_PATTERN_PERIOD);
         let mut rng = seeds.stream(StreamDomain::GeneratorInit);
         let period = lo + uniform_u64_below(&mut rng, hi - lo + 1);
         let mut symbols: Vec<u64> = (0..period)

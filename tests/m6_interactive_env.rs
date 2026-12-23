@@ -717,3 +717,24 @@ fn x_db_tape_covers_every_ring_phase_and_query_pair_at_k1_and_k2() {
         }
     }
 }
+
+/// Pattern draws recorded before the decoupling from `GrowthConfig` (DR #69.7): FNV-1a over
+/// `(P, symbols)` for `k = 1, 2, 4` and seeds `0..256`, plus three literal draws.
+#[test]
+fn periodic_pattern_draws_are_unchanged_by_the_decoupling() {
+    let draw = |k, seed| PeriodicPattern::draw(width(k), SeedBank::new(seed));
+    assert_eq!(draw(1, 0).symbols(), [0, 1, 1, 1, 1]);
+    assert_eq!(draw(2, 0).symbols(), [1, 2, 3, 3, 2]);
+    assert_eq!(draw(4, 0).symbols(), [7, 11, 13, 15, 10]);
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for k in [1u8, 2, 4] {
+        for seed in 0..256 {
+            let pattern = draw(k, seed);
+            let words = std::iter::once(pattern.period() as u64);
+            for word in words.chain(pattern.symbols().iter().copied()) {
+                hash = (hash ^ word).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    assert_eq!(hash, 0xf034_c7f1_9a6a_964b);
+}
