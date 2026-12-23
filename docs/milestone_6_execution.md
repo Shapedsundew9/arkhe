@@ -124,9 +124,10 @@ uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verba
 **Rule 5 triage before Phase 4** (scratch diagnostic, `C1`-`C3`, `k` 1/2/4, Clean and `q = 0.01`, seeds `0..=3`, code of `1e644d1`;
 uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attribution, not a rate.)
 
-- **Defect, open, must be fixed before Phase 4: node-eval parity.** In 6 of 8 `k = 4` Noisy `C2`/`C3` units both active arms exceed the
-  twin (`I` +187 or +198, `I-Rand` +11 or +22), against plan §3.2. The first probe is checked against the `P-W` cap; the cap drops to
-  the twin's total only afterwards. The twin has 0 or 11 evals to spare there. Fix: check the first plan against the twin's total.
+- **Defect, fixed at `de57a23` (verified PASS): node-eval parity.** In 6 of 8 `k = 4` Noisy `C2`/`C3` units both active arms exceeded the
+  twin (`I` +187 or +198, `I-Rand` +11 or +22), against plan §3.2. The first probe was checked against the `P-W` cap; the cap dropped to
+  the twin's total only afterwards. The twin has 0 or 11 evals to spare there. The first plan is now checked against the twin's total.
+  The worker's sweep after the fix (144 arm runs) found no excess.
 - **`action_query_budget_exhausted`** (refused plans, one per tick, not probes). `I` / `I-Rand`: `C2` `k1` Clean 3880 / 0, `C2` `k1` Noisy
   652 / 2461, `C2` `k2` Noisy 135 / 95, `C3` `k1` Noisy 2160 / 0, `C2` and `C3` `k4` Noisy 4261 / 0 each; 0 elsewhere. Every `k` 1, 2
   `C2` unit of `I` still had a refutation; `C3` had none. Provisional disposition **(a)**: the cap is the registered parity, so it stays.
@@ -137,6 +138,17 @@ uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attributio
   sleep segments, so more of `T` is wake. Total ticks are equal: `tests/m6_action_refutation.rs` asserts arm == twin == `T` on its units
   (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
   twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
+
+**Commit 3 escalation (`adv_act_6`): a refuted law returns behind `Split` nodes.** Evidence, uncommitted:
+`scratchpad/m6/diag_senior_3d/` (the 16 cells of the test, seed 0; scratch copy of the worker's code).
+
+- The failing tick is a rewrite: at tick 665 of `C2` `k2` Noisy, port 1 pruned a comparator and two `Split` nodes left port 2's cone.
+- The defect is earlier. The law `in1 + 1`, refuted at tick 274, regrew at tick 339 in both schedules, and the gate admitted it. It
+  shared nodes with port 1, so it had extra `Split` nodes: another signature, and `L(H')` 74.33 bits (35.80 without any `Split`).
+  The test applies the same rule as the gate, so it did not flag tick 339. No other cell shows this.
+- **Level 1: the test's assertion stays.** Counting only added structure (worker option 2) would pass while the refuted law is back.
+- Making the exclusion rule ignore `Split` changes 69.6 and 70.15, so it is a Level-2 question. In the scratch trial it left no
+  excluded law in any of the 16 cells.
 
 ---
 
@@ -162,20 +174,21 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. Phase 3 commits 1 and 2 are on `main`, not yet verified. Next: a worker for the parity fix, then commit 3.
+**Checkpoint:** 2026-12-23. The parity fix (`de57a23`) is on `main`, verified PASS. Commit 3 is unfinished and waits for a Level-2 ruling.
 
 ### 6.1 Status
 
 - **Phases 0a–1c:** complete; 1c at `68a114f` ([F1-F4 census](evidence/m6/phase1_feasibility_census.md)).
 - **Phase 2:** complete, verified PASS at `4e8c428`; 69.3 accepts the lock trigger (§4.2).
 - **Phase 3:** commit 1 (`64effcc`, `dc079be`) and commit 2 (`1e644d1`) landed; tail `L+1` applied (70.16, `ddc9613`); tick equality
-  asserted (`1373288`). No open Level-2 question.
+  asserted (`1373288`); parity fix `de57a23`. Open Level-2 question: `Split` in the exclusion rule (§4.3).
 - **`DR #69`, `#70`:** ruled and applied. `C1`–`C3` go; `C4` exploratory.
 - **Pre-registration (plan §6):** signed; covers Phases 2–4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
-- **Blocks Phase 4:** both active arms exceed the twin's node evals at `k = 4` Noisy, `C2` and `C3` (§4.3). Not fixed yet.
+- **Blocks commit 3:** the exclusion gate readmits a refuted law that carries extra `Split` nodes (§4.3). Needs a Level-2 ruling.
+- Node-eval parity: fixed at `de57a23`, verified (§4.3). The six `k = 4` Noisy units now have no probe; Phase 4 reports them as not probed.
 - Triaged in §4.3, not blocking: `action_query_budget_exhausted`, wake-tick excess. Phase 4 must report both.
 - `C4`-only code lands last, in separate commits; if inseparable, return for the split (70.12).
 - `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
@@ -185,8 +198,10 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-Implementation worker from `main`, brief `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`, requires-auth none: commit A (parity fix),
-then commit 3. Then the Senior Scientist briefs the `C4` commits. After the last Phase 3 commit, a fresh verifier runs the brief's
-`verifier:` line.
+1. Chief Scientist, stage `s2`: `/workspaces/arkhe/scratchpad/m6/l2_split_identity.md`.
+2. After the ruling, the Senior Scientist updates `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`. A worker then resumes commit 3 from
+   `/workspaces/arkhe/scratchpad/m6/commit3_wip.patch` (applies to `de57a23`; copy of the uncommitted work in worktree
+   `agent-a43319b284f152240`, which stays until commit 3 lands).
+3. Then the `C4` commits. After the last Phase 3 commit, a fresh verifier runs the brief's `verifier:` line.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
