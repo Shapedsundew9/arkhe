@@ -162,9 +162,10 @@ def _ctx_over(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
 
 @rule("WARMUP_HIGH")
 def _warmup(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
-    for v in ctx.vs.values():
+    # A scientist's first edit is its deliverable, so there this would measure the whole session.
+    for v in ctx.with_role(WORKER, VERIFIER):
         warm = v.bounds().get("target_warmup_ctx")
-        if warm and v is not ctx.coord and v.ctx_at_first_edit and v.ctx_at_first_edit > warm:
+        if warm and v.ctx_at_first_edit and v.ctx_at_first_edit > warm:
             yield Hit(v.agent.agent_id, f"{ktok(v.ctx_at_first_edit)} context before first edit "
                       f"(target {ktok(warm)}).", v.first_edit.ts if v.first_edit else None,
                       f"agent {v.agent.agent_id[:8]}")
@@ -235,8 +236,8 @@ def _gate(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
 @rule("LOW_CODEGRAPH")
 def _codegraph(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     for v in ctx.with_role(WORKER, SENIOR, VERIFIER):
-        if v.file_reads >= LOW_CODEGRAPH_MIN_READS and v.codegraph_calls * LOW_CODEGRAPH_RATIO < v.file_reads:
-            yield Hit(v.agent.agent_id, f"{v.file_reads} Read/sed/cat/grep reads vs {v.codegraph_calls} "
+        if v.source_reads >= LOW_CODEGRAPH_MIN_READS and v.codegraph_calls * LOW_CODEGRAPH_RATIO < v.source_reads:
+            yield Hit(v.agent.agent_id, f"{v.source_reads} src/ and tests/ reads vs {v.codegraph_calls} "
                       "codegraph calls.", None, f"agent {v.agent.agent_id[:8]}")
 
 
@@ -304,8 +305,9 @@ def _coord_warmup(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
 def _brief(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     if not ctx.coord or ctx.coord.agent.role != COORD:
         return
+    failed = {e.ts for e in ctx.coord.events if e.kind == "dispatch" and e.error}  # a denied one never ran
     for m in ctx.run.messages:
-        if m.from_ == "coordinator" and m.bytes > MAX_REPORT_BYTES:
+        if m.from_ == "coordinator" and m.bytes > MAX_REPORT_BYTES and m.ts not in failed:
             yield Hit("coordinator", f"{m.text} carried a {m.bytes:,} B prompt > {MAX_REPORT_BYTES:,} B; "
                       "offload the brief to a scratch file.", m.ts, f"message coordinator {hms(m.ts)}")
 

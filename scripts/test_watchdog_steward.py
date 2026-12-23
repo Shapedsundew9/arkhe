@@ -236,11 +236,12 @@ class WorktreeSeedTest(Base):
 
 class ShellReadAndEditTest(Base):
     def test_one_pattern_is_shared_with_the_audit_and_only_source_paths_count(self) -> None:
-        self.assertIs(metrics.SHELL_READ_RE, config.SHELL_READ_RE)
+        self.assertIs(metrics.shell_read_paths, shell_reads.shell_read_paths)
         self.assertIs(claude_adapter.SHELL_READ_RE, config.SHELL_READ_RE)
         repo = Path("/r")
         for cmd, want in (
             ("cat /r/src/a.rs", ["src/a.rs"]), ("cd /r && sed -n 1,9p tests/b.rs | head", ["tests/b.rs"]),
+            ("cd /r; cat src/a.rs", ["src/a.rs"]),
             ("grep -rn foo src/", ["src/"]), ("head -5 /r/.claude/worktrees/x/src/a.rs", ["src/a.rs"]),
             ("cat README.md", []), ("grep -n src/ docs/a.md", []), ("cat > src/a.rs <<'EOF'\nx\nEOF", []),
             ("echo src/a.rs", []), ("cargo test | grep src/", []), ("tail /tmp/scratch/src.log", []),

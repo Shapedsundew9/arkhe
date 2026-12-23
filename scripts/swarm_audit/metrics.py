@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
 from swarm_audit.common import wtok, wtok_calls  # noqa: E402,F401
 from swarm_audit.ledger import LEDGER_SCHEMA, Agent, Call, Run, Signal, ToolEvent  # noqa: E402
-from watchdog.config import SHELL_READ_RE  # noqa: E402
+from watchdog.shell_reads import shell_read_paths  # noqa: E402
+from watchdog.transcript_checks import normalize_read_path  # noqa: E402
 
 ANALYZER_VERSION = "3"
 IDLE_GAP_SECS = 60.0
@@ -83,9 +84,13 @@ class AgentView:
         return [e for e in self.events if e.tool in SHELL_TOOLS]
 
     @property
-    def file_reads(self) -> int:
-        return sum(1 for e in self.events if e.kind == "read") + sum(
-            1 for e in self.shell if SHELL_READ_RE.match(e.cmd or ""))
+    def source_reads(self) -> int:
+        """Reads of ``src/``/``tests/`` files, as the live ``W10_NO_CODEGRAPH`` detector counts them."""
+        repo = agent_roles.REPO_ROOT
+        return sum(
+            1 for e in self.events
+            if e.kind == "read" and normalize_read_path(e.cmd or "", repo).startswith(("src/", "tests/"))
+        ) + sum(1 for e in self.shell if shell_read_paths(e.cmd or "", repo))
 
     @property
     def codegraph_calls(self) -> int:

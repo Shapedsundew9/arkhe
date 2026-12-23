@@ -14,7 +14,7 @@ import agent_roles  # noqa: E402
 from swarm_audit import metrics, rules  # noqa: E402
 from swarm_audit.adapters import antigravity as _ag  # noqa: E402
 from swarm_audit.adapters import claude as _cc  # noqa: E402
-from swarm_audit.ledger import Agent, Call, Run, Signal, ToolEvent  # noqa: E402
+from swarm_audit.ledger import Agent, Call, Message, Run, Signal, ToolEvent  # noqa: E402
 
 ROOT_CAUSE_CLASSES = {"missing-mechanism", "broken-tool", "runtime-trap", "structural-drag", "policy-conflict"}
 SEVERITY_CLASSES = {"integrity", "contract", "cost", "hygiene"}
@@ -61,6 +61,38 @@ class CompactionTest(unittest.TestCase):
         ):
             with self.subTest(harness=harness, agent=agent, text=text):
                 self.assertEqual("COMPACTION" in self.codes(harness, caps, agent, text, pre), found)
+
+
+class RuleScopeTest(unittest.TestCase):
+    def codes(self, run: Run, harness: str) -> list[str]:
+        caps = {"claude": _cc.CAPABILITIES, "antigravity": _ag.CAPABILITIES}[harness]
+        return [f["code"] for f in rules.evaluate(run, caps, register_entries=[])[0]]
+
+    def test_low_codegraph_counts_source_reads_only(self) -> None:
+        for harness in ("claude", "antigravity"):
+            for path, found in (("docs/a.md", False), ("src/a.rs", True), ("/workspaces/arkhe/tests/b.rs", True)):
+                run = scenario(harness)
+                run.tool_events += [ToolEvent("worker", 10.0 + i, 11.0 + i, "Read", "read", path) for i in range(12)]
+                with self.subTest(harness=harness, path=path):
+                    self.assertEqual("LOW_CODEGRAPH" in self.codes(run, harness), found)
+
+    def test_warmup_is_measured_for_workers_and_verifiers_only(self) -> None:
+        for harness in ("claude", "antigravity"):
+            for role, found in (("implementation-worker", True), ("verifier", True), ("senior-scientist", False)):
+                run = scenario(harness)
+                run.agents[0].role = role
+                run.tool_events.append(ToolEvent("worker", GAP + 20, GAP + 21, "Edit", "edit", "src/a.rs"))
+                with self.subTest(harness=harness, role=role):
+                    self.assertEqual("WARMUP_HIGH" in self.codes(run, harness), found)
+
+    def test_a_denied_dispatch_is_not_a_brief_size_finding(self) -> None:
+        for error in (False, True):
+            run = scenario("claude")
+            run.agents.append(Agent("coordinator", role="coordinator", name="coordinator", model="claude-haiku-5-5",
+                                    model_ref="haiku", cache_ttl="1h", start=0.0, end=2000.0))
+            run.messages = [Message(50.0, "coordinator", "worker", None, 9000, text="worker: x")]
+            run.tool_events.append(ToolEvent("coordinator", 50.0, 51.0, "Agent", "dispatch", error=error))
+            self.assertEqual("BRIEF_SIZE" in self.codes(run, "claude"), not error)
 
 
 class ParityTest(unittest.TestCase):
@@ -169,7 +201,8 @@ class CatalogTest(unittest.TestCase):
     def test_self_signalling_codes_are_not_unmechanized_recurrences(self) -> None:
         entries = [{"id": f"ER-000{i}", "code": code, "role": None, "status": "open",
                     "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]}
-                   for i, code in enumerate(("HOOK_DENIAL", "HARNESS_REFUSAL", "GATE_FAIL", "EFFORT_DRIFT"), 1)]
+                   for i, code in enumerate(
+                       ("HOOK_DENIAL", "HARNESS_REFUSAL", "GATE_FAIL", "EFFORT_DRIFT", "FAILED_ATTEMPT"), 1)]
         found, _ = rules.evaluate(scenario("claude"), _cc.CAPABILITIES, register_entries=entries)
         self.assertEqual([f["evidence"]["ref"] for f in found if f["code"] == "UNMECHANIZED_RECURRENCE"],
                          ["register ER-0004"])

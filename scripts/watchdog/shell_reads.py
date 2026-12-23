@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .config import SHELL_READ_RE, WORKTREE_PREFIX_RE
 
-CD_PREFIX_RE = re.compile(r"^(?:\s*cd\s+\S+\s*&&)+")
+CD_PREFIX_RE = re.compile(r"^(?:\s*cd\s+\S+\s*(?:&&|;))+")
 SEGMENT_END = {"|", "||", "&&", ";", "&"}
 PATTERN_FIRST = {"grep", "rg", "sed"}  # the first operand is a pattern or script, not a file
 

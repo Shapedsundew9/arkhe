@@ -179,6 +179,7 @@
   "requires": [
    "dispatch_reports"
   ],
+  "self_signal": true,
   "live_detector": "post-hoc only: known only when the hand-back arrives",
   "remedy": "Fix what caused the escalation before re-dispatching."
  },
