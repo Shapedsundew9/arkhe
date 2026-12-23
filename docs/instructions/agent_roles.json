@@ -5,6 +5,7 @@
     "antigravity": {
       "label": "Antigravity CLI (Gemini swarm)",
       "doc": "docs/instructions/harness/antigravity.md",
+      "member_doc": "docs/instructions/harness/antigravity-member.md",
       "shared_skills": true,
       "effort_style": "model-suffix",
       "quota_pool_prefix": "gemini-",
@@ -87,6 +88,7 @@
     "claude": {
       "label": "Claude Code",
       "doc": "docs/instructions/harness/claude.md",
+      "member_doc": "docs/instructions/harness/claude-member.md",
       "authoring_skill": "arkhe-claude-instructions",
       "effort_style": "none",
       "quota_pool_prefix": null,
@@ -272,6 +274,7 @@
     "senior-scientist": {
       "title": "Senior Scientist (Level 1 — Respawnable Technical Lead)",
       "doc": "docs/instructions/roles/senior-scientist.md",
+      "swarm_member": true,
       "tier": "senior-reasoning",
       "effort": "medium",
       "effort_opt_in": "high",
@@ -322,6 +325,7 @@
     "chief-scientist": {
       "title": "Chief Scientist (Level 2, Foundational Stand-In for the User)",
       "doc": "docs/instructions/roles/chief-scientist.md",
+      "swarm_member": true,
       "tier": "frontier-reasoning",
       "effort": "high",
       "effort_opt_in": "xhigh",
@@ -409,6 +413,7 @@
     "implementation-worker": {
       "title": "Implementation Worker",
       "doc": "docs/instructions/roles/implementation-worker.md",
+      "swarm_member": true,
       "tier": "implementer",
       "effort": "high",
       "model_opt_in": {
@@ -447,6 +452,7 @@
     "verifier": {
       "title": "Per-Phase Diff-First Verifier",
       "doc": "docs/instructions/roles/verifier.md",
+      "swarm_member": true,
       "tier": "implementer",
       "effort": "medium",
       "effort_opt_in": "high",

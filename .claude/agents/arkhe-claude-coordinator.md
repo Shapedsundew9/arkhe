@@ -64,4 +64,4 @@ Read, in order, and follow:
 1. [repo-common.md](../../docs/instructions/repo-common.md) — repository rules for every agent.
 2. [coordinator.md](../../docs/instructions/roles/coordinator.md) — this role's contract.
 3. Your harness document, which maps the role's primitives to concrete tools:
-   - Claude Code: [claude.md](../../docs/instructions/harness/claude.md)
+   - Claude Code: [claude-member.md](../../docs/instructions/harness/claude-member.md), then [claude.md](../../docs/instructions/harness/claude.md)

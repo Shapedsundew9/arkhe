@@ -1,7 +1,9 @@
 # Harness: Claude Code
 
-Use this mapping after reading [repository policy](../repo-common.md) and your
-[role contract](../roles/README.md). The [registry](../agent_roles.json) supplies the model aliases,
+Use this mapping after reading [repository policy](../repo-common.md), your
+[role contract](../roles/README.md) and [claude-member.md](claude-member.md), which holds what every
+agent needs. This document is for the coordinator, the swarm auditor and the efficiency steward;
+workers, verifiers and scientists need only the member document. The [registry](../agent_roles.json) supplies the model aliases,
 effort, tools and names. The `arkhe-claude-` prefix distinguishes these entries from Copilot's when
 an editor discovers both formats. Use these entries in Claude Code only.
 
@@ -71,10 +73,8 @@ notifications.
    from the role's last preflight, or from the default if there is none (`W1_DISPATCH`). Role-contract
    effort values and step-downs don't apply here: use what `preflight` prints.
 
-   **Worker opt-in:** only for a retry after a capability failure (wrong logic, failing tests, verifier
-   rejection), requested by the Senior Scientist, who names that failure. Never use it for a first
-   attempt, or after a missing authorization, a harness refusal, a context ceiling or a size budget:
-   fix that cause instead. `--lifecycle w9` continuations return to the default. For `verification-only: true`
+   **Worker opt-in:** only when the Senior Scientist requests it under the
+   [opt-in rule](claude-member.md#dispatch-requests). For `verification-only: true`
    continuations, dispatch `arkhe-claude-verifier` instead of a full worker. Check `/tasks` for actual
    selection when available; `W1_MODEL` also audits the provider-reported model in the transcript.
    Stop and report unavailable roles or model mismatches.
@@ -100,19 +100,17 @@ notifications.
 
 ## Primitive mapping
 
+The primitives every agent uses (`post`, `sleep-until-addressed`, `read-message`, `run-finite-job`,
+`codegraph-explore`, `scratch-dir`) are in the [member document](claude-member.md#primitives). As
+coordinator you also relay each `post` unchanged to its addressee, without adjudicating it.
+
 | [Primitive](../roles/README.md#harness-primitives) | Claude Code mechanism |
 | :--- | :--- |
 | `spawn-fresh(role)` | Use `Agent` with the registered `arkhe-claude-*` name and a self-contained brief. Pass a scratch-file pointer for longer material: the hook denies a dispatch prompt over 3 KB (`W1_BRIEF_SIZE`). Isolated agents cannot run git in another agent's worktree, so hand over WIP as a scratch patch (`git -C <worktree> diff > <scratch>/wip_<phase>.patch`, taken by the coordinator) or a committed WIP branch, never by worktree path. Never resume a previous agent for a fresh phase, verifier, or W9 checkpoint. For a fast intra-phase L1 escalation (context below `S*` and the worker's cache still warm: `< 50 min` since its last call on its 1-hour cache, `< 4 min` on a 5-minute cache), you may resume the worker; otherwise hand off cleanly via `scratch/handoff_<phase>.md` to avoid a cold full-context rewrite (`2.0×` on a 1-hour cache, `1.25×` on a 5-minute one). |
 | `retire(agent)` | Let the agent return. Stop unneeded background work via `/tasks`; do not resume a retired role. |
-| `post(recipient, tag, body)` | Return a tagged result addressed to the intended role. The coordinator relays it unchanged to that agent, without adjudicating scientific issues. Keep reports within the role's limit (at most 3 KB). |
-| `sleep-until-addressed` | Wait for a result or completion notification; do not poll or simulate a message board. |
-| `read-message(seqs)` | No shared numbered message history. Include the specific cited evidence or scratch pointer in the handoff. |
-| `run-finite-job` | Use synchronous foreground Bash with deterministic post-processing, within the [long-command gate](#long-commands-and-session-size). [.claude/settings.json](../../../.claude/settings.json) raises `BASH_DEFAULT_TIMEOUT_MS` (`300s`) and `BASH_MAX_TIMEOUT_MS` (`3 h`) so long suites stay foreground. Never wrap a suite in a shorter `timeout`: run 71d8078e killed the retained-baseline pass at `~55` min that way. **Never** background a Bash command inside a subagent and end the turn — ending a subagent turn terminates background shells. |
 | `long-lived-service` | Use a background Bash task only in the main session for a needed service. Record ownership and stop it when finished. |
 | `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The one timer is the [coordinator keep-warm](#coordinator-keep-warm). |
 | `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). There is no W8 resume timer. |
-| `codegraph-explore` | `arkhe-claude-worker` runs with `isolation: worktree`, branched from the local `HEAD` ([settings](../../../.claude/settings.json) `worktree.baseRef: "head"`). Its first `PreToolUse` hook seeds a missing `.codegraph/codegraph.db` from the main checkout (no `codegraph init` fallback; a failure only raises an alert), because `.githooks/post-checkout` does not fire when Claude Code creates the worktree. Use the configured `codegraph` MCP server (`codegraph_explore`, `maxFiles: 3–4`, active worktree as `projectPath`) or `codegraph explore -p <worktree> --max-files 3 <query>`. |
-| `scratch-dir` | Create a private, untracked session directory with `mktemp -d`. Pass its absolute path to agents that need it. Never commit scratch files. `/tmp` does not survive a container rebuild, so the durable hand-over directory is `/workspaces/arkhe/scratchpad/m<k>/` (ignored by git): the Senior Scientist copies every file the Resume Checkpoint cites there. |
 | `parallel-track` | Serialize by default; `arkhe-claude-worker` uses `isolation: worktree` automatically even when serialized. Only run multiple workers concurrently for file-disjoint scopes with `parallel=yes` (`>= 35%` quota). Inspect the returned branch and commit, merge only with `git merge --ff-only`, and run `codegraph index && python3 scripts/claude_watchdog.py stamp-index` after merging `src/`/`tests/` changes. Stop on divergence. |
 | `watchdog` | Generated [hooks](#watchdog-hooks) run `scripts/claude_watchdog.py` without model tokens. The coordinator runs `preflight` before dispatch and `report` after each result. There is no sidecar; audit runs afterwards with the [swarm audit](#swarm-audit). |
 
@@ -159,11 +157,8 @@ A 429 without a known reset pauses until `quota --clear-rate-limit`. Readings re
 main session receives a response, so while a subagent runs the watchdog subtracts live weighted token
 burn from both `five_hour` (`burn`) and `seven_day` (`burn / 3.4`) using conservative registry priors
 (`quota_pts_per_mwtok` / `projected_session_pts`) until `calibrate` accumulates 3 isolated runs per
-model version and effort (and role). Runs of different versions or efforts are never averaged. Each `SubagentStop` appends the agent's weighted tokens to `ledger.jsonl`. On a pause,
-working agents receive `[W8_PAUSE]` or `[W8_WEEKLY_CAP]`, and any running Opus agent at `<= 30%`
-effective remaining receives `[W8_OPUS_FREEZE]`: `PreToolUse` then blocks further code edits and
-tests so the agent writes its handoff/findings to scratch and returns `[quota-checkpoint]`
-immediately.
+model version and effort (and role). Runs of different versions or efforts are never averaged. Each `SubagentStop` appends the agent's weighted tokens to `ledger.jsonl`. On a pause the hooks make running
+agents [checkpoint and return](claude-member.md#limits-the-hooks-enforce).
 
 ## Coordinator keep-warm
 
@@ -210,34 +205,7 @@ prompt, and the new session warms up from `claude_watchdog.py resume` at about `
 
 One dispatch cycle adds about `6K`, so a context holds `8`–`10` dispatches (runs 20b43fec and 56fd7404).
 
-## Long commands and session size
-
-Follow the [long-command context gate](../design/token-efficiency-strategy.md#43-hard-ttl-caches-claude-code).
-Claude's prompt cache has a **hard** TTL: entries survive until it expires and are gone after it,
-with no soft decay as on Gemini. The TTL depends on who sends the request:
-
-| Requests | TTL | Long-command gate |
-| :--- | :--- | :--- |
-| Main session on a subscription (coordinator) | 1 hour | Not gated. |
-| `arkhe-claude-worker`, `arkhe-claude-verifier` (`cacheTtl: 1h`) | 1 hour | Not gated. Commands under an hour keep the cache; longer ones run to completion up to `BASH_MAX_TIMEOUT_MS` (`3 h`) and cost one cold re-read on return. |
-| Scientists and any other subagent | 5 minutes | One **Red** tier, no Amber. |
-
-The hook identifies an agent's TTL from its first cache write (falling back to the registry's
-`cache_ttl`). For 5-minute agents, the `PreToolUse` hook classifies each Bash command by its text
-(stripping `cd` prefixes, redirections, volatile `--out`/`-o` paths and output filters). A command
-is **Red** when it is a known `>= 5m` suite, or when the slowest of its last three runs took
-`>= 210 s` (`harnesses.claude.five_min_cache_gate`) or moved to the background. One slow run is
-enough because one run past the cliff evicts the whole cache. A command below that line can't
-evict the cache, so it runs freely at any context size.
-
-Above `80K` context on a 5-minute cache, the hook **denies** a Red command for a worker that has
-edited, a scientist or the coordinator. Commit clean code and stack the command in
-`scratch/handoff_<phase>.md` for a fresh worker or verifier. A verifier, or a worker before its
-first edit, is on Turn 1: the command runs and the coordinator is warned.
-[.claude/settings.json](../../../.claude/settings.json) sets `BASH_DEFAULT_TIMEOUT_MS=300000` and
-`BASH_MAX_TIMEOUT_MS=10800000` (`3 h`; the full retained-baseline pass outgrew `1 h`). For commands the classifier marks Red (or Amber, on a 1-hour cache),
-the hook raises `timeout` to `BASH_MAX_TIMEOUT_MS` for Red and to `600000` for Amber (except in auto
-permission mode) so long suites finish synchronously in the foreground without auto-backgrounding.
+## Session size and compaction windows
 
 `python3 scripts/agent_roles.py bounds <model> --harness claude [--ttl 5m|1h]` gives the
 [EOQ bounds](../design/token-efficiency-strategy.md#53-arkhe-claude-code-profiles) for each Claude model
@@ -246,16 +214,15 @@ have 1M-token windows. Haiku's list price steps up `5×` for a whole request abo
 the coordinator is capped at `95K` and `[W9_PRICE_STEP]` fires there. Sonnet showed no step up to
 `257K`, and the pricing page (read 2026-12-22) lists flat pricing across 1M except for Haiku, so Sonnet
 and Opus sizes come from EOQ alone (ceilings: Sonnet `270K`, or `305K` on a 1-hour cache; Opus `235K`, or
-`265K`).
+`265K`). The W9 role ceilings are capped at the profile's maximum. The main session's cache lasts an hour,
+so the coordinator's commands are not gated ([gate](claude-member.md#long-commands)).
+
 [.claude/settings.json](../../../.claude/settings.json) pins `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the
 registry's `auto_compact_window` (`400K`). Compaction has been observed to trigger at `0.77` of the window
 (`auto_compact_trigger_ratio`, one run), about `308K`, above every hard ceiling, so it only acts as a
 safety net. The setting applies to every Claude Code session in this repository except a coordinator started
 with its own settings file. `[W9_COMPACT_WINDOW]` flags a main session that compacts lower, or a coordinator
-without the smaller window. `[W9_EOQ]` fires at the target `S*` for workers and the Senior
-Scientist (hand off at the next clean commit if `>= 20` turns remain) and for the coordinator
-([hand-off](#coordinator-compaction-and-hand-off)). The W9
-role ceilings are capped at the profile's maximum.
+without the smaller window.
 
 ## Watchdog hooks
 
@@ -281,13 +248,6 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | `W9_CACHE_MISS` | Tool result | Reported to the coordinator only. |
 | `W9_COMPACT` | `PreCompact`, then `PreToolUse` for the coordinator | Adds Arkhe preservation instructions. After its own compaction the coordinator can't dispatch, commit or merge until it re-reads its contract. A non-coordinator below its own ceiling has automatic compaction blocked and keeps working; at the ceiling, or with unknown context, it is locked into checkpoint-only mode. |
 | `W8_429`, `W8_PAUSE`, `W8_WEEKLY_CAP`, `W8_OPUS_FREEZE` | `StopFailure`, tool result | See quota governance; locks subagents into halt mode so they return immediately. |
-
-Shell reads of `src/`/`tests/` files count toward `W10_NO_CODEGRAPH` and `W10_CHIEF_READS` like the
-Read tool, and a shell writer that changes the repository diff (outside scratch) counts as an edit.
-A checkpoint lock (`W9_CTX`, `W9_COMPACT`) still allows `git status|diff|log|rev-parse|branch|show|add|commit`,
-alone or chained with `&&`, with `-C` only inside the agent's own worktree; substitution, pipes, `;`,
-redirects, other global options and `--no-verify` are refused. A halt lock allows one read-only git
-command.
 
 Agents see their own alerts. `report` prints pending alerts with `ACTION=` suffixes and a `STATUS`
 line, then clears them; act on each ACTION under the [coordinator contract](../roles/coordinator.md).

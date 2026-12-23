@@ -16,7 +16,7 @@ Read, in order, and follow:
 1. [repo-common.md](../../../docs/instructions/repo-common.md) — repository rules for every agent.
 2. [swarm-audit.md](../../../docs/instructions/roles/swarm-audit.md) — this role's contract.
 3. Your harness document, which maps the role's primitives to concrete tools:
-   - Claude Code: [claude.md](../../../docs/instructions/harness/claude.md)
+   - Claude Code: [claude-member.md](../../../docs/instructions/harness/claude-member.md), then [claude.md](../../../docs/instructions/harness/claude.md)
 
 Audit the Claude Code coordinator session named below (default: the latest one) in the main conversation. Run the analyzer first; present findings and the remediation plan for approval before changing production files.
 

@@ -16,7 +16,7 @@ Read, in order, and follow:
 1. [repo-common.md](../../../docs/instructions/repo-common.md) — repository rules for every agent.
 2. [efficiency-steward.md](../../../docs/instructions/roles/efficiency-steward.md) — this role's contract.
 3. Your harness document, which maps the role's primitives to concrete tools:
-   - Claude Code: [claude.md](../../../docs/instructions/harness/claude.md)
+   - Claude Code: [claude-member.md](../../../docs/instructions/harness/claude-member.md), then [claude.md](../../../docs/instructions/harness/claude.md)
 
 Run the efficiency steward workflow in a fresh main session on the invoking model. Follow the role contract's theory-first reading order before reading register observations, and stop for user approval before production edits except qualifying >= 3-run input recalibrations.
 

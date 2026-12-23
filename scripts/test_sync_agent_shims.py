@@ -307,7 +307,8 @@ class SyncAgentShimsTest(unittest.TestCase):
                 _, text = sync_agent_shims.render_claude_agent(key)
                 model = agent_roles.resolve_model(key, "claude")
                 self.assertIn(f"\nmodel: {model}\neffort: {agent_roles.claude_effort(key)}\n", text)
-                self.assertIn("harness/claude.md", text)
+                self.assertIn("harness/claude-member.md", text)
+                self.assertEqual("harness/claude.md" in text, key == "coordinator")
                 self.assertNotIn("harness/copilot.md", text)
                 ttl = role["claude_agent"].get("cache_ttl")
                 self.assertEqual(f"\nexperimental:\n  cacheTtl: {ttl}\n" in text, bool(ttl))
@@ -319,6 +320,18 @@ class SyncAgentShimsTest(unittest.TestCase):
                     self.assertIn("'Bash'", text)
                     self.assertNotIn("'Edit'", text)
                     self.assertNotIn("'Write'", text)
+
+    def test_swarm_members_read_only_the_short_harness_document(self) -> None:
+        reg = agent_roles.load_registry()
+        members = {k for k, role in reg["roles"].items() if role.get("swarm_member")}
+        self.assertEqual(members, {"senior-scientist", "chief-scientist", "implementation-worker", "verifier"})
+        for harness, spec in reg["harnesses"].items():
+            for key in reg["roles"]:
+                docs = agent_roles.harness_docs(key, harness)
+                self.assertTrue(all((agent_roles.REPO_ROOT / d).is_file() for d in docs))
+                self.assertEqual(spec["doc"] in docs, key not in members or "member_doc" not in spec, (harness, key))
+            if "member_doc" in spec:
+                self.assertLessEqual((agent_roles.REPO_ROOT / spec["member_doc"]).stat().st_size, 6144, harness)
 
     def test_claude_watchdog_hooks_are_generated_for_agents_and_the_inline_skill(self) -> None:
         command = agent_roles.load_registry()["harnesses"]["claude"]["watchdog_hooks"]["command"]

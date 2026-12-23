@@ -6,7 +6,10 @@ Harness-neutral role definitions for Arkhe agents. Every role-based agent reads,
 2. its role document below;
 3. the harness document for the harness it is running in:
    [Antigravity CLI](../harness/antigravity.md), [VS Code GitHub Copilot](../harness/copilot.md)
-   or [Claude Code](../harness/claude.md).
+   or [Claude Code](../harness/claude.md). On Antigravity and Claude Code, workers, verifiers and
+   scientists read only the short member document
+   ([Antigravity](../harness/antigravity-member.md), [Claude Code](../harness/claude-member.md)); the
+   other roles read it first, then the full one. The generated entry files link the right ones.
 
 Scientific rules are not part of the default read list. The implementation worker, verifier, Senior
 Scientist, and Chief Scientist read [scientific-integrity.md](../scientific-integrity.md) as required

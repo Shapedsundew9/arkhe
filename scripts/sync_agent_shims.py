@@ -105,8 +105,8 @@ def _read_list(role_name: str, shim_path: Path, harnesses: list[str]) -> list[st
         "3. Your harness document, which maps the role's primitives to concrete tools:",
     ]
     for h in harnesses:
-        hdoc = reg["harnesses"][h]
-        lines.append(f"   - {hdoc['label']}: [{Path(hdoc['doc']).name}]({_rel(hdoc['doc'], shim_path)})")
+        links = ", then ".join(f"[{Path(d).name}]({_rel(d, shim_path)})" for d in agent_roles.harness_docs(role_name, h))
+        lines.append(f"   - {reg['harnesses'][h]['label']}: {links}")
     return lines
 
 

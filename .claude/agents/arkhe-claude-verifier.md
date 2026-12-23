@@ -65,4 +65,4 @@ Read, in order, and follow:
 1. [repo-common.md](../../docs/instructions/repo-common.md) — repository rules for every agent.
 2. [verifier.md](../../docs/instructions/roles/verifier.md) — this role's contract.
 3. Your harness document, which maps the role's primitives to concrete tools:
-   - Claude Code: [claude.md](../../docs/instructions/harness/claude.md)
+   - Claude Code: [claude-member.md](../../docs/instructions/harness/claude-member.md)

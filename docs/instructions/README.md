@@ -11,7 +11,7 @@ points here; this guide is the source of truth.
 | General repository policy | [`repo-common.md`](repo-common.md) | Keep it short, harness-neutral, and applicable to every agent, including solo sessions. Put role lifecycle, context/token hygiene, and tool mechanics in role or harness documents, not here. |
 | Scientific and architectural invariants | [`scientific-integrity.md`](scientific-integrity.md) | Load only for scientific work; required roles are named in the document and their role contracts. |
 | Role behavior and decision rights | [`roles/`](roles/README.md) | Describe responsibilities and actions using harness-independent primitives. Put detail for a single-harness role only in that role's document and identify the harness restriction. |
-| Tool-specific mechanics | [`harness/`](harness/antigravity.md) | Map role primitives to concrete tools. Keep these details out of portable role contracts. |
+| Tool-specific mechanics | [`harness/`](harness/antigravity.md) | Map role primitives to concrete tools. Keep these details out of portable role contracts. Text a worker, verifier or scientist needs goes in `<harness>-member.md` (`<= 6 KB`), everything else in `<harness>.md`, and nothing in both. |
 | Design rationale: the [token-efficiency cost model](design/token-efficiency-strategy.md) and the [swarm-audit architecture](design/swarm-audit-architecture.md) | [`design/`](design/swarm-audit-architecture.md) | Explains and derives; never on an agent's default read list. Roles and harness documents link to specific sections. Numbers live in the registry, not here. |
 | Roles, tiers, effort, model IDs, and generated-shim metadata | [`agent_roles.json`](agent_roles.json) | This is the single source for role-to-tier and per-harness model mappings. Do not copy model IDs into portable instructions. |
 | Cross-audit efficiency observations and stewardship decisions | [`efficiency_register.json`](efficiency_register.json) | Data store edited only through `scripts/efficiency_register.py` (`observe`, `list`, `decide`, `check`); never on an agent's default read list. |
@@ -51,7 +51,8 @@ document or when a portable repository rule explicitly requires that repository 
 
 ### Add a harness
 
-1. Add `docs/instructions/harness/<harness>.md` and map every applicable role primitive to that
+1. Add `docs/instructions/harness/<harness>.md` (and, once it outgrows about `6 KB`, a `member_doc` for the
+   roles marked `swarm_member`) and map every applicable role primitive to that
    harness's actual tools. State clearly which primitives are unsupported and what the role should do
    instead.
 2. Add the harness and its tier model IDs to `agent_roles.json`; assign roles only to harnesses that

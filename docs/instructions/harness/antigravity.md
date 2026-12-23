@@ -1,32 +1,29 @@
 # Harness: Antigravity CLI (Gemini swarm)
 
 This document maps the harness-neutral primitives used in [`roles/`](../roles/README.md#harness-primitives)
-onto Antigravity CLI swarm mechanics. Read it **after** your role document when your session runs in
-Antigravity. Model IDs come from [`agent_roles.json`](../agent_roles.json); on this harness the effort
+onto Antigravity CLI swarm mechanics. Read it **after** your role document and
+[antigravity-member.md](antigravity-member.md), which holds what every agent needs. This document is for
+the coordinator, the monitor, the swarm auditor and the efficiency steward; workers, verifiers and
+scientists need only the member document. Model IDs come from [`agent_roles.json`](../agent_roles.json); on this harness the effort
 is a model-ID suffix (`<tier-model>-<effort>`), so resolve them with
 `python3 scripts/agent_roles.py model <role> [--effort xhigh] [--stage s2|s3|s4] [--opt-in]` instead of
 typing them from memory.
 
 ## Primitive mapping
 
+`post`, `read-message`, `run-finite-job`, `codegraph-explore`, `scratch-dir` and the general
+`sleep-until-addressed` rule are in the [member document](antigravity-member.md#primitives).
+
 | Primitive | Antigravity mechanism |
 | :--- | :--- |
-| `spawn-fresh(role)` | `swarm` spawn of a new member with `model = role-model(role)`. **Never** `fork: "coordinator"`. Before every spawn require `PREFLIGHT_OK` from `python3 scripts/swarm_preflight.py --stage spawn --name <name> --subphase <id> --model <model> --brief <path> [--lifecycle w9] [--milestone-stage <stage>] [--min-quota-pct <pct>]` (`--min-quota-pct` defaults to `25`; overriding it requires explicit instruction from the User; `verifier*`, `monitor*`, `senior-scientist*`, `chief-scientist*`, `investigator*`, and `*-diag*` default to `inherit`; implementation workers default to `share`). Brief lint rejects any `@` token outside line 1 and any cross-worktree path (`/worktrees/` or `.claude/worktrees/`, `brief_handover`), and requires `requires-auth:` (`none` or authorized tokens, `brief_auth`) for `implementation-worker`. Pending `verifier_pending.json` blocks `implementation-worker` and `senior-scientist` spawns (except `--lifecycle w9`) until a `verifier` passes spawn preflight (which clears it). A `senior-scientist` spawn prints `DOC_HEADROOM` when a current milestone document has under 5% of its size budget left. `senior-scientist*` must use `--subphase senior-<phase>` (or `l1-*`); `--lifecycle w9` and non-implementer roles are exempt from the 3-attempt subphase fix budget. Every worker and verifier's mandatory first command is `python3 /workspaces/arkhe/scripts/swarm_preflight.py --stage worker --name <name>`. |
+| `spawn-fresh(role)` | `swarm` spawn of a new member with `model = role-model(role)`. **Never** `fork: "coordinator"`. Before every spawn require `PREFLIGHT_OK` from `python3 scripts/swarm_preflight.py --stage spawn --name <name> --subphase <id> --model <model> --brief <path> [--lifecycle w9] [--milestone-stage <stage>] [--min-quota-pct <pct>]` (`--min-quota-pct` defaults to `25`; overriding it requires explicit instruction from the User; `verifier*`, `monitor*`, `senior-scientist*`, `chief-scientist*`, `investigator*`, and `*-diag*` default to `inherit`; implementation workers default to `share`). Brief lint rejects any `@` token outside line 1 and any cross-worktree path (`/worktrees/` or `.claude/worktrees/`, `brief_handover`), and requires `requires-auth:` (`none` or authorized tokens, `brief_auth`) for `implementation-worker`. Pending `verifier_pending.json` blocks `implementation-worker` and `senior-scientist` spawns (except `--lifecycle w9`) until a `verifier` passes spawn preflight (which clears it). A `senior-scientist` spawn prints `DOC_HEADROOM` when a current milestone document has under 5% of its size budget left. `senior-scientist*` must use `--subphase senior-<phase>` (or `l1-*`); `--lifecycle w9` and non-implementer roles are exempt from the 3-attempt subphase fix budget. |
 | `retire(agent)` | `swarm{action: "kill", name: "<member>"}`. |
-| `post(recipient, tag, body)` | Board post. Recipients go **exclusively on line 1** (`@coordinator [escalation]`); never write `@<member>` in body prose, quotes, or backticks unless you intend to wake that agent now — use plain role names (`verifier`, `Chief Scientist`, `monitor`). Posts are **`<= 3 KB`** (the watchdog flags `> 4 KB`); offload longer specs to `scratch-dir` or `docs/`. |
-| `sleep-until-addressed` | End the turn with `swarm_wait{since: <highest_seq_seen>, mentions_only: true}`. Senior Scientist, Chief Scientist, and verifiers **always** set `mentions_only: true`. **Coordinator rule:** call `swarm_wait` in its **own turn** after observing the tool outputs of `swarm{add/kill}`, `post_message`, or merges — never batch `swarm_wait` in parallel with a mutating tool call (swallowed errors stall the swarm until `W5_IDLE`). |
-| `read-message(seqs)` | `read_board{seqs: [...]}` for the exact cited posts; never `read_board{limit: N, since: 0}` dumps. |
-| `run-finite-job` | `run_command` in the foreground (`IsDaemon: false`) with a generous `NotificationTimeoutSeconds` hang guard (about `2×` expected runtime, or `3600` when unknown) so the harness wakes you **once** on exit; chain deterministic post-processing into the same command (`batch.sh && python3 analyze.py`) so completion delivers a compact summary. Short checks use `WaitMsBeforeAsync: 10000` so they never background. Never `nohup … &`, trailing `&`, or `schedule` polling for finite jobs: prompt caches expire after ~5 minutes, so periodic wakeups re-ingest full history uncached, and `&` jobs can die with the shell. If a still-running reminder fires while logs show healthy progress, end the turn and wait. |
+| `sleep-until-addressed` | **Coordinator rule:** call `swarm_wait` in its **own turn** after observing the tool outputs of `swarm{add/kill}`, `post_message`, or merges — never batch `swarm_wait` in parallel with a mutating tool call (swallowed errors stall the swarm until `W5_IDLE`). |
 | `long-lived-service` | `IsDaemon: true` — strictly for indefinite services. |
 | `wall-clock-timer` | `schedule{DurationSeconds, TimerCondition: "never", Prompt}` — strictly for wall-clock/external waits with **no** blocking local child process (e.g. 5h quota auto-resume; never arm for `WEEKLY_CAP` resets `> 6h` away). |
 | `quota-status` | `swarm{action: "models"}` → `quota_remaining`, `quota_resets` (ISO-8601 UTC). All `gemini-helium-*` and `gemini-4-*` models share a **5-hour quota window nested inside a weekly quota allowance** (~`3.4` five-hour windows/week; calibrated burn rates in `agent_roles.json`: `helium 4.9`, `neon 9.7`, `carbon 51.3` pts/Mwtok). |
-| `codegraph-explore` | Every `workspace: "share"` worktree automatically receives a live, auto-syncing local `.codegraph/codegraph.db` seeded from `/workspaces/arkhe` by `.githooks/post-checkout` and `swarm_preflight.py --stage worker` (never pass `-p /workspaces/arkhe` from a worktree, and do not skip CodeGraph). **Targeted lookups (fits inline, zero truncation):** CLI `codegraph node <symbol>`, `codegraph node -f <file> --symbols-only`, or `codegraph callers <symbol>` / `codegraph impact <symbol>`. **Multi-file flow / discovery (13–24 KB, which middle-truncates in `run_command`):** call Lazy MCP `call_mcp_tool{ServerName: "codegraph", ToolName: "codegraph_explore", Arguments: {"query": "<1-3 symbols>", "maxFiles": 3, "projectPath": "<worktree-root>"}}` and **`read_file` the saved `output.txt` if it spills to a file** (reads the full output cleanly without middle-truncation). Never run raw `codegraph explore` via `run_command` and ignore a middle-truncated preview. |
-| `scratch-dir` | `<artifact-dir>/scratch/` (e.g. `brief_<phase>.md`, `dr_<num>.md`). It is on a persistent volume, so it is also the durable hand-over directory; cite absolute paths. |
 | `parallel-track` | `workspace: "share"` git worktree branch, merged with `python3 scripts/swarm_merge.py <branch> [--allow-auth <tok>]`; guards against unauthorized `tests/golden_traces.rs`, holdout, and guardrail-removal diffs (`MERGE_FAIL guarded_diff`) and writes `verifier_pending.json` on `src/`/`tests/` merges; spawn a `shepherd` worker only on `MERGE_FAIL not_ff`. |
 | `watchdog` | The [`watchdog`](../roles/watchdog.md) sidecar (`@monitor`) plus [`scripts/swarm_watchdog.py`](../../../scripts/swarm_watchdog.py). |
-
-Wide-line Markdown files truncate at `46,080` bytes in `read_file`; locate headings with `rg -n` and read
-`<= 40`-line slices.
 
 ## Swarm startup (mechanical coordinator)
 
@@ -89,11 +86,6 @@ by `12–16` pts. Watchdog tracks `est_q = max(0, last_q - Σpts)` and triggers 
    `Resets in XhYmZs`, wake no one, and if `parsed_secs > 6h` enter the Weekly cap branch; otherwise arm
    `schedule{DurationSeconds: parsed_secs + 180, TimerCondition: "never", Prompt: "[quota-resume] ..."}`.
 
-**Worker self-pause.** On a `[quota]` system message `<= 22%` or a `[quota-pause]` post, do not start a new
-edit/test cycle or sweep: finish the current atomic call, keep WIP uncommitted in the tree (never commit
-broken code), post `@coordinator [quota-checkpoint]` with a 2-line WIP summary + exact next step, and
-sleep with `mentions_only: true`.
-
 **Parallelism gate.** Run file-disjoint `workspace: "share"` tracks in parallel **only when
 `quota_remaining >= 35%`**.
 
@@ -114,21 +106,9 @@ with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_ro
 | `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `80K` | `150K` | `200K` | `150K` wrap / `220K` hard | Same wrap/cap discipline + `est_q >= 52%` spawn gate & `<= 30%` live freeze. |
 | `gemini-helium-high` | Read-only diag (`*-diag*`, `investigator*`) | `4.9` | `45K` | `80K` | `120K` | `150K` (`W9_CTX`) | Write findings to `scratch/` and retire; never run unbounded exploration. |
 
-- **Finite-Horizon Finish Rule:** never restart a worker below $S_{\min}$ or with `<= 10` turns left
-  to commit unless it hits a hard ceiling, compaction (`CHECKPOINT`), or quota pause. Conversely,
-  when `>= 20` turns remain and context is at/above $S^*$, hand off at the next clean commit.
-- **Long-Command Context Gate (`W9_LONG_CMD` / `W9_CACHE_MISS`):** Antigravity Gemini-4's implicit
-  cache hit rate drops from `99.8%` (`< 1m`) to `80%` (`5–8m`) and `56%` (`10–15m`). Keep `< 2m`
-  tests in-session, allow `2–5m` runs only at `<= 150K`, and **never** launch `>= 5m` sweeps or
-  empirically slow (`>= 180s`) commands above `80K` context — stack them onto a clean checkpoint and
-  run them on **Turn 1** of a fresh worker/verifier (`~15K`) before reading `src/` or diffs.
-
 - Update `plan.json` (`swarm_pane`) only at phase milestones via
   `python3 scripts/phase_ledger.py plan --swarm-id <full-id> ...` (never `read_file`/`write_file`
   edits in coordinator context), not every sub-checkpoint.
-- Step down `gemini-4-neon-medium` → `gemini-helium-high` on `--lifecycle w9` continuations
-  (or `gemini-helium-medium` when `verification-only: true`) unless `senior-scientist` explicitly
-  requests `gemini-4-neon-medium` (`--opt-in`) for remaining core-algorithm work.
 - At phase transitions and before quota pauses run `python3 scripts/phase_ledger.py set ...`; after
   verification and before the next phase `python3 scripts/phase_hygiene.py --phase <id> --swarm-id <id>`
   must pass or every `HYGIENE_ACTION` must be resolved.

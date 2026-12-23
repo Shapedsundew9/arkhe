@@ -263,6 +263,8 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
         for harness in role.get("harnesses") or []:
             if harness not in harnesses:
                 errors.append(f"role {role_name} references unknown harness {harness}")
+        if not isinstance(role.get("swarm_member", False), bool):
+            errors.append(f"role {role_name} swarm_member must be a boolean")
         if not (REPO_ROOT / str(role.get("doc", ""))).is_file():
             errors.append(f"role {role_name} doc {role.get('doc')} does not exist")
         model_opt_in = role.get("model_opt_in")
@@ -353,6 +355,15 @@ def apply_effort(model: str, effort: str | None, harness: str) -> str:
     if style == "model-suffix" and effort:
         return f"{model}-{effort}"
     return model
+
+
+def harness_docs(role_name: str, harness: str) -> list[str]:
+    """Harness documents a role reads: swarm members only the short member document, other roles both."""
+    spec = load_registry()["harnesses"][harness]
+    member = spec.get("member_doc")
+    if not member:
+        return [spec["doc"]]
+    return [member] if role(role_name).get("swarm_member") else [member, spec["doc"]]
 
 
 def resolve_model(

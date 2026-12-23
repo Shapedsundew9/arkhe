@@ -17,7 +17,7 @@ Read, in order, and follow:
 1. [repo-common.md](../../../docs/instructions/repo-common.md) — repository rules for every agent.
 2. [senior-scientist.md](../../../docs/instructions/roles/senior-scientist.md) — this role's contract.
 3. Your harness document, which maps the role's primitives to concrete tools:
-   - Antigravity CLI (Gemini swarm): [antigravity.md](../../../docs/instructions/harness/antigravity.md)
+   - Antigravity CLI (Gemini swarm): [antigravity-member.md](../../../docs/instructions/harness/antigravity-member.md)
    - VS Code GitHub Copilot: [copilot.md](../../../docs/instructions/harness/copilot.md)
 
 Model tier `senior-reasoning` ([registry](../../../docs/instructions/agent_roles.json)):
