@@ -69,3 +69,17 @@ Moved verbatim from §4.3 after the work landed at `64effcc`. Line anchors are o
   - Test with a macro library active and count > 0: promotion, a macro splice and a later edit keep both the count and the palette.
 - **Not chosen:** A (a `PaletteCircuit` field) edits many more files for the same result. C (count outside `Circuit`) contradicts plan
   §2.1(1) and `DR #69.8`; no Level-2 ruling is needed, because B works.
+
+## Phase 3 commit 3 escalation (`adv_act_6`, 2026-12-23): a refuted law returns behind `Split` nodes
+
+Moved verbatim from §4.3 after the Level-2 ruling (`DR #70.17`: the exclusion rule ignores `Split`).
+
+Evidence, uncommitted: `scratchpad/m6/diag_senior_3d/` (the 16 cells of the test, seed 0; scratch copy of the worker's code).
+
+- The failing tick is a rewrite: at tick 665 of `C2` `k2` Noisy, port 1 pruned a comparator and two `Split` nodes left port 2's cone.
+- The defect is earlier. The law `in1 + 1`, refuted at tick 274, regrew at tick 339 in both schedules, and the gate admitted it. It
+  shared nodes with port 1, so it had extra `Split` nodes: another signature, and `L(H')` 74.33 bits (35.80 without any `Split`).
+  The test applies the same rule as the gate, so it did not flag tick 339. No other cell shows this.
+- **Level 1: the test's assertion stays.** Counting only added structure (worker option 2) would pass while the refuted law is back.
+- Making the exclusion rule ignore `Split` changes 69.6 and 70.15, so it is a Level-2 question. In the scratch trial it left no
+  excluded law in any of the 16 cells.

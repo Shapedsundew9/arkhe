@@ -39,7 +39,7 @@ Every new or evolved constant enters [`docs/parameter_inventory.md`](parameter_i
 | **`max_ring_period` (`UMQ-M6-0`, carried from `DR #68`)** | Carried-over Rule-5 `(b)` obligation | Keep 6 (`DR #69.7`). Disposition (b): owner Chief Scientist, at the first Charter v4 milestone pre-registration (M7). M6 generators draw `P <= 6`, so the bound cannot hide a true M6 law, and changing it would re-bless retained suites with no M6 benefit. `PeriodicPattern::draw` must read its own pre-registered range constants (2 and 6), not `GrowthConfig`; output must stay bit-identical. Phase 4 attributes the M6 bindings. | `ring_period_bound` | Bit-identical on `golden_traces`; no re-blessing, because the bound stays 6. |
 | **`action_output_count` & `ActionConfig` (`UMQ-M6-1`)** | Experimental config (`0` / `Disabled` default) | Separates prediction ports `BoundaryOut(0..K_obs)` from un-scored action/query ports `BoundaryOut(K_obs..K_obs + K_act)` written by the meta-level planner, plus, on query tasks only (`C4`), last in Phase 3 (`DR #69.8`), unscored efference-copy `BoundaryIn` inputs carrying the realised action vector to every arm ([Plan §2.1(1)](milestone_6_plan.md#21-minimal-parameter-free-interventional-design-45-dr-69)). | `interventional_ticks_used`, `action_query_node_evals` | Bit-identical to M0–M5 and `golden_traces` when `Disabled` (`action_output_count == 0`, no efference inputs). |
 | **Self-intervened port reward mask (`UMQ-M6-2`)** | Derived epistemic invariant ([§3.1.4](foundational_research_charter_v3.md#314-reward-calibrated-point-forecast-surprisal-relative-to-a-null-model)) | On `ActionFrame::ChannelOverride { channel: c, .. }`, port $c$ skips prediction reward and null-model update on tick $t$ (`EpistemicAuditEvent::InterventionalTick`), guaranteeing `0.0` self-fulfilling reward and exact $\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$. Masked ticks are also withheld from port $c$'s residual diagnostics, growth targets, lock evidence and match counts (`DR #69.8`). | `self_intervened_masked_ticks`, `max_epistemic_mdl_err` | Inactive (`mask == 0`) on all passive runs; bit-identical on `golden_traces`. |
-| **`counterexample_buffer_capacity` & retention (`UMQ-M6-3`)** | Derived (`DR #69.5`, `69.6`; Phase 1 `F4` may not size it, `DR #70.7`) | One entry per refutation. Each refutation resets the lock evidence and a new lock needs at least `W_diag(k)` scored ticks, so capacity per scored port is `floor(T_wake / W_diag(k))`: 20 at `k` = 1, 2 and 10 at `k` = 4 for 1280 wake ticks. This counts refutations, not hypotheses, so it holds for multi-tap cones, two-source motifs and repeated sprouts. An entry holds every tick of the refuting test (matches and misses), its `W_obs(k)` input context, and the `deepening_max_lag + 1` ticks after the last probe. A candidate `H'` is excluded if and only if the `DR #69.4` law refutes it on one stored entry (with its own passive counts, `L(H')` and `s(H')`, and `j` = the entry's index), or it has the refuted cone's signature. Enforced in `replay.rs`, `sprout.rs`, and as a schedule-independent promotion hard gate (`S-A` and `S-B`); every tick on which any tap up to `deepening_max_lag` could read an overridden sample is excluded from passive `FactBuffer` and S-B statistics. | `counterexamples_stored`, `counterexample_buffer_evictions` (Rule-5 binding; must be 0, any eviction is a defect), `counterexample_rejections` | Empty (`0` entries) on passive runs; bit-identical on `golden_traces`. |
+| **`counterexample_buffer_capacity` & retention (`UMQ-M6-3`)** | Derived (`DR #69.5`, `69.6`; Phase 1 `F4` may not size it, `DR #70.7`) | One entry per refutation. Each refutation resets the lock evidence and a new lock needs at least `W_diag(k)` scored ticks, so capacity per scored port is `floor(T_wake / W_diag(k))`: 20 at `k` = 1, 2 and 10 at `k` = 4 for 1280 wake ticks. This counts refutations, not hypotheses, so it holds for multi-tap cones, two-source motifs and repeated sprouts. An entry holds every tick of the refuting test (matches and misses), its `W_obs(k)` input context, and the `deepening_max_lag + 1` ticks after the last probe. A candidate `H'` is excluded if and only if the `DR #69.4` law refutes it on one stored entry (with its own passive counts, `L(H')` and `s(H')`, and `j` = the entry's index), or it has the refuted cone's signature; signature and `L(H')` ignore `Split` (`DR #70.17`). Enforced in `replay.rs`, `sprout.rs`, and as a schedule-independent promotion hard gate (`S-A` and `S-B`); every tick on which any tap up to `deepening_max_lag` could read an overridden sample is excluded from passive `FactBuffer` and S-B statistics. | `counterexamples_stored`, `counterexample_buffer_evictions` (Rule-5 binding; must be 0, any eviction is a defect), `counterexample_rejections` | Empty (`0` entries) on passive runs; bit-identical on `golden_traces`. |
 | **Spurious-lock trigger under noise (`DR #70.9`, `70.13`)** | Derived (`DR #69.2`), provisional until the 69.3 replay | One trigger for every arm, comparing the port's prediction with the observed `y`; masked ticks are skipped (69.1). Over scored ticks since the last evidence reset, `S_t = max over starts s <= t of sum_{i=s..t} [log2 p_H(y_i) - log2 2^-k]`, with `p_H` the `q_hat` form with counts started at `s`: `(M + 1/2)/(n + 2^k/2)` on the predicted symbol, remaining mass uniform on the others. Lock when `S_t >= h*(k)` and `growth_criterion_met == false` on the current `W_diag(k)` window for every lag band the learner itself searches. `h*(k) = k*W + sum_{i=0..W-1} log2((i + 1/2)/(i + 2^k/2))`, `W = W_diag(k)`; compute it, do not store the decimals. Reset only on a refutation at the port. `P(lock by T) <= T * 2^-h*` if the target is uniform given the past; no such bound for a non-uniform target. Replay decision rule and fallback: 69.3. `k = 4`, `q = 0.025` stays non-gating until then (`DR #70.9`). | `lock_evidence_bits`, `lock_blocked_by_growth_guard` | Inactive when `ActionMode::Disabled`. |
 | **Sequential refutation & corroboration law (`UMQ-M6-3`)** | Derived (`DR #69.4`) | Tests the claim that intervention does not lower the match rate of `H`, from match counts `(M_p, N_p)` on passive ticks and `(M_d, N_d)` on do-ticks since the port's structure epoch began: `Lambda = KT(M_p, N_p) + KT(M_d, N_d) - max_{theta_d >= theta_p} log2[Bern(M_p, N_p; theta_p) Bern(M_d, N_d; theta_d)]`. Refute when `Lambda >= L(H) + log2(j(j + 1))`, `j` the index of the test on this port in this episode; all tests on one port in one episode together have `P(false refutation) <= 2^-L_min`. Corroborate when the same `Lambda`, with `M_d` replaced by `N_d - M_d`, reaches the same threshold, counting only do-ticks where `H` predicts a change from its value at the predicted natural input. Counted ticks are at least `s(H)` apart, `s(H)` = 1 + the largest lag between two reads of the same channel by `H`; a cone with no finite `s` is not tested and counts as a failure. No calibration of `q_hat` is assumed. A bare `log-BF > 0` trigger is forbidden because it has no error control under optional stopping. One law serves `C1`/`C2`/`C4`; `excise_port_comparator` and cone prune are its actuators, and `ComparatorWakeWindow` thresholds are not on the refutation path. | `interventional_refutations`, `interventional_corroborations`, `ticks_to_refutation`, `refutation_evidence_bits`, `refutation_test_index`, `refutation_span_unbounded` | Inactive when `ActionMode::Disabled`. |
 | **`ActionSelectionMode` (`G6.3b` ablation)** | Experimental config (`EpistemicGuided` default) | Optional `RandomExploratory` comparator matching action budget with uniform random `(channel, value)` interventions to isolate sensitivity/comparator-guided query efficiency. | `g63b_*` paired ablation metrics | Default `EpistemicGuided`; inactive outside `G6.3b` ablation cells. |
@@ -139,16 +139,10 @@ uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attributio
   (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
   twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
 
-**Commit 3 escalation (`adv_act_6`): a refuted law returns behind `Split` nodes.** Evidence, uncommitted:
-`scratchpad/m6/diag_senior_3d/` (the 16 cells of the test, seed 0; scratch copy of the worker's code).
-
-- The failing tick is a rewrite: at tick 665 of `C2` `k2` Noisy, port 1 pruned a comparator and two `Split` nodes left port 2's cone.
-- The defect is earlier. The law `in1 + 1`, refuted at tick 274, regrew at tick 339 in both schedules, and the gate admitted it. It
-  shared nodes with port 1, so it had extra `Split` nodes: another signature, and `L(H')` 74.33 bits (35.80 without any `Split`).
-  The test applies the same rule as the gate, so it did not flag tick 339. No other cell shows this.
-- **Level 1: the test's assertion stays.** Counting only added structure (worker option 2) would pass while the refuted law is back.
-- Making the exclusion rule ignore `Split` changes 69.6 and 70.15, so it is a Level-2 question. In the scratch trial it left no
-  excluded law in any of the 16 cells.
+**`Split` loophole in the exclusion rule: closed by ruling (`DR #70.17`); code lands with commit 3.** A refuted law regrew behind extra
+`Split` nodes (`C2` `k2` Noisy, tick 339) and the gate admitted it. The gate now takes signature and `L(H')` with `Split` bypassed;
+`adv_act_6` keeps its assertion, with its own bypass code. The live 69.4 test and the `F4` metric are unchanged. Evidence:
+[archived phase logs](archive/milestone_6_phase_logs.md).
 
 ---
 
@@ -174,20 +168,23 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. The parity fix (`de57a23`) is on `main`, verified PASS. Commit 3 is unfinished and waits for a Level-2 ruling.
+**Checkpoint:** 2026-12-23. The parity fix (`de57a23`) is on `main`, verified PASS. The `Split` ruling is in (`DR #70.17`);
+commit 3 is unfinished and ready to resume.
 
 ### 6.1 Status
 
 - **Phases 0a–1c:** complete; 1c at `68a114f` ([F1-F4 census](evidence/m6/phase1_feasibility_census.md)).
 - **Phase 2:** complete, verified PASS at `4e8c428`; 69.3 accepts the lock trigger (§4.2).
 - **Phase 3:** commit 1 (`64effcc`, `dc079be`) and commit 2 (`1e644d1`) landed; tail `L+1` applied (70.16, `ddc9613`); tick equality
-  asserted (`1373288`); parity fix `de57a23`. Open Level-2 question: `Split` in the exclusion rule (§4.3).
+  asserted (`1373288`); parity fix `de57a23`. Commit 3 (exclusion gate) is next. No open Level-2 question.
 - **`DR #69`, `#70`:** ruled and applied. `C1`–`C3` go; `C4` exploratory.
 - **Pre-registration (plan §6):** signed; covers Phases 2–4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
-- **Blocks commit 3:** the exclusion gate readmits a refuted law that carries extra `Split` nodes (§4.3). Needs a Level-2 ruling.
+- `Split` loophole: closed by ruling (`DR #70.17`, §4.3); commit 3 implements it. If `adv_act_6` fails again, escalate.
+- Phase 4 counts live 69.4 tests lost to a `Split`-only change, by task, `k` and arm. If nonzero on `C1`-`C3`, return to Level 2 before
+  `DR #71`. No counter exists yet.
 - Node-eval parity: fixed at `de57a23`, verified (§4.3). The six `k = 4` Noisy units now have no probe; Phase 4 reports them as not probed.
 - Triaged in §4.3, not blocking: `action_query_budget_exhausted`, wake-tick excess. Phase 4 must report both.
 - `C4`-only code lands last, in separate commits; if inseparable, return for the split (70.12).
@@ -198,10 +195,9 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. Chief Scientist, stage `s2`: `/workspaces/arkhe/scratchpad/m6/l2_split_identity.md`.
-2. After the ruling, the Senior Scientist updates `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`. A worker then resumes commit 3 from
-   `/workspaces/arkhe/scratchpad/m6/commit3_wip.patch` (applies to `de57a23`; copy of the uncommitted work in worktree
+1. A fresh worker resumes commit 3 on `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`, from
+   `/workspaces/arkhe/scratchpad/m6/commit3_wip.patch` (applies to `601fce9`; copy of the uncommitted work in worktree
    `agent-a43319b284f152240`, which stays until commit 3 lands).
-3. Then the `C4` commits. After the last Phase 3 commit, a fresh verifier runs the brief's `verifier:` line.
+2. Then the `C4` commits. After the last Phase 3 commit, a fresh verifier runs the brief's `verifier:` line.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
