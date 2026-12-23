@@ -25,8 +25,9 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 70.17 | `Split` in the exclusion rule (`s2`, 2026-12-23) | 69.6: signature and `L(H')` include `Split` | **Both ignore `Split`; 69.6 and 70.15 amended. A tightening.** The live 69.4 test is unchanged. | A refuted law regrew behind extra `Split` nodes (`C2` `k` = 2 Noisy, tick 339). |
 | 70.18 | Consolidation in M6 arms (`s2`, 2026-12-23) | Off in every M6 arm; plan §2.2(2), `G6.2` count promotions | **Approved with changes: on only in the promotion-safety units.** Full text in [DR #70.18-70.19](#dr-7018-7019) below. | `admits_promotion` never runs in an M6 arm, so "0 promotions" is vacuous. Enabling alone is not enough: small cones may offer no macro to promote. |
 | 70.19 | Phase 4 before the `C4` code (`s2`, 2026-12-23) | Execution §4: Phase 4 follows all of Phase 3 | **Approved with changes: stage 4a is `C1`-`C3`; stage 4b is `C4` plus promotion safety.** `DR #71` waits for 4b, or for a Level-2 `M6a`/`M6b` split. Full text below. | 70.12(1) already puts `C4` code after `C1`-`C3`, and the seed ranges are disjoint. |
+| 70.20 | `Split` in the live test (`s2`, 2026-12-23) | 69.4: any structural change restarts the test; `L(H)` includes `Split` | **Both ignore `Split`; 69.4 amended.** Replaces "the live 69.4 test is unchanged" (70.17). Ruled after seeing `0..=19`. | `Split`-only changes caused 190/265 (`I`) and 191/265 (`I-Rand`) of lost tests. |
 
-Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.19 were added on 2026-12-23. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
+Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
 ## DR #70.18-70.19
 
@@ -113,8 +114,8 @@ Phase 1 seeds (`5_000..=5_099`), then rerun the census with the `X` fork at the 
   stays quiet under noise. `k` = 4, `q` = 0.025 stays non-gating until then (`DR #70.9`).
 
 **69.4 Refutation law (Q3).** `r_lo` is not needed. Test the claim that intervention does not lower the match rate
-of `H`. Count matches only: `(M_p, N_p)` on passive ticks and `(M_d, N_d)` on do-ticks, both since the port's current
-structure epoch began. A do-tick is a tick on which a tap in the support of `H` reads an overridden sample.
+of `H`. Count matches only: `(M_p, N_p)` on passive ticks and `(M_d, N_d)` on do-ticks, both since the test of `H`
+began. A do-tick is a tick on which a tap in the support of `H` reads an overridden sample.
 
 ```text
 KT(M, N)  = log2 [ Beta(M + 1/2, N - M + 1/2) / Beta(1/2, 1/2) ]
@@ -127,7 +128,9 @@ corroborate when the same Lambda, with M_d replaced by N_d - M_d, reaches the sa
 - Basis: the maximised null likelihood is at least the true one for every pair of rates in the null, so Ville applies to
   passive and do-ticks jointly. No calibration of `q_hat` is assumed.
 - Re-opened tests: `sum_j 1/(j(j+1)) = 1`, so all tests on one port in one episode together have
-  `P(false refutation) <= 2^-L_min`, with `L_min` the smallest `L(H)` tested. A structural change opens test `j + 1` with fresh counts.
+  `P(false refutation) <= 2^-L_min`, with `L_min` the smallest `L(H)` tested. `H` and `L(H)` are taken with every `Split`
+  bypassed (as in 69.6). A change that leaves this law on the port keeps its counts, `j`, threshold and verdict. Any other
+  change opens test `j + 1` with fresh counts (70.20).
 - **Spacing (required).** The bound needs independent match indicators. A law that reads several noisy symbols of one
   channel makes correlated errors. On synthetic streams with 6 noisy reads the false-refutation rate was 0.13-0.15
   against a bound of 0.007; with 1 or 2 reads it was within the bound. So count a tick for `H` only if at least `s(H)`

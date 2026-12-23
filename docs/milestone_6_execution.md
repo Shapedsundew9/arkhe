@@ -41,7 +41,7 @@ Every new or evolved constant enters [`docs/parameter_inventory.md`](parameter_i
 | **Self-intervened port reward mask (`UMQ-M6-2`)** | Derived epistemic invariant ([§3.1.4](foundational_research_charter_v3.md#314-reward-calibrated-point-forecast-surprisal-relative-to-a-null-model)) | On `ActionFrame::ChannelOverride { channel: c, .. }`, port $c$ skips prediction reward and null-model update on tick $t$ (`EpistemicAuditEvent::InterventionalTick`), guaranteeing `0.0` self-fulfilling reward and exact $\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$. Masked ticks are also withheld from port $c$'s residual diagnostics, growth targets, lock evidence and match counts (`DR #69.8`). | `self_intervened_masked_ticks`, `max_epistemic_mdl_err` | Inactive (`mask == 0`) on all passive runs; bit-identical on `golden_traces`. |
 | **`counterexample_buffer_capacity` & retention (`UMQ-M6-3`)** | Derived (`DR #69.5`, `69.6`; Phase 1 `F4` may not size it, `DR #70.7`) | One entry per refutation. Each refutation resets the lock evidence and a new lock needs at least `W_diag(k)` scored ticks, so capacity per scored port is `floor(T_wake / W_diag(k))`: 20 at `k` = 1, 2 and 10 at `k` = 4 for 1280 wake ticks. This counts refutations, not hypotheses, so it holds for multi-tap cones, two-source motifs and repeated sprouts. An entry holds every tick of the refuting test (matches and misses), its `W_obs(k)` input context, and the `deepening_max_lag + 1` ticks after the last probe. A candidate `H'` is excluded if and only if the `DR #69.4` law refutes it on one stored entry (with its own passive counts, `L(H')` and `s(H')`, and `j` = the entry's index), or it has the refuted cone's signature; signature and `L(H')` ignore `Split` (`DR #70.17`). Enforced in `replay.rs`, `sprout.rs`, and as a schedule-independent promotion hard gate (`S-A` and `S-B`); every tick on which any tap up to `deepening_max_lag` could read an overridden sample is excluded from passive `FactBuffer` and S-B statistics. | `counterexamples_stored`, `counterexample_buffer_evictions` (Rule-5 binding; must be 0, any eviction is a defect), `counterexample_rejections` | Empty (`0` entries) on passive runs; bit-identical on `golden_traces`. |
 | **Spurious-lock trigger under noise (`DR #70.9`, `70.13`)** | Derived (`DR #69.2`), provisional until the 69.3 replay | One trigger for every arm, comparing the port's prediction with the observed `y`; masked ticks are skipped (69.1). Over scored ticks since the last evidence reset, `S_t = max over starts s <= t of sum_{i=s..t} [log2 p_H(y_i) - log2 2^-k]`, with `p_H` the `q_hat` form with counts started at `s`: `(M + 1/2)/(n + 2^k/2)` on the predicted symbol, remaining mass uniform on the others. Lock when `S_t >= h*(k)` and `growth_criterion_met == false` on the current `W_diag(k)` window for every lag band the learner itself searches. `h*(k) = k*W + sum_{i=0..W-1} log2((i + 1/2)/(i + 2^k/2))`, `W = W_diag(k)`; compute it, do not store the decimals. Reset only on a refutation at the port. `P(lock by T) <= T * 2^-h*` if the target is uniform given the past; no such bound for a non-uniform target. Replay decision rule and fallback: 69.3. `k = 4`, `q = 0.025` stays non-gating until then (`DR #70.9`). | `lock_evidence_bits`, `lock_blocked_by_growth_guard` | Inactive when `ActionMode::Disabled`. |
-| **Sequential refutation & corroboration law (`UMQ-M6-3`)** | Derived (`DR #69.4`) | Tests the claim that intervention does not lower the match rate of `H`, from match counts `(M_p, N_p)` on passive ticks and `(M_d, N_d)` on do-ticks since the port's structure epoch began: `Lambda = KT(M_p, N_p) + KT(M_d, N_d) - max_{theta_d >= theta_p} log2[Bern(M_p, N_p; theta_p) Bern(M_d, N_d; theta_d)]`. Refute when `Lambda >= L(H) + log2(j(j + 1))`, `j` the index of the test on this port in this episode; all tests on one port in one episode together have `P(false refutation) <= 2^-L_min`. Corroborate when the same `Lambda`, with `M_d` replaced by `N_d - M_d`, reaches the same threshold, counting only do-ticks where `H` predicts a change from its value at the predicted natural input. Counted ticks are at least `s(H)` apart, `s(H)` = 1 + the largest lag between two reads of the same channel by `H`; a cone with no finite `s` is not tested and counts as a failure. No calibration of `q_hat` is assumed. A bare `log-BF > 0` trigger is forbidden because it has no error control under optional stopping. One law serves `C1`/`C2`/`C4`; `excise_port_comparator` and cone prune are its actuators, and `ComparatorWakeWindow` thresholds are not on the refutation path. | `interventional_refutations`, `interventional_corroborations`, `ticks_to_refutation`, `refutation_evidence_bits`, `refutation_test_index`, `refutation_span_unbounded` | Inactive when `ActionMode::Disabled`. |
+| **Sequential refutation & corroboration law (`UMQ-M6-3`)** | Derived (`DR #69.4`) | Tests the claim that intervention does not lower the match rate of `H`, from match counts `(M_p, N_p)` on passive ticks and `(M_d, N_d)` on do-ticks since the test of `H` began (`H` and `L(H)` bypass `Split`, `DR #70.20`): `Lambda = KT(M_p, N_p) + KT(M_d, N_d) - max_{theta_d >= theta_p} log2[Bern(M_p, N_p; theta_p) Bern(M_d, N_d; theta_d)]`. Refute when `Lambda >= L(H) + log2(j(j + 1))`, `j` the index of the test on this port in this episode; all tests on one port in one episode together have `P(false refutation) <= 2^-L_min`. Corroborate when the same `Lambda`, with `M_d` replaced by `N_d - M_d`, reaches the same threshold, counting only do-ticks where `H` predicts a change from its value at the predicted natural input. Counted ticks are at least `s(H)` apart, `s(H)` = 1 + the largest lag between two reads of the same channel by `H`; a cone with no finite `s` is not tested and counts as a failure. No calibration of `q_hat` is assumed. A bare `log-BF > 0` trigger is forbidden because it has no error control under optional stopping. One law serves `C1`/`C2`/`C4`; `excise_port_comparator` and cone prune are its actuators, and `ComparatorWakeWindow` thresholds are not on the refutation path. | `interventional_refutations`, `interventional_corroborations`, `ticks_to_refutation`, `refutation_evidence_bits`, `refutation_test_index`, `refutation_span_unbounded` | Inactive when `ActionMode::Disabled`. |
 | **`ActionSelectionMode` (`G6.3b` ablation)** | Experimental config (`EpistemicGuided` default) | Optional `RandomExploratory` comparator matching action budget with uniform random `(channel, value)` interventions to isolate sensitivity/comparator-guided query efficiency. | `g63b_*` paired ablation metrics | Default `EpistemicGuided`; inactive outside `G6.3b` ablation cells. |
 | **Global M6 owner-scoped seed registry** | Pre-registered ([§2.8](foundational_research_charter_v3.md#28-statistical-policy-holdout-governance-and-retained-baseline-regression-gate)) | Global Phase 0b reservations in [`src/stats.rs`](../src/stats.rs) for `5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, and globally blocked `60_400..=60_499`, with immediate post-consumption sealing. | CLI refusal telemetry & `tests/m6_seed_guard.rs` | Additive in [`src/stats.rs`](../src/stats.rs). |
 
@@ -146,10 +146,11 @@ uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attributio
 1080 active arm runs, `t_20` 212 s for 4a. Reference: `scratchpad/m6/m6_p4a_s0_19.json` (seeds `0..=19`, 27 cells, 540 units per arm;
 exploratory). The triage below reads that file and the code; nothing was rerun.
 
-- **`Split`-only lost tests: returned to Level 2 (`DR #70.19`).** `I` 190 of 265 lost tests, `I-Rand` 191 of 265; nonzero in 23 of 27 cells.
-  Packet with options A-C: `scratchpad/m6/l2_phase4a_split_loss.md`.
-- **Step B is HELD until that ruling.** Options B and C change the live 69.4 test, so a census run now could be void, and the law must be
-  chosen before its results on `5_000..=5_099` are seen.
+- **`Split`-only lost tests: ruled, `DR #70.20` (option C).** `I` 190 of 265 lost tests, `I-Rand` 191 of 265; nonzero in 23 of 27 cells.
+  Probed eligible `C1`/`C2` units of `I-Rand` with such a loss and no target refutation: 61, against 50.9 expected from pooled cell rates
+  (Level-2 recount; the packet's 45 against 34.9 omitted `C2` `k2` Clean). Ruled after `0..=19` was seen, so not blind.
+- **Step B is HELD and may not run on `e9038c9`.** Order: code, verifier PASS on the merged commit, new `0..=19` reference, step B. The
+  reference above predates 70.20: use it only to check passive and `X` records.
 - **Early actions: 8, all `I-Rand`, no defect.** On `C2`/`C3` `k1` Noisy it acts at or before the twin's lock tick. It probes once any port except
   `A` locks, while the twin's tick is the target port's; pre-action digests are identical, so the earlier lock was on port 0. `I` has none, so
   the `DR #70.14` eligibility holds for `I`. Do not condition `I-Rand` on the twin's flag in those units.
@@ -182,16 +183,16 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. Stage 4a step A is done (`e9038c9`, verified PASS). **Step B is HELD: do not dispatch it before the open Level-2
-ruling (§6.3).** Phase 3 stays open: the `C4` code is absent.
+**Checkpoint:** 2026-12-23. Stage 4a step A is done (`e9038c9`, verified PASS). `DR #70.20` changes the live 69.4 test. **Step B is HELD: it
+may not run on `e9038c9`, only after §6.3 items 1-3.** Phase 3 stays open: the `C4` code is absent.
 
 ### 6.1 Status
 
 - **Phases 0a-2:** complete ([F1-F4 census](evidence/m6/phase1_feasibility_census.md); Phase 2 verified PASS at `4e8c428`, §4.2).
 - **Phase 3:** open. `C1`-`C3` path done, commit 3 at `1af342e`, verified PASS (`scratchpad/m6/verify_phase3c.txt`). `C4` commits not
   started; `run_active_unit` refuses query tasks.
-- **Stage 4a:** step A done (§4.4; `scratchpad/m6/verify_phase4a.txt`). Its `Split`-only count is nonzero, so it went to Level 2 (70.19).
-  Step B (census, `5_000..=5_099`) held; not run.
+- **Stage 4a:** step A done (§4.4; `scratchpad/m6/verify_phase4a.txt`). 70.20 code not started. Step B (census, `5_000..=5_099`) HELD;
+  not run.
 - **Stage 4b:** not dispatchable. Needs the `C4` code and `DR #70.18` (1)-(4).
 - **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
@@ -210,11 +211,14 @@ ruling (§6.3).** Phase 3 stays open: the `C4` code is absent.
 
 ### 6.3 Next dispatch
 
-1. **Open ruling:** Chief Scientist, `stage: s2`, on `/workspaces/arkhe/scratchpad/m6/l2_phase4a_split_loss.md` (options A, B, C). If no ruling is
-   recorded in `docs/decision_records.md` after `DR #70.19`, dispatch or collect it first.
-2. If the live 69.4 test is kept (A): a fresh runner does step B of `/workspaces/arkhe/scratchpad/m6/brief_phase4.md`.
-   If it changes (B or C): a fresh Senior Scientist briefs the change; then worker, merge, verifier PASS, a new `0..=19` reference, step B.
-3. After step B, a fresh Senior Scientist records the 4a tables.
-4. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. Do not spawn from the 4b section of the 4a brief.
+No open ruling. Strictly in this order:
 
-**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
+1. One worker: `/workspaces/arkhe/scratchpad/m6/brief_phase4_69_4.md` (70.20 code and tests). Then merge.
+2. A fresh verifier on the merged commit. Continue only on PASS.
+3. A fresh runner on that commit: new `0..=19` reference `scratchpad/m6/m6_p4a_7020_s0_19.json` (command in the brief). It replaces
+   `m6_p4a_s0_19.json`, also for the 70.19 `C4` check. A fresh Senior Scientist checks the ruling's conditions on it; no new Level-2
+   ruling if all hold.
+4. Step B of `/workspaces/arkhe/scratchpad/m6/brief_phase4.md`, by a fresh runner; then a fresh Senior Scientist records the 4a tables.
+5. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. Do not spawn from the 4b section of the 4a brief.
+
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.` (The harness weekly-cap band still applies.)
