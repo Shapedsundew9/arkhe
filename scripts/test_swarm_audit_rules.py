@@ -41,6 +41,28 @@ def scenario(harness: str) -> Run:
     return run
 
 
+class CompactionTest(unittest.TestCase):
+    def codes(self, harness: str, caps: set[str], agent: str, text: str, pre: int) -> list[str]:
+        run = scenario(harness)
+        model = agent_roles.resolve_model("coordinator", harness)
+        ref = agent_roles.model_family(model) if harness == "claude" else model
+        run.agents.append(Agent("coordinator", role="coordinator", name="coordinator", model=model, model_ref=ref,
+                                cache_ttl="1h" if harness == "claude" else None, start=0.0, end=2000.0))
+        run.signals = [Signal(agent, 100.0, "compaction", None, text, value=pre)]
+        return [f["code"] for f in rules.evaluate(run, caps, register_entries=[])[0]]
+
+    def test_only_planned_restarts_are_not_findings(self) -> None:
+        for harness, caps, agent, text, pre, found in (
+            ("claude", _cc.CAPABILITIES, "coordinator", "trigger=auto pre_tokens=80000", 80_000, False),
+            ("claude", _cc.CAPABILITIES, "coordinator", "trigger=auto pre_tokens=120000", 120_000, True),
+            ("claude", _cc.CAPABILITIES, "coordinator", "trigger=manual pre_tokens=83516", 83_516, False),
+            ("claude", _cc.CAPABILITIES, "worker", "trigger=auto pre_tokens=80000", 80_000, True),
+            ("antigravity", _ag.CAPABILITIES, "coordinator", "pre_tokens=80000", 80_000, True),
+        ):
+            with self.subTest(harness=harness, agent=agent, text=text):
+                self.assertEqual("COMPACTION" in self.codes(harness, caps, agent, text, pre), found)
+
+
 class ParityTest(unittest.TestCase):
     def setUp(self) -> None:
         # Empty register: the live one grows with every audit and would add recurrence findings here.

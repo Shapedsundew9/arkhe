@@ -75,6 +75,11 @@ def _validate_claude(harness: dict[str, Any], roles: dict[str, Any]) -> list[str
     window = harness.get("auto_compact_window")
     if window is not None and (not isinstance(window, int) or isinstance(window, bool) or window < 100000):
         errors.append("claude.auto_compact_window must be an integer >= 100000")
+    coord_window = harness.get("coordinator_compact_window")
+    if coord_window is not None and (
+        not isinstance(coord_window, int) or isinstance(coord_window, bool) or not 100000 <= coord_window < (window or 1 << 60)
+    ):
+        errors.append("claude.coordinator_compact_window must be an integer >= 100000 and below auto_compact_window")
     ratio = harness.get("auto_compact_trigger_ratio")
     if ratio is not None and (not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or not 0 < ratio <= 1):
         errors.append("claude.auto_compact_trigger_ratio must be a number in (0, 1]")

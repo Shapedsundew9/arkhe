@@ -291,10 +291,21 @@ replace them. The Haiku $\Delta$ and output are calibrated from three isolated r
 `python3 scripts/agent_roles.py bounds <model> --harness claude --ttl 5m|1h` reproduces these rows,
 and the watchdog applies the row for each agent's observed TTL. The pinned `400K` auto-compact
 window triggers near `308K` (× `0.77`), just above the highest hard ceiling (`305K`), so compaction is a
-safety net rather than the session limit. If it triggers earlier, the `PreCompact` hook blocks an automatic
+safety net rather than the session limit (the coordinator's own window is described below). If it triggers earlier, the `PreCompact` hook blocks an automatic
 compaction of a subagent still below its own ceiling, and halts it to checkpoint only at the ceiling or when
 its context is unknown. Manual compaction is never blocked. Because the variable is global, the
-Haiku coordinator relies on `[W9_EOQ]` at `85K` and `[W9_PRICE_STEP]` at `95K`, not on compaction.
+Haiku coordinator needs its own setting; without it, it stops on `[W9_EOQ]` at `85K`.
+
+**Compaction as the coordinator's restart.** For the coordinator, compaction is a cheaper restart than a new
+session. The compaction request costs about `31K wtok` (`2` probe sessions, 2026-12-23) and the first call after
+it `36K` (run 56fd7404), so about `67K`, plus about `10K` to re-read the contract. The last three runs
+spent `130–184K` on a new session's warmup before their first dispatch, and a new session also waits for
+the user. The coordinator therefore runs with its own window, `coordinator_compact_window = 110K`
+($S^*$ / `0.77`), started through `--settings .claude/coordinator-settings.json`. Observed triggers at that window
+fell near `80K` ($n = 3$, `2.1.357`), so it acts before `[W9_EOQ]` at $S^*$ and the price step at `95K`. The agent
+frontmatter key `autoCompactWindow` had no effect on a main session in the same probes. Subagents inherit the
+smaller window; with `PreCompact` blocking, one ran on to `204K` uncompacted. This doesn't apply to agents
+with a productive edit loop: they hand off at a clean commit.
 
 Long commands follow §4.3: worker and verifier caches last an hour and are not gated. 5-minute
 agents get one Red tier (`>= 210 s` on the slowest recent run, or a known `>= 5m` suite), denied

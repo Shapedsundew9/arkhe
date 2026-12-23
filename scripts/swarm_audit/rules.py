@@ -138,9 +138,15 @@ def _cache_miss(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
 
 @rule("COMPACTION")
 def _compaction(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
+    planned_window = agent_roles.load_registry()["harnesses"].get(ctx.run.harness, {}).get("coordinator_compact_window")
     for v in ctx.vs.values():
+        cap = int(v.bounds().get("max_ctx") or 0) if v is ctx.coord and planned_window else 0
         for s in v.signals:
             if s.type == "compaction":
+                # A person's /compact, or a coordinator's below its ceiling where the harness plans one.
+                planned = 0 < int(s.value or 0) <= cap
+                if planned or "trigger=manual" in (s.text or ""):
+                    continue
                 yield Hit(v.agent.agent_id, f"compaction at {hms(s.ts)} ({s.text}).", s.ts,
                           f"signal {v.agent.agent_id[:8]} {hms(s.ts)}")
 

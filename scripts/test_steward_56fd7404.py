@@ -4,14 +4,19 @@ document headroom, attribution and audit-rule fixes)."""
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import claude_watchdog as cw  # noqa: E402,F401
-from test_watchdog_steward import COORD, WORKER, Base, git  # noqa: E402
+import agent_roles  # noqa: E402
+import claude_watchdog as cw  # noqa: E402
+from test_watchdog_steward import COORD, NOW, SCRIPT, Base, git  # noqa: E402
 from watchdog import claude_coord as cc  # noqa: E402
 from watchdog.claude_guards import is_scratch_path  # noqa: E402
 from watchdog.doc_headroom import low_headroom  # noqa: E402
@@ -50,8 +55,6 @@ class ResumeChecksTest(Base):
         git(self.repo, "worktree", "add", "-q", "-b", "wip", str(tree))
         self.assertNotIn("RESUME_STALE", cc.resume_section(self.repo, state={})[0])
         (tree / "README.md").write_text("changed\n", encoding="utf-8")
-        import os
-
         os.utime(tree / "README.md", (self.committed + 60, self.committed + 60))
         self.assertIn("RESUME_STALE worktree agent-a1: uncommitted changes", cc.resume_section(self.repo, state={})[0])
 
@@ -88,6 +91,99 @@ class DocHeadroomTest(Base):
         lines = low_headroom(repo)
         self.assertEqual(len(lines), 1)
         self.assertIn("DOC_HEADROOM docs/milestone_6_plan.md 426 of 40,960 B free", lines[0])
+
+
+class KeepWarmExpiryTest(unittest.TestCase):
+    def run_timer(self, idle_at_start: float, max_naps: int) -> str:
+        t0 = time.time()
+        clock, naps = [t0], [0]
+
+        def sleep(secs: float) -> None:
+            clock[0] += secs
+            naps[0] += 1
+            if naps[0] > max_naps:
+                raise TimeoutError
+
+        state = {"agents": {"m": {"name": COORD, "last_ts": t0 - idle_at_start}}}
+        return cc.keepwarm(lambda: state, clock=lambda: clock[0], sleep=sleep, max_life=600)
+
+    def test_expires_only_while_the_cache_is_warm(self) -> None:
+        self.assertTrue(self.run_timer(0, 100).startswith("KEEPWARM_EXPIRED"))
+        with self.assertRaises(TimeoutError):  # cold: an exit would wake the coordinator into a full rewrite
+            self.run_timer(cc.COORD_CACHE_TTL_SECS, 2000)
+
+    def test_exits_when_its_session_is_gone(self) -> None:
+        with mock.patch.object(cc.os, "getppid", side_effect=[100, 1]):
+            self.assertTrue(self.run_timer(cc.COORD_CACHE_TTL_SECS, 5).startswith("KEEPWARM_ORPHANED"))
+
+
+class CoordinatorCompactionTest(Base):
+    def coord(self, event: str, tid: str, **kw: object) -> dict:
+        return self.hook(event, tid, name=COORD, agent=None, **kw)
+
+    def denied(self, out: dict) -> str:
+        return str((out.get("hookSpecificOutput") or {}).get("permissionDecisionReason") or "")
+
+    def dispatch(self, tid: str) -> str:
+        return self.denied(self.coord("PreToolUse", tid, tool="Agent", tool_input={
+            "subagent_type": "arkhe-claude-verifier", "prompt": "Brief: /tmp/b.md"}))
+
+    def compact(self) -> str:
+        return cw.handle_hook({"hook_event_name": "PreCompact", "session_id": "s1", "trigger": "auto", "agent_type": COORD,
+                               "cwd": str(self.root), "transcript_path": str(self.transcript)}, self.sdir, NOW)
+
+    def test_dispatch_and_commit_wait_for_the_contract_after_a_compaction(self) -> None:
+        self.assertEqual(self.dispatch("1"), "")
+        self.assertIn("Arkhe coordinator compaction", self.compact())
+        self.assertIn("[W9_COMPACT]", self.dispatch("2"))
+        for tid, cmd in (("3", "git add docs/x.md && git commit -m x"), ("4", "git merge --ff-only wip")):
+            self.assertIn("[W9_COMPACT]", self.denied(self.coord("PreToolUse", tid, cmd=cmd)))
+        self.assertEqual(self.denied(self.coord("PreToolUse", "5", cmd="git status --short")), "")
+        self.coord("PreToolUse", "6", tool="Read", tool_input={"file_path": f"{self.root}/{cc.COORD_CONTRACT}"})
+        self.assertEqual(self.dispatch("7"), "")
+
+    def test_context_alerts_are_armed_again(self) -> None:
+        self.coord("PreToolUse", "1", cmd="ls")
+        inst = {"alerted_keys": {"w9_eoq": True}, "peak_ctx": 86_000, "last_ctx": 86_000, "ctx_at_progress": {"c": 1}}
+        cc.on_coordinator_compaction(inst)
+        self.assertEqual((inst["alerted_keys"], inst["peak_ctx"], inst["last_ctx"]), ({}, 0, 0))
+
+    def statusline(self, pct: int) -> None:
+        cw.record_statusline({"session_id": "s1", "model": {"id": "claude-haiku-5-5"}, "context_window": {
+            "context_window_size": 1_000_000, "used_percentage": pct,
+            "current_usage": {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 44_000}}},
+            self.sdir, NOW)
+
+    def test_window_alert_is_about_the_coordinators_own_window(self) -> None:
+        self.coord("PreToolUse", "1", cmd="ls")
+        self.statusline(40)  # 110K
+        self.assertNotIn("W9_COMPACT_WINDOW", self.alerts())
+        self.statusline(11)  # 400K: started without the settings file
+        self.statusline(11)
+        self.assertEqual(self.alerts().count("--settings .claude/coordinator-settings.json"), 1)
+
+    def test_settings_file_matches_the_registry_and_compacts_before_the_target(self) -> None:
+        spec = agent_roles.load_registry()["harnesses"]["claude"]
+        settings = json.loads((Path(agent_roles.REPO_ROOT) / ".claude" / "coordinator-settings.json").read_text(encoding="utf-8"))
+        window = spec["coordinator_compact_window"]
+        self.assertEqual(settings, {"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(window)}})
+        self.assertLessEqual(window * spec["auto_compact_trigger_ratio"], agent_roles.session_bounds("haiku", "claude")["target_ctx"])
+
+    def test_preflight_tells_the_coordinator_to_commit_a_milestone_edit(self) -> None:
+        repo = self.make_repo()
+        (repo / "docs").mkdir()
+        doc = repo / "docs" / "milestone_6_execution.md"
+        doc.write_text("a\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "doc")
+        doc.write_text("b\n", encoding="utf-8")
+        run = subprocess.run([sys.executable, str(SCRIPT), "preflight", "--role", "verifier", "--repo", str(repo)],
+                             capture_output=True, text=True, check=False)
+        self.assertIn("the coordinator commits the Senior Scientist's edit: git add docs/milestone_6_execution.md", run.stdout)
+        (repo / "README.md").write_text("b\n", encoding="utf-8")
+        run = subprocess.run([sys.executable, str(SCRIPT), "preflight", "--role", "verifier", "--repo", str(repo)],
+                             capture_output=True, text=True, check=False)
+        self.assertIn("hint=commit or remove dirty files on main", run.stdout)
 
 
 if __name__ == "__main__":

@@ -238,7 +238,7 @@ class KeepWarmTest(unittest.TestCase):
         self.assertGreaterEqual(end - t0, cc.KEEPWARM_AFTER_SECS)
         self.assertLess(end - t0, cc.COORD_CACHE_TTL_SECS)
         idle = {"agents": {"main:s": {"name": COORD, "last_ts": t0}}}
-        out, end = self.run_timer(idle, t0, max_life=7200)
+        out, end = self.run_timer(idle, t0, max_life=1800)
         self.assertTrue(out.startswith("KEEPWARM_EXPIRED"), out)
 
     def test_a_newer_timer_supersedes_an_older_one(self) -> None:

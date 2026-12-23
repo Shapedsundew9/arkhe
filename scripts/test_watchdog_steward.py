@@ -102,10 +102,13 @@ class IdleAndStoppedAgentTest(Base):
         def sleep(secs: float) -> None:
             naps.append(secs)
             clock[0] += secs
+            if len(naps) == 100:
+                raise TimeoutError
 
-        out = cc.keepwarm(lambda: state, clock=lambda: clock[0], sleep=sleep, max_life=600)
-        self.assertTrue(out.startswith("KEEPWARM_EXPIRED"), out)
+        with self.assertRaises(TimeoutError):  # a cold timer neither fires nor expires, even past max_life
+            cc.keepwarm(lambda: state, clock=lambda: clock[0], sleep=sleep, max_life=600)
         self.assertEqual(set(naps), {cc.KEEPWARM_POLL_SECS})
+        naps.clear()
         # A new response makes the cache warm again and the same timer fires.
         def respond(secs: float) -> None:
             sleep(secs)

@@ -152,7 +152,7 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertIn("Arkhe compaction", self.hook("PreCompact", "c1", trigger="manual"))
         self.row(self.main, 50_000, ttl="1h", model="claude-haiku-5-5")
         out = self.hook("PreCompact", "c2", agent=None, name="arkhe-claude-coordinator", trigger="auto")
-        self.assertIn("Arkhe compaction", out)
+        self.assertIn("Arkhe coordinator compaction", out)
 
     def test_coordinator_eoq_alert_leaves_room_to_hand_over_before_the_price_step(self) -> None:
         for ctx, tid in ((84_000, "p1"), (86_000, "p2")):

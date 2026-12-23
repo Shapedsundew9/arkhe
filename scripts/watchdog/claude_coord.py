@@ -185,6 +185,45 @@ def check_coordinator_pre_tool(name: str, payload: dict[str, Any], repo: Path) -
     return msg, deny(msg)
 
 
+COORD_CONTRACT = "docs/instructions/roles/coordinator.md"
+COORD_COMPACTION_GUIDE = (
+    "Arkhe coordinator compaction: keep verbatim the User's instructions and stop conditions, the milestone and phase, "
+    "each running agent's id, role and task, unmerged branches, scratch and hand-over paths, pending requests, whether "
+    "keep-warm is running, and the exact next step. Drop report bodies and tool output already acted on."
+)
+
+
+def on_coordinator_compaction(inst: dict[str, Any]) -> None:
+    """The context restarts small: re-arm the context alerts and require the contract to be read again."""
+    inst["reread_contract"] = True
+    inst["peak_ctx"] = inst["last_ctx"] = 0
+    inst["alerted_keys"] = {}
+    inst["ctx_at_progress"] = {}
+
+
+def check_contract_reread(inst: dict[str, Any], payload: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """W9_COMPACT for the coordinator: no dispatch, commit or merge on a contract that compaction dropped."""
+    if not inst.get("reread_contract"):
+        return None
+    tool = str(payload.get("tool_name") or "")
+    cmd = _bash_cmd(payload)
+    if tool == "Read":
+        path = str((payload.get("tool_input") or {}).get("file_path") or "")
+        if path.endswith(COORD_CONTRACT):
+            inst["reread_contract"] = False
+        return None
+    if tool == "Bash" and COORD_CONTRACT in cmd:
+        inst["reread_contract"] = False
+        return None
+    if tool not in ("Agent", "Task") and not (tool == "Bash" and re.search(r"\bgit\b[^|;&]*\s(?:commit|merge)\b", cmd)):
+        return None
+    msg = (
+        f"[W9_COMPACT] {inst['name']} was compacted and has not re-read its contract. Read {COORD_CONTRACT} "
+        "first, then repeat this call."
+    )
+    return msg, deny(msg)
+
+
 def unscoped_cargo_test(cmd: str) -> bool:
     """True when a `cargo test` in the command runs the whole suite (no target flag, no name filter)."""
     for match in CARGO_TEST_RE.finditer(cmd):
@@ -446,10 +485,12 @@ def keepwarm(
 
     Run it in the background from the main session: its exit is a task notification, i.e. one coordinator
     turn that only reads the cached prefix (~0.1x) instead of letting the 1-hour cache expire and paying a
-    full 2x rewrite on the agent's return. Once idle reaches `ttl` the cache is already gone, so it never
-    fires; it keeps polling instead of exiting, because any exit wakes the coordinator.
+    full 2x rewrite on the agent's return. Once idle reaches `ttl` the cache is already gone, so it neither
+    fires nor expires; it keeps polling, because any exit wakes the coordinator into a full rewrite (177K wtok
+    in run 56fd7404, 211K in 20b43fec). It does exit once its session's process is gone.
     """
     start = clock()
+    parent = os.getppid()
     me = str(os.getpid())
     if pidfile is not None:
         pidfile.write_text(me, encoding="utf-8")
@@ -469,7 +510,9 @@ def keepwarm(
                 f"KEEPWARM_FIRE coordinator idle {int(idle // 60)} min with agents running; cache refreshed by this "
                 "turn. Re-arm keep-warm in the background and do nothing else."
             )
-        if now - start >= max_life:
+        if os.getppid() != parent:
+            return "KEEPWARM_ORPHANED the session that started this timer is gone."
+        if now - start >= max_life and idle < ttl:
             return "KEEPWARM_EXPIRED timer lifetime reached; re-arm only if agents are still running."
         wait = poll if not live or idle >= ttl else max(1.0, min(poll, after - idle))
         sleep(wait)

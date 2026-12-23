@@ -354,10 +354,22 @@ def context_window_reading(payload: dict[str, Any], now: float) -> dict[str, Any
     return out
 
 
-def _check_compact_window(state: dict[str, Any], window: dict[str, Any], now: float) -> None:
-    """Alert once per value when the observed auto-compact window falls below the registry's window."""
+def _check_compact_window(state: dict[str, Any], window: dict[str, Any], now: float, coordinator: bool = False) -> None:
+    """Alert once per value when the observed auto-compact window is not the registry's for this session."""
     observed = int(window.get("auto_compact_window") or 0)
-    expected = int(agent_roles.load_registry()["harnesses"][CLAUDE].get("auto_compact_window") or 0)
+    spec = agent_roles.load_registry()["harnesses"][CLAUDE]
+    if coordinator and observed:
+        small = int(spec.get("coordinator_compact_window") or 0)
+        if small and observed > 1.5 * small and not state["alerted_keys"].get("w9_compact_window:coordinator"):
+            state["alerted_keys"]["w9_compact_window:coordinator"] = True
+            _add_alert(
+                state,
+                f"[W9_COMPACT_WINDOW] the coordinator's auto-compact window is {observed:,}, not {small:,}, so it will stop "
+                "at [W9_EOQ] instead of compacting. The User can restart it with `--settings .claude/coordinator-settings.json`.",
+                now,
+            )
+        return
+    expected = int(spec.get("auto_compact_window") or 0)
     if not observed or not expected or observed >= 0.9 * expected:
         return
     akey = f"w9_compact_window:{observed}"
@@ -383,7 +395,8 @@ def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
     with locked_state(sdir, now) as state:
         if window is not None:
             state["context_window"] = window
-            _check_compact_window(state, window, now)
+            main = state["agents"].get(f"main:{payload.get('session_id') or ''}") or {}
+            _check_compact_window(state, window, now, is_coordinator(str(main.get("name") or "")))
         if reading:
             prev = state.get("quota") or {}
             changed = (not prev) or any(prev.get(w) != reading.get(w) for w in ("five_hour", "seven_day"))
@@ -723,6 +736,7 @@ def pre_tool_use(
     is_bash = payload.get("tool_name") == "Bash" and bool(cmd.strip())
     auth = set(state.get("authorized_tokens") or [])
     for check in (
+        lambda: claude_coord.check_contract_reread(inst, payload),
         lambda: claude_coord.check_coordinator_pre_tool(inst["name"], payload, repo),
         lambda: claude_dispatch.check_agent_dispatch(inst["name"], payload, state),
         lambda: check_edit_integrity(inst, payload, state, repo),
@@ -1157,15 +1171,17 @@ def _dispatch_hook(
                     return json.dumps({"decision": "block", "reason": reason})
             if duplicate:
                 return ""
-            if not is_coordinator(inst["name"]):
-                reason = _add_alert(
-                    state,
-                    f"[W9_COMPACT] {inst['name']} {payload.get('trigger', 'auto')} compaction at "
-                    f"{int(inst.get('last_ctx', 0)):,} ctx; land a checkpoint commit and respawn fresh.",
-                    now,
-                )
-                if not inst.get("halted"):
-                    inst["halted"] = {"mode": "checkpoint", "reason": reason}
+            if is_coordinator(inst["name"]):
+                claude_coord.on_coordinator_compaction(inst)
+                return claude_coord.COORD_COMPACTION_GUIDE
+            reason = _add_alert(
+                state,
+                f"[W9_COMPACT] {inst['name']} {payload.get('trigger', 'auto')} compaction at "
+                f"{int(inst.get('last_ctx', 0)):,} ctx; land a checkpoint commit and respawn fresh.",
+                now,
+            )
+            if not inst.get("halted"):
+                inst["halted"] = {"mode": "checkpoint", "reason": reason}
             return COMPACTION_GUIDE
     return ""
 

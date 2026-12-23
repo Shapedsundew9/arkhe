@@ -115,6 +115,7 @@
         "slow_cmd_runtime_secs": 210
       },
       "auto_compact_window": 400000,
+      "coordinator_compact_window": 110000,
       "auto_compact_trigger_ratio": 0.77,
       "model_session_profiles": {
         "haiku": {

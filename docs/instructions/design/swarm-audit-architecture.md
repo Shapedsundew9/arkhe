@@ -191,6 +191,9 @@ tool output.
 | `self_signal` | Optional. `true` when the event is its own live signal, so its recurrence is not reported as unmechanized. |
 | `remedy` | One line. Harness documents render or link these and don't restate them. |
 
+`COMPACTION` skips planned restarts: a person's `/compact`, and a coordinator's compaction below its ceiling on a
+harness whose registry sets `coordinator_compact_window`.
+
 `BASH_EDIT_BYPASS` counts a shell write to a file in the watchdog's `GUARDED_FILES`, or to a guarded
 path by a command that names such a file or a holdout pattern. Other source edits from the shell are
 not bypasses.

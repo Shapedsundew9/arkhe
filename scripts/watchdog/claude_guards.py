@@ -238,7 +238,11 @@ def run_claude_preflight(
     dirty = [ln for ln in status_out.stdout.splitlines() if ln.strip() and not ln[3:].startswith(".claude/worktrees/")]
     if status_out.returncode != 0 or dirty:
         detail = "\n".join(dirty) or status_out.stderr.strip()
-        return f"PREFLIGHT_FAIL claude clean: {detail} hint=commit or remove dirty files on main", 1
+        hint = "commit or remove dirty files on main"
+        if dirty and all(ln[3:].startswith("docs/milestone_") for ln in dirty):
+            paths = " ".join(ln[3:] for ln in dirty)
+            hint = f'the coordinator commits the Senior Scientist\'s edit: git add {paths} && git commit -m "docs(m<k>): <phase> checkpoint"'
+        return f"PREFLIGHT_FAIL claude clean: {detail} hint={hint}", 1
 
     main_head_proc = _git(repo, "rev-parse", "main")
     main_head = main_head_proc.stdout.strip() if main_head_proc.returncode == 0 else ""

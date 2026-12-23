@@ -75,6 +75,7 @@ roles own that context.
      only after correcting preflight/model.
    - `W9_EOQ` naming you, the coordinator: have the Senior Scientist refresh the Resume Checkpoint,
      let running work finish, dispatch nothing else, then stop as your harness document describes.
+   - After your own context is compacted, re-read this contract before you dispatch, commit or merge.
    - `W9_CHIEF_WRAP` (`150K` soft wrap): post `[finish-ruling]` to Chief Scientist — do **not** kill or
      respawn mid-ruling unless entering a quota pause or hitting the `220K` hard cap (`W9_CTX`).
    - `W9_CTX` / `W9_COMPACT` / `W9_MONITOR_RESET`: respect the

@@ -8,13 +8,15 @@ an editor discovers both formats. Use these entries in Claude Code only.
 ## Entry points
 
 Start or resume a milestone from the repository root with
-`claude --agent arkhe-claude-coordinator --effort high` and a one-line prompt such as
+`claude --agent arkhe-claude-coordinator --effort high --settings .claude/coordinator-settings.json`
+and a one-line prompt such as
 `Run M6 from its resume checkpoint; stop when weekly quota is below 75%.` This applies the
 coordinator model, hooks (with `--as arkhe-claude-coordinator`) and tool list to the main session
 without mid-session model switching (which invalidates the prompt cache). Pass `--effort`
 explicitly: a user-level `modelSettings.<model>.effortLevel` overrides the agent's frontmatter
 `effort` for the main session, so the flag keeps the run on the repository's setting whatever the
-user's global settings say. Never `@`-attach a milestone document: the whole file stays in the coordinator's context for
+user's global settings say. The settings file only shrinks the auto-compact window, so the coordinator
+[compacts and continues](#coordinator-compaction-and-hand-off) instead of stopping. Never `@`-attach a milestone document: the whole file stays in the coordinator's context for
 the entire run, and the `UserPromptSubmit` hook blocks such a prompt. Only this role dispatches
 agents; its `Agent(...)` allowlist applies when it runs as the main agent, not as a nested subagent.
 
@@ -171,7 +173,8 @@ start `python3 scripts/claude_watchdog.py keepwarm` as a **background** Bash tas
 session. It sleeps while the coordinator is active or no agent is running, and exits with one line
 once the coordinator has been idle for `50` minutes (`TTL − 10` min) while an agent is still running.
 Idle time runs from the coordinator's last model response. Once it reaches the one-hour TTL the cache
-is gone, so the timer never fires then; it keeps polling, because any exit wakes the coordinator.
+is gone, so the timer neither fires nor expires then; it keeps polling, because any exit wakes the
+coordinator into a full rewrite. Leave it running when you stop: it ends with the session.
 Late tool results of an agent that already stopped do not mark it running again; a resumed agent
 (its next `PreToolUse`) does.
 Its completion is a task notification, so the coordinator takes one turn that reads the cached
@@ -180,21 +183,32 @@ prefix (`0.1×`) instead of a full `2×` rewrite later:
 | Line | Coordinator action |
 | :--- | :--- |
 | `KEEPWARM_FIRE` | Start `keepwarm` again in the background. Do nothing else. |
-| `KEEPWARM_EXPIRED` | Re-arm only if agents are still running (the timer lives `12` h). |
-| `KEEPWARM_SUPERSEDED` | Nothing: a newer timer owns `keepwarm.pid`. |
+| `KEEPWARM_EXPIRED` | Re-arm only if agents are still running (the timer lives `12` h, longer once the cache is cold). |
+| `KEEPWARM_SUPERSEDED`, `KEEPWARM_ORPHANED` | Nothing: a newer timer owns `keepwarm.pid`, or the session is gone. |
 
-## Coordinator hand-off at the Haiku price step
+## Coordinator compaction and hand-off
 
 The [coordinator contract](../roles/coordinator.md) keeps one root session per run. On Claude Code,
 Haiku bills a whole request at `5×` above `100K` input, so the coordinator is capped at `95K`
 (`W9_PRICE_STEP`). The Senior Scientist keeps the milestone's **Resume Checkpoint** section current
 at every phase boundary (`<= 3 KB`: phase status, next dispatch, open rulings). The watchdog state
 (attempt budgets, authorizations, a pending verifier) persists in `$ARKHE_CLAUDE_WATCHDOG_DIR`
-across sessions. `[W9_EOQ]` fires at `85K`, `10K` below the price step: the coordinator has the Senior
-Scientist refresh the Resume Checkpoint, lets running work finish and dispatches nothing else. Once no
-agent is running, it stops with a one-line restart prompt naming the milestone. The user relaunches `claude --agent arkhe-claude-coordinator --effort high` with that prompt, and the new
-session warms up from `claude_watchdog.py resume` at about `40K`. With slim startup and `<= 3K`
-growth per dispatch cycle, one session covers about `18` dispatches.
+across sessions.
+
+**Compaction (the normal case).** [.claude/coordinator-settings.json](../../../.claude/coordinator-settings.json)
+sets the auto-compact window to the registry's `coordinator_compact_window` (`110K`), which compacts at
+about `80K`, before `[W9_EOQ]`. The run continues in the same session with running agents, keep-warm and
+the status line intact. A compaction drops the contract, so the hook then denies `Agent`, `git commit` and
+`git merge` (`[W9_COMPACT]`) until you have read [coordinator.md](../roles/coordinator.md) again. The
+window also reaches subagents; the `PreCompact` hook blocks their compaction below their own ceilings.
+
+**Hand-off (the fallback).** `[W9_EOQ]` fires at `85K`, `10K` below the price step, when the session was
+started without that file: the coordinator has the Senior Scientist refresh the Resume Checkpoint, lets
+running work finish and dispatches nothing else. Once no agent is running, it stops with a one-line
+restart prompt naming the milestone. The user relaunches with the [entry command](#entry-points) and that
+prompt, and the new session warms up from `claude_watchdog.py resume` at about `40K`.
+
+One dispatch cycle adds about `6K`, so a context holds `8`–`10` dispatches (runs 20b43fec and 56fd7404).
 
 ## Long commands and session size
 
@@ -236,10 +250,11 @@ and Opus sizes come from EOQ alone (ceilings: Sonnet `270K`, or `305K` on a 1-ho
 [.claude/settings.json](../../../.claude/settings.json) pins `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the
 registry's `auto_compact_window` (`400K`). Compaction has been observed to trigger at `0.77` of the window
 (`auto_compact_trigger_ratio`, one run), about `308K`, above every hard ceiling, so it only acts as a
-safety net. The setting applies to every Claude Code session in this repository. `[W9_COMPACT_WINDOW]` flags
-a main session that compacts lower. `[W9_EOQ]` fires at the target `S*` for workers and the Senior
+safety net. The setting applies to every Claude Code session in this repository except a coordinator started
+with its own settings file. `[W9_COMPACT_WINDOW]` flags a main session that compacts lower, or a coordinator
+without the smaller window. `[W9_EOQ]` fires at the target `S*` for workers and the Senior
 Scientist (hand off at the next clean commit if `>= 20` turns remain) and for the coordinator
-([hand-off](#coordinator-hand-off-at-the-haiku-price-step)). The W9
+([hand-off](#coordinator-compaction-and-hand-off)). The W9
 role ceilings are capped at the profile's maximum.
 
 ## Watchdog hooks
@@ -261,10 +276,10 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | `W10_WORKER_GATE` | `PreToolUse` (`Bash`) | Implementation workers: denies an unscoped `cargo test` and, after an edit, `check_retained_baselines.py --require-clean`; the verifier runs both. |
 | `W9_LONG_CMD` | `PreToolUse` (`Bash`) | On a 5-minute cache, denies over-gate Red commands; otherwise injects a foreground timeout up to `BASH_MAX_TIMEOUT_MS`. |
 | `W9_CTX`, `W9_EOQ`, `W9_CHIEF_WRAP`, `W9_PRICE_STEP`, `W10_PROGRESS*` | Tool result | Context, price-step and progress limits; hard `W9_CTX` / `W10_PROGRESS` persist checkpoint/halt locks in `PreToolUse`. |
-| `W9_COMPACT_WINDOW` | Status line | The main session's observed auto-compact window is below the registry's `auto_compact_window`. |
+| `W9_COMPACT_WINDOW` | Status line | The main session's observed auto-compact window is below the registry's `auto_compact_window`, or a coordinator's is far above `coordinator_compact_window`. |
 | `W10_NO_CODEGRAPH`, `W10_REREAD`, `W10_CHIEF_READS`, `W10_CHIEF_CALLS` | Tool result | Retrieval discipline. |
 | `W9_CACHE_MISS` | Tool result | Reported to the coordinator only. |
-| `W9_COMPACT` | `PreCompact` | Adds Arkhe preservation instructions. A non-coordinator below its own ceiling has automatic compaction blocked and keeps working; at the ceiling, or with unknown context, it is locked into checkpoint-only mode. |
+| `W9_COMPACT` | `PreCompact`, then `PreToolUse` for the coordinator | Adds Arkhe preservation instructions. After its own compaction the coordinator can't dispatch, commit or merge until it re-reads its contract. A non-coordinator below its own ceiling has automatic compaction blocked and keeps working; at the ceiling, or with unknown context, it is locked into checkpoint-only mode. |
 | `W8_429`, `W8_PAUSE`, `W8_WEEKLY_CAP`, `W8_OPUS_FREEZE` | `StopFailure`, tool result | See quota governance; locks subagents into halt mode so they return immediately. |
 
 Shell reads of `src/`/`tests/` files count toward `W10_NO_CODEGRAPH` and `W10_CHIEF_READS` like the
