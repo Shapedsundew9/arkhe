@@ -65,7 +65,7 @@ class AgentRolesTest(unittest.TestCase):
 
     def test_claude_eoq_bounds_follow_profile_cache_ttl_and_price_cliff(self) -> None:
         # Haiku is capped below its measured 100K whole-request price step; Sonnet/Opus have 1M windows and no step.
-        expected = {"haiku": (70000, 85000, 95000), "sonnet": (145000, 205000, 270000), "opus": (130000, 185000, 235000)}
+        expected = {"haiku": (75000, 85000, 95000), "sonnet": (145000, 205000, 270000), "opus": (130000, 185000, 235000)}
         for model, bounds in expected.items():
             with self.subTest(model=model):
                 b = agent_roles.session_bounds(model, "claude")

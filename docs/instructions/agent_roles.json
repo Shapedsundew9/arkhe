@@ -120,8 +120,8 @@
         "haiku": {
           "eoq": {
             "warmup_ctx": 40000,
-            "delta": 1500,
-            "out_per_turn": 444,
+            "delta": 1900,
+            "out_per_turn": 831,
             "cache_ttl": "1h",
             "price_cliff_ctx": 95000,
             "handoff_reserve_ctx": 10000
