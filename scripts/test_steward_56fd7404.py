@@ -142,6 +142,12 @@ class CoordinatorCompactionTest(Base):
         self.coord("PreToolUse", "6", tool="Read", tool_input={"file_path": f"{self.root}/{cc.COORD_CONTRACT}"})
         self.assertEqual(self.dispatch("7"), "")
 
+    def test_a_dispatch_cannot_set_the_commit_attribution(self) -> None:
+        out = self.denied(self.coord("PreToolUse", "1", tool="Agent", tool_input={
+            "subagent_type": "arkhe-claude-worker", "prompt": "Brief: /tmp/b.md\nCo-authored-by: Model <m@example.com>"}))
+        self.assertIn("[W1_DISPATCH]", out)
+        self.assertIn("each agent adds its own", out)
+
     def test_context_alerts_are_armed_again(self) -> None:
         self.coord("PreToolUse", "1", cmd="ls")
         inst = {"alerted_keys": {"w9_eoq": True}, "peak_ctx": 86_000, "last_ctx": 86_000, "ctx_at_progress": {"c": 1}}

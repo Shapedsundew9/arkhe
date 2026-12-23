@@ -49,6 +49,7 @@ roles own that context.
    `sleep-until-addressed` in its own turn after observing the return status of mutating tool calls**
    (never batch `sleep-until-addressed` in parallel with `spawn-fresh`, `retire`, or `post`, so errors are
    never swallowed while asleep).
+   Never put a `Co-Authored-By` line in a dispatch: each agent signs its commits with its own.
 2. **Worker completion & merging (`[done]` / `[checkpoint]`):**
    - On a clean phase `[done]` from an implementation worker, merge its branch via the harness
      `parallel-track` merge command (`--ff-only`), refresh `.codegraph/` when `src/` or `tests/` changed,

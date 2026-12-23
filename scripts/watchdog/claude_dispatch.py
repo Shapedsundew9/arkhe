@@ -42,6 +42,12 @@ def check_agent_dispatch(
     if not is_coordinator(name) or str(payload.get("tool_name") or "") not in AGENT_TOOLS:
         return None
     tool_input = payload.get("tool_input") or {}
+    if "co-authored-by" in str(tool_input.get("prompt") or "").lower():
+        msg = (
+            "[W1_DISPATCH] The prompt sets a Co-Authored-By line, which would credit the wrong model. Remove it: "
+            "each agent adds its own."
+        )
+        return msg, deny(msg)
     agent_type = str(tool_input.get("subagent_type") or "")
     roles = agent_roles.load_registry()["roles"]
     role = next((r for r, s in roles.items() if (s.get("claude_agent") or {}).get("name") == agent_type), None)

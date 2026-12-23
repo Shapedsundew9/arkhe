@@ -234,7 +234,7 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | Codes | Event | Effect |
 | :--- | :--- | :--- |
 | `W1_MODEL` | Transcript ingest | Flags provider/alias model-tier mismatch to the coordinator. |
-| `W1_DISPATCH` | `PreToolUse` (`Agent`) | Denies a dispatch whose model or effort differs from the role's preflight or default. |
+| `W1_DISPATCH` | `PreToolUse` (`Agent`) | Denies a dispatch whose model or effort differs from the role's preflight or default, or whose prompt sets a `Co-Authored-By` line. |
 | `W1_SIZE`, `W7_BASELINE`, `W7_PROSE`, `W7_EXCLUDED` | `SubagentStop` | Report above 3 KB, missing `--require-clean` S3/S4 provenance, or nonzero `excluded_cases`. |
 | `W2_GRIND`, `W2_THRASH`, `W2_COMPILE` | Bash result (`PostToolUse` / `PostToolUseFailure`) | Delivers halt via `additionalContext` and sets persistent halt state so `PreToolUse` denies further edits/tests. |
 | `W3_GOLDEN`, `W3_HOLDOUT`, `W4_GUARDRAIL`, `W12_BUDGET` | `PreToolUse` (`Edit\|Write\|MultiEdit`) | Pre-emptively denies unauthorized golden/holdout/size-budget edits or guardrail counter removals. |
