@@ -154,11 +154,8 @@ fn active_unit(kind: M6TaskKind, bits: u8, regime: M6Regime, seed: u64) -> Activ
             arm.record.total_node_evals <= unit.twin.total_node_evals,
             "{label}"
         );
-        assert_eq!(
-            arm.record.wake_ticks,
-            arm.record.wake_ticks.min(HORIZON),
-            "{label}"
-        );
+        assert_eq!(arm.substrate_ticks, unit.twin_substrate_ticks, "{label}");
+        assert_eq!(arm.substrate_ticks, HORIZON, "{label}");
         assert_eq!(arm.refutation_actuation_failed, 0, "{label}");
         assert_eq!(arm.record.sprout_blocked_max_nodes, 0, "{label}");
         let first = arm.first_action_tick;

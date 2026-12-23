@@ -636,6 +636,8 @@ pub fn run_seed_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Se
 pub struct ActiveRecord {
     /// Frozen evaluation and binding counters.
     pub record: ArmRecord,
+    /// Substrate ticks used (wake and sleep); must equal `T`.
+    pub substrate_ticks: u64,
     /// Wake tick of the first override.
     pub first_action_tick: Option<u64>,
     /// Overridden wake ticks.
@@ -661,6 +663,8 @@ pub struct ActiveRecord {
 pub struct ActiveUnit {
     /// `P-S(S-A)`.
     pub twin: ArmRecord,
+    /// Substrate ticks used by the twin; must equal `T`.
+    pub twin_substrate_ticks: u64,
     /// `I`.
     pub guided: ActiveRecord,
     /// `I-Rand`, budgeted at `I`'s override count.
@@ -711,6 +715,7 @@ pub fn run_active_unit(
         let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
         Ok(ActiveRecord {
             record: arm.finalize(label, start.elapsed().as_secs_f64()),
+            substrate_ticks: arm.elapsed_ticks(),
             first_action_tick: arm.first_action_tick,
             interventional_ticks: arm.interventional_ticks,
             pre_action_digest_identical: identical,
@@ -735,6 +740,7 @@ pub fn run_active_unit(
     )?;
     Ok(ActiveUnit {
         twin: twin_record,
+        twin_substrate_ticks: twin.elapsed_ticks(),
         guided,
         random,
     })
