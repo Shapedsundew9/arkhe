@@ -30,6 +30,7 @@ from typing import Any, Callable
 
 from .claude_resume import resume_checks
 from .config import PROTECTED_HOLDOUT_PATTERNS, is_coordinator, is_implementation_worker, parse_iso_utc
+from .doc_headroom import low_headroom
 from .transcript_checks import normalize_read_path
 
 MAX_DISPATCH_PROMPT_BYTES = 3 * 1024  # roles/README.md: briefs and reports stay within 3 KB.
@@ -380,7 +381,7 @@ def resume_section(repo: Path, doc: Path | None = None, state: dict[str, Any] | 
                 f"RESUME_SIZE {rel} resume section is {size:,} B > {MAX_RESUME_BYTES:,} B: ask the Senior Scientist to "
                 "trim it (status + next actions only; history belongs in the execution log).\n"
             )
-        tail += "".join(f"{line}\n" for line in resume_checks(repo, path, body, state or {}))
+        tail += "".join(f"{line}\n" for line in [*resume_checks(repo, path, body, state or {}), *low_headroom(repo)])
         return f"RESUME {rel}\n{body}{tail}", 0
     return "RESUME_NONE no `## Resume Checkpoint` section in docs/milestone_*_execution.md", 1
 

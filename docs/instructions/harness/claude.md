@@ -88,7 +88,8 @@ notifications.
    token it names must already be authorized (`PREFLIGHT_FAIL claude auth`), and no brief may name
    another agent's `.claude/worktrees/` path (`PREFLIGHT_FAIL claude handover`). After a merge that
    touches `src/` or `tests/`, worker and Senior Scientist preflights fail with
-   `verifier_pending` until `preflight --role verifier` runs.
+   `verifier_pending` until `preflight --role verifier` runs. `preflight --role senior-scientist` and
+   `resume` print `DOC_HEADROOM` when a current milestone document has under 5% of its size budget left.
 4. Check the brief's scope, evidence pointers, attempt budget, fresh workspace and expected base
    commit before dispatch. Antigravity's `--stage spawn` and `--stage worker` preflights depend on
    Antigravity swarm state; use `claude_watchdog.py preflight` on Claude Code instead. Do not

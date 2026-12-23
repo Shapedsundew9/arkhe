@@ -97,6 +97,9 @@ decide. Never spend reasoning turns on multi-step inline Python over `/tmp/*.jso
    the Coordinator commits them. Every file it cites must outlive the session: cite a committed file, or
    copy it to your harness's durable hand-over directory and cite that path. When asked to reconcile a
    stale checkpoint, recover the recorded work (rulings, results, worktrees) before planning any rerun.
+   When preflight prints `DOC_HEADROOM` for a milestone document, or an edit would exceed its size
+   budget, first move cold text (closed phases, superseded history) to `docs/archive/` and link it. That
+   is yours to do, without escalating; only raising a limit needs Level 2.
 5. When your context approaches `150K`, at the end of a phase, or on a quota pause, write a `<= 2 KB`
    status summary to `scratch-dir` (or ensure the latest `DR #` / ledger state is committed) and
    `post(coordinator, [request-reset])` so the Coordinator retires you and spawns a fresh Senior

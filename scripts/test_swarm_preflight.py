@@ -54,13 +54,14 @@ class SwarmPreflightTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, '{"packages":[]}', "")
         return preflight.run_command(command, cwd)
 
-    def _spawn(self, name: str, *, runner=None) -> tuple[int, str]:
+    def _spawn(self, name: str, *, runner=None, subphase: str = "R1",
+               model: str = "gemini-helium-high") -> tuple[int, str]:
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             result = preflight.spawn_preflight(
                 name=name,
-                subphase="R1",
-                model="gemini-helium-high",
+                subphase=subphase,
+                model=model,
                 brief=self.brief,
                 root=self.repo,
                 state_dir=self.state,
@@ -79,6 +80,18 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertEqual(record["main_head"], self.head)
         self.assertEqual(record["subphase"], "R1")
         self.assertEqual(record["result"], "OK")
+
+    def test_senior_spawn_reports_a_nearly_full_milestone_document(self) -> None:
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "milestone_9_plan.md").write_text("x" * 40_800, encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "plan"], check=True)
+        head = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "main"], text=True)
+        (self.state / "indexed_head").write_text(head, encoding="utf-8")
+        result, output = self._spawn("senior-scientist-p1", subphase="senior-1", model="gemini-4-neon-medium")
+        self.assertEqual(result, 0, output)
+        self.assertIn("DOC_HEADROOM docs/milestone_9_plan.md 160 of 40,960 B free", output)
+        self.assertNotIn("DOC_HEADROOM", self._spawn("worker-1")[1])
 
     def test_spawn_checks_quota_model_and_brief(self) -> None:
         self.watchdog.write_text(

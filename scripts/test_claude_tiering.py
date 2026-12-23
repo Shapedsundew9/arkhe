@@ -64,6 +64,17 @@ class DispatchTest(CoordTestBase):
         self.assertEqual(self.preflight(repo, "verifier", "--stage", "s2").returncode, 1)
         self.assertNotIn("verifier", self.state()["dispatch"])  # a failed preflight drops the earlier record
 
+    def test_senior_preflight_reports_a_nearly_full_milestone_document(self) -> None:
+        repo = self.clean_repo()
+        (repo / "docs").mkdir(exist_ok=True)
+        (repo / "docs" / "milestone_9_plan.md").write_text("x" * 40_800, encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "plan")
+        ok = self.preflight(repo, "senior-scientist", "--subphase", "senior-1")
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("DOC_HEADROOM docs/milestone_9_plan.md 160 of 40,960 B free", ok.stdout)
+        self.assertNotIn("DOC_HEADROOM", self.preflight(repo, "verifier").stdout)
+
     def test_hook_denies_a_call_that_differs_from_the_preflight_or_default(self) -> None:
         verifier = "arkhe-claude-verifier"
         self.assertEqual(self.agent_call("a1", WORKER), "")

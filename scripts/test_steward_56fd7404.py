@@ -14,6 +14,7 @@ import claude_watchdog as cw  # noqa: E402,F401
 from test_watchdog_steward import COORD, WORKER, Base, git  # noqa: E402
 from watchdog import claude_coord as cc  # noqa: E402
 from watchdog.claude_guards import is_scratch_path  # noqa: E402
+from watchdog.doc_headroom import low_headroom  # noqa: E402
 
 
 class ResumeChecksTest(Base):
@@ -73,6 +74,20 @@ class ResumeChecksTest(Base):
         self.assertTrue(is_scratch_path("/workspaces/arkhe/scratchpad/m6/brief.md"))
         self.assertTrue(is_scratch_path("scratchpad/m6/brief.md"))
         self.assertFalse(is_scratch_path("docs/milestone_6_plan.md"))
+
+
+class DocHeadroomTest(Base):
+    def test_only_nearly_full_documents_of_the_latest_milestone_are_reported(self) -> None:
+        repo = self.make_repo()
+        docs = repo / "docs"
+        docs.mkdir()
+        self.assertEqual(low_headroom(repo), [])
+        (docs / "milestone_5_plan.md").write_text("x" * 40_900, encoding="utf-8")
+        (docs / "milestone_6_plan.md").write_text("x" * 40_534, encoding="utf-8")
+        (docs / "milestone_6_execution.md").write_text("x" * 30_000, encoding="utf-8")
+        lines = low_headroom(repo)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("DOC_HEADROOM docs/milestone_6_plan.md 426 of 40,960 B free", lines[0])
 
 
 if __name__ == "__main__":

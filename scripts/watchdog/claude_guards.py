@@ -21,6 +21,7 @@ from .config import (
     is_coordinator,
     is_scientific_role,
 )
+from .doc_headroom import HEADROOM_ROLE, low_headroom
 from .git_allow import checkpoint_git_allowed
 from .index_drift import drift_is_markdown_only
 from .quota_and_env_checks import check_size_budgets
@@ -332,8 +333,8 @@ def run_claude_preflight(
     attempt_note = f" attempt={prior_count + 1}/3" if not is_exempt else ""
     if known:
         state["dispatch"][role] = {"ts": now, "model": model, "effort": effort}
-    return (
+    ok = (
         f"PREFLIGHT_OK claude role={role} model={model} effort={effort} quota={qstatus['verdict']}"
-        f"{attempt_note} head={main_head[:10]}{brief_note}",
-        0,
+        f"{attempt_note} head={main_head[:10]}{brief_note}"
     )
+    return "\n".join([ok, *(low_headroom(repo) if role == HEADROOM_ROLE else [])]), 0

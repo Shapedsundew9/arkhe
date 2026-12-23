@@ -26,6 +26,7 @@ from swarm_common import (
 )
 from watchdog.claude_coord import HOLDOUT_AUTH, parse_requires_auth
 from watchdog.config import PROTECTED_HOLDOUT_PATTERNS
+from watchdog.doc_headroom import HEADROOM_ROLE, low_headroom
 from watchdog.index_drift import drift_is_markdown_only
 
 
@@ -475,6 +476,9 @@ def spawn_preflight(
     history.append(record.copy())
     save_json_atomic(history_path, history)
     print(f"PREFLIGHT_OK spawn {name}{brief_note}")
+    if role_name == HEADROOM_ROLE:
+        for line in low_headroom(root):
+            print(line)
     return 0
 
 

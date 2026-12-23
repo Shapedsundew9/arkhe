@@ -67,7 +67,9 @@ roles own that context.
      pointer to the active Senior Scientist.
    - On a worker `[escalation]`: forward it to the Senior Scientist (Level 1). The one exception is an
      escalation whose only blocker is a missing authorization token (golden re-blessing, holdout
-     closeout/seal, size budget), which is a Level-2 decision: send it straight to the Chief Scientist.
+     closeout/seal, raising a size budget), which is a Level-2 decision: send it straight to the Chief
+     Scientist. A document that is merely full goes to the Senior Scientist, who archives cold text.
+     Put any `DOC_HEADROOM` line from preflight in the Senior Scientist's brief.
 4. **Watchdog alerts (`HALT_WORKER`, `KILL_WORKER`, `PAUSE_SWARM`, `NOTIFY_COORDINATOR`):**
    - `KILL_WORKER` (`W11_PREFLIGHT`, `W1_MODEL`): `retire` the offending worker immediately and respawn
      only after correcting preflight/model.
