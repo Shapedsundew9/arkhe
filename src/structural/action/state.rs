@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 
+use rand_chacha::ChaCha8Rng;
+
 use crate::metrics::circuit_code_bits_with_tax;
 use crate::structural::economy::ComparatorSite;
 use crate::structural::interventions::{
     EvidenceLock, RefutationTest, ScoredTick, Verdict, cone_reads, span_of_reads,
 };
-use crate::substrate::{Circuit, NodeId, SignalSink, SignalSource, Width};
+use crate::substrate::{Circuit, NodeId, ScalarState, SignalSink, SignalSource, Width};
 
 use super::source_signature;
 
@@ -81,6 +83,17 @@ pub(crate) struct Hypothesis {
 
 impl Hypothesis {
     /// Whether observed tick `u` reads an overridden sample through this cone.
+    /// Lags at which the cone reads `channel`.
+    pub(crate) fn lags_of(&self, channel: u16) -> impl Iterator<Item = u32> + '_ {
+        let reads = self.reads.iter().filter(move |&&(c, _)| c == channel);
+        reads.map(|&(_, lag)| lag)
+    }
+
+    /// Longest lag of any boundary read.
+    pub(crate) fn reach(&self) -> u32 {
+        self.reads.iter().map(|&(_, lag)| lag).max().unwrap_or(0)
+    }
+
     fn reads_override(&self, masks: &[u64], u: usize) -> bool {
         self.reads.iter().any(|&(channel, lag)| {
             channel < 64
@@ -120,7 +133,7 @@ impl PortLaw {
     }
 
     /// Aligns the tests with the cones of `port`: a test survives while its cone signature does.
-    fn sync(
+    pub(crate) fn sync(
         &mut self,
         circuit: &Circuit,
         comparators: &[ComparatorSite],
@@ -262,6 +275,21 @@ pub(crate) struct PendingTick {
     pub(crate) scored: Vec<Vec<(u64, bool)>>,
 }
 
+/// Natural-input copy of the circuit state that runs while a probe is in flight: its values are
+/// each hypothesis's prediction had the overridden channel carried its own predicted value.
+#[derive(Clone, Debug)]
+pub(crate) struct Shadow {
+    pub(crate) port: u16,
+    pub(crate) channel: u16,
+    pub(crate) natural: u64,
+    pub(crate) state: ScalarState,
+    pub(crate) epoch: u64,
+    /// Observed-tick index of the probe.
+    pub(crate) probe: u64,
+    /// Last tick on which the probed sample is read.
+    pub(crate) until: u64,
+}
+
 /// Interventional state of one learner.
 #[derive(Clone, Debug)]
 pub(crate) struct InterventionalState {
@@ -272,17 +300,49 @@ pub(crate) struct InterventionalState {
     /// Ports on whose current tick a tested cone reads an overridden sample.
     pub(crate) do_ports: u64,
     pub(crate) refutations: Vec<Refutation>,
+    /// Channels wired to the action ports.
+    pub(crate) actionable: Vec<u16>,
+    pub(crate) rng: ChaCha8Rng,
+    /// No new probe before this observed tick.
+    pub(crate) next_probe: u64,
+    /// Probes issued.
+    pub(crate) actions_taken: u64,
+    pub(crate) action_budget: Option<u64>,
+    pub(crate) shadow: Option<Shadow>,
+    /// `refutation_actuation_failed`: refuted structures no actuator could remove.
+    pub(crate) actuation_failed: u64,
+    /// `action_query_budget_exhausted`: probes withheld because the paired node-eval cap, less the
+    /// reserve for the remaining wake ticks, could not pay for them.
+    pub(crate) query_budget_exhausted: u64,
 }
 
 impl InterventionalState {
-    pub(crate) fn new(mode: ActionMode, ports: Vec<PortLaw>) -> Self {
+    pub(crate) fn new(
+        mode: ActionMode,
+        ports: Vec<PortLaw>,
+        actionable: Vec<u16>,
+        rng: ChaCha8Rng,
+    ) -> Self {
         Self {
             mode,
             ports,
             masks: Vec::new(),
             do_ports: 0,
             refutations: Vec::new(),
+            actionable,
+            rng,
+            next_probe: 0,
+            actions_taken: 0,
+            action_budget: None,
+            shadow: None,
+            actuation_failed: 0,
+            query_budget_exhausted: 0,
         }
+    }
+
+    /// Observed ticks so far, which is the index of the next one.
+    pub(crate) fn ticks(&self) -> u64 {
+        self.masks.len() as u64
     }
 
     /// Syncs the tests with the circuit and records what this tick's hypotheses predicted.

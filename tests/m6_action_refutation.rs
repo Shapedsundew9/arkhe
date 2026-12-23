@@ -1,15 +1,15 @@
 //! M6 Phase 3: action ports, interventional state and sequential refutation.
 
-use arkhe::baselines::{PredictorBaseline, TickBudget};
 use arkhe::env::interactive::ActionFrame;
 use arkhe::env::interactive_tasks::M6TaskKind;
-use arkhe::harness::action_runner::{EpisodeState, RunUntil};
+use arkhe::harness::action_runner::{ActiveUnit, EpisodeState, RunUntil, run_active_unit};
 use arkhe::harness::action_tasks::{ActionTaskSpec, M6Regime};
 use arkhe::metrics::mdl::AxiomLibrary;
 use arkhe::metrics::{MacroDef, MacroNode, PaletteCircuit, expand_macros_to_primitives};
 use arkhe::structural::sleep::SleepSchedule;
 use arkhe::structural::{
     ActionMode, EconomyConfig, EditableCircuit, GrowthConfig, stack_output_binary_op,
+    verify_epistemic_mdl_conservation,
 };
 use arkhe::substrate::{
     Circuit, Edge, NodeId, Primitive, SignalSink, SignalSource, Width, WireDelayMode,
@@ -135,66 +135,90 @@ fn clean_episode(kind: M6TaskKind, seed: u64, mode: ActionMode) -> EpisodeState 
     };
     let mut episode =
         EpisodeState::new(spec, seed, SleepSchedule::ConsistencyOnly, HORIZON, None).unwrap();
-    episode.learner.set_action_mode(mode);
+    episode.set_action_mode(mode);
     episode
 }
 
-#[test]
-fn interventional_state_leaves_passive_behaviour_unchanged() {
-    let mut off = clean_episode(M6TaskKind::SpuriousFork, 3, ActionMode::Disabled);
-    let mut on = clean_episode(M6TaskKind::SpuriousFork, 3, ActionMode::EpistemicGuided);
-    off.run(RunUntil::End, |_| ActionFrame::Passive);
-    on.run(RunUntil::End, |_| ActionFrame::Passive);
-    assert_eq!(
-        off.learner.editable().circuit(),
-        on.learner.editable().circuit()
-    );
-    assert_eq!(off.learner.compute_ledger(), on.learner.compute_ledger());
-    assert_eq!(off.learner.telemetry(), on.learner.telemetry());
-    let target = M6TaskKind::SpuriousFork.target_port();
-    assert_eq!(on.learner.port_lock_tick(target), on.t_lock());
-    assert!(on.learner.refutations().is_empty());
-    assert!(
-        on.learner
-            .hypothesis_status()
-            .iter()
-            .all(|h| h.ticks.1 == 0)
-    );
-}
-
-/// Passive until the lock, then `do(A)` with alternating values on every other tick.
-fn refutations_under_overrides(kind: M6TaskKind, seed: u64) -> usize {
-    let mut episode = clean_episode(kind, seed, ActionMode::EpistemicGuided);
-    episode.run(RunUntil::FirstLock, |_| ActionFrame::Passive);
-    assert!(episode.t_lock().is_some(), "no lock on {kind:?}");
-    let channel = kind.actionable_channel();
-    let channels = usize::from(kind.channels());
-    let (mut clean, mut observed) = (vec![0u64; channels], vec![0u64; channels]);
-    let mut budget = TickBudget::new(u64::MAX);
-    for tick in 0..400u64 {
-        let _ = episode.learner.predict(&mut budget);
-        let action = if tick % 2 == 0 {
-            episode.learner.mask_intervened_ports(1 << channel);
-            ActionFrame::ChannelOverride {
-                channel,
-                value: (tick / 2) % 3 % 2,
-            }
-        } else {
-            ActionFrame::Passive
-        };
-        episode.env.step_frame(&action, &mut clean, &mut observed);
-        let _ = episode.learner.observe(&observed, &mut budget);
+fn active_unit(kind: M6TaskKind, bits: u8, regime: M6Regime, seed: u64) -> ActiveUnit {
+    let spec = ActionTaskSpec {
+        kind,
+        width: Width::new(bits).unwrap(),
+        regime,
+    };
+    let unit = run_active_unit(spec, seed, HORIZON).unwrap();
+    for arm in [&unit.guided, &unit.random] {
+        let label = format!("{kind:?} k={bits} {regime:?} {}", arm.record.arm);
+        // `G6.1`: no information advantage before acting, no extra ticks or node evals.
+        assert_ne!(arm.pre_action_digest_identical, Some(false), "{label}");
+        assert!(
+            arm.record.total_node_evals <= unit.twin.total_node_evals,
+            "{label}"
+        );
+        assert_eq!(
+            arm.record.wake_ticks,
+            arm.record.wake_ticks.min(HORIZON),
+            "{label}"
+        );
+        assert_eq!(arm.refutation_actuation_failed, 0, "{label}");
+        assert_eq!(arm.record.sprout_blocked_max_nodes, 0, "{label}");
+        let first = arm.first_action_tick;
+        assert!(
+            first > unit.twin.t_lock_trigger || first.is_none(),
+            "{label}"
+        );
     }
+    assert!(unit.random.interventional_ticks <= unit.guided.interventional_ticks);
+    unit
+}
+
+fn target_refutations(unit: &ActiveUnit, kind: M6TaskKind) -> usize {
     let target = kind.target_port();
-    let on_target = episode.learner.refutations().iter();
-    on_target.filter(|r| r.port == target).count()
+    let on_target = unit.guided.refutations.iter();
+    on_target.filter(|&&(port, _)| port == target).count()
 }
 
 #[test]
-fn overrides_refute_the_spurious_law_and_never_a_true_clean_law() {
-    assert!(refutations_under_overrides(M6TaskKind::SpuriousFork, 3) > 0);
-    assert_eq!(
-        refutations_under_overrides(M6TaskKind::TrueCausalChain, 3),
-        0
-    );
+fn guided_probes_refute_spurious_laws_on_c1_and_c2() {
+    for kind in [M6TaskKind::SpuriousFork, M6TaskKind::SpuriousComparatorPair] {
+        for bits in [1, 2] {
+            for regime in [M6Regime::Clean, M6Regime::NoisyLow] {
+                let unit = active_unit(kind, bits, regime, 0);
+                assert!(
+                    target_refutations(&unit, kind) > 0,
+                    "{kind:?} k={bits} {regime:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn guided_probes_never_refute_a_true_clean_law_on_c3() {
+    for bits in [1, 2] {
+        for seed in 0..4 {
+            let unit = active_unit(M6TaskKind::TrueCausalChain, bits, M6Regime::Clean, seed);
+            assert!(unit.guided.first_action_tick.is_some());
+            assert!(unit.guided.refutations.is_empty(), "k={bits} seed={seed}");
+            assert!(unit.random.refutations.is_empty(), "k={bits} seed={seed}");
+        }
+    }
+}
+
+#[test]
+fn conservation_holds_across_probes_and_actuators() {
+    for kind in [M6TaskKind::SpuriousFork, M6TaskKind::SpuriousComparatorPair] {
+        let mut episode = clean_episode(kind, 0, ActionMode::EpistemicGuided);
+        episode.learner.enable_epistemic_audit();
+        let start = episode.learner.compute_ledger().total_substrate_ticks();
+        episode.run(RunUntil::End, |_| ActionFrame::Passive);
+        assert!(!episode.learner.refutations().is_empty());
+        let ticks = episode.learner.compute_ledger().total_substrate_ticks() - start;
+        let audit = episode.learner.take_epistemic_audit().unwrap();
+        let report = verify_epistemic_mdl_conservation(&audit, &episode.learner, ticks);
+        assert!(
+            report.flux_mdl_err_bits_per_symbol <= 1e-11
+                && report.energy_flux_err_bits_per_symbol <= 1e-11,
+            "{kind:?}: {report:?}"
+        );
+    }
 }

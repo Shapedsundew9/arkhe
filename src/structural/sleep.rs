@@ -506,6 +506,14 @@ pub struct ComputeLedger {
     pub candidate_replay_node_evals: u64,
     /// Audited node evaluations from counterfactual sensitivity probes (wake and sleep).
     pub sensitivity_node_evals: u64,
+    /// Node evaluations of the action query planner and its natural-input shadow (M6).
+    #[serde(skip_serializing_if = "is_zero_evals")]
+    pub action_query_node_evals: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero_evals(n: &u64) -> bool {
+    *n == 0
 }
 
 impl ComputeLedger {
@@ -523,6 +531,7 @@ impl ComputeLedger {
         self.live_step_node_evals
             .saturating_add(self.candidate_replay_node_evals)
             .saturating_add(self.sensitivity_node_evals)
+            .saturating_add(self.action_query_node_evals)
     }
 }
 
@@ -1175,6 +1184,7 @@ mod tests {
             live_step_node_evals: 1_000,
             candidate_replay_node_evals: 2_500,
             sensitivity_node_evals: 3_750,
+            action_query_node_evals: 0,
         };
         assert_eq!(ledger.total_substrate_ticks(), 512);
         assert_eq!(ledger.total_node_evals(), 7_250);

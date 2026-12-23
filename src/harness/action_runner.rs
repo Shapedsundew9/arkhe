@@ -6,6 +6,7 @@
 //! [`InteractiveNoisyEnvironment`] and is `Clone`, so the `X` control can fork the `P-S(S-A)` twin
 //! at its lock tick with byte-identical pre-fork state.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
 use crate::structural::interventions::EvidenceLock;
 use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
-use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
+use crate::structural::{ActionMode, ArkheLearner, EconomyConfig, GrowthConfig};
 use crate::substrate::WireDelayMode;
 
 /// Streak tracker of one port: `W_diag(k)` consecutive wake ticks on which the port is driven and
@@ -153,6 +154,16 @@ pub struct EpisodeState {
     signatures: ConeSignatureTracker,
     lock_sensitive: Option<bool>,
     trace: Option<WakeTrace>,
+    /// Running hash of every clean and observed frame.
+    frames: DefaultHasher,
+    /// Wake tick of the first override chosen by the learner's planner.
+    first_action_tick: Option<u64>,
+    interventional_ticks: u64,
+    /// Wake tick at which to take [`Self::state_digest`] besides the first action.
+    digest_at: Option<u64>,
+    digest: Option<u64>,
+    /// Node-eval cap that replaces the initial one at the first action.
+    action_eval_cap: Option<u64>,
 }
 
 impl EpisodeState {
@@ -188,6 +199,10 @@ impl EpisodeState {
             SeedBank::new(seed),
         )
         .map_err(|e| format!("{e:?}"))?;
+        // Every arm of a task declares the same action ports; query ports are not built yet.
+        if !spec.kind.uses_queries() {
+            learner.declare_action_ports(1);
+        }
         let start_ticks = learner.compute_ledger().total_substrate_ticks();
         let start_evals = learner.compute_ledger().total_node_evals();
         let cap_evals = node_eval_cap
@@ -217,6 +232,12 @@ impl EpisodeState {
             signatures: ConeSignatureTracker::default(),
             lock_sensitive: None,
             trace: None,
+            frames: DefaultHasher::new(),
+            first_action_tick: None,
+            interventional_ticks: 0,
+            digest_at: None,
+            digest: None,
+            action_eval_cap: None,
         })
     }
 
@@ -281,9 +302,22 @@ impl EpisodeState {
         let mut clean = vec![0u64; channels];
         let mut obs = vec![0u64; channels];
         while !self.is_finished() {
-            let action = next_action(self.env.generator());
             let pred = self.learner.predict(&mut self.budget);
+            let active = self.learner.action_mode() != ActionMode::Disabled;
+            let action = if active {
+                self.learner.plan_action()
+            } else {
+                next_action(self.env.generator())
+            };
+            self.note_action_point(&action);
             self.env.step_frame(&action, &mut clean, &mut obs);
+            // `X` stays unmasked (plan §2.2(1)); only the learner's own overrides are declared.
+            if let (true, Some(channel)) = (active, action.overridden_channel()) {
+                self.learner.mask_intervened_ports(1 << channel);
+                self.interventional_ticks += 1;
+            }
+            clean.hash(&mut self.frames);
+            obs.hash(&mut self.frames);
             let _ = self.learner.observe(&obs, &mut self.budget);
             self.env_steps += 1;
             self.wake_in_segment += 1;
@@ -327,6 +361,39 @@ impl EpisodeState {
                 return;
             }
         }
+    }
+
+    /// Hash of the frames so far, the circuit and the economy (plan §3.1).
+    fn state_digest(&self) -> u64 {
+        let mut hasher = self.frames.clone();
+        let editable = self.learner.editable();
+        format!("{:?}{:?}", editable.circuit(), editable.economy()).hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Takes the digest and, at the first action, lowers the node-eval cap to the twin's total.
+    /// Called between `predict` and the environment step of wake tick `env_steps + 1`.
+    fn note_action_point(&mut self, action: &ActionFrame) {
+        let tick = self.env_steps + 1;
+        let first = self.first_action_tick.is_none() && action.overridden_channel().is_some();
+        let active = self.learner.action_mode() != ActionMode::Disabled;
+        if (first && active) || self.digest_at == Some(tick) {
+            self.digest = Some(self.state_digest());
+        }
+        if first && active {
+            self.first_action_tick = Some(tick);
+            if let Some(cap) = self.action_eval_cap {
+                let end = self.start_ticks.saturating_add(self.total_ticks);
+                self.learner
+                    .set_episode_node_eval_envelope(Some(cap), Some(end));
+            }
+        }
+    }
+
+    /// Makes this episode an active arm with the given query mode (`C1`-`C3`).
+    pub fn set_action_mode(&mut self, mode: ActionMode) {
+        let channel = self.spec.kind.actionable_channel();
+        self.learner.set_action_mode(mode, &[channel]);
     }
 
     /// Target mismatches of the frozen learner on a passive roll-out from the current tick (the
@@ -561,5 +628,114 @@ pub fn run_seed_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Se
         x_start,
         x_arms,
         wall_seconds: unit_start.elapsed().as_secs_f64(),
+    })
+}
+
+/// One active arm (`I` or `I-Rand`) of a `(task, k, regime, seed)` unit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ActiveRecord {
+    /// Frozen evaluation and binding counters.
+    pub record: ArmRecord,
+    /// Wake tick of the first override.
+    pub first_action_tick: Option<u64>,
+    /// Overridden wake ticks.
+    pub interventional_ticks: u64,
+    /// Frames, circuit and economy equal the twin's at the first override (`G6.1`).
+    pub pre_action_digest_identical: Option<bool>,
+    /// `(port, observed tick)` of every refutation.
+    pub refutations: Vec<(u16, u64)>,
+    /// `refutation_span_unbounded`.
+    pub refutation_span_unbounded: u64,
+    /// Tests dropped before a verdict because the cone changed.
+    pub refutation_cones_lost: u64,
+    /// Refuted structures no actuator could remove.
+    pub refutation_actuation_failed: u64,
+    /// Planner and shadow node evaluations.
+    pub action_query_node_evals: u64,
+    /// Probes withheld by the paired node-eval cap.
+    pub action_query_budget_exhausted: u64,
+}
+
+/// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ActiveUnit {
+    /// `P-S(S-A)`.
+    pub twin: ArmRecord,
+    /// `I`.
+    pub guided: ActiveRecord,
+    /// `I-Rand`, budgeted at `I`'s override count.
+    pub random: ActiveRecord,
+}
+
+/// Runs the twin and both active arms under equal compute (plan §3.1, §3.2).
+///
+/// # Errors
+///
+/// Returns a message for query tasks, or if an environment or learner cannot be built.
+pub fn run_active_unit(
+    spec: ActionTaskSpec,
+    seed: u64,
+    horizon: u64,
+) -> Result<ActiveUnit, String> {
+    if spec.kind.uses_queries() {
+        return Err("active arms do not support query tasks yet".to_owned());
+    }
+    let mut wake = EpisodeState::new(spec, seed, SleepSchedule::None, horizon, None)?;
+    wake.run(RunUntil::End, |_| ActionFrame::Passive);
+    let wake_evals = wake.learner.compute_ledger().total_node_evals();
+    let schedule = SleepSchedule::ConsistencyOnly;
+    let fresh = || EpisodeState::new(spec, seed, schedule, horizon, Some(wake_evals));
+
+    let mut twin = fresh()?;
+    twin.run(RunUntil::End, |_| ActionFrame::Passive);
+    let twin_record = twin.finalize(PassiveArm::SleepA.label(), 0.0);
+
+    let active = |label: &str, mode, budget: Option<u64>| -> Result<ActiveRecord, String> {
+        let start = Instant::now();
+        let mut arm = fresh()?;
+        arm.set_action_mode(mode);
+        if let Some(budget) = budget {
+            arm.learner.set_action_budget(budget);
+        }
+        arm.action_eval_cap = Some(twin_record.total_node_evals);
+        arm.run(RunUntil::End, |_| ActionFrame::Passive);
+        let identical = match arm.first_action_tick {
+            Some(tick) => {
+                let mut again = fresh()?;
+                again.digest_at = Some(tick);
+                again.run(RunUntil::End, |_| ActionFrame::Passive);
+                Some(again.digest == arm.digest)
+            }
+            None => None,
+        };
+        let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
+        Ok(ActiveRecord {
+            record: arm.finalize(label, start.elapsed().as_secs_f64()),
+            first_action_tick: arm.first_action_tick,
+            interventional_ticks: arm.interventional_ticks,
+            pre_action_digest_identical: identical,
+            refutations: arm
+                .learner
+                .refutations()
+                .iter()
+                .map(|r| (r.port, r.tick))
+                .collect(),
+            refutation_span_unbounded: unbounded,
+            refutation_cones_lost: lost,
+            refutation_actuation_failed: failed,
+            action_query_node_evals: arm.learner.compute_ledger().action_query_node_evals,
+            action_query_budget_exhausted: withheld,
+        })
+    };
+    let guided = active("I", ActionMode::EpistemicGuided, None)?;
+    let random = active(
+        "I-Rand",
+        ActionMode::RandomExploratory,
+        Some(guided.interventional_ticks),
+    )?;
+    Ok(ActiveUnit {
+        twin: twin_record,
+        guided,
+        random,
     })
 }

@@ -15,6 +15,15 @@ impl EditableCircuit {
         Ok(old_to_new)
     }
 
+    /// Declares `count` action ports before the first tick. No edge or register changes, so the
+    /// structure epoch does not advance.
+    pub(crate) fn declare_action_ports(&mut self, count: u16) -> Result<(), SurgeryError> {
+        let circuit = self.circuit.clone().with_action_outputs(count);
+        self.compiled = circuit.compile()?;
+        self.circuit = circuit;
+        Ok(())
+    }
+
     /// Recompiles `circuit`, preserving state for each explicitly mapped surviving node and edge.
     pub fn recompile_preserving_state(
         &mut self,
