@@ -733,26 +733,25 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "mechanized",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:12.595850+00:00",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.042355+00:00",
         "by": "user",
-        "rationale": "Shell reads count in W10_NO_CODEGRAPH on both harnesses; worktree index seeded by first hook. Effect on real workers not yet measured.",
+        "rationale": "LOW_CODEGRAPH counts src/ and tests/ reads with the live detector parser. Claude 9 to 1, Antigravity 112 to 94 in replay; the remaining hits are real source reads.",
         "layers": [
-          "enforcement",
-          "harness"
+          "catalog"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "4387b1c"
+          "6da5e6d"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -832,20 +831,22 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "mechanized",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:23.375644+00:00",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.112831+00:00",
         "by": "user",
-        "rationale": "Reopened by 20b43fec. W10_NO_CODEGRAPH covers implementation workers only, so the shell-read fix does not reach the senior scientist. Needs its own remedy.",
+        "rationale": "Same rule change as ER-0007. The Senior Scientist hits of run 56fd7404 were document reads.",
         "layers": [
-          "enforcement"
+          "catalog"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
-        "commits": []
+        "commits": [
+          "6da5e6d"
+        ]
       },
       "reopen_if": null,
       "loop_failure": false,
@@ -943,26 +944,25 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.180642+00:00",
         "by": "user",
-        "rationale": "Enforced via W10_PROGRESS pre-edit warmup gates and CodeGraph file:line anchor briefs on both harnesses.",
+        "rationale": "WARMUP_HIGH covers workers and verifiers only: a scientist first edit is its deliverable. Session size stays bounded by S* and W9.",
         "layers": [
-          "enforcement",
-          "contracts"
+          "catalog"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "e9a63a7",
-          "7fdfc9d"
+          "6da5e6d"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -1176,26 +1176,25 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "mechanized",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:12.798615+00:00",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.251321+00:00",
         "by": "user",
-        "rationale": "Same shell-aware progress detection as ER-0010. Effect on senior-scientist warmup not yet measured.",
+        "rationale": "Same rule change as ER-0009.",
         "layers": [
-          "enforcement",
-          "harness"
+          "catalog"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "4387b1c"
+          "6da5e6d"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -2167,26 +2166,25 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.760619+00:00",
         "by": "user",
-        "rationale": "Enforced by EOQ checkpoint/retire bounds and live W9_COMPACT detection on both harnesses.",
+        "rationale": "On Claude a compaction below the ceiling is now the planned restart and is not a finding. Antigravity coordinator compactions still count.",
         "layers": [
-          "registry",
-          "enforcement"
+          "catalog",
+          "strategy"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "e9a63a7",
-          "7fdfc9d"
+          "6bab0a4"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -2286,12 +2284,12 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:12.933944+00:00",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.619202+00:00",
         "by": "user",
-        "rationale": "Keep-warm measures idle from the last model response, never fires after the TTL, and ignores stopped agents. Unit-tested; not yet seen in a live run.",
+        "rationale": "The latest cost was a keep-warm exit on a cold cache, now removed. Claude only: Antigravity misses on this role keep their existing controls.",
         "layers": [
           "enforcement",
           "harness"
@@ -2300,11 +2298,11 @@
           "claude"
         ],
         "commits": [
-          "4387b1c"
+          "6bab0a4"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -3258,25 +3256,28 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:13.072874+00:00",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.191966+00:00",
         "by": "user",
-        "rationale": "A [checkpoint] hand-off is priced at min(spend, one restart F), because its work is reused. Other tags keep full price.",
+        "rationale": "The priced case was a full document, now caught by DOC_HEADROOM. FAILED_ATTEMPT is self-signalling: the tagged hand-back is the live signal, so recurrence alone is not a missing detector.",
         "layers": [
-          "analyzer"
+          "enforcement",
+          "role",
+          "catalog"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "600a7f7"
+          "67a8c30",
+          "6da5e6d"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -3326,25 +3327,26 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.262815+00:00",
         "by": "user",
-        "rationale": "Enforced via W11_PREFLIGHT 3-attempt subphase budget and early Level-1 escalation rules on both harnesses.",
+        "rationale": "The last attempt was spent on a full document, not on the work. DOC_HEADROOM removes that cause; the 3-attempt budget itself is unchanged.",
         "layers": [
           "enforcement",
-          "contracts"
+          "role"
         ],
         "harnesses": [
           "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d"
+          "67a8c30"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -3577,25 +3579,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.321551+00:00",
         "by": "user",
-        "rationale": "Uniform size cap: W1_BRIEF_SIZE (3 KB) on Claude dispatch prompts; W1_SIZE (4 KB) board cap + 16 KB brief file cap on Antigravity.",
+        "rationale": "BRIEF_SIZE skips a dispatch a hook denied; HOOK_DENIAL already reports it.",
         "layers": [
-          "enforcement",
-          "harness"
+          "catalog"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d"
+          "6da5e6d"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -3709,27 +3710,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:13.281080+00:00",
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.904052+00:00",
         "by": "user",
-        "rationale": "Preflight accepts Markdown-only index drift. GATE_FAIL is marked self-signalling in the catalog.",
+        "rationale": "The preflight failures were uncommitted milestone edits. The failure line now gives the coordinator the exact commit command.",
         "layers": [
-          "enforcement",
-          "catalog"
+          "enforcement"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "600a7f7",
-          "4387b1c"
+          "6bab0a4"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
     },
     {
@@ -5286,8 +5284,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "superseded",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:19.844055+00:00",
+        "by": "user",
+        "rationale": "Replaced by ER-0091, the same cell keyed by model version and effort with 3 runs.",
+        "layers": [
+          "registry"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "4175c04"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5503,8 +5515,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.690019+00:00",
+        "by": "user",
+        "rationale": "The idle time followed a hand-off stop that waited for the user. Compacting in place removes that stop; waits on a ruling or quota remain.",
+        "layers": [
+          "harness",
+          "strategy"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "6bab0a4"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5554,8 +5581,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.053713+00:00",
+        "by": "user",
+        "rationale": "The SIZE_BUDGET_FAIL came from a full milestone document. DOC_HEADROOM warns before the dispatch and the Senior Scientist frees space first.",
+        "layers": [
+          "enforcement",
+          "role"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "67a8c30"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5605,8 +5648,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.124440+00:00",
+        "by": "user",
+        "rationale": "Same cause as ER-0062: DOC_HEADROOM and the archive-first rule act before the edit fails.",
+        "layers": [
+          "enforcement",
+          "role"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "67a8c30"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5704,8 +5763,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.333231+00:00",
+        "by": "user",
+        "rationale": "The coordinator compacts near 80K through .claude/coordinator-settings.json and continues, so no manual restart is planned. Probed on throwaway sessions; not yet seen in a live run.",
+        "layers": [
+          "registry",
+          "harness",
+          "strategy"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "6bab0a4"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5809,8 +5884,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.400776+00:00",
+        "by": "user",
+        "rationale": "Measured growth is about 6K per dispatch, so 8 to 10 dispatches per context. The 18-dispatch claim is gone and compaction replaces the hand-off as the normal case.",
+        "layers": [
+          "harness",
+          "strategy"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "6bab0a4"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -5895,9 +5985,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
-      "reopen_if": null
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.461944+00:00",
+        "by": "user",
+        "rationale": "init: true in the dev container reaps orphans.",
+        "layers": [
+          "tooling"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "326055a"
+        ]
+      },
+      "reopen_if": "a zombie CodeGraph daemon appears again"
     },
     {
       "id": "ER-0070",
@@ -6333,9 +6437,21 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
-      "reopen_if": null
+      "status": "rejected",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.603213+00:00",
+        "by": "user",
+        "rationale": "The false alarm cost one turn, and loosening the golden-trace guard is worse.",
+        "layers": [
+          "enforcement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": []
+      },
+      "reopen_if": "the same false alarm appears in 3 audits"
     },
     {
       "id": "ER-0079",
@@ -6407,9 +6523,21 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
-      "reopen_if": null
+      "status": "rejected",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.532158+00:00",
+        "by": "user",
+        "rationale": "As ER-0042 and ER-0064: rewriting a report costs more than its 30 to 40 extra bytes.",
+        "layers": [
+          "catalog"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": []
+      },
+      "reopen_if": "a report exceeds 6 KB"
     },
     {
       "id": "ER-0081",
@@ -6444,8 +6572,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:21.390242+00:00",
+        "by": "user",
+        "rationale": "W1_DISPATCH denies a prompt that sets a Co-Authored-By line, and the contract says each agent signs its own commits. Antigravity has the contract text only. Existing history is not rewritten.",
+        "layers": [
+          "enforcement",
+          "role"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "fe7237a"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -6481,8 +6625,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:19.911581+00:00",
+        "by": "user",
+        "rationale": "resume flags a checkpoint older than recorded dispatches or worktrees, and missing cited files; first dispatch reconciles. Same loss on Antigravity is covered by contract text. Evidence fits kind integrity; the CLI cannot change kind.",
+        "layers": [
+          "enforcement",
+          "harness",
+          "role"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "8417292"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -6518,8 +6679,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.470963+00:00",
+        "by": "user",
+        "rationale": "After its own compaction the coordinator cannot dispatch, commit or merge until it re-reads its contract. Antigravity has no hook that can block a call.",
+        "layers": [
+          "enforcement",
+          "harness",
+          "role"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "6bab0a4"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -6555,8 +6732,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.546749+00:00",
+        "by": "user",
+        "rationale": "keepwarm no longer expires once the cache is cold; it exits when its session is gone.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "6bab0a4"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -6592,8 +6784,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:19.983431+00:00",
+        "by": "user",
+        "rationale": "Both preflights and resume print DOC_HEADROOM below 5% free; the Senior Scientist archives cold text without escalating.",
+        "layers": [
+          "enforcement",
+          "harness",
+          "role"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "67a8c30"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -6629,8 +6838,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.975520+00:00",
+        "by": "user",
+        "rationale": "Workers, verifiers and scientists read a member document of 4.5 to 4.8 KB instead of 30 or 24 KB; the generator links it from the registry.",
+        "layers": [
+          "registry",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "497063c"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -6708,6 +6933,907 @@
       "first_seen": "2026-12-22",
       "audits": [
         "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:20.833764+00:00",
+        "by": "user",
+        "rationale": "COMPACTION skips a manual /compact on both harnesses, and a coordinator compaction below its ceiling where the registry plans one. Replay drops one finding.",
+        "layers": [
+          "catalog"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "6bab0a4"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0089",
+      "code": "CALIBRATION:claude:opus:5m:claude-opus-5-5:high",
+      "role": "chief-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-2r-2026-12-20",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 2,
+          "cell": {
+            "harness": "claude",
+            "role": "chief-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 3411.0,
+              "q1": 1497.5,
+              "q3": 5085.0,
+              "iqr": 3587.5,
+              "n": 23
+            },
+            "output": {
+              "median": 339.0,
+              "q1": 245.5,
+              "q3": 1052.0,
+              "iqr": 806.5,
+              "n": 23
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 0.94,
+              "q1": 0.0,
+              "q3": 1.83,
+              "iqr": 1.83,
+              "n": 26
+            },
+            "eligible": false,
+            "model_version": "claude-opus-5-5",
+            "effort": "high",
+            "registered": false
+          },
+          "text": "n_runs=2 n_agents=3 X=None d=3411.0 O=339.0 F=None g=0.94s",
+          "observed_at": "2026-12-23T10:41:37.458080+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-20",
+      "audits": [
+        "claude:cal-2r-2026-12-20"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0090",
+      "code": "CALIBRATION:claude:opus:5m:claude-opus-5-6:high",
+      "role": "chief-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-22",
+          "harness": "claude",
+          "date": "2026-12-22",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "chief-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": 113226.0,
+              "q1": 113226.0,
+              "q3": 113226.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 8.0,
+              "q1": 8.0,
+              "q3": 8.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 16664.0,
+              "q1": 8451.25,
+              "q3": 22313.25,
+              "iqr": 13862.0,
+              "n": 12
+            },
+            "output": {
+              "median": 1557.0,
+              "q1": 729.0,
+              "q3": 5593.0,
+              "iqr": 4864.0,
+              "n": 13
+            },
+            "fixed_f": {
+              "median": 200312.7,
+              "q1": 200312.7,
+              "q3": 200312.7,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 1.29,
+              "q1": 0.68,
+              "q3": 8.45,
+              "iqr": 7.77,
+              "n": 23
+            },
+            "eligible": false,
+            "model_version": "claude-opus-5-6",
+            "effort": "high",
+            "registered": true
+          },
+          "text": "n_runs=1 n_agents=3 X=113226.0 d=16664.0 O=1557.0 F=200312.7 g=1.29s",
+          "observed_at": "2026-12-23T10:41:37.458117+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-22",
+      "audits": [
+        "claude:cal-1r-2026-12-22"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0091",
+      "code": "CALIBRATION:claude:haiku:1h:claude-haiku-5-5:high",
+      "role": "coordinator",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-3r-2026-12-22",
+          "harness": "claude",
+          "date": "2026-12-22",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 3,
+          "cell": {
+            "harness": "claude",
+            "role": "coordinator",
+            "model_family": "haiku",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": 39064.0,
+              "q1": 38450.5,
+              "q3": 50808.0,
+              "iqr": 12357.5,
+              "n": 3
+            },
+            "k_w": {
+              "median": 6.0,
+              "q1": 6.0,
+              "q3": 7.5,
+              "iqr": 1.5,
+              "n": 3
+            },
+            "delta": {
+              "median": 1908.0,
+              "q1": 1230.0,
+              "q3": 2479.0,
+              "iqr": 1249.0,
+              "n": 117
+            },
+            "output": {
+              "median": 831.0,
+              "q1": 484.0,
+              "q3": 1503.0,
+              "iqr": 1019.0,
+              "n": 117
+            },
+            "fixed_f": {
+              "median": 134847.2,
+              "q1": 124581.43,
+              "q3": 162315.9,
+              "iqr": 37734.48,
+              "n": 3
+            },
+            "gen_time_s": {
+              "median": 0.97,
+              "q1": 0.64,
+              "q3": 1.87,
+              "iqr": 1.23,
+              "n": 107
+            },
+            "eligible": true,
+            "model_version": "claude-haiku-5-5",
+            "effort": "high",
+            "registered": true
+          },
+          "text": "n_runs=3 n_agents=3 X=39064.0 d=1908.0 O=831.0 F=134847.2 g=0.97s",
+          "observed_at": "2026-12-23T10:41:37.458148+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-22",
+      "audits": [
+        "claude:cal-3r-2026-12-22"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-23",
+        "decided_at": "2026-12-23T10:42:19.774740+00:00",
+        "by": "steward",
+        "rationale": "Haiku coordinator profile set from 3 runs: delta 1908 rounded to 1900, output 831. Warmup stays 40000 (measured 39064): 39000 adds a P1 COORD_WARMUP to run 20b43fec in replay.",
+        "layers": [
+          "registry",
+          "strategy"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "4175c04"
+        ],
+        "runs": 3
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0092",
+      "code": "CALIBRATION:claude:sonnet:1h:claude-sonnet-5-5:high",
+      "role": "implementation-worker",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-2r-2026-12-20",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 2,
+          "cell": {
+            "harness": "claude",
+            "role": "implementation-worker",
+            "model_family": "sonnet",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": 45996.0,
+              "q1": 35733.5,
+              "q3": 89842.0,
+              "iqr": 54108.5,
+              "n": 3
+            },
+            "k_w": {
+              "median": 17.0,
+              "q1": 10.5,
+              "q3": 24.0,
+              "iqr": 13.5,
+              "n": 3
+            },
+            "delta": {
+              "median": 1117.0,
+              "q1": 460.0,
+              "q3": 3519.0,
+              "iqr": 3059.0,
+              "n": 85
+            },
+            "output": {
+              "median": 381.0,
+              "q1": 191.0,
+              "q3": 1282.0,
+              "iqr": 1091.0,
+              "n": 85
+            },
+            "fixed_f": {
+              "median": 141715.3,
+              "q1": 104464.7,
+              "q3": 290262.25,
+              "iqr": 185797.55,
+              "n": 3
+            },
+            "gen_time_s": {
+              "median": 0.8,
+              "q1": 0.0,
+              "q3": 1.55,
+              "iqr": 1.55,
+              "n": 143
+            },
+            "eligible": false,
+            "model_version": "claude-sonnet-5-5",
+            "effort": "high",
+            "registered": false
+          },
+          "text": "n_runs=2 n_agents=6 X=45996.0 d=1117.0 O=381.0 F=141715.3 g=0.8s",
+          "observed_at": "2026-12-23T10:41:37.458176+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-20",
+      "audits": [
+        "claude:cal-2r-2026-12-20"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0093",
+      "code": "CALIBRATION:claude:sonnet:1h:claude-sonnet-5-6:medium",
+      "role": "implementation-worker",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-22",
+          "harness": "claude",
+          "date": "2026-12-22",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "implementation-worker",
+            "model_family": "sonnet",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 4472.5,
+              "q1": 1552.0,
+              "q3": 8173.25,
+              "iqr": 6621.25,
+              "n": 32
+            },
+            "output": {
+              "median": 489.0,
+              "q1": 354.0,
+              "q3": 1432.5,
+              "iqr": 1078.5,
+              "n": 32
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 1.12,
+              "q1": 0.0,
+              "q3": 3.7,
+              "iqr": 3.7,
+              "n": 35
+            },
+            "eligible": false,
+            "model_version": "claude-sonnet-5-6",
+            "effort": "medium",
+            "registered": true
+          },
+          "text": "n_runs=1 n_agents=3 X=None d=4472.5 O=489.0 F=None g=1.12s",
+          "observed_at": "2026-12-23T10:41:37.458204+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-22",
+      "audits": [
+        "claude:cal-1r-2026-12-22"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0094",
+      "code": "CALIBRATION:claude:opus:5m:claude-opus-5-5:high",
+      "role": "senior-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-20",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "senior-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": 89977.5,
+              "q1": 72498.25,
+              "q3": 107456.75,
+              "iqr": 34958.5,
+              "n": 2
+            },
+            "k_w": {
+              "median": 21.0,
+              "q1": 15.0,
+              "q3": 27.0,
+              "iqr": 12.0,
+              "n": 2
+            },
+            "delta": {
+              "median": 1575.0,
+              "q1": 455.0,
+              "q3": 1727.0,
+              "iqr": 1272.0,
+              "n": 19
+            },
+            "output": {
+              "median": 395.0,
+              "q1": 291.0,
+              "q3": 511.0,
+              "iqr": 220.0,
+              "n": 19
+            },
+            "fixed_f": {
+              "median": 202797.61,
+              "q1": 148952.82,
+              "q3": 256642.41,
+              "iqr": 107689.59,
+              "n": 2
+            },
+            "gen_time_s": {
+              "median": 1.04,
+              "q1": 0.0,
+              "q3": 1.58,
+              "iqr": 1.58,
+              "n": 64
+            },
+            "eligible": false,
+            "model_version": "claude-opus-5-5",
+            "effort": "high",
+            "registered": false
+          },
+          "text": "n_runs=1 n_agents=3 X=89977.5 d=1575.0 O=395.0 F=202797.61 g=1.04s",
+          "observed_at": "2026-12-23T10:41:37.458234+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-20",
+      "audits": [
+        "claude:cal-1r-2026-12-20"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0095",
+      "code": "CALIBRATION:claude:opus:5m:claude-opus-5-5:medium",
+      "role": "senior-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-19",
+          "harness": "claude",
+          "date": "2026-12-19",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "senior-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": 39462.0,
+              "q1": 39462.0,
+              "q3": 39462.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "k_w": {
+              "median": 6.0,
+              "q1": 6.0,
+              "q3": 6.0,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "delta": {
+              "median": 394.0,
+              "q1": 341.0,
+              "q3": 519.0,
+              "iqr": 178.0,
+              "n": 5
+            },
+            "output": {
+              "median": 475.0,
+              "q1": 379.0,
+              "q3": 504.0,
+              "iqr": 125.0,
+              "n": 5
+            },
+            "fixed_f": {
+              "median": 67161.8,
+              "q1": 67161.8,
+              "q3": 67161.8,
+              "iqr": 0.0,
+              "n": 1
+            },
+            "gen_time_s": {
+              "median": 0.0,
+              "q1": 0.0,
+              "q3": 2.44,
+              "iqr": 2.44,
+              "n": 12
+            },
+            "eligible": false,
+            "model_version": "claude-opus-5-5",
+            "effort": "medium",
+            "registered": false
+          },
+          "text": "n_runs=1 n_agents=1 X=39462.0 d=394.0 O=475.0 F=67161.8 g=0.0s",
+          "observed_at": "2026-12-23T10:41:37.458262+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-19",
+      "audits": [
+        "claude:cal-1r-2026-12-19"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0096",
+      "code": "CALIBRATION:claude:opus:5m:claude-opus-5-6:medium",
+      "role": "senior-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-22",
+          "harness": "claude",
+          "date": "2026-12-22",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "senior-scientist",
+            "model_family": "opus",
+            "cache_ttl": "5m",
+            "warmup_x": {
+              "median": 96553.0,
+              "q1": 94362.0,
+              "q3": 98744.0,
+              "iqr": 4382.0,
+              "n": 2
+            },
+            "k_w": {
+              "median": 7.5,
+              "q1": 6.75,
+              "q3": 8.25,
+              "iqr": 1.5,
+              "n": 2
+            },
+            "delta": {
+              "median": 8578.0,
+              "q1": 2606.75,
+              "q3": 18142.0,
+              "iqr": 15535.25,
+              "n": 62
+            },
+            "output": {
+              "median": 1077.0,
+              "q1": 633.0,
+              "q3": 1730.5,
+              "iqr": 1097.5,
+              "n": 63
+            },
+            "fixed_f": {
+              "median": 179389.26,
+              "q1": 168836.83,
+              "q3": 189941.69,
+              "iqr": 21104.86,
+              "n": 2
+            },
+            "gen_time_s": {
+              "median": 1.93,
+              "q1": 0.11,
+              "q3": 5.56,
+              "iqr": 5.45,
+              "n": 87
+            },
+            "eligible": false,
+            "model_version": "claude-opus-5-6",
+            "effort": "medium",
+            "registered": true
+          },
+          "text": "n_runs=1 n_agents=10 X=96553.0 d=8578.0 O=1077.0 F=179389.26 g=1.93s",
+          "observed_at": "2026-12-23T10:41:37.458289+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-22",
+      "audits": [
+        "claude:cal-1r-2026-12-22"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0097",
+      "code": "CALIBRATION:claude:sonnet:1h:claude-sonnet-5-5:high",
+      "role": "verifier",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-20",
+          "harness": "claude",
+          "date": "2026-12-20",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "verifier",
+            "model_family": "sonnet",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 2471.5,
+              "q1": 1289.75,
+              "q3": 4490.25,
+              "iqr": 3200.5,
+              "n": 12
+            },
+            "output": {
+              "median": 284.0,
+              "q1": 233.75,
+              "q3": 364.75,
+              "iqr": 131.0,
+              "n": 12
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 0.29,
+              "q1": 0.0,
+              "q3": 1.0,
+              "iqr": 1.0,
+              "n": 15
+            },
+            "eligible": false,
+            "model_version": "claude-sonnet-5-5",
+            "effort": "high",
+            "registered": false
+          },
+          "text": "n_runs=1 n_agents=2 X=None d=2471.5 O=284.0 F=None g=0.29s",
+          "observed_at": "2026-12-23T10:41:37.458317+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-20",
+      "audits": [
+        "claude:cal-1r-2026-12-20"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0098",
+      "code": "CALIBRATION:claude:sonnet:1h:claude-sonnet-5-6:medium",
+      "role": "verifier",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:cal-1r-2026-12-22",
+          "harness": "claude",
+          "date": "2026-12-22",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "registry_hash": "ffb2dd8a3f38",
+          "runs": 1,
+          "cell": {
+            "harness": "claude",
+            "role": "verifier",
+            "model_family": "sonnet",
+            "cache_ttl": "1h",
+            "warmup_x": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "k_w": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "delta": {
+              "median": 5579.0,
+              "q1": 2748.0,
+              "q3": 9060.5,
+              "iqr": 6312.5,
+              "n": 11
+            },
+            "output": {
+              "median": 636.0,
+              "q1": 477.0,
+              "q3": 1088.0,
+              "iqr": 611.0,
+              "n": 11
+            },
+            "fixed_f": {
+              "median": null,
+              "q1": null,
+              "q3": null,
+              "iqr": null,
+              "n": 0
+            },
+            "gen_time_s": {
+              "median": 1.22,
+              "q1": 0.0,
+              "q3": 5.19,
+              "iqr": 5.19,
+              "n": 13
+            },
+            "eligible": false,
+            "model_version": "claude-sonnet-5-6",
+            "effort": "medium",
+            "registered": true
+          },
+          "text": "n_runs=1 n_agents=2 X=None d=5579.0 O=636.0 F=None g=1.22s",
+          "observed_at": "2026-12-23T10:41:37.458344+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-22",
+      "audits": [
+        "claude:cal-1r-2026-12-22"
       ],
       "seen_on": [
         "claude"
