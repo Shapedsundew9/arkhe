@@ -109,25 +109,29 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 **PASS at `4e8c428`** (fresh verifier): full tests, `golden_traces`, retained baselines `m2a`-`m5`, smoke and census rerun. Logs are
 uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verbatim: [archived phase logs](archive/milestone_6_phase_logs.md).
 
-- **69.3 replay reproduced:** the verifier's census equals the worker's except in timing fields. (a) 0, (b) 0, (c) 75 of 3600
-  records, so the pre-set rule accepts the `DR #69.2` trigger; the fallback is not used.
-- **`learner/telemetry.rs` ratified (Level 1):** the counter `masked_port_growth_suspended_ticks` (three lines) was required by the
-  continuation brief; only its allowlist entry was missing (added in §4). It changes no behaviour or gate.
+- **69.3 replay reproduced:** the `DR #69.2` trigger is accepted; the fallback is not used (details in the archive).
 - **For `DR #71`:** `X` arms stay unmasked (plan §2.2(1)), so `I` and `X` also differ by masking.
 - **Standing rule (`S2`):** golden-rule text may be described or tightened with the Edit tool; loosening it needs a Level-2 ruling.
 
-### 4.3 Phase 3 rulings (Level 1, 2026-12-23)
+### 4.3 Phase 3 status and rulings (Level 1, 2026-12-23)
 
-- **Action-port count (option B):** done at `64effcc`: chain `.with_action_outputs(..)` after each expansion that is installed or
-  compared with a live circuit. The surgery grant covers only this. Text: [archived phase logs](archive/milestone_6_phase_logs.md).
+**Status: open.** Only the `C1`-`C3` path is done: commits 1-3 are on `main`, the last at `1af342e` (verified PASS: 483 tests,
+`golden_traces`, retained baselines `m2a`-`m5`, smoke and census with 0 differences outside timing fields; uncommitted report:
+`scratchpad/m6/verify_phase3c.txt`). The `C4` code of §4 row 3 (`QuerySymbols` path, efference inputs, coverage query; `DR #70.12`)
+does not exist: `run_active_unit` refuses query tasks (`src/harness/action_runner.rs:712`). So the `C4` part of the exit gate is unmet.
+
+- **Promotion is not exercised by any M6 arm.** `admits_promotion` runs only if `consolidation_enabled`, which is `false` by default
+  and in every M6 arm. "0 promotions" there is vacuous, and no test found runs that gate with a stored entry.
+- **Memoised refusal (verifier note 1): does not block Phase 4.** A promotion refused only because an entry is pending is not retried
+  until the consolidation key changes (`consolidation_ops.rs:233-239`). It never admits wrongly. Fix it, with a test, before any
+  arm enables consolidation.
+- **Action-port count (option B):** done at `64effcc`; the surgery grant covers only this ([archive](archive/milestone_6_phase_logs.md)).
 
 **Rule 5 triage before Phase 4** (scratch diagnostic, `C1`-`C3`, `k` 1/2/4, Clean and `q = 0.01`, seeds `0..=3`, code of `1e644d1`;
 uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attribution, not a rate.)
 
-- **Defect, fixed at `de57a23` (verified PASS): node-eval parity.** In 6 of 8 `k = 4` Noisy `C2`/`C3` units both active arms exceeded the
-  twin (`I` +187 or +198, `I-Rand` +11 or +22), against plan §3.2. The first probe was checked against the `P-W` cap; the cap dropped to
-  the twin's total only afterwards. The twin has 0 or 11 evals to spare there. The first plan is now checked against the twin's total.
-  The worker's sweep after the fix (144 arm runs) found no excess.
+- **Node-eval parity defect: fixed at `de57a23` (verified PASS).** Six of 8 `k = 4` Noisy `C2`/`C3` units had exceeded the twin; details
+  in the [archived phase logs](archive/milestone_6_phase_logs.md).
 - **`action_query_budget_exhausted`** (refused plans, one per tick, not probes). `I` / `I-Rand`: `C2` `k1` Clean 3880 / 0, `C2` `k1` Noisy
   652 / 2461, `C2` `k2` Noisy 135 / 95, `C3` `k1` Noisy 2160 / 0, `C2` and `C3` `k4` Noisy 4261 / 0 each; 0 elsewhere. Every `k` 1, 2
   `C2` unit of `I` still had a refutation; `C3` had none. Provisional disposition **(a)**: the cap is the registered parity, so it stays.
@@ -139,10 +143,7 @@ uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attributio
   (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
   twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
 
-**`Split` loophole in the exclusion rule: closed by ruling (`DR #70.17`); code lands with commit 3.** A refuted law regrew behind extra
-`Split` nodes (`C2` `k2` Noisy, tick 339) and the gate admitted it. The gate now takes signature and `L(H')` with `Split` bypassed;
-`adv_act_6` keeps its assertion, with its own bypass code. The live 69.4 test and the `F4` metric are unchanged. Evidence:
-[archived phase logs](archive/milestone_6_phase_logs.md).
+**`Split` loophole in the exclusion rule: closed** (`DR #70.17`, code `1af342e`; [archive](archive/milestone_6_phase_logs.md)).
 
 ---
 
@@ -168,36 +169,37 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. The parity fix (`de57a23`) is on `main`, verified PASS. The `Split` ruling is in (`DR #70.17`);
-commit 3 is unfinished and ready to resume.
+**Checkpoint:** 2026-12-23. Phase 3 commit 3 is on `main` (`1af342e`), verified PASS. **Phase 3 stays open: the `C4` code is absent.**
+Two Level-2 questions are open (§6.2).
 
 ### 6.1 Status
 
 - **Phases 0a–1c:** complete; 1c at `68a114f` ([F1-F4 census](evidence/m6/phase1_feasibility_census.md)).
 - **Phase 2:** complete, verified PASS at `4e8c428`; 69.3 accepts the lock trigger (§4.2).
-- **Phase 3:** commit 1 (`64effcc`, `dc079be`) and commit 2 (`1e644d1`) landed; tail `L+1` applied (70.16, `ddc9613`); tick equality
-  asserted (`1373288`); parity fix `de57a23`. Commit 3 (exclusion gate) is next. No open Level-2 question.
-- **`DR #69`, `#70`:** ruled and applied. `C1`–`C3` go; `C4` exploratory.
+- **Phase 3:** open. `C1`-`C3` path done and verified (commits 1-3, parity fix, exclusion gate; §4.3). `C4` commits not started;
+  `run_active_unit` refuses query tasks.
+- **Phase 4:** not started. The `C1`-`C3` brief is a draft, held for question (b).
+- **`DR #69`, `#70`:** ruled; applied except the `C4`-only parts. `C1`–`C3` go; `C4` exploratory.
 - **Pre-registration (plan §6):** signed; covers Phases 2–4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
-- `Split` loophole: closed by ruling (`DR #70.17`, §4.3); commit 3 implements it. If `adv_act_6` fails again, escalate.
+- **Level 2, pending (a):** enable consolidation in the promotion-safety units? Today no M6 arm can promote (§4.3).
+- **Level 2, pending (b):** may the `C1`-`C3` part of Phase 4 run before the `C4` code lands?
+- Before any arm enables consolidation: fix the memoised promotion refusal, with a test (§4.3).
 - Phase 4 counts live 69.4 tests lost to a `Split`-only change, by task, `k` and arm. If nonzero on `C1`-`C3`, return to Level 2 before
-  `DR #71`. No counter exists yet.
-- Node-eval parity: fixed at `de57a23`, verified (§4.3). The six `k = 4` Noisy units now have no probe; Phase 4 reports them as not probed.
-- Triaged in §4.3, not blocking: `action_query_budget_exhausted`, wake-tick excess. Phase 4 must report both.
-- `C4`-only code lands last, in separate commits; if inseparable, return for the split (70.12).
+  `DR #71`. The counter is in the draft brief.
+- Phase 4 reports `action_query_budget_exhausted`, wake ticks per arm, and units without a probe as not probed (§4.3).
+- `C4`-only code lands in separate commits; if inseparable, return for the split (70.12).
 - `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
-- Before the Phase 4 census: the recovery-criterion warm-up fix (70.6, fix (b)).
 - Phase 4: separate refutation and re-learning columns; `X-dB` diagnostic, non-blocking, `k = 4` by `P` (70.1).
 - `DR #71`: a `G6.3`–`G6.5` cell with no Rule-9 basis is characterisation (plan §4.2(3)); `I` and `X` differ by masking.
 
 ### 6.3 Next dispatch
 
-1. A fresh worker resumes commit 3 on `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`, from
-   `/workspaces/arkhe/scratchpad/m6/commit3_wip.patch` (applies to `601fce9`; copy of the uncommitted work in worktree
-   `agent-a43319b284f152240`, which stays until commit 3 lands).
-2. Then the `C4` commits. After the last Phase 3 commit, a fresh verifier runs the brief's `verifier:` line.
+1. Get the Level-2 rulings on (a) and (b). Dispatch no worker before (b).
+2. (b) yes: a fresh Senior Scientist enters the rulings in `/workspaces/arkhe/scratchpad/m6/brief_phase4.md` (draft), then a worker
+   runs it. (b) no: the Senior Scientist writes the `C4` brief first.
+3. The `C4` commits are needed either way before Phase 3 closes and before any `C4` census.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`

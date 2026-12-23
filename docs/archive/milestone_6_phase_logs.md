@@ -83,3 +83,19 @@ Evidence, uncommitted: `scratchpad/m6/diag_senior_3d/` (the 16 cells of the test
 - **Level 1: the test's assertion stays.** Counting only added structure (worker option 2) would pass while the refuted law is back.
 - Making the exclusion rule ignore `Split` changes 69.6 and 70.15, so it is a Level-2 question. In the scratch trial it left no
   excluded law in any of the 16 cells.
+
+## Phase 2 closure and Phase 3 parity defect: closed items
+
+Moved verbatim from §4.2 and §4.3 after commit 3 landed at `1af342e`.
+
+- **69.3 replay reproduced:** the verifier's census equals the worker's except in timing fields. (a) 0, (b) 0, (c) 75 of 3600
+  records, so the pre-set rule accepts the `DR #69.2` trigger; the fallback is not used.
+- **`learner/telemetry.rs` ratified (Level 1):** the counter `masked_port_growth_suspended_ticks` (three lines) was required by the
+  continuation brief; only its allowlist entry was missing (added in §4). It changes no behaviour or gate.
+- **Defect, fixed at `de57a23` (verified PASS): node-eval parity.** In 6 of 8 `k = 4` Noisy `C2`/`C3` units both active arms exceeded the
+  twin (`I` +187 or +198, `I-Rand` +11 or +22), against plan §3.2. The first probe was checked against the `P-W` cap; the cap dropped to
+  the twin's total only afterwards. The twin has 0 or 11 evals to spare there. The first plan is now checked against the twin's total.
+  The worker's sweep after the fix (144 arm runs) found no excess.
+- **`Split` loophole in the exclusion rule: closed by ruling (`DR #70.17`); code lands with commit 3.** A refuted law regrew behind extra
+  `Split` nodes (`C2` `k2` Noisy, tick 339) and the gate admitted it. The gate now takes signature and `L(H')` with `Split` bypassed;
+  `adv_act_6` keeps its assertion, with its own bypass code. The live 69.4 test and the `F4` metric are unchanged.
