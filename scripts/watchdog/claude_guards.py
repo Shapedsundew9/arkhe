@@ -48,7 +48,8 @@ def is_scratch_path(raw_path: str) -> bool:
     return (
         norm.startswith("/tmp/")
         or "/scratch/" in norm
-        or norm.startswith("scratch/")
+        or norm.startswith(("scratch/", "scratchpad/"))
+        or "/scratchpad/" in norm
         or "/.claude/scratch/" in norm
     )
 

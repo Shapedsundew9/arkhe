@@ -80,6 +80,6 @@ Role documents describe actions with these primitives; each harness document say
 | `wall-clock-timer` | One-shot timer for a wall-clock/external wait with no local child process. |
 | `quota-status` | Read the shared model-quota pool, where the harness has one. |
 | `codegraph-explore` | CodeGraph symbol lookup with a 3–4 file cap. Batch independent read-only probes and use bounded excerpts rather than whole files, diffs, or logs. |
-| `scratch-dir` | Uncommitted location for long briefs, rulings, and tables referenced from posts. |
+| `scratch-dir` | Uncommitted location for long briefs, rulings, and tables referenced from posts. Files that a later session needs go in its durable hand-over directory. |
 | `parallel-track` | Run file-disjoint work concurrently and merge it back. |
 | `watchdog` | Mechanical anti-grind / integrity / quota monitoring, where available. |

@@ -20,6 +20,9 @@ roles own that context.
 - **Keep every turn short (1–2 tool calls) and every post `<= 1 KB`** so your root context stays lean
   across an entire multi-window milestone. Orient only from the milestone's **Resume Checkpoint**
   section (your harness's `resume` command where it has one), never from whole milestone documents.
+- **Never act on a stale checkpoint.** When `resume` prints `RESUME_STALE` or `RESUME_MISSING`, or recorded
+  dispatches are newer than the checkpoint, your first dispatch is a Senior Scientist to reconcile it,
+  with those lines in the brief. Dispatch no phase work before that.
 - **Never edit milestone documents or ledgers yourself.** The Senior Scientist writes them; you
   commit the paths it names and forward any `*_FAIL` line back to it.
 

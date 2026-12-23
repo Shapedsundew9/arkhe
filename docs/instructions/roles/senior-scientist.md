@@ -94,7 +94,9 @@ decide. Never spend reasoning turns on multi-step inline Python over `/tmp/*.jso
 4. At every phase boundary, keep the milestone execution document's **Resume Checkpoint** section
    current and `<= 3 KB` (phase status, next dispatch, open rulings; history belongs in the execution
    log). It is the only milestone text the Coordinator reads. Name the edited paths in your post so
-   the Coordinator commits them.
+   the Coordinator commits them. Every file it cites must outlive the session: cite a committed file, or
+   copy it to your harness's durable hand-over directory and cite that path. When asked to reconcile a
+   stale checkpoint, recover the recorded work (rulings, results, worktrees) before planning any rerun.
 5. When your context approaches `150K`, at the end of a phase, or on a quota pause, write a `<= 2 KB`
    status summary to `scratch-dir` (or ensure the latest `DR #` / ledger state is committed) and
    `post(coordinator, [request-reset])` so the Coordinator retires you and spawns a fresh Senior

@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .claude_resume import resume_checks
 from .config import PROTECTED_HOLDOUT_PATTERNS, is_coordinator, is_implementation_worker, parse_iso_utc
 from .transcript_checks import normalize_read_path
 
@@ -358,7 +359,7 @@ def _milestone_key(path: Path) -> tuple[int, str]:
     return (int(match.group(1)) if match else -1, path.name)
 
 
-def resume_section(repo: Path, doc: Path | None = None) -> tuple[str, int]:
+def resume_section(repo: Path, doc: Path | None = None, state: dict[str, Any] | None = None) -> tuple[str, int]:
     """Print the latest `## Resume Checkpoint` section from a milestone execution doc (bounded)."""
     candidates = [doc] if doc else sorted((repo / "docs").glob("milestone_*_execution.md"), key=_milestone_key, reverse=True)
     for path in candidates:
@@ -379,6 +380,7 @@ def resume_section(repo: Path, doc: Path | None = None) -> tuple[str, int]:
                 f"RESUME_SIZE {rel} resume section is {size:,} B > {MAX_RESUME_BYTES:,} B: ask the Senior Scientist to "
                 "trim it (status + next actions only; history belongs in the execution log).\n"
             )
+        tail += "".join(f"{line}\n" for line in resume_checks(repo, path, body, state or {}))
         return f"RESUME {rel}\n{body}{tail}", 0
     return "RESUME_NONE no `## Resume Checkpoint` section in docs/milestone_*_execution.md", 1
 

@@ -1283,7 +1283,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join([text, *lines, f"STATUS {quota_line(status)}"]))
         return code
     if args.cmd == "resume":
-        text, code = claude_coord.resume_section(args.repo.resolve(), args.doc)
+        text, code = claude_coord.resume_section(args.repo.resolve(), args.doc, claude_coord.load_json(sdir / "state.json"))
         print(text, end="" if text.endswith("\n") else "\n")
         return code
     if args.cmd == "keepwarm":

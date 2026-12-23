@@ -46,7 +46,9 @@ notifications.
    `codegraph index && python3 scripts/claude_watchdog.py stamp-index` on clean `main`. Stop on
    failure. Orient only from `python3 scripts/claude_watchdog.py resume`, which prints the latest
    milestone execution document's **Resume Checkpoint** section (`<= 3 KB`; `RESUME_SIZE` asks the
-   Senior Scientist to trim it). Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
+   Senior Scientist to trim it). `RESUME_STALE` lists dispatches and agent worktrees newer than the
+   checkpoint, and `RESUME_MISSING` lists cited files a new session can't find: on either, the first
+   dispatch is a Senior Scientist to reconcile the checkpoint. Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
    or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near the `40K`
    warmup target.
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Model and effort come from the
@@ -107,7 +109,7 @@ notifications.
 | `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The one timer is the [coordinator keep-warm](#coordinator-keep-warm). |
 | `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). There is no W8 resume timer. |
 | `codegraph-explore` | `arkhe-claude-worker` runs with `isolation: worktree`, branched from the local `HEAD` ([settings](../../../.claude/settings.json) `worktree.baseRef: "head"`). Its first `PreToolUse` hook seeds a missing `.codegraph/codegraph.db` from the main checkout (no `codegraph init` fallback; a failure only raises an alert), because `.githooks/post-checkout` does not fire when Claude Code creates the worktree. Use the configured `codegraph` MCP server (`codegraph_explore`, `maxFiles: 3–4`, active worktree as `projectPath`) or `codegraph explore -p <worktree> --max-files 3 <query>`. |
-| `scratch-dir` | Create a private, untracked session directory with `mktemp -d`. Pass its absolute path to agents that need it. Never commit scratch files. |
+| `scratch-dir` | Create a private, untracked session directory with `mktemp -d`. Pass its absolute path to agents that need it. Never commit scratch files. `/tmp` does not survive a container rebuild, so the durable hand-over directory is `/workspaces/arkhe/scratchpad/m<k>/` (ignored by git): the Senior Scientist copies every file the Resume Checkpoint cites there. |
 | `parallel-track` | Serialize by default; `arkhe-claude-worker` uses `isolation: worktree` automatically even when serialized. Only run multiple workers concurrently for file-disjoint scopes with `parallel=yes` (`>= 35%` quota). Inspect the returned branch and commit, merge only with `git merge --ff-only`, and run `codegraph index && python3 scripts/claude_watchdog.py stamp-index` after merging `src/`/`tests/` changes. Stop on divergence. |
 | `watchdog` | Generated [hooks](#watchdog-hooks) run `scripts/claude_watchdog.py` without model tokens. The coordinator runs `preflight` before dispatch and `report` after each result. There is no sidecar; audit runs afterwards with the [swarm audit](#swarm-audit). |
 
