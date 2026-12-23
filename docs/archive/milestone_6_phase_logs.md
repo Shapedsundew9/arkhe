@@ -100,6 +100,18 @@ Moved verbatim from §4.2 and §4.3 after commit 3 landed at `1af342e`.
   `Split` nodes (`C2` `k2` Noisy, tick 339) and the gate admitted it. The gate now takes signature and `L(H')` with `Split` bypassed;
   `adv_act_6` keeps its assertion, with its own bypass code. The live 69.4 test and the `F4` metric are unchanged.
 
+## Rule 5 triage before Phase 4: four-seed diagnostic (moved 2026-12-23)
+
+Moved verbatim from §4.3; superseded by the 20-seed stage 4a reference (`e9038c9`). Scratch diagnostic, `C1`-`C3`, `k` 1/2/4, Clean and
+`q = 0.01`, seeds `0..=3`, code of `1e644d1`; uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attribution, not a rate.
+
+- **`action_query_budget_exhausted`** (refused plans, one per tick, not probes). `I` / `I-Rand`: `C2` `k1` Clean 3880 / 0, `C2` `k1` Noisy
+  652 / 2461, `C2` `k2` Noisy 135 / 95, `C3` `k1` Noisy 2160 / 0, `C2` and `C3` `k4` Noisy 4261 / 0 each; 0 elsewhere. Every `k` 1, 2
+  `C2` unit of `I` still had a refutation; `C3` had none. Provisional disposition **(a)**: the cap is the registered parity, so it stays.
+  Part of the spend is waste: on `C2` `k1` (uncapped, wake-only) `I` re-plans on ticks where no value separates the arms (55 ticks per Clean
+  seed, 777 on Noisy seed 1). **Does not block Phase 4**, which attributes it by task, `k` and arm. At `k = 4` Noisy (exploratory)
+  the fix leaves those six units without a probe: report them as not probed, not as failed refutations.
+
 ## Deliverables table, rows 0a to 2 (moved 2026-12-23)
 
 Moved verbatim from §4 after Phase 2 closed; only relative link targets changed.

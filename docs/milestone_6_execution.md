@@ -115,7 +115,7 @@ uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verba
 **Status: open.** Only the `C1`-`C3` path is done: commits 1-3 are on `main`, the last at `1af342e` (verified PASS: 483 tests,
 `golden_traces`, retained baselines `m2a`-`m5`, smoke and census with 0 differences outside timing fields; uncommitted report:
 `scratchpad/m6/verify_phase3c.txt`). The `C4` code of §4 row 3 (`QuerySymbols` path, efference inputs, coverage query; `DR #70.12`)
-does not exist: `run_active_unit` refuses query tasks (`src/harness/action_runner.rs:712`). So the `C4` part of the exit gate is unmet.
+does not exist: `run_active_unit` refuses query tasks (`src/harness/action_runner.rs:739`). So the `C4` part of the exit gate is unmet.
 
 - **Promotion is not exercised by any M6 arm.** `admits_promotion` runs only if `consolidation_enabled`, which is `false` by default
   and in every M6 arm. "0 promotions" there is vacuous, and no test found runs that gate with a stored entry. `DR #70.18` turns
@@ -130,18 +130,33 @@ uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attributio
 
 - **Node-eval parity defect: fixed at `de57a23` (verified PASS).** Six of 8 `k = 4` Noisy `C2`/`C3` units had exceeded the twin; details
   in the [archived phase logs](archive/milestone_6_phase_logs.md).
-- **`action_query_budget_exhausted`** (refused plans, one per tick, not probes). `I` / `I-Rand`: `C2` `k1` Clean 3880 / 0, `C2` `k1` Noisy
-  652 / 2461, `C2` `k2` Noisy 135 / 95, `C3` `k1` Noisy 2160 / 0, `C2` and `C3` `k4` Noisy 4261 / 0 each; 0 elsewhere. Every `k` 1, 2
-  `C2` unit of `I` still had a refutation; `C3` had none. Provisional disposition **(a)**: the cap is the registered parity, so it stays.
-  Part of the spend is waste: on `C2` `k1` (uncapped, wake-only) `I` re-plans on ticks where no value separates the arms (55 ticks per Clean
-  seed, 777 on Noisy seed 1). **Does not block Phase 4**, which attributes it by task, `k` and arm. At `k = 4` Noisy (exploratory)
-  the fix leaves those six units without a probe: report them as not probed, not as failed refutations.
+- **`action_query_budget_exhausted`:** provisional disposition **(a)**: the cap is the registered parity, so it stays. Phase 4 attributes it by
+  task, `k` and arm; units left without a probe are "not probed", not failed refutations. Four-seed counts:
+  [archive](archive/milestone_6_phase_logs.md).
 - **Wake-tick excess.** An active arm has more wake ticks than its twin in 57 of 96 `k` 1, 2 arm runs (at most +768): it runs fewer
   sleep segments, so more of `T` is wake. Total ticks are equal: `tests/m6_action_refutation.rs` asserts arm == twin == `T` on its units
   (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
   twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
 
 **`Split` loophole in the exclusion rule: closed** (`DR #70.17`, code `1af342e`; [archive](archive/milestone_6_phase_logs.md)).
+
+### 4.4 Stage 4a, step A: result and triage (Level 1, 2026-12-23)
+
+**Step A merged at `e9038c9`, verified PASS** (uncommitted report: `scratchpad/m6/verify_phase4a.txt`): all gates, no hard-check violation in
+1080 active arm runs, `t_20` 212 s for 4a. Reference: `scratchpad/m6/m6_p4a_s0_19.json` (seeds `0..=19`, 27 cells, 540 units per arm;
+exploratory). The triage below reads that file and the code; nothing was rerun.
+
+- **`Split`-only lost tests: returned to Level 2 (`DR #70.19`).** `I` 190 of 265 lost tests, `I-Rand` 191 of 265; nonzero in 23 of 27 cells.
+  Packet with options A-C: `scratchpad/m6/l2_phase4a_split_loss.md`.
+- **Step B is HELD until that ruling.** Options B and C change the live 69.4 test, so a census run now could be void, and the law must be
+  chosen before its results on `5_000..=5_099` are seen.
+- **Early actions: 8, all `I-Rand`, no defect.** On `C2`/`C3` `k1` Noisy it acts at or before the twin's lock tick. It probes once any port except
+  `A` locks, while the twin's tick is the target port's; pre-action digests are identical, so the earlier lock was on port 0. `I` has none, so
+  the `DR #70.14` eligibility holds for `I`. Do not condition `I-Rand` on the twin's flag in those units.
+- **Not probed, no defect.** `I`: 73 units with no budget, and 23 "other", all `spurious_absent` in the twin with a final law that ignores `A`.
+  `I-Rand`: 96, the same units, because its budget is `I`'s probe count, 0.
+- **For `DR #71`:** 24 of the 73 are eligible `C1`/`C2` units, all Noisy (19 at `k` = 4, 5 at `k` = 2). `I` never tests the lock there, which
+  lowers the `G6.3a` rate it can reach.
 
 ---
 
@@ -167,22 +182,22 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. The Phase 4 rulings are in: `DR #70.18` (consolidation) and `DR #70.19` (two stages). **Next: stage 4a,
-step A.** Phase 3 stays open: the `C4` code is absent.
+**Checkpoint:** 2026-12-23. Stage 4a step A is done (`e9038c9`, verified PASS). **Step B is HELD: do not dispatch it before the open Level-2
+ruling (§6.3).** Phase 3 stays open: the `C4` code is absent.
 
 ### 6.1 Status
 
 - **Phases 0a-2:** complete ([F1-F4 census](evidence/m6/phase1_feasibility_census.md); Phase 2 verified PASS at `4e8c428`, §4.2).
 - **Phase 3:** open. `C1`-`C3` path done, commit 3 at `1af342e`, verified PASS (`scratchpad/m6/verify_phase3c.txt`). `C4` commits not
   started; `run_active_unit` refuses query tasks.
-- **Stage 4a:** ready to dispatch. Both preconditions on existing work hold: the PASS above, and the 70.6 fix (b) on `main` (`bae9a74`).
-  The other 70.19 items (`Split`-only counter, conservation error, `--binding-trace`, `feasibility` unchanged) are step A itself.
+- **Stage 4a:** step A done (§4.4; `scratchpad/m6/verify_phase4a.txt`). Its `Split`-only count is nonzero, so it went to Level 2 (70.19).
+  Step B (census, `5_000..=5_099`) held; not run.
 - **Stage 4b:** not dispatchable. Needs the `C4` code and `DR #70.18` (1)-(4).
 - **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
-- 4a: a nonzero `Split`-only count returns to Level 2. Report wake ticks per arm, `action_query_budget_exhausted`, `n_eligible / N`,
+- 4a: report wake ticks per arm, `action_query_budget_exhausted`, `n_eligible / N`,
   refutation and re-learning separately, and unprobed units as not probed. Promotions are "not exercised".
 - After 4a, `C4` commits must leave `C1`-`C3` records on `0..=19` identical except timing; otherwise rerun 4a in full. Tune nothing to
   4a results.
@@ -195,9 +210,11 @@ step A.** Phase 3 stays open: the `C4` code is absent.
 
 ### 6.3 Next dispatch
 
-1. Implementation worker, default effort: step A of `/workspaces/arkhe/scratchpad/m6/brief_phase4.md` (`requires-auth: none`).
-2. Merge, then a fresh verifier (the brief's `verifier:` line).
-3. A fresh runner: step B, the census on `5_000..=5_099`. Then a fresh Senior Scientist records the 4a tables.
+1. **Open ruling:** Chief Scientist, `stage: s2`, on `/workspaces/arkhe/scratchpad/m6/l2_phase4a_split_loss.md` (options A, B, C). If no ruling is
+   recorded in `docs/decision_records.md` after `DR #70.19`, dispatch or collect it first.
+2. If the live 69.4 test is kept (A): a fresh runner does step B of `/workspaces/arkhe/scratchpad/m6/brief_phase4.md`.
+   If it changes (B or C): a fresh Senior Scientist briefs the change; then worker, merge, verifier PASS, a new `0..=19` reference, step B.
+3. After step B, a fresh Senior Scientist records the 4a tables.
 4. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. Do not spawn from the 4b section of the 4a brief.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
