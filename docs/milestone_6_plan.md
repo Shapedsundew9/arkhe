@@ -1,7 +1,7 @@
 # Milestone M6: Action & Interventional Falsification (`H10`) — Scientific Pre-Registration
 
 **Date:** 2026-12-18  
-**Status:** `Draft awaiting user sign-off`  
+**Status:** `Draft awaiting pre-registration sign-off`  
 **Companion Execution Plan:** [Milestone M6 Verification Governance, Parameter Inventory & Phased Execution Plan](milestone_6_execution.md) (global seed ledger, parameter inventory & Rule-5 binding dispositions, Phase 0 hygiene/guards, Phase 1–7 deliverables & executable allowlists, harness-neutral playbook)  
 **Charter Links:** [Charter v3](foundational_research_charter_v3.md), [Parameter Inventory](parameter_inventory.md), [Research Record](research_record.md), [Decision Records](decision_records.md), [Milestone Invariants](milestone_invariants.md)\
 **Handoff Baseline:** Clean post-M5 + pre-M6 refactoring (`R0`–`R4`) baseline [`retained_baselines_pre_m6_refactor.json`](evidence/m5/retained_baselines_pre_m6_refactor.json) (`8cb70f6`, `source_tree_fnv1a128 = 85a37c99d374590179445ef7c9cd54ac`, `38/38` gates across `m2a`–`m5` + `golden_traces`, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`), M5 `S4` closeout [`DR #68`](decision_records.md), and M5 witness [`reusable_axiom_m5_trunc_witness.json`](evidence/m5/reusable_axiom_m5_trunc_witness.json).
@@ -184,7 +184,7 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 
 ## 6. User Sign-Off & Attainment Record
 
-- **Pre-registration sign-off:** `Pending User / PI approval`
+- **Pre-registration sign-off:** `Pending Chief Scientist (delegated by the User, 2026-12-23)`
 - **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
 - **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.
 - **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `<Pending Phase 2>`

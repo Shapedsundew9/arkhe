@@ -1,7 +1,7 @@
 # Milestone M6: Verification Governance, Parameter Inventory & Phased Execution Plan
 
 **Date:** 2026-12-18  
-**Status:** `Draft awaiting user sign-off (companion to milestone_6_plan.md)`  
+**Status:** `Draft awaiting pre-registration sign-off, delegated to the Chief Scientist (companion to milestone_6_plan.md)`  
 **Scientific Pre-Registration:** [Milestone M6 Scientific Pre-Registration](milestone_6_plan.md) (hypotheses `H10`, §2 interventional design & exploratory measurements, §3 comparison contract, §4 gates & statistical policy, §5 kill criteria, §6 attainment record)  
 **Role & Harness Standards:** [Repo Guidelines](instructions/repo-common.md), [Scientific Integrity Rules](instructions/scientific-integrity.md), [Roles Index](instructions/roles/README.md), [Coordinator](instructions/roles/coordinator.md), [Senior Scientist](instructions/roles/senior-scientist.md), [Chief Scientist](instructions/roles/chief-scientist.md), [Implementation Worker](instructions/roles/implementation-worker.md), [Verifier](instructions/roles/verifier.md), [Antigravity Harness](instructions/harness/antigravity.md), [Copilot Harness](instructions/harness/copilot.md)
 
@@ -159,8 +159,9 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.2 Open obligations
 
-- **Pre-registration sign-off (plan §6):** open, `Pending User / PI approval`. Only the user can close it.
-- **Size budget:** the plan is at 40,489 of 40,960 bytes (471 free). Keep plan edits net-neutral.
+- **Pre-registration sign-off (plan §6):** open. The User delegated it to the
+  Chief Scientist on 2026-12-23; request it with `[request-l2]`. It does not need the User.
+- **Size budget:** the plan is at 40,534 of 40,960 bytes (426 free). Keep plan edits net-neutral.
 - The 69.3 trigger replay must be recorded, and its decision rule applied, before the Phase 3 brief.
 - `C4`-only code lands last, in separate commits; if inseparable, return for the split (70.12).
 - `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
