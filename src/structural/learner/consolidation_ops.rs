@@ -230,7 +230,14 @@ impl ArkheLearner {
                             .iter()
                             .map(|&(sub_node, eqz_node, _)| ComparatorTarget { sub_node, eqz_node })
                             .collect();
-                        if !self.can_afford_circuit_edit(
+                        if !self
+                            .admits_promotion(&archive.expanded_after_circuit, &promo_old_to_new)
+                        {
+                            self.consolidation_telemetry.promotions_committed = self
+                                .consolidation_telemetry
+                                .promotions_committed
+                                .saturating_sub(1);
+                        } else if !self.can_afford_circuit_edit(
                             0,
                             &archive.expanded_after_circuit,
                             &post_targets,

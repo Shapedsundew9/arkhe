@@ -14,6 +14,22 @@ pub(super) enum SproutMotifOutcome {
     BlockedMaxNodes,
     Rejected(CandidateRejectionReason),
     OutOfBudget,
+    /// Refused by the counterexample exclusion gate.
+    Excluded,
+}
+
+impl SproutMotifOutcome {
+    /// Passes an accepted candidate through the counterexample exclusion gate (DR #69.6).
+    pub(super) fn gated(self, editable: &EditableCircuit, audit: &mut GrowthEvalAudit) -> Self {
+        let Self::Accepted { ref circuit, .. } = self else {
+            return self;
+        };
+        match audit.admit(editable, circuit, None, None) {
+            Admission::Admit => self,
+            Admission::Exclude => Self::Excluded,
+            Admission::Unpaid => Self::OutOfBudget,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

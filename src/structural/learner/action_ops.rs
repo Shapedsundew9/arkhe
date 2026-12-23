@@ -7,9 +7,10 @@ use super::*;
 use crate::env::interactive::ActionFrame;
 use crate::rng::StreamDomain;
 use crate::structural::action::{
-    ActionMode, HypothesisArm, HypothesisStatus, InterventionalState, PortLaw, Refutation, Shadow,
-    arm_value, prune_refuted_cone, roll_forward, source_signature,
+    ActionMode, Admission, HypothesisArm, HypothesisStatus, InterventionalState, PortGate, PortLaw,
+    Refutation, Shadow, arm_value, prune_refuted_cone, roll_forward, source_signature,
 };
+use crate::structural::interventions::{Counterexample, CounterexampleBuffer};
 
 /// `InterventionSchedule` arm ids of the two planner streams (`X` owns the low ids).
 const GUIDED_STREAM: u32 = 100;
@@ -48,7 +49,7 @@ impl ArkheLearner {
     ///
     /// Panics if `actionable` does not match the action ports, or a circuit edge drives an action
     /// port: circuits learn no action policy.
-    pub fn set_action_mode(&mut self, mode: ActionMode, actionable: &[u16]) {
+    pub fn set_action_mode(&mut self, mode: ActionMode, actionable: &[u16], wake_ticks: u64) {
         let circuit = self.editable.circuit();
         let num_outputs = circuit.num_outputs();
         assert_eq!(actionable.len(), usize::from(circuit.action_output_count()));
@@ -62,7 +63,16 @@ impl ArkheLearner {
         let window = self.effective_diag_window();
         self.actions = (mode != ActionMode::Disabled).then(|| {
             let ports = (0..num_outputs)
-                .map(|p| PortLaw::new(circuit.output_width(p), window))
+                .map(|p| {
+                    let width = circuit.output_width(p);
+                    let buffer = CounterexampleBuffer::new(
+                        width,
+                        wake_ticks,
+                        &self.economy_config,
+                        &self.growth_config,
+                    );
+                    PortLaw::new(width, window, buffer)
+                })
                 .collect();
             let arm = if mode == ActionMode::RandomExploratory {
                 RANDOM_STREAM
@@ -125,6 +135,101 @@ impl ArkheLearner {
                 state.query_budget_exhausted,
             ]
         })
+    }
+
+    /// Stored counterexamples of `port`, oldest first.
+    #[must_use]
+    pub fn counterexamples(&self, port: u16) -> Vec<Counterexample> {
+        self.actions
+            .as_ref()
+            .and_then(|s| s.ports.get(usize::from(port)))
+            .map_or_else(Vec::new, |law| {
+                law.buffer.entries().iter().cloned().collect()
+            })
+    }
+
+    /// `[counterexamples_stored, counterexample_rejections, counterexample_buffer_evictions]`.
+    #[must_use]
+    pub fn counterexample_counters(&self) -> [u64; 3] {
+        self.actions.as_ref().map_or([0; 3], |state| {
+            let buffers = state.ports.iter().map(|law| &law.buffer);
+            let evictions: u64 = buffers
+                .clone()
+                .map(|b| b.counterexample_buffer_evictions())
+                .sum();
+            let kept: u64 = buffers.map(|b| b.entries().len() as u64).sum();
+            [kept + evictions, state.rejections, evictions]
+        })
+    }
+
+    /// Exclusion gate of `port`; `None` without interventional state or counterexamples.
+    fn exclusion_gate(&self, port: u16) -> Option<PortGate> {
+        let split_tax = self.economy_config.split_code_tax;
+        self.actions.as_ref()?.gate(port, split_tax)
+    }
+
+    /// Growth audit of port `p`, gated by its counterexamples.
+    pub(super) fn port_growth_audit(&self, p: usize, cap: Option<u64>) -> GrowthEvalAudit {
+        GrowthEvalAudit {
+            max_additional_node_evals: cap,
+            gate: self.exclusion_gate(p as u16),
+            ..GrowthEvalAudit::default()
+        }
+    }
+
+    pub(super) fn absorb_gate_rejections(&mut self, audit: &GrowthEvalAudit) {
+        if let (Some(state), Some(gate)) = (self.actions.as_mut(), audit.gate.as_ref()) {
+            state.rejections += gate.rejections;
+        }
+    }
+
+    /// Whether an entry of `port` waits for its tail: the port neither grows nor is promoted.
+    pub(super) fn port_growth_pending(&self, port: u16) -> bool {
+        self.actions.as_ref().is_some_and(|s| s.is_pending(port))
+    }
+
+    /// The exclusion gate of a promotion: every cone of every port of `circuit`, into which
+    /// `old_to_new` maps the live nodes. Replays are charged under the episode envelope.
+    pub(super) fn admits_promotion(
+        &mut self,
+        circuit: &Circuit,
+        old_to_new: &[Option<NodeId>],
+    ) -> bool {
+        let mut audit = GrowthEvalAudit {
+            max_additional_node_evals: self.remaining_candidate_node_eval_budget(),
+            ..GrowthEvalAudit::default()
+        };
+        let mut admitted = true;
+        for port in 0..self.editable.circuit().num_outputs() {
+            let Some(mut gate) = self.exclusion_gate(port) else {
+                continue;
+            };
+            let subs: Vec<NodeId> = self
+                .editable
+                .economy()
+                .comparators()
+                .iter()
+                .filter(|c| c.target_port == port)
+                .filter_map(|c| old_to_new[c.sub_node.index()])
+                .collect();
+            let admission = gate.judge(None, circuit, &subs, &mut |evals| {
+                audit.try_reserve_replay(evals)
+            });
+            audit.gate = Some(gate);
+            self.absorb_gate_rejections(&audit);
+            if admission != Admission::Admit {
+                admitted = false;
+                break;
+            }
+        }
+        if audit.budget_cap_hit {
+            self.consolidation_telemetry.consolidation_budget_exhausted += 1;
+        }
+        self.compute_ledger.candidate_replay_node_evals = self
+            .compute_ledger
+            .candidate_replay_node_evals
+            .saturating_add(audit.candidate_replay_node_evals);
+        admitted
     }
 
     /// Chooses the override of the tick just predicted. The caller applies it to the environment
@@ -472,6 +577,7 @@ impl ArkheLearner {
         let circuit = self.editable.circuit();
         state.finish_tick(&pending, truth, |port| circuit.output_width(port));
         self.advance_shadow(&mut state, truth);
+        state.store_complete_entries();
         for (p, law) in state.ports.iter_mut().enumerate() {
             if p < 64 && (pending.masked >> p) & 1 == 1 {
                 continue;

@@ -1,11 +1,13 @@
 //! Interventional path of M6 (DR #69): hypotheses, lock state and refutation.
 
 mod actuator;
+mod gate;
 mod query_planner;
 mod signature;
 mod state;
 
 pub(crate) use actuator::prune_refuted_cone;
+pub(crate) use gate::{Admission, PortGate};
 pub(crate) use query_planner::{arm_value, roll_forward};
 pub(crate) use signature::source_signature;
 

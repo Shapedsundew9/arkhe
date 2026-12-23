@@ -842,10 +842,7 @@ impl ArkheLearner {
                 tick_macro_cache.reset_port_prepop_budget(
                     stage2_eval_cap.map(|rem_cap| rem_cap / remaining_unlocked_ports),
                 );
-                let mut growth_audit = GrowthEvalAudit {
-                    max_additional_node_evals: stage2_eval_cap,
-                    ..GrowthEvalAudit::default()
-                };
+                let mut growth_audit = self.port_growth_audit(p, stage2_eval_cap);
                 let mut stage0_tel = SproutTelemetry::default();
                 let can_potentially_deepen = num_ports > 1
                     && !port_zero_error
@@ -1223,10 +1220,7 @@ impl ArkheLearner {
                     let any_sibling_needs_stage2 = (0..num_ports).any(|q| {
                         q != p && !self.port_growth_suspended(q) && self.port_needs_stage2(q)
                     });
-                    let mut growth_audit = GrowthEvalAudit {
-                        max_additional_node_evals: stage3_eval_cap,
-                        ..GrowthEvalAudit::default()
-                    };
+                    let mut growth_audit = self.port_growth_audit(p, stage3_eval_cap);
                     let stage3_budget_before = budget.consumed();
                     let mut stage3_tel = SproutTelemetry::default();
                     let mut stage3_ok_none = false;

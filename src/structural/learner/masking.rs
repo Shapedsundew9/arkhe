@@ -55,11 +55,13 @@ impl ArkheLearner {
     }
 
     /// Whether `obs_window` holds a tick on which `port`'s channel was overridden. Ring and replay
-    /// code read the whole window, so the port does not grow until that tick leaves it.
+    /// code read the whole window, so the port does not grow until that tick leaves it. It also
+    /// waits while a counterexample of the port is incomplete (DR #69.6).
     pub(super) fn port_growth_suspended(&self, port: usize) -> bool {
         self.port_states[port]
             .masked_obs_tick
             .is_some_and(|t| t >= self.obs_window.start_tick())
+            || self.port_growth_pending(port as u16)
     }
 
     /// Stores one observed Wake tick in the passive [`FactBuffer`].

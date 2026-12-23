@@ -136,6 +136,14 @@ impl ArkheLearner {
         comp_idx: usize,
         pending_evals: u64,
     ) -> bool {
+        // A handoff promotes the alternative: it waits like any other promotion.
+        let comparators = self.editable.economy().comparators();
+        if comparators
+            .get(comp_idx)
+            .is_some_and(|c| self.port_growth_pending(c.target_port))
+        {
+            return false;
+        }
         if self.episode_node_eval_envelope.is_some()
             && let Some(comp) = self.editable.economy().comparators().get(comp_idx).cloned()
         {

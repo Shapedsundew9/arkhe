@@ -366,10 +366,13 @@ fn counterexample_buffer_has_the_derived_capacity_and_bounded_entries() {
         assert_eq!(buffer.capacity(), capacity, "k={k}");
         let frames = |n: u64| (0..n).map(|v| vec![v]).collect::<Vec<_>>();
         let entry = Counterexample {
+            signature: "in0".to_owned(),
             test_index: 1,
             ticks: vec![scored(1, false, true), scored(2, true, false)],
             context: frames(1000),
+            test_frames: frames(3),
             after_last_probe: frames(1000),
+            masks: (0..2003).collect(),
         };
         buffer.push(entry.clone());
         let stored = &buffer.entries()[0];
@@ -381,6 +384,12 @@ fn counterexample_buffer_has_the_derived_capacity_and_bounded_entries() {
             "newest context kept"
         );
         assert_eq!(stored.after_last_probe, frames(13));
+        assert_eq!(stored.masks.len(), w_obs + 3 + 13, "one mask per frame");
+        assert_eq!(
+            stored.masks[0],
+            (1000 - w_obs) as u64,
+            "masks trimmed alike"
+        );
         for _ in 1..capacity {
             buffer.push(entry.clone());
         }

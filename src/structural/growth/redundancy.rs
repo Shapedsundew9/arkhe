@@ -643,7 +643,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                     telemetry,
                     audit,
                 ) {
-                    Some(Ok(mut eval)) => {
+                    Some(Ok(mut eval)) if audit.admits_stage3(editable, &eval) => {
                         rescore_j_with_palette(&mut eval, None);
                         candidates.push(Stage3CandidateEntry {
                             pre: eval,
@@ -651,6 +651,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                             macro_calls_added: 0,
                         });
                     }
+                    Some(Ok(_)) => {}
                     Some(Err(())) => {
                         budget_hit = true;
                         break;
@@ -800,7 +801,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                                 telemetry,
                                 audit,
                             ) {
-                                Some(Ok(mut eval)) => {
+                                Some(Ok(mut eval)) if audit.admits_stage3(editable, &eval) => {
                                     rescore_j_with_palette(&mut eval, None);
                                     candidates.push(Stage3CandidateEntry {
                                         pre: eval,
@@ -808,6 +809,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                                         macro_calls_added: 0,
                                     });
                                 }
+                                Some(Ok(_)) => {}
                                 Some(Err(())) => {
                                     break 'band_loop;
                                 }
@@ -921,7 +923,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                                     .saturating_sub(evals_before),
                             );
                         match pre_res {
-                            Some(Ok(mut eval)) => {
+                            Some(Ok(mut eval)) if audit.admits_stage3(editable, &eval) => {
                                 rescore_j_with_palette(&mut eval, Some(&staged_pc));
                                 candidates.push(Stage3CandidateEntry {
                                     pre: eval,
@@ -929,6 +931,7 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                                     macro_calls_added,
                                 });
                             }
+                            Some(Ok(_)) => {}
                             Some(Err(())) => {
                                 break 'band_loop;
                             }
@@ -1046,4 +1049,12 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
     }
 
     Ok(None)
+}
+
+impl GrowthEvalAudit {
+    /// Whether the exclusion gate admits a stage-3 candidate; an unpaid replay refuses it too.
+    fn admits_stage3(&mut self, editable: &EditableCircuit, eval: &EvaluatedStage3Pre) -> bool {
+        let map = Some(eval.old_to_new.as_slice());
+        self.admit(editable, &eval.staged, map, Some(eval.sub_node)) == Admission::Admit
+    }
 }

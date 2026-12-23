@@ -478,9 +478,10 @@ Change a value only with the reasoned governance required by
 - **M6 query planner** (`src/structural/learner/action_ops.rs`): probes wait for the last read of the sample; capped by the twin's node evals less the live reserve
   - Class: Derived; stream arms 100/101 are identifiers. Telemetry: `action_query_budget_exhausted`, `refutation_actuation_failed`
 - **M6 `CounterexampleBuffer`** (per scored port, `69.5`)
-  - Value: capacity `floor(T_wake / W_diag(k))` (20 / 20 / 10 at 1280 wake ticks); context `W_obs(k)`; tail `deepening_max_lag + 1` (`70.16`)
+  - Value: capacity `floor(T_wake / W_diag(k))`, `T_wake` = episode horizon (31 / 31 / 15 at 2000); context `W_obs(k)`; tail `deepening_max_lag + 1` (`70.16`)
   - Class: Derived (a refutation resets the lock, which needs `W_diag` scored ticks to return)
-  - Telemetry: `counterexample_buffer_evictions` (must be 0)
+  - Exclusion (`69.6`, `70.17`): refuted signature or the `69.4` law on a stored entry; signature and `L(H')` bypass `Split`; an unpaid replay excludes
+  - Telemetry: `counterexample_buffer_evictions` (must be 0), `counterexample_rejections`, `counterexamples_stored`
 - **M6 override masking** (`src/structural/learner/masking.rs`, `69.6`, `69.8`)
   - Value: `FactBuffer` withholds ticks `t..=t+L+1` (`L = deepening_max_lag`), then restarts; a masked port does not grow while `obs_window` holds the tick
   - Class: Derived (tap `tau` at tick `u` reads frame `u-1-tau`; ring and replay read the whole window)

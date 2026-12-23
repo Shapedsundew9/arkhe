@@ -682,6 +682,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 false
             }
             SproutMotifOutcome::OutOfBudget => true,
+            SproutMotifOutcome::Excluded => false,
         }
     }
 
@@ -706,7 +707,8 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                     Some(budget),
                     Some(telemetry),
                     audit,
-                );
+                )
+                .gated(editable, audit);
                 if record_sprout_outcome(
                     &mut best_same,
                     &mut best_cross,
@@ -892,7 +894,8 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 Some(budget),
                 Some(telemetry),
                 audit,
-            );
+            )
+            .gated(editable, audit);
             if record_sprout_outcome(
                 &mut best_same,
                 &mut best_cross,

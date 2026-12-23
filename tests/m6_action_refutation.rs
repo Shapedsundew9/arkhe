@@ -1,18 +1,26 @@
 //! M6 Phase 3: action ports, interventional state and sequential refutation.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use arkhe::env::interactive::ActionFrame;
 use arkhe::env::interactive_tasks::M6TaskKind;
 use arkhe::harness::action_runner::{ActiveUnit, EpisodeState, RunUntil, run_active_unit};
 use arkhe::harness::action_tasks::{ActionTaskSpec, M6Regime};
 use arkhe::metrics::mdl::AxiomLibrary;
-use arkhe::metrics::{MacroDef, MacroNode, PaletteCircuit, expand_macros_to_primitives};
+use arkhe::metrics::{
+    MacroDef, MacroNode, PaletteCircuit, circuit_code_bits_with_tax, expand_macros_to_primitives,
+};
+use arkhe::structural::action::cone_signature;
+use arkhe::structural::interventions::{
+    Counterexample, RefutationTest, ScoredTick, Verdict, cone_reads, span_of_reads,
+};
 use arkhe::structural::sleep::SleepSchedule;
 use arkhe::structural::{
     ActionMode, EconomyConfig, EditableCircuit, GrowthConfig, stack_output_binary_op,
     verify_epistemic_mdl_conservation,
 };
 use arkhe::substrate::{
-    Circuit, Edge, NodeId, Primitive, SignalSink, SignalSource, Width, WireDelayMode,
+    Circuit, Edge, NodeId, Primitive, ScalarState, SignalSink, SignalSource, Width, WireDelayMode,
 };
 
 fn add_macro(width: Width) -> MacroDef {
@@ -157,6 +165,7 @@ fn active_unit(kind: M6TaskKind, bits: u8, regime: M6Regime, seed: u64) -> Activ
         assert_eq!(arm.substrate_ticks, unit.twin_substrate_ticks, "{label}");
         assert_eq!(arm.substrate_ticks, HORIZON, "{label}");
         assert_eq!(arm.refutation_actuation_failed, 0, "{label}");
+        assert_eq!(arm.counterexample_buffer_evictions, 0, "{label}");
         assert_eq!(arm.record.sprout_blocked_max_nodes, 0, "{label}");
         let first = arm.first_action_tick;
         assert!(
@@ -234,4 +243,256 @@ fn conservation_holds_across_probes_and_actuators() {
             "{kind:?}: {report:?}"
         );
     }
+}
+
+/// The cones of `port` as circuits of their own, each driving `port`: both arms of every
+/// comparator on it, or else its driver.
+fn cone_circuits(editable: &EditableCircuit, port: u16) -> Vec<Circuit> {
+    let circuit = editable.circuit();
+    let comparators = editable.economy().comparators().iter();
+    let mut sinks: Vec<SignalSink> = comparators
+        .filter(|c| c.target_port == port)
+        .flat_map(|c| {
+            [0, 1].map(|input| SignalSink::NodeIn {
+                node: c.sub_node,
+                port: input,
+            })
+        })
+        .collect();
+    if sinks.is_empty() {
+        sinks.push(SignalSink::BoundaryOut(port));
+    }
+    sinks
+        .into_iter()
+        .filter_map(|sink| cone_into(circuit, sink, port))
+        .collect()
+}
+
+/// The cone feeding `sink` as a circuit of its own driving `port`.
+fn cone_into(circuit: &Circuit, sink: SignalSink, port: u16) -> Option<Circuit> {
+    let roots: Vec<&Edge> = circuit.edges().iter().filter(|e| e.dst == sink).collect();
+    let mut members = BTreeSet::new();
+    let mut stack: Vec<SignalSource> = roots.iter().map(|e| e.src).collect();
+    while let Some(src) = stack.pop() {
+        if let SignalSource::NodeOut { node, .. } = src
+            && members.insert(node)
+        {
+            let inputs = circuit
+                .edges()
+                .iter()
+                .filter(|e| matches!(e.dst, SignalSink::NodeIn { node: n, .. } if n == node));
+            stack.extend(inputs.map(|e| e.src));
+        }
+    }
+    let ids: Vec<NodeId> = members.into_iter().collect();
+    let mut cone = Circuit::new(
+        circuit.width(),
+        circuit.num_inputs(),
+        circuit.num_outputs(),
+        circuit.wire_delay(),
+    );
+    for &node in &ids {
+        cone.add_node_with_width(
+            circuit.nodes()[node.index()],
+            circuit.node_input_width(node),
+        );
+    }
+    let id = |node: NodeId| NodeId(u32::try_from(ids.binary_search(&node).unwrap()).unwrap());
+    let source = |src: SignalSource| match src {
+        SignalSource::NodeOut { node, port } => SignalSource::NodeOut {
+            node: id(node),
+            port,
+        },
+        boundary @ SignalSource::BoundaryIn(_) => boundary,
+    };
+    for edge in circuit.edges() {
+        if let SignalSink::NodeIn { node, port } = edge.dst
+            && ids.binary_search(&node).is_ok()
+        {
+            let sink = SignalSink::NodeIn {
+                node: id(node),
+                port,
+            };
+            cone.connect_hops(source(edge.src), sink, edge.hops);
+        }
+    }
+    for edge in &roots {
+        cone.connect_hops(source(edge.src), SignalSink::BoundaryOut(port), edge.hops);
+    }
+    (!roots.is_empty()).then_some(cone)
+}
+
+/// The test's own reading of DR #70.17: every reader of a `Split` reads that `Split`'s source, hops
+/// added up. M6 circuits hold no loop of only `Split` nodes, so one fails the test.
+fn without_splits(cone: &Circuit, port: u16) -> Circuit {
+    let mut bare = cone.clone();
+    for edge in cone.edges() {
+        let (mut src, mut hops) = (edge.src, edge.hops);
+        let mut passed = BTreeSet::new();
+        while let SignalSource::NodeOut { node, .. } = src
+            && cone.nodes()[node.index()] == Primitive::Split
+        {
+            assert!(passed.insert(node), "loop of only Split nodes");
+            let input = SignalSink::NodeIn { node, port: 0 };
+            let feed = cone.edges().iter().find(|e| e.dst == input).unwrap();
+            (src, hops) = (feed.src, hops + feed.hops);
+        }
+        bare.disconnect(edge.src, edge.dst);
+        bare.connect_hops(src, edge.dst, hops);
+    }
+    cone_into(&bare, SignalSink::BoundaryOut(port), port).unwrap()
+}
+
+fn signature(cone: &Circuit, port: u16) -> String {
+    cone_signature(cone, port, 0).unwrap().0
+}
+
+/// DR #69.6 read independently of the learner's gate: the signature of a `refuted` cone, or the DR
+/// #69.4 law on one stored entry, with signature and `L(H')` blind to `Split` (DR #70.17).
+fn excluded(cone: &Circuit, port: u16, refuted: &[String], entries: &[Counterexample]) -> bool {
+    let bare = without_splits(cone, port);
+    if refuted.contains(&signature(&bare, port)) {
+        return true;
+    }
+    let roots: Vec<(SignalSource, u16)> = cone
+        .edges()
+        .iter()
+        .filter(|e| e.dst == SignalSink::BoundaryOut(port))
+        .map(|e| (e.src, e.hops))
+        .collect();
+    let Some(reads) = cone_reads(cone, &roots).filter(|r| !r.is_empty()) else {
+        return false;
+    };
+    let bits = circuit_code_bits_with_tax(&bare, 0, EconomyConfig::default().split_code_tax);
+    let compiled = cone.compile().unwrap();
+    let width = cone.output_width(port);
+    entries.iter().any(|entry| {
+        let mut test = RefutationTest::new(bits, entry.test_index, span_of_reads(port, &reads));
+        let mut state = ScalarState::new(&compiled);
+        let mut input = vec![0u64; usize::from(compiled.num_inputs())];
+        let mut outputs = vec![0u64; usize::from(compiled.num_outputs())];
+        let frames = entry.context.iter().chain(&entry.test_frames);
+        let mut verdicts = frames
+            .chain(&entry.after_last_probe)
+            .enumerate()
+            .map(|(i, frame)| {
+                state.step(&compiled, &input, &mut outputs).unwrap();
+                let channels = input.len();
+                input.copy_from_slice(&frame[..channels]);
+                if i < entry.context.len() || entry.masks[i] >> port & 1 == 1 {
+                    return None;
+                }
+                let intervened = reads.iter().any(|&(channel, lag)| {
+                    i.checked_sub(lag as usize)
+                        .is_some_and(|t| entry.masks[t] >> channel & 1 == 1)
+                });
+                test.observe(ScoredTick {
+                    tick: i as u64,
+                    intervened,
+                    changes_prediction: false,
+                    matched: width.normalize(outputs[usize::from(port)])
+                        == width.normalize(frame[usize::from(port)]),
+                })
+            });
+        verdicts.any(|v| v == Some(Verdict::Refuted))
+    })
+}
+
+/// Steps one active episode and checks every cone that appears against the entries stored before
+/// it. Returns the learner's `[stored, rejections, evictions]`.
+fn adv_act_6(kind: M6TaskKind, bits: u8, regime: M6Regime, schedule: SleepSchedule) -> [u64; 3] {
+    let label = format!("{kind:?} k={bits} {regime:?} {schedule:?}");
+    let spec = ActionTaskSpec {
+        kind,
+        width: Width::new(bits).unwrap(),
+        regime,
+    };
+    let mut episode = EpisodeState::new(spec, 0, schedule, HORIZON, None).unwrap();
+    episode.set_action_mode(ActionMode::EpistemicGuided);
+    let ports = episode.learner.editable().circuit().num_outputs();
+    let mut live: Vec<BTreeSet<String>> = vec![BTreeSet::new(); usize::from(ports)];
+    let mut entries: Vec<Vec<Counterexample>> = vec![Vec::new(); usize::from(ports)];
+    // Every raw cone seen while live, and the refuted ones of each port with `Split` bypassed.
+    let mut seen: Vec<BTreeMap<String, Circuit>> = vec![BTreeMap::new(); usize::from(ports)];
+    let mut banned: Vec<Vec<String>> = vec![Vec::new(); usize::from(ports)];
+    // Cone count and node total of each port, and whether an entry still waits for its tail.
+    let mut size = vec![(0, 0); usize::from(ports)];
+    let mut waited = vec![false; usize::from(ports)];
+    for tick in 1.. {
+        episode.run(RunUntil::Tick(tick), |_| ActionFrame::Passive);
+        for port in 0..ports {
+            let p = usize::from(port);
+            let cones = cone_circuits(episode.learner.editable(), port);
+            let refuted = episode.learner.refutations().iter();
+            let stored = episode.learner.counterexamples(port);
+            let waiting = refuted.filter(|r| r.port == port).count() > stored.len();
+            let now = (
+                cones.len(),
+                cones.iter().map(Circuit::node_count).sum::<usize>(),
+            );
+            // Excision may rewrite a cone while the port waits; nothing may be added to it.
+            if waiting && waited[p] {
+                assert!(
+                    now.0 <= size[p].0 && now.1 <= size[p].1,
+                    "{label}: port {port} grew while waiting, tick {tick}"
+                );
+            }
+            (size[p], waited[p]) = (now, waiting);
+            for cone in &cones {
+                if live[p].contains(&signature(cone, port)) {
+                    continue;
+                }
+                assert!(
+                    !excluded(cone, port, &banned[p], &entries[p]),
+                    "{label}: port {port} regrew an excluded law at tick {tick}: {}",
+                    signature(cone, port)
+                );
+            }
+            live[p] = cones.iter().map(|cone| signature(cone, port)).collect();
+            for cone in &cones {
+                seen[p].insert(signature(cone, port), cone.clone());
+            }
+            banned[p] = stored
+                .iter()
+                .map(|entry| {
+                    let refutations = episode.learner.refutations().iter();
+                    let raw = &refutations
+                        .clone()
+                        .find(|r| r.port == port && r.test_index == entry.test_index)
+                        .expect("an entry without a refutation")
+                        .signature;
+                    let cone = seen[p].get(raw).expect("a refuted cone never seen live");
+                    signature(&without_splits(cone, port), port)
+                })
+                .collect();
+            entries[p] = stored;
+        }
+        if episode.is_finished() {
+            break;
+        }
+    }
+    episode.learner.counterexample_counters()
+}
+
+#[test]
+fn adv_act_6_no_excluded_hypothesis_returns() {
+    let mut total = [0u64; 3];
+    for kind in [M6TaskKind::SpuriousFork, M6TaskKind::SpuriousComparatorPair] {
+        for bits in [1, 2] {
+            for regime in [M6Regime::Clean, M6Regime::NoisyLow] {
+                for schedule in [
+                    SleepSchedule::ConsistencyOnly,
+                    SleepSchedule::ConsistencyReplay,
+                ] {
+                    let counters = adv_act_6(kind, bits, regime, schedule);
+                    println!("{kind:?} k={bits} {regime:?} {schedule:?}: {counters:?}");
+                    assert!(counters[0] > 0, "{kind:?} k={bits} {regime:?} {schedule:?}");
+                    for (sum, n) in total.iter_mut().zip(counters) {
+                        *sum += n;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(total[2], 0, "counterexample_buffer_evictions");
 }

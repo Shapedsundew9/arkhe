@@ -128,6 +128,8 @@ pub enum RunUntil {
     /// Stop after the iteration in which the evidence trigger (DR #69.2) first locks the target
     /// port (or at the episode end).
     FirstLock,
+    /// Stop after the iteration of this wake tick (1-based), sleep segment included.
+    Tick(u64),
 }
 
 /// Resumable, clonable wake-sleep episode over an interactive environment.
@@ -358,7 +360,9 @@ impl EpisodeState {
                     self.learner.record_skipped_sleep_segment();
                 }
             }
-            if until == RunUntil::FirstLock && newly_triggered {
+            if until == RunUntil::Tick(self.env_steps)
+                || (until == RunUntil::FirstLock && newly_triggered)
+            {
                 return;
             }
         }
@@ -410,7 +414,8 @@ impl EpisodeState {
     /// Makes this episode an active arm with the given query mode (`C1`-`C3`).
     pub fn set_action_mode(&mut self, mode: ActionMode) {
         let channel = self.spec.kind.actionable_channel();
-        self.learner.set_action_mode(mode, &[channel]);
+        self.learner
+            .set_action_mode(mode, &[channel], self.total_ticks);
     }
 
     /// Target mismatches of the frozen learner on a passive roll-out from the current tick (the
@@ -673,6 +678,12 @@ pub struct ActiveRecord {
     pub action_query_node_evals: u64,
     /// Probes withheld by the paired node-eval cap.
     pub action_query_budget_exhausted: u64,
+    /// Counterexample entries stored over all ports (DR #69.6).
+    pub counterexamples_stored: u64,
+    /// Candidates the exclusion gate refused.
+    pub counterexample_rejections: u64,
+    /// Entries evicted from a full buffer (must be 0).
+    pub counterexample_buffer_evictions: u64,
 }
 
 /// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
@@ -730,6 +741,7 @@ pub fn run_active_unit(
             None => None,
         };
         let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
+        let [stored, rejected, evicted] = arm.learner.counterexample_counters();
         Ok(ActiveRecord {
             record: arm.finalize(label, start.elapsed().as_secs_f64()),
             substrate_ticks: arm.elapsed_ticks(),
@@ -747,6 +759,9 @@ pub fn run_active_unit(
             refutation_actuation_failed: failed,
             action_query_node_evals: arm.learner.compute_ledger().action_query_node_evals,
             action_query_budget_exhausted: withheld,
+            counterexamples_stored: stored,
+            counterexample_rejections: rejected,
+            counterexample_buffer_evictions: evicted,
         })
     };
     let guided = active("I", ActionMode::EpistemicGuided, None)?;

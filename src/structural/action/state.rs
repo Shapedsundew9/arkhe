@@ -1,17 +1,20 @@
 //! Optional interventional state of a learner (absent when [`ActionMode::Disabled`]).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use rand_chacha::ChaCha8Rng;
 
 use crate::metrics::circuit_code_bits_with_tax;
 use crate::structural::economy::ComparatorSite;
 use crate::structural::interventions::{
-    EvidenceLock, RefutationTest, ScoredTick, Verdict, cone_reads, span_of_reads,
+    Counterexample, CounterexampleBuffer, EvidenceLock, RefutationTest, ScoredTick, Verdict,
+    cone_reads, span_of_reads,
 };
 use crate::substrate::{Circuit, NodeId, ScalarState, SignalSink, SignalSource, Width};
 
-use super::source_signature;
+use super::gate::exclusion_signature;
+use super::{PortGate, source_signature};
 
 /// Who writes the action ports.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +74,8 @@ pub struct Refutation {
 pub(crate) struct Hypothesis {
     pub(crate) arm: HypothesisArm,
     pub(crate) signature: String,
+    /// Signature under which the exclusion gate stores this cone (DR #70.17).
+    identity: String,
     /// Source and hops of the edges that root the cone.
     roots: Vec<(SignalSource, u16)>,
     reads: Vec<(u16, u32)>,
@@ -95,13 +100,41 @@ impl Hypothesis {
     }
 
     fn reads_override(&self, masks: &[u64], u: usize) -> bool {
-        self.reads.iter().any(|&(channel, lag)| {
-            channel < 64
-                && u.checked_sub(lag as usize)
-                    .and_then(|t| masks.get(t))
-                    .is_some_and(|m| (m >> channel) & 1 == 1)
-        })
+        reads_override(&self.reads, masks, u)
     }
+
+    /// Last overridden tick read by a tick of the current test.
+    fn last_override_read(&self, masks: &[u64]) -> usize {
+        let ticks = self.test.ticks().iter().filter(|t| t.intervened);
+        let reads = ticks.flat_map(|t| {
+            self.reads.iter().filter_map(move |&read| {
+                let u = t.tick as usize;
+                reads_override(&[read], masks, u).then(|| u - read.1 as usize)
+            })
+        });
+        reads.max().unwrap_or(0)
+    }
+}
+
+/// Whether observed tick `u` reads an overridden sample through `reads` (`(channel, lag)`).
+pub(crate) fn reads_override(reads: &[(u16, u32)], masks: &[u64], u: usize) -> bool {
+    reads.iter().any(|&(channel, lag)| {
+        channel < 64
+            && u.checked_sub(lag as usize)
+                .and_then(|t| masks.get(t))
+                .is_some_and(|m| (m >> channel) & 1 == 1)
+    })
+}
+
+/// One refutation waiting for its tail.
+#[derive(Clone, Debug)]
+struct PendingEntry {
+    port: u16,
+    signature: String,
+    test_index: u32,
+    ticks: Vec<ScoredTick>,
+    /// `t`: the last overridden tick the refuting test read.
+    last_override: usize,
 }
 
 /// Lock and tests of one scored port.
@@ -114,16 +147,19 @@ pub(crate) struct PortLaw {
     unbounded: BTreeSet<String>,
     /// Indexed tests dropped before a verdict because the cone changed.
     pub(crate) lost: u64,
+    /// Counterexamples of this port (DR #69.6).
+    pub(crate) buffer: Arc<CounterexampleBuffer>,
 }
 
 impl PortLaw {
-    pub(crate) fn new(width: Width, window: usize) -> Self {
+    pub(crate) fn new(width: Width, window: usize, buffer: CounterexampleBuffer) -> Self {
         Self {
             lock: EvidenceLock::new(width, window),
             hypotheses: Vec::new(),
             tests_started: 0,
             unbounded: BTreeSet::new(),
             lost: 0,
+            buffer: Arc::new(buffer),
         }
     }
 
@@ -140,41 +176,14 @@ impl PortLaw {
         port: u16,
         split_code_tax: bool,
     ) {
-        let mut cones: Vec<(HypothesisArm, Vec<(SignalSource, u16)>)> = Vec::new();
-        for comp in comparators.iter().filter(|c| c.target_port == port) {
-            for (input, arm) in [
-                (0, HypothesisArm::Primary(comp.sub_node)),
-                (1, HypothesisArm::Alt(comp.sub_node)),
-            ] {
-                let roots = circuit.edges().iter().filter_map(|e| match e.dst {
-                    SignalSink::NodeIn { node, port } if node == comp.sub_node && port == input => {
-                        Some((e.src, e.hops))
-                    }
-                    _ => None,
-                });
-                cones.push((arm, roots.collect()));
-            }
-        }
-        if cones.is_empty() {
-            let roots = circuit
-                .edges()
-                .iter()
-                .filter(|e| e.dst == SignalSink::BoundaryOut(port))
-                .map(|e| (e.src, e.hops));
-            cones.push((HypothesisArm::Cone, roots.collect()));
-        }
-
+        let subs: Vec<NodeId> = comparators
+            .iter()
+            .filter(|c| c.target_port == port)
+            .map(|c| c.sub_node)
+            .collect();
         let mut previous = std::mem::take(&mut self.hypotheses);
-        for (arm, roots) in cones {
-            if roots.is_empty() {
-                continue;
-            }
-            let mut parts: Vec<String> = roots
-                .iter()
-                .map(|&(src, hops)| source_signature(circuit, src, hops))
-                .collect();
-            parts.sort();
-            let signature = parts.join("|");
+        for (arm, roots) in port_cones(circuit, &subs, port) {
+            let signature = roots_signature(circuit, &roots);
             let Some(reads) = cone_reads(circuit, &roots) else {
                 self.unbounded.insert(signature);
                 continue;
@@ -189,6 +198,7 @@ impl PortLaw {
             let test = RefutationTest::unindexed(bits, span_of_reads(port, &reads));
             self.hypotheses.push(Hypothesis {
                 arm,
+                identity: exclusion_signature(circuit, &roots),
                 signature,
                 roots,
                 reads,
@@ -205,8 +215,52 @@ impl PortLaw {
     }
 }
 
+/// Each hypothesis cone of `port`: both arms of every comparator on it (`subs` are their `Sub`
+/// nodes), or else its driver. A cone is the source and hops of the edges that root it.
+pub(crate) fn port_cones(
+    circuit: &Circuit,
+    subs: &[NodeId],
+    port: u16,
+) -> Vec<(HypothesisArm, Vec<(SignalSource, u16)>)> {
+    let mut cones: Vec<(HypothesisArm, Vec<(SignalSource, u16)>)> = Vec::new();
+    for &sub in subs {
+        for (input, arm) in [
+            (0, HypothesisArm::Primary(sub)),
+            (1, HypothesisArm::Alt(sub)),
+        ] {
+            let roots = circuit.edges().iter().filter_map(|e| match e.dst {
+                SignalSink::NodeIn { node, port } if node == sub && port == input => {
+                    Some((e.src, e.hops))
+                }
+                _ => None,
+            });
+            cones.push((arm, roots.collect()));
+        }
+    }
+    if cones.is_empty() {
+        let roots = circuit
+            .edges()
+            .iter()
+            .filter(|e| e.dst == SignalSink::BoundaryOut(port))
+            .map(|e| (e.src, e.hops));
+        cones.push((HypothesisArm::Cone, roots.collect()));
+    }
+    cones.retain(|(_, roots)| !roots.is_empty());
+    cones
+}
+
+/// Signature of the cone rooted at `roots`.
+pub(crate) fn roots_signature(circuit: &Circuit, roots: &[(SignalSource, u16)]) -> String {
+    let mut parts: Vec<String> = roots
+        .iter()
+        .map(|&(src, hops)| source_signature(circuit, src, hops))
+        .collect();
+    parts.sort();
+    parts.join("|")
+}
+
 /// `L(H)`: code length of the circuit that holds only the cone and its boundary driver.
-fn cone_code_bits(
+pub(crate) fn cone_code_bits(
     circuit: &Circuit,
     port: u16,
     roots: &[(SignalSource, u16)],
@@ -297,6 +351,12 @@ pub(crate) struct InterventionalState {
     pub(crate) ports: Vec<PortLaw>,
     /// Overridden-channel mask of every observed tick.
     masks: Vec<u64>,
+    /// Every observed frame.
+    frames: Vec<Vec<u64>>,
+    /// Refutations whose tail is not complete yet (DR #70.16).
+    pending: Vec<PendingEntry>,
+    /// `counterexample_rejections`: candidates the exclusion gate refused.
+    pub(crate) rejections: u64,
     /// Ports on whose current tick a tested cone reads an overridden sample.
     pub(crate) do_ports: u64,
     pub(crate) refutations: Vec<Refutation>,
@@ -327,6 +387,9 @@ impl InterventionalState {
             mode,
             ports,
             masks: Vec::new(),
+            frames: Vec::new(),
+            pending: Vec::new(),
+            rejections: 0,
             do_ports: 0,
             refutations: Vec::new(),
             actionable,
@@ -382,6 +445,7 @@ impl InterventionalState {
         width: impl Fn(u16) -> Width,
     ) {
         let tick = self.masks.len() as u64 - 1;
+        self.frames.push(observed.to_vec());
         for (p, (law, row)) in self.ports.iter_mut().zip(&pending.scored).enumerate() {
             if p < 64 && (pending.masked >> p) & 1 == 1 {
                 continue;
@@ -406,6 +470,13 @@ impl InterventionalState {
                     matched: w.normalize(predicted) == w.normalize(observed[p]),
                 });
                 if h.verdict == Some(Verdict::Refuted) {
+                    self.pending.push(PendingEntry {
+                        port,
+                        signature: h.identity.clone(),
+                        test_index: h.test_index.unwrap_or(0),
+                        ticks: h.test.ticks().to_vec(),
+                        last_override: h.last_override_read(&self.masks),
+                    });
                     self.refutations.push(Refutation {
                         port,
                         signature: h.signature.clone(),
@@ -416,6 +487,46 @@ impl InterventionalState {
                 }
             }
         }
+    }
+
+    /// Stores every pending entry whose tail `t+1..=t+L+1` has been observed. Entries still
+    /// pending at the episode end are dropped: nothing grows any more.
+    pub(crate) fn store_complete_entries(&mut self) {
+        let (frames, masks, ports) = (&self.frames, &self.masks, &mut self.ports);
+        self.pending.retain(|entry| {
+            let law = &mut ports[usize::from(entry.port)];
+            let tail = law.buffer.tail_frames();
+            let after = entry.last_override + 1;
+            if frames.len() < after + tail {
+                return true;
+            }
+            let first = entry.ticks.first().map_or(after, |t| t.tick as usize);
+            let start = first.min(entry.last_override);
+            let context = start.saturating_sub(law.buffer.context_frames());
+            Arc::make_mut(&mut law.buffer).push(Counterexample {
+                signature: entry.signature.clone(),
+                test_index: entry.test_index,
+                ticks: entry.ticks.clone(),
+                context: frames[context..start].to_vec(),
+                test_frames: frames[start..after].to_vec(),
+                after_last_probe: frames[after..after + tail].to_vec(),
+                masks: masks[context..after + tail].to_vec(),
+            });
+            false
+        });
+    }
+
+    /// Whether an entry of `port` still waits for its tail.
+    pub(crate) fn is_pending(&self, port: u16) -> bool {
+        self.pending.iter().any(|e| e.port == port)
+    }
+
+    /// The exclusion gate of `port`: `None` while it has neither an entry nor a pending one.
+    pub(crate) fn gate(&self, port: u16, split_code_tax: bool) -> Option<PortGate> {
+        let law = self.ports.get(usize::from(port))?;
+        let pending = self.is_pending(port);
+        (pending || !law.buffer.entries().is_empty())
+            .then(|| PortGate::new(port, pending, Arc::clone(&law.buffer), split_code_tax))
     }
 
     pub(crate) fn status(&self) -> Vec<HypothesisStatus> {

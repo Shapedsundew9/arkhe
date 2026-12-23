@@ -9,6 +9,7 @@ use crate::metrics::{
     expand_macros_to_primitives, facts_code_bits,
 };
 use crate::rng::SeedBank;
+use crate::structural::action::Admission;
 use crate::structural::economy::{
     ComparatorSite, EconomyConfig, EconomyState, score_with_reward_mode,
 };
@@ -762,12 +763,14 @@ pub struct ResidualDiagnostics {
 }
 
 /// Audited node-evaluation counters recorded during candidate growth replay and survival checks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GrowthEvalAudit {
     pub candidate_replay_node_evals: u64,
     pub sensitivity_node_evals: u64,
     pub max_additional_node_evals: Option<u64>,
     pub budget_cap_hit: bool,
+    /// Counterexample exclusion gate of the port being grown (M6); `None` gates nothing.
+    pub gate: Option<crate::structural::action::PortGate>,
 }
 
 impl GrowthEvalAudit {

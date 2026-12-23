@@ -8,6 +8,7 @@ impl ArkheLearner {
         port: usize,
         audit: &GrowthEvalAudit,
     ) {
+        self.absorb_gate_rejections(audit);
         let telemetry = &mut self.port_states[port].growth_telemetry;
         telemetry.candidate_replay_node_evals += audit.candidate_replay_node_evals;
         telemetry.sensitivity_node_evals += audit.sensitivity_node_evals;
@@ -24,6 +25,7 @@ impl ArkheLearner {
         port: usize,
         audit: &GrowthEvalAudit,
     ) {
+        self.absorb_gate_rejections(audit);
         let telemetry = &mut self.port_states[port].growth_telemetry;
         telemetry.candidate_replay_node_evals += audit.candidate_replay_node_evals;
         telemetry.sensitivity_node_evals += audit.sensitivity_node_evals;

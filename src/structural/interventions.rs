@@ -478,14 +478,20 @@ impl PortTests {
 /// One refutation: the refuting test with its context and aftermath (DR #69.5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counterexample {
+    /// Cone signature of the refuted hypothesis, every `Split` bypassed (DR #70.17).
+    pub signature: String,
     /// Index of the refuting test on the port.
     pub test_index: u32,
     /// Every tick of the refuting test, matches and misses.
     pub ticks: Vec<ScoredTick>,
     /// Frames before the test, newest last (at most `W_obs(k)`).
     pub context: Vec<Vec<u64>>,
+    /// Frames from the first test tick through `t`, the last overridden tick the test read.
+    pub test_frames: Vec<Vec<u64>>,
     /// Frames `t+1..=t+L+1` after the last probe at `t`, `L = deepening_max_lag` (DR #70.16).
     pub after_last_probe: Vec<Vec<u64>>,
+    /// Overridden-channel mask of each frame of `context ++ test_frames ++ after_last_probe`.
+    pub masks: Vec<u64>,
 }
 
 /// Counterexamples of one scored port, `floor(T_wake / W_diag(k))` entries (DR #69.5).
@@ -522,11 +528,26 @@ impl CounterexampleBuffer {
         let stale = entry.context.len().saturating_sub(self.context_frames);
         entry.context.drain(..stale);
         entry.after_last_probe.truncate(self.tail_frames);
+        entry.masks.drain(..stale.min(entry.masks.len()));
+        let frames = entry.context.len() + entry.test_frames.len() + entry.after_last_probe.len();
+        entry.masks.truncate(frames);
         self.entries.push_back(entry);
         if self.entries.len() > self.capacity {
             self.entries.pop_front();
             self.evictions += 1;
         }
+    }
+
+    /// Frames of a complete tail, `deepening_max_lag + 1`.
+    #[must_use]
+    pub const fn tail_frames(&self) -> usize {
+        self.tail_frames
+    }
+
+    /// Bound of the context, `W_obs(k)`.
+    #[must_use]
+    pub const fn context_frames(&self) -> usize {
+        self.context_frames
     }
 
     /// Derived capacity.
