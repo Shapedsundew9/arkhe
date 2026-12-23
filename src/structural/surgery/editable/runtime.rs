@@ -150,7 +150,8 @@ impl EditableCircuit {
         verify_palette_circuit_disjoint_call_registers(&next_palette_circuit)
             .map_err(|_| SurgeryError::InvalidNodeMapping)?;
         let expanded = expand_macros_to_primitives(&next_palette_circuit)
-            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?
+            .with_action_outputs(self.circuit.action_output_count());
         let compiled = expanded.compile()?;
 
         let mut next_flat_regs = match primed_full_regs {
@@ -260,7 +261,8 @@ impl EditableCircuit {
         verify_palette_circuit_disjoint_call_registers(&next_palette_circuit)
             .map_err(|_| SurgeryError::InvalidNodeMapping)?;
         let expanded = expand_macros_to_primitives(&next_palette_circuit)
-            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?
+            .with_action_outputs(self.circuit.action_output_count());
         let compiled = expanded.compile()?;
         if next_flat_regs.len() != compiled.total_registers() {
             return Err(SurgeryError::InvalidNodeMapping);
@@ -386,7 +388,8 @@ impl EditableCircuit {
             return Err(SurgeryError::InvalidNodeMapping);
         }
         let expanded = expand_macros_to_primitives(&next_palette_circuit)
-            .map_err(|_| SurgeryError::InvalidNodeMapping)?;
+            .map_err(|_| SurgeryError::InvalidNodeMapping)?
+            .with_action_outputs(self.circuit.action_output_count());
         let compiled = expanded.compile()?;
         if next_flat_regs.len() != compiled.total_registers() {
             return Err(SurgeryError::InvalidNodeMapping);

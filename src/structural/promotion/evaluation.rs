@@ -238,7 +238,9 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
     let mut any_explorer_budget_exhausted = false;
     let hier_proposals = if has_active_calls {
         let host_pc = editable.current_palette_circuit_over_library();
-        if expand_macros_to_primitives(&host_pc).ok().as_ref() == Some(&pre_circuit) {
+        let host = expand_macros_to_primitives(&host_pc)
+            .map(|c| c.with_action_outputs(pre_circuit.action_output_count()));
+        if host.ok().as_ref() == Some(&pre_circuit) {
             let hier_exploration = explore_level2_hierarchical_proposals_budgeted(
                 editable.axiom_library(),
                 &host_pc,
@@ -887,6 +889,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
             continue;
         };
+        let expanded_after = expanded_after.with_action_outputs(pre_circuit.action_output_count());
         let Ok(compiled_after) = expanded_after.compile() else {
             telemetry.promotions_rejected_gate4_causal_or_shared_state += 1;
             continue;

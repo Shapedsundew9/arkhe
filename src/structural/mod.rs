@@ -1,5 +1,6 @@
 //! Charter §3.1 Structural Layer (Coordinate-free dynamic graph development).
 
+pub mod action;
 pub mod economy;
 pub mod egraph;
 pub mod graph_edit;

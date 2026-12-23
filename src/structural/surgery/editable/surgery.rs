@@ -578,6 +578,8 @@ impl EditableCircuit {
         let Ok(expanded) = expand_macros_to_primitives(&cand_pc) else {
             return (None, None);
         };
+        // A `PaletteCircuit` has no action ports: restore the source circuit's count.
+        let expanded = expanded.with_action_outputs(next_circuit.action_output_count());
         let split_tax = self.economy.config().split_code_tax;
         if &expanded == next_circuit {
             let Ok(mut built) = ActivePaletteRuntime::build_with_tax(cand_pc, next_regs, split_tax)
@@ -716,7 +718,9 @@ impl EditableCircuit {
             nodes: next_nodes,
             edges: next_edges,
         };
-        if expand_macros_to_primitives(&cand_pc).ok().as_ref() != Some(next_circuit) {
+        let expanded = expand_macros_to_primitives(&cand_pc)
+            .map(|c| c.with_action_outputs(next_circuit.action_output_count()));
+        if expanded.ok().as_ref() != Some(next_circuit) {
             return None;
         }
         let any_calls = cand_pc
