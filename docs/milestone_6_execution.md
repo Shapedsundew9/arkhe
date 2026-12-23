@@ -116,10 +116,27 @@ uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verba
 - **For `DR #71`:** `X` arms stay unmasked (plan §2.2(1)), so `I` and `X` also differ by masking.
 - **Standing rule (`S2`):** golden-rule text may be described or tightened with the Edit tool; loosening it needs a Level-2 ruling.
 
-### 4.3 Phase 3 rulings (Level 1, 2026-12-23; from reading code, nothing run)
+### 4.3 Phase 3 rulings (Level 1, 2026-12-23)
 
 - **Action-port count (option B):** done at `64effcc`: chain `.with_action_outputs(..)` after each expansion that is installed or
   compared with a live circuit. The surgery grant covers only this. Text: [archived phase logs](archive/milestone_6_phase_logs.md).
+
+**Rule 5 triage before Phase 4** (scratch diagnostic, `C1`-`C3`, `k` 1/2/4, Clean and `q = 0.01`, seeds `0..=3`, code of `1e644d1`;
+uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attribution, not a rate.)
+
+- **Defect, open, must be fixed before Phase 4: node-eval parity.** In 6 of 8 `k = 4` Noisy `C2`/`C3` units both active arms exceed the
+  twin (`I` +187 or +198, `I-Rand` +11 or +22), against plan §3.2. The first probe is checked against the `P-W` cap; the cap drops to
+  the twin's total only afterwards. The twin has 0 or 11 evals to spare there. Fix: check the first plan against the twin's total.
+- **`action_query_budget_exhausted`** (refused plans, one per tick, not probes). `I` / `I-Rand`: `C2` `k1` Clean 3880 / 0, `C2` `k1` Noisy
+  652 / 2461, `C2` `k2` Noisy 135 / 95, `C3` `k1` Noisy 2160 / 0, `C2` and `C3` `k4` Noisy 4261 / 0 each; 0 elsewhere. Every `k` 1, 2
+  `C2` unit of `I` still had a refutation; `C3` had none. Provisional disposition **(a)**: the cap is the registered parity, so it stays.
+  Part of the spend is waste: on `C2` `k1` (uncapped, wake-only) `I` re-plans on ticks where no value separates the arms (55 ticks per Clean
+  seed, 777 on Noisy seed 1). **Does not block Phase 4**, which attributes it by task, `k` and arm. At `k = 4` Noisy (exploratory)
+  the fix leaves those six units without a probe: report them as not probed, not as failed refutations.
+- **Wake-tick excess.** An active arm has more wake ticks than its twin in 57 of 96 `k` 1, 2 arm runs (at most +768): it runs fewer
+  sleep segments, so more of `T` is wake. Total ticks are equal: `tests/m6_action_refutation.rs` asserts arm == twin == `T` on its units
+  (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
+  twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
 
 ---
 
@@ -145,17 +162,21 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. Phase 2 complete at `4e8c428`. The first Phase 3 worker escalated before any edit; next is a fresh worker.
+**Checkpoint:** 2026-12-23. Phase 3 commits 1 and 2 are on `main`, not yet verified. Next: a worker for the parity fix, then commit 3.
 
 ### 6.1 Status
 
 - **Phases 0a–1c:** complete; 1c at `68a114f` ([F1-F4 census](evidence/m6/phase1_feasibility_census.md)).
 - **Phase 2:** complete, verified PASS at `4e8c428`; 69.3 accepts the lock trigger (§4.2).
+- **Phase 3:** commit 1 (`64effcc`, `dc079be`) and commit 2 (`1e644d1`) landed; tail `L+1` applied (70.16, `ddc9613`); tick equality
+  asserted (`1373288`). No open Level-2 question.
 - **`DR #69`, `#70`:** ruled and applied. `C1`–`C3` go; `C4` exploratory.
 - **Pre-registration (plan §6):** signed; covers Phases 2–4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
+- **Blocks Phase 4:** both active arms exceed the twin's node evals at `k = 4` Noisy, `C2` and `C3` (§4.3). Not fixed yet.
+- Triaged in §4.3, not blocking: `action_query_budget_exhausted`, wake-tick excess. Phase 4 must report both.
 - `C4`-only code lands last, in separate commits; if inseparable, return for the split (70.12).
 - `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
 - Before the Phase 4 census: the recovery-criterion warm-up fix (70.6, fix (b)).
@@ -164,8 +185,8 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-Implementation worker, brief `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`, requires-auth none, from `main`, with the §4.3 surgery
-grant. After the last Phase 3 commit, a fresh verifier runs the brief's
+Implementation worker from `main`, brief `/workspaces/arkhe/scratchpad/m6/brief_phase3.md`, requires-auth none: commit A (parity fix),
+then commit 3. Then the Senior Scientist briefs the `C4` commits. After the last Phase 3 commit, a fresh verifier runs the brief's
 `verifier:` line.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 40%.`
