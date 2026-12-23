@@ -261,12 +261,11 @@ pub fn refutation_threshold_bits(hypothesis_bits: f64, test_index: u32) -> f64 {
     hypothesis_bits + (j * (j + 1.0)).log2()
 }
 
-/// Counted-tick spacing `s(H) = 1 +` the largest lag between two reads of one channel by the cone of
-/// `port`, the target being a read of channel `port` at lag 0. `None` when the cone reads a channel
-/// through a loop, so no finite spacing exists. A boundary read lags the target by one tick plus the
-/// registers on its path.
+/// Reads `(channel, lag)` of the cone rooted at the `(source, hops)` pairs that drive one boundary
+/// port. A boundary read lags the target by one tick plus the registers on its path. `None` when the
+/// cone reads a channel through a loop.
 #[must_use]
-pub fn hypothesis_span(circuit: &Circuit, port: u16) -> Option<u32> {
+pub fn cone_reads(circuit: &Circuit, roots: &[(SignalSource, u16)]) -> Option<Vec<(u16, u32)>> {
     fn visit(
         circuit: &Circuit,
         src: SignalSource,
@@ -298,24 +297,41 @@ pub fn hypothesis_span(circuit: &Circuit, port: u16) -> Option<u32> {
         }
         Some(())
     }
-    let mut reads = vec![(port, 0)];
-    for edge in circuit.edges() {
-        if edge.dst == SignalSink::BoundaryOut(port) {
-            let lag = 1 + edge_hops(circuit, edge.hops);
-            visit(circuit, edge.src, lag, &mut Vec::new(), &mut reads)?;
-        }
+    let mut reads = Vec::new();
+    for &(src, hops) in roots {
+        let lag = 1 + edge_hops(circuit, hops);
+        visit(circuit, src, lag, &mut Vec::new(), &mut reads)?;
     }
-    let widest = reads
-        .iter()
-        .flat_map(|&(c, a)| {
-            reads
-                .iter()
-                .filter(move |&&(d, _)| c == d)
-                .map(move |&(_, b)| a.abs_diff(b))
+    Some(reads)
+}
+
+/// Counted-tick spacing `s(H) = 1 +` the largest lag between two reads of one channel, the target
+/// being a read of channel `port` at lag 0.
+#[must_use]
+pub fn span_of_reads(port: u16, reads: &[(u16, u32)]) -> u32 {
+    let all = || std::iter::once((port, 0)).chain(reads.iter().copied());
+    let widest = all()
+        .flat_map(|(c, a)| {
+            all()
+                .filter(move |&(d, _)| c == d)
+                .map(move |(_, b)| a.abs_diff(b))
         })
         .max()
         .unwrap_or(0);
-    Some(widest + 1)
+    widest + 1
+}
+
+/// [`span_of_reads`] of the cone of `port`. `None` when the cone reads a channel through a loop, so
+/// no finite spacing exists.
+#[must_use]
+pub fn hypothesis_span(circuit: &Circuit, port: u16) -> Option<u32> {
+    let roots: Vec<(SignalSource, u16)> = circuit
+        .edges()
+        .iter()
+        .filter(|e| e.dst == SignalSink::BoundaryOut(port))
+        .map(|e| (e.src, e.hops))
+        .collect();
+    cone_reads(circuit, &roots).map(|reads| span_of_reads(port, &reads))
 }
 
 fn edge_hops(circuit: &Circuit, hops: u16) -> u32 {
@@ -350,6 +366,7 @@ pub enum Verdict {
 /// One test of one hypothesis `H` on a port (DR #69.4). Nothing acts on it in Phase 2.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RefutationTest {
+    hypothesis_bits: f64,
     threshold: f64,
     span: u32,
     next_counted: u64,
@@ -363,8 +380,18 @@ impl RefutationTest {
     /// Test number `test_index` of a hypothesis with code length `hypothesis_bits` and span `span`.
     #[must_use]
     pub fn new(hypothesis_bits: f64, test_index: u32, span: u32) -> Self {
+        let mut test = Self::unindexed(hypothesis_bits, span);
+        test.set_index(test_index);
+        test
+    }
+
+    /// A test that has seen no do-tick yet: its threshold is unreachable until
+    /// [`Self::set_index`]. Without do-ticks `Lambda <= 0`, so no verdict is lost.
+    #[must_use]
+    pub const fn unindexed(hypothesis_bits: f64, span: u32) -> Self {
         Self {
-            threshold: refutation_threshold_bits(hypothesis_bits, test_index),
+            hypothesis_bits,
+            threshold: f64::INFINITY,
             span,
             next_counted: 0,
             passive: (0, 0),
@@ -372,6 +399,11 @@ impl RefutationTest {
             changed: (0, 0),
             ticks: Vec::new(),
         }
+    }
+
+    /// Makes this the `test_index`-th test on its port.
+    pub fn set_index(&mut self, test_index: u32) {
+        self.threshold = refutation_threshold_bits(self.hypothesis_bits, test_index);
     }
 
     /// Records a tick and, if it is counted (at least `s(H)` after the previous counted tick,

@@ -10,7 +10,7 @@ impl PredictorBaseline for ArkheLearner {
     }
 
     fn observe(&mut self, truth: &[u64], budget: &mut TickBudget) -> Option<f64> {
-        self.observe_wake(truth, budget)
+        self.observe_with_actions(truth, budget)
     }
 
     fn best_circuit(&self) -> Option<&Circuit> {

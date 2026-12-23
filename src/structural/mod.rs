@@ -14,6 +14,8 @@ pub mod sensitivity;
 pub mod sleep;
 pub mod surgery;
 
+pub use action::{ActionMode, HypothesisStatus, Refutation};
+
 pub use egraph::{
     AXIOM_SET_VERSION, AxiomRuleSpec, CANONICALISATION_RULES, ConsolidationWorkRates,
     DeterministicEGraph, EGraphExplorationResult, EGraphMacroProposal, ELEMENTARY_REWRITE_RULES,

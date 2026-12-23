@@ -293,6 +293,7 @@ impl ArkheLearner {
                 if mature
                     && primed
                     && masked_ports & (1u64 << comp.target_port) == 0
+                    && !self.port_on_do_tick(comp.target_port)
                     && let Some(win) = self.comparator_windows.get_mut(m)
                 {
                     let tp = usize::from(comp.target_port);

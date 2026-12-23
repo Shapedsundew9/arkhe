@@ -251,6 +251,7 @@ pub struct ArkheLearner {
     promotion_archives: Vec<PromotionArchive>,
     last_completed_consolidation_key: Option<ConsolidationCacheKey>,
     last_exhausted_consolidation_budget: Option<ExhaustedConsolidationBackoff>,
+    actions: Option<Box<crate::structural::action::InterventionalState>>,
 }
 
 type ConsolidationCacheKey = (u64, usize, usize, u64, u64);
@@ -263,6 +264,7 @@ struct ExhaustedConsolidationBackoff {
     extra_r3: u64,
 }
 
+mod action_ops;
 mod baseline;
 mod comparator_window;
 mod telemetry;
@@ -439,6 +441,7 @@ impl ArkheLearner {
             promotion_archives: Vec::new(),
             last_completed_consolidation_key: None,
             last_exhausted_consolidation_budget: None,
+            actions: None,
         })
     }
 
@@ -597,6 +600,7 @@ impl ArkheLearner {
             promotion_archives: Vec::new(),
             last_completed_consolidation_key: None,
             last_exhausted_consolidation_budget: None,
+            actions: None,
         })
     }
 

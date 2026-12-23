@@ -1,8 +1,16 @@
 //! M6 Phase 3: action ports, interventional state and sequential refutation.
 
+use arkhe::baselines::{PredictorBaseline, TickBudget};
+use arkhe::env::interactive::ActionFrame;
+use arkhe::env::interactive_tasks::M6TaskKind;
+use arkhe::harness::action_runner::{EpisodeState, RunUntil};
+use arkhe::harness::action_tasks::{ActionTaskSpec, M6Regime};
 use arkhe::metrics::mdl::AxiomLibrary;
 use arkhe::metrics::{MacroDef, MacroNode, PaletteCircuit, expand_macros_to_primitives};
-use arkhe::structural::{EconomyConfig, EditableCircuit, GrowthConfig, stack_output_binary_op};
+use arkhe::structural::sleep::SleepSchedule;
+use arkhe::structural::{
+    ActionMode, EconomyConfig, EditableCircuit, GrowthConfig, stack_output_binary_op,
+};
 use arkhe::substrate::{
     Circuit, Edge, NodeId, Primitive, SignalSink, SignalSource, Width, WireDelayMode,
 };
@@ -115,4 +123,78 @@ fn action_port_count_survives_macro_splice_promotion_and_edit() {
         })
         .unwrap();
     assert_kept(&editable, 2);
+}
+
+const HORIZON: u64 = 2_000;
+
+fn clean_episode(kind: M6TaskKind, seed: u64, mode: ActionMode) -> EpisodeState {
+    let spec = ActionTaskSpec {
+        kind,
+        width: Width::new(1).unwrap(),
+        regime: M6Regime::Clean,
+    };
+    let mut episode =
+        EpisodeState::new(spec, seed, SleepSchedule::ConsistencyOnly, HORIZON, None).unwrap();
+    episode.learner.set_action_mode(mode);
+    episode
+}
+
+#[test]
+fn interventional_state_leaves_passive_behaviour_unchanged() {
+    let mut off = clean_episode(M6TaskKind::SpuriousFork, 3, ActionMode::Disabled);
+    let mut on = clean_episode(M6TaskKind::SpuriousFork, 3, ActionMode::EpistemicGuided);
+    off.run(RunUntil::End, |_| ActionFrame::Passive);
+    on.run(RunUntil::End, |_| ActionFrame::Passive);
+    assert_eq!(
+        off.learner.editable().circuit(),
+        on.learner.editable().circuit()
+    );
+    assert_eq!(off.learner.compute_ledger(), on.learner.compute_ledger());
+    assert_eq!(off.learner.telemetry(), on.learner.telemetry());
+    let target = M6TaskKind::SpuriousFork.target_port();
+    assert_eq!(on.learner.port_lock_tick(target), on.t_lock());
+    assert!(on.learner.refutations().is_empty());
+    assert!(
+        on.learner
+            .hypothesis_status()
+            .iter()
+            .all(|h| h.ticks.1 == 0)
+    );
+}
+
+/// Passive until the lock, then `do(A)` with alternating values on every other tick.
+fn refutations_under_overrides(kind: M6TaskKind, seed: u64) -> usize {
+    let mut episode = clean_episode(kind, seed, ActionMode::EpistemicGuided);
+    episode.run(RunUntil::FirstLock, |_| ActionFrame::Passive);
+    assert!(episode.t_lock().is_some(), "no lock on {kind:?}");
+    let channel = kind.actionable_channel();
+    let channels = usize::from(kind.channels());
+    let (mut clean, mut observed) = (vec![0u64; channels], vec![0u64; channels]);
+    let mut budget = TickBudget::new(u64::MAX);
+    for tick in 0..400u64 {
+        let _ = episode.learner.predict(&mut budget);
+        let action = if tick % 2 == 0 {
+            episode.learner.mask_intervened_ports(1 << channel);
+            ActionFrame::ChannelOverride {
+                channel,
+                value: (tick / 2) % 3 % 2,
+            }
+        } else {
+            ActionFrame::Passive
+        };
+        episode.env.step_frame(&action, &mut clean, &mut observed);
+        let _ = episode.learner.observe(&observed, &mut budget);
+    }
+    let target = kind.target_port();
+    let on_target = episode.learner.refutations().iter();
+    on_target.filter(|r| r.port == target).count()
+}
+
+#[test]
+fn overrides_refute_the_spurious_law_and_never_a_true_clean_law() {
+    assert!(refutations_under_overrides(M6TaskKind::SpuriousFork, 3) > 0);
+    assert_eq!(
+        refutations_under_overrides(M6TaskKind::TrueCausalChain, 3),
+        0
+    );
 }

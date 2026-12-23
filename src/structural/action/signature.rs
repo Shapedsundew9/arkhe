@@ -44,6 +44,12 @@ fn source_expr(
     }
 }
 
+/// Canonical, node-id-free signature of the subcone at `src` behind `hops` registers.
+#[must_use]
+pub(crate) fn source_signature(circuit: &Circuit, src: SignalSource, hops: u16) -> String {
+    source_expr(circuit, src, hops, &mut Vec::new())
+}
+
 /// Canonical, node-id-free structural signature of `port`'s causal cone and whether the cone
 /// depends on boundary input channel `input` (`None` if the port is undriven).
 #[must_use]
