@@ -107,6 +107,10 @@ pub struct CellSummary {
     pub sprout_blocked_max_nodes: u64,
     /// Summed binding counters over every arm of the cell.
     pub cliff: CliffCountersSummary,
+    /// Summed `lock_guard_short_buffer` over the passive arms of the cell.
+    pub lock_guard_short_buffer: u64,
+    /// Summed `lock_blocked_by_growth_guard` over the passive arms of the cell.
+    pub lock_blocked_by_growth_guard: u64,
     /// Summed per-unit wall-clock seconds of the cell (CPU time of its units).
     pub wall_seconds: f64,
 }
@@ -268,7 +272,11 @@ pub fn summarize_cell(spec: ActionTaskSpec, records: &[SeedRecord]) -> CellSumma
             cliff.accumulate(&a.cliff);
         }
     }
+    // `X` arms fork after the lock, so they repeat the `S-A` prefix counts: passive arms only.
+    let passive = || records.iter().flat_map(|r| &r.passive_arms);
     CellSummary {
+        lock_guard_short_buffer: passive().map(|a| a.lock_guard_short_buffer).sum(),
+        lock_blocked_by_growth_guard: passive().map(|a| a.lock_blocked_by_growth_guard).sum(),
         task: spec.kind.id().to_owned(),
         width_bits: spec.width.bits(),
         regime: spec.regime.label().to_owned(),

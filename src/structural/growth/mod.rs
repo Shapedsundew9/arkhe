@@ -61,6 +61,7 @@ pub use sprout::{
     propose_sprout_scored_with_telemetry, propose_sprout_with_telemetry,
 };
 
+pub(crate) use diagnostics::diagnose_residual_with_band;
 pub(crate) use motifs::MacroScreenCache;
 pub(crate) use redundancy::{
     evaluate_comparator_ring_promotion_audited, propose_redundancy_sprout_audited_with_macro,
@@ -73,9 +74,8 @@ pub(crate) use sprout::{
 };
 
 use diagnostics::{
-    DiagnosticScratch, ResidualContext, candidate_passes_diagnostic, diagnose_residual_with_band,
-    feature_lag, frequencies, pool_index_code_bits, score_feature_pool,
-    score_singleton_with_context,
+    DiagnosticScratch, ResidualContext, candidate_passes_diagnostic, feature_lag, frequencies,
+    pool_index_code_bits, score_feature_pool, score_singleton_with_context,
 };
 use features::fill_lagged_boundary_values;
 use motifs::{

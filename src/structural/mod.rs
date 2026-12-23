@@ -4,6 +4,7 @@ pub mod economy;
 pub mod egraph;
 pub mod graph_edit;
 pub mod growth;
+pub mod interventions;
 pub mod learner;
 pub mod live;
 pub mod promotion;

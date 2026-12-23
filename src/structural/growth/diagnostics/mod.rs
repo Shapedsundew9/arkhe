@@ -35,7 +35,7 @@ pub fn diagnose_residual(
     )
 }
 
-pub(in crate::structural::growth) fn diagnose_residual_with_band(
+pub(crate) fn diagnose_residual_with_band(
     width: Width,
     residuals: &[u64],
     features: &[ResidualFeature],

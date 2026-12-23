@@ -1,6 +1,20 @@
 use super::*;
 
 impl ArkheLearner {
+    /// Read-only growth guard of the lock law (DR #69.2): `(criterion met, buffered ticks)`.
+    #[must_use]
+    pub fn lock_growth_guard(&self, port: u16) -> (bool, usize) {
+        let diag = &self.port_states[usize::from(port)].diagnostic_buffer;
+        let (editable, window) = (&self.editable, &self.obs_window);
+        crate::structural::interventions::growth_guard(
+            diag,
+            editable,
+            window,
+            self.growth_config,
+            port,
+        )
+    }
+
     pub(super) fn predict_wake(&mut self, _budget: &mut TickBudget) -> Vec<u64> {
         let pre_epoch = self.editable.structure_epoch();
         let pre_registers = self.editable.state().registers().to_vec();

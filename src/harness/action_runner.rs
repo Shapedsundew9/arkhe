@@ -20,6 +20,7 @@ use crate::harness::action_tasks::{
 };
 use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
+use crate::structural::interventions::EvidenceLock;
 use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
 use crate::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
 use crate::substrate::WireDelayMode;
@@ -123,7 +124,8 @@ pub struct WakeTrace {
 pub enum RunUntil {
     /// Run the whole episode budget.
     End,
-    /// Stop after the iteration in which the target port first locks (or at the episode end).
+    /// Stop after the iteration in which the evidence trigger (DR #69.2) first locks the target
+    /// port (or at the episode end).
     FirstLock,
 }
 
@@ -145,6 +147,9 @@ pub struct EpisodeState {
     env_steps: u64,
     wake_in_segment: u64,
     lock: PortLockTracker,
+    trigger: EvidenceLock,
+    trigger_passive_mismatches: Option<u64>,
+    streak_passive_mismatches: Option<u64>,
     signatures: ConeSignatureTracker,
     lock_sensitive: Option<bool>,
     trace: Option<WakeTrace>,
@@ -206,6 +211,9 @@ impl EpisodeState {
             env_steps: 0,
             wake_in_segment: 0,
             lock: PortLockTracker::new(w_diag),
+            trigger: EvidenceLock::new(spec.width, w_diag),
+            trigger_passive_mismatches: None,
+            streak_passive_mismatches: None,
             signatures: ConeSignatureTracker::default(),
             lock_sensitive: None,
             trace: None,
@@ -244,9 +252,16 @@ impl EpisodeState {
         self.elapsed_ticks() >= self.total_ticks
     }
 
-    /// Lock tick (wake-tick index, 1-based) of the target port, if established.
+    /// Lock tick (wake-tick index, 1-based) of the target port under the evidence trigger
+    /// (DR #69.2), if established. `X` forks here.
     #[must_use]
     pub const fn t_lock(&self) -> Option<u64> {
+        self.trigger.t_lock()
+    }
+
+    /// Lock tick under the clean-target streak rule ([`PortLockTracker`], a census label).
+    #[must_use]
+    pub const fn t_lock_streak(&self) -> Option<u64> {
         self.lock.t_lock()
     }
 
@@ -285,6 +300,14 @@ impl EpisodeState {
             self.signatures
                 .observe(&self.learner, target, input, self.lock.holds_lock());
             if newly_locked {
+                self.streak_passive_mismatches = Some(self.passive_mismatches());
+            }
+            let learner = &self.learner;
+            let newly_triggered = self.trigger.observe(self.env_steps, pred[t], obs[t], || {
+                learner.lock_growth_guard(target)
+            });
+            if newly_triggered {
+                self.trigger_passive_mismatches = Some(self.passive_mismatches());
                 self.record_lock_probe();
             }
 
@@ -300,10 +323,24 @@ impl EpisodeState {
                     self.learner.record_skipped_sleep_segment();
                 }
             }
-            if until == RunUntil::FirstLock && newly_locked {
+            if until == RunUntil::FirstLock && newly_triggered {
                 return;
             }
         }
+    }
+
+    /// Target mismatches of the frozen learner on a passive roll-out from the current tick (the
+    /// DR #69.3(b) exactness read; meaningful as such on Clean only).
+    fn passive_mismatches(&self) -> u64 {
+        let horizon = self.spec.eval_horizon();
+        frozen_rollout(
+            FrozenView::of(&self.learner),
+            &self.env,
+            self.spec.kind.target_port(),
+            None,
+            &vec![ActionFrame::Passive; horizon as usize],
+        )
+        .target_mismatches
     }
 
     /// Behavioural sensitivity of the target to `A` on the learner snapshot at the lock tick.
@@ -357,7 +394,12 @@ impl EpisodeState {
         ArmRecord {
             arm: label.to_owned(),
             t_lock_b: self.lock.t_lock(),
-            spurious_locked_pre_action: self.lock.t_lock().is_some()
+            t_lock_trigger: self.trigger.t_lock(),
+            streak_lock_passive_mismatches: self.streak_passive_mismatches,
+            trigger_lock_passive_mismatches: self.trigger_passive_mismatches,
+            lock_guard_short_buffer: self.trigger.lock_guard_short_buffer(),
+            lock_blocked_by_growth_guard: self.trigger.lock_blocked_by_growth_guard(),
+            spurious_locked_pre_action: self.trigger.t_lock().is_some()
                 && (kind.uses_queries() || self.lock_sensitive.unwrap_or(false)),
             l_eval_passive: passive.loss_bits_per_symbol(width),
             l_eval_causal: l_causal,
@@ -393,9 +435,19 @@ pub const fn true_mechanism_recovered(kind: M6TaskKind, causal: &RolloutOutcome)
 pub struct ArmRecord {
     /// Arm label (`P-W`, `P-S(S-A)`, `P-S(S-B)`, `X-U`, `X-O`, `X-dB`).
     pub arm: String,
-    /// First tick the target port locked (wake-tick index), if ever.
+    /// First tick the target port locked under the clean-target streak rule (census label).
     pub t_lock_b: Option<u64>,
-    /// Locked at `t_lock` and (C1-C3) behaviourally sensitive to `A` at that tick (C4: `O` locked).
+    /// First tick the target port locked under the evidence trigger (DR #69.2).
+    pub t_lock_trigger: Option<u64>,
+    /// Frozen passive-roll-out mismatches of the learner as it stood at `t_lock_b`.
+    pub streak_lock_passive_mismatches: Option<u64>,
+    /// Frozen passive-roll-out mismatches of the learner as it stood at `t_lock_trigger`.
+    pub trigger_lock_passive_mismatches: Option<u64>,
+    /// `lock_guard_short_buffer` of the target port.
+    pub lock_guard_short_buffer: u64,
+    /// `lock_blocked_by_growth_guard` of the target port.
+    pub lock_blocked_by_growth_guard: u64,
+    /// Locked at `t_lock_trigger` and (C1-C3) behaviourally sensitive to `A` at that tick (C4: `O` locked).
     pub spurious_locked_pre_action: bool,
     /// Frozen passive loss in bits per symbol on the target.
     pub l_eval_passive: f64,
@@ -438,7 +490,7 @@ pub struct SeedRecord {
     pub seed: u64,
     /// `P-W`, `P-S(S-A)` and `P-S(S-B)` records.
     pub passive_arms: Vec<ArmRecord>,
-    /// Lock tick of the `P-S(S-A)` twin at which `X` was forked (`None`: `X` not run, `F3` censored).
+    /// Trigger lock tick of the `P-S(S-A)` twin at which `X` was forked (`None`: `X` not run, `F3` censored).
     pub x_start: Option<u64>,
     /// One record per `X` schedule run from the fork.
     pub x_arms: Vec<ArmRecord>,

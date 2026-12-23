@@ -13,6 +13,7 @@ use arkhe::harness::action_tasks::{
 use arkhe::harness::tasks::DEFAULT_M4A_PL_HORIZON;
 use arkhe::metrics::circuit_code_bits_with_tax;
 use arkhe::rng::SeedBank;
+use arkhe::structural::interventions::{EvidenceLock, lock_threshold_bits};
 use arkhe::structural::sleep::{SleepSchedule, derived_wake_sleep_windows, run_wake_sleep_episode};
 use arkhe::structural::{ArkheLearner, EconomyConfig, GrowthConfig, port_cone_register_depth};
 use arkhe::substrate::{
@@ -737,4 +738,111 @@ fn periodic_pattern_draws_are_unchanged_by_the_decoupling() {
         }
     }
     assert_eq!(hash, 0xf034_c7f1_9a6a_964b);
+}
+
+/// Feeds `matches` to a fresh trigger with a fixed guard reading; returns it.
+fn drive_lock(k: u8, matches: &[bool], guard: (bool, usize)) -> EvidenceLock {
+    let w = width(k);
+    let window = arkhe::structural::effective_diagnostic_window(w, &GrowthConfig::default());
+    let mut lock = EvidenceLock::new(w, window);
+    for (t, &hit) in matches.iter().enumerate() {
+        lock.observe(t as u64 + 1, 0, u64::from(!hit), || guard);
+    }
+    lock
+}
+
+#[test]
+fn lock_threshold_matches_the_ruled_values() {
+    for (k, window, bits) in [(1u8, 64, 60.17), (2, 64, 118.15), (4, 128, 470.66)] {
+        let got =
+            arkhe::structural::effective_diagnostic_window(width(k), &GrowthConfig::default());
+        assert_eq!(got, window, "k={k}");
+        let h = lock_threshold_bits(width(k), window);
+        assert!((h - bits).abs() < 0.005, "k={k}: h*={h}");
+    }
+}
+
+#[test]
+fn an_error_free_window_locks_at_its_last_tick_whatever_the_guard_says() {
+    for (k, window) in [(1u8, 64usize), (2, 64), (4, 128)] {
+        // A fresh run, a run after misses, and a buffer just emptied by a structural edit.
+        for (lead, guard) in [(0, (true, 0)), (200, (true, window)), (7, (false, 0))] {
+            let mut matches = vec![false; lead];
+            matches.extend(vec![true; window]);
+            assert_eq!(
+                drive_lock(k, &matches, guard).t_lock(),
+                Some((lead + window) as u64),
+                "k={k} lead={lead} {guard:?}"
+            );
+            matches.pop();
+            assert_eq!(drive_lock(k, &matches, guard).t_lock(), None);
+        }
+    }
+}
+
+#[test]
+fn a_run_with_errors_locks_only_through_the_growth_guard() {
+    // One error at k = 1: the evidence reaches h* at the 72nd tick from the start of the run.
+    let mut matches = vec![true; 100];
+    matches[30] = false;
+    let quiet = drive_lock(1, &matches, (false, 64));
+    assert_eq!(quiet.t_lock(), Some(72));
+    assert_eq!(quiet.lock_guard_short_buffer(), 0);
+    assert_eq!(quiet.lock_blocked_by_growth_guard(), 0);
+
+    // Undecided and blocking guards withhold the lock until the 64 ticks after the error match.
+    let short = drive_lock(1, &matches, (false, 63));
+    assert_eq!(short.t_lock(), Some(31 + 64));
+    assert_eq!(short.lock_guard_short_buffer(), 31 + 64 - 72);
+    assert_eq!(short.lock_blocked_by_growth_guard(), 0);
+    let blocked = drive_lock(1, &matches, (true, 64));
+    assert_eq!(blocked.t_lock(), Some(31 + 64));
+    assert_eq!(blocked.lock_blocked_by_growth_guard(), 31 + 64 - 72);
+    assert_eq!(blocked.lock_guard_short_buffer(), 0);
+}
+
+#[test]
+fn a_refutation_reset_discards_the_evidence() {
+    let mut lock = drive_lock(1, &[true; 64], (false, 64));
+    assert_eq!(lock.t_lock(), Some(64));
+    lock.reset();
+    assert_eq!(lock.t_lock(), None);
+    for t in 65..128 {
+        assert!(!lock.observe(t, 0, 0, || (false, 64)), "t={t}");
+    }
+    assert!(lock.observe(128, 0, 0, || (false, 64)));
+}
+
+#[test]
+fn reading_the_growth_guard_does_not_change_the_learner() {
+    let cell = spec(M6TaskKind::SpuriousFork, 2, M6Regime::NoisyHigh);
+    let run = |probe: bool| {
+        let episode =
+            EpisodeState::new(cell, 3, SleepSchedule::ConsistencyOnly, 600, None).unwrap();
+        let (mut learner, mut env) = (episode.learner.clone(), episode.env.clone());
+        let mut budget = arkhe::baselines::TickBudget::new(u64::MAX);
+        let (mut clean, mut obs) = (vec![0u64; 2], vec![0u64; 2]);
+        let mut predictions = Vec::new();
+        for _ in 0..600 {
+            predictions.push(arkhe::baselines::PredictorBaseline::predict(
+                &mut learner,
+                &mut budget,
+            ));
+            env.step_frame(&ActionFrame::Passive, &mut clean, &mut obs);
+            let _ = arkhe::baselines::PredictorBaseline::observe(&mut learner, &obs, &mut budget);
+            if probe {
+                let _ = learner.lock_growth_guard(1);
+            }
+        }
+        (
+            predictions,
+            learner.editable().circuit().clone(),
+            learner.editable().state().registers().to_vec(),
+            format!("{:?}", learner.compute_ledger()),
+            format!("{:?}", learner.telemetry()),
+        )
+    };
+    let (quiet, probed) = (run(false), run(true));
+    assert!(quiet.1.node_count() > 0, "the run must grow structure");
+    assert_eq!(quiet, probed);
 }
