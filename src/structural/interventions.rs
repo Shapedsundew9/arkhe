@@ -1,11 +1,19 @@
 //! Pure laws of the M6 interventional path (DR #69). Nothing here changes learner state.
 
+use std::collections::VecDeque;
+
 use crate::baselines::ObservationWindow;
+use crate::structural::economy::{ComparatorSite, EconomyConfig};
+use crate::structural::graph_edit::cone_channel_mask;
 use crate::structural::growth::{
-    DiagnosticBuffer, GrowthConfig, diagnose_residual_with_band, progressive_lag_bands,
+    DiagnosticBuffer, GrowthConfig, diagnose_residual_with_band, effective_diagnostic_window,
+    observation_horizon_for_width, progressive_lag_bands,
 };
+use crate::structural::sleep::{EpistemicAuditEvent, EpistemicTraceCollector, WakeCompAudit};
 use crate::structural::surgery::EditableCircuit;
-use crate::substrate::Width;
+use crate::substrate::{
+    Circuit, NodeId, Primitive, SignalSink, SignalSource, Width, WireDelayMode,
+};
 
 /// `(growth criterion met in any lag band the learner searches, buffered ticks)` of `port`
 /// (DR #69.2). Draws no random numbers and charges no compute ledger.
@@ -168,5 +176,342 @@ impl EvidenceLock {
     #[must_use]
     pub const fn lock_blocked_by_growth_guard(&self) -> u64 {
         self.blocked_by_guard
+    }
+}
+
+/// Appends one wake tick to the conservation audit, preceded by `InterventionalTick` when ports
+/// are masked.
+pub(crate) fn record_wake_audit(
+    audit: &mut EpistemicTraceCollector,
+    masked_ports: u64,
+    (predictions, facts): (&[u64], &[u64]),
+    port_scored: Vec<bool>,
+    comparators: &[ComparatorSite],
+    comp_audit_ids: &[u64],
+    comp_alt_values: &[u64],
+) {
+    if masked_ports != 0 {
+        audit.push(EpistemicAuditEvent::InterventionalTick { masked_ports });
+    }
+    let comp_evals = comparators
+        .iter()
+        .zip(comp_audit_ids)
+        .zip(comp_alt_values)
+        .map(|((comp, &comp_id), &alt_val)| WakeCompAudit {
+            comp_id,
+            target_port: comp.target_port,
+            alt_val,
+        })
+        .collect();
+    audit.push(EpistemicAuditEvent::WakeTick {
+        preds: predictions.to_vec(),
+        facts: facts.to_vec(),
+        port_scored,
+        comp_evals,
+    });
+}
+
+/// KT marginal of `matches` in `ticks` Bernoulli trials, in bits:
+/// `log2 [Beta(M + 1/2, N - M + 1/2) / Beta(1/2, 1/2)]`.
+#[must_use]
+pub fn kt_bits(matches: u32, ticks: u32) -> f64 {
+    let rising = |n: u32| (0..n).map(|i| (f64::from(i) + 0.5).log2()).sum::<f64>();
+    let factorial: f64 = (1..=ticks).map(|t| f64::from(t).log2()).sum();
+    rising(matches) + rising(ticks - matches) - factorial
+}
+
+/// `log2` Bernoulli likelihood of `(matches, ticks)` at match rate `theta` (`0 log 0 = 0`).
+fn bernoulli_bits((matches, ticks): (u32, u32), theta: f64) -> f64 {
+    let term = |n: u32, p: f64| {
+        if n == 0 { 0.0 } else { f64::from(n) * p.log2() }
+    };
+    term(matches, theta) + term(ticks - matches, 1.0 - theta)
+}
+
+/// `Lambda` of DR #69.4 on passive and do-tick counts `(M, N)`: the KT marginals of both minus the
+/// maximum likelihood under `theta_d >= theta_p`.
+#[must_use]
+pub fn refutation_lambda(passive: (u32, u32), intervened: (u32, u32)) -> f64 {
+    let rate = |(m, n): (u32, u32)| {
+        if n == 0 {
+            0.0
+        } else {
+            f64::from(m) / f64::from(n)
+        }
+    };
+    let ordered = passive.1 == 0
+        || intervened.1 == 0
+        || u64::from(intervened.0) * u64::from(passive.1)
+            >= u64::from(passive.0) * u64::from(intervened.1);
+    let (theta_p, theta_d) = if ordered {
+        (rate(passive), rate(intervened))
+    } else {
+        let pooled = rate((passive.0 + intervened.0, passive.1 + intervened.1));
+        (pooled, pooled)
+    };
+    kt_bits(passive.0, passive.1) + kt_bits(intervened.0, intervened.1)
+        - bernoulli_bits(passive, theta_p)
+        - bernoulli_bits(intervened, theta_d)
+}
+
+/// Threshold `L(H) + log2(j (j + 1))` of the `j`-th test on a port (DR #69.4).
+#[must_use]
+pub fn refutation_threshold_bits(hypothesis_bits: f64, test_index: u32) -> f64 {
+    let j = f64::from(test_index);
+    hypothesis_bits + (j * (j + 1.0)).log2()
+}
+
+/// Counted-tick spacing `s(H) = 1 +` the largest lag between two reads of one channel by the cone of
+/// `port`, the target being a read of channel `port` at lag 0. `None` when the cone reads a channel
+/// through a loop, so no finite spacing exists. A boundary read lags the target by one tick plus the
+/// registers on its path.
+#[must_use]
+pub fn hypothesis_span(circuit: &Circuit, port: u16) -> Option<u32> {
+    fn visit(
+        circuit: &Circuit,
+        src: SignalSource,
+        lag: u32,
+        path: &mut Vec<NodeId>,
+        reads: &mut Vec<(u16, u32)>,
+    ) -> Option<()> {
+        match src {
+            SignalSource::BoundaryIn(channel) => reads.push((channel, lag)),
+            // A subcone without boundary inputs reads nothing, loops included.
+            SignalSource::NodeOut { .. } if cone_channel_mask(circuit, src) == 0 => {}
+            SignalSource::NodeOut { node, .. } => {
+                if path.contains(&node) {
+                    return None;
+                }
+                path.push(node);
+                let delay = u32::from(matches!(
+                    circuit.nodes()[node.index()],
+                    Primitive::Delay { .. }
+                ));
+                for edge in circuit.edges() {
+                    if matches!(edge.dst, SignalSink::NodeIn { node: n, .. } if n == node) {
+                        let lag = lag + delay + edge_hops(circuit, edge.hops);
+                        visit(circuit, edge.src, lag, path, reads)?;
+                    }
+                }
+                path.pop();
+            }
+        }
+        Some(())
+    }
+    let mut reads = vec![(port, 0)];
+    for edge in circuit.edges() {
+        if edge.dst == SignalSink::BoundaryOut(port) {
+            let lag = 1 + edge_hops(circuit, edge.hops);
+            visit(circuit, edge.src, lag, &mut Vec::new(), &mut reads)?;
+        }
+    }
+    let widest = reads
+        .iter()
+        .flat_map(|&(c, a)| {
+            reads
+                .iter()
+                .filter(move |&&(d, _)| c == d)
+                .map(move |&(_, b)| a.abs_diff(b))
+        })
+        .max()
+        .unwrap_or(0);
+    Some(widest + 1)
+}
+
+fn edge_hops(circuit: &Circuit, hops: u16) -> u32 {
+    match circuit.wire_delay() {
+        WireDelayMode::Combinational => 0,
+        WireDelayMode::TicksPerHop => u32::from(hops),
+    }
+}
+
+/// One scored tick of a refutation test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScoredTick {
+    /// Wake tick.
+    pub tick: u64,
+    /// Do-tick (a tap in the support of `H` read an overridden sample).
+    pub intervened: bool,
+    /// Prediction of `H` differed from its value at the predicted natural input (do-ticks only).
+    pub changes_prediction: bool,
+    /// The prediction equalled the observation.
+    pub matched: bool,
+}
+
+/// Outcome of a counted tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Intervention lowered the match rate.
+    Refuted,
+    /// Changed predictions held up under intervention.
+    Corroborated,
+}
+
+/// One test of one hypothesis `H` on a port (DR #69.4). Nothing acts on it in Phase 2.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefutationTest {
+    threshold: f64,
+    span: u32,
+    next_counted: u64,
+    passive: (u32, u32),
+    intervened: (u32, u32),
+    changed: (u32, u32),
+    ticks: Vec<ScoredTick>,
+}
+
+impl RefutationTest {
+    /// Test number `test_index` of a hypothesis with code length `hypothesis_bits` and span `span`.
+    #[must_use]
+    pub fn new(hypothesis_bits: f64, test_index: u32, span: u32) -> Self {
+        Self {
+            threshold: refutation_threshold_bits(hypothesis_bits, test_index),
+            span,
+            next_counted: 0,
+            passive: (0, 0),
+            intervened: (0, 0),
+            changed: (0, 0),
+            ticks: Vec::new(),
+        }
+    }
+
+    /// Records a tick and, if it is counted (at least `s(H)` after the previous counted tick,
+    /// whatever its outcome), evaluates the law.
+    pub fn observe(&mut self, tick: ScoredTick) -> Option<Verdict> {
+        self.ticks.push(tick);
+        if tick.tick < self.next_counted {
+            return None;
+        }
+        self.next_counted = tick.tick + u64::from(self.span);
+        let hit = u32::from(tick.matched);
+        let count = |c: &mut (u32, u32)| *c = (c.0 + hit, c.1 + 1);
+        if tick.intervened {
+            count(&mut self.intervened);
+            if tick.changes_prediction {
+                count(&mut self.changed);
+            }
+        } else {
+            count(&mut self.passive);
+        }
+        if refutation_lambda(self.passive, self.intervened) >= self.threshold {
+            return Some(Verdict::Refuted);
+        }
+        let missed = (self.changed.1 - self.changed.0, self.changed.1);
+        (refutation_lambda(self.passive, missed) >= self.threshold).then_some(Verdict::Corroborated)
+    }
+
+    /// Threshold in bits.
+    #[must_use]
+    pub const fn threshold_bits(&self) -> f64 {
+        self.threshold
+    }
+
+    /// Every tick of the test, counted or not.
+    #[must_use]
+    pub fn ticks(&self) -> &[ScoredTick] {
+        &self.ticks
+    }
+}
+
+/// Per-port test bookkeeping of one episode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PortTests {
+    started: u32,
+    span_unbounded: u64,
+}
+
+impl PortTests {
+    /// Starts the next test of the cone of `port`; a cone without finite span is not tested and
+    /// counts in `refutation_span_unbounded`.
+    pub fn start(
+        &mut self,
+        circuit: &Circuit,
+        port: u16,
+        hypothesis_bits: f64,
+    ) -> Option<RefutationTest> {
+        let Some(span) = hypothesis_span(circuit, port) else {
+            self.span_unbounded += 1;
+            return None;
+        };
+        self.started += 1;
+        Some(RefutationTest::new(hypothesis_bits, self.started, span))
+    }
+
+    /// `refutation_span_unbounded`.
+    #[must_use]
+    pub const fn refutation_span_unbounded(&self) -> u64 {
+        self.span_unbounded
+    }
+}
+
+/// One refutation: the refuting test with its context and aftermath (DR #69.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Counterexample {
+    /// Index of the refuting test on the port.
+    pub test_index: u32,
+    /// Every tick of the refuting test, matches and misses.
+    pub ticks: Vec<ScoredTick>,
+    /// Frames before the test, newest last (at most `W_obs(k)`).
+    pub context: Vec<Vec<u64>>,
+    /// Frames after the last probe (at most `deepening_max_lag`).
+    pub after_last_probe: Vec<Vec<u64>>,
+}
+
+/// Counterexamples of one scored port, `floor(T_wake / W_diag(k))` entries (DR #69.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CounterexampleBuffer {
+    capacity: usize,
+    context_frames: usize,
+    tail_frames: usize,
+    entries: VecDeque<Counterexample>,
+    evictions: u64,
+}
+
+impl CounterexampleBuffer {
+    /// Creates the buffer of a port of `width` for an episode of `wake_ticks` wake ticks.
+    #[must_use]
+    pub fn new(
+        width: Width,
+        wake_ticks: u64,
+        economy: &EconomyConfig,
+        growth: &GrowthConfig,
+    ) -> Self {
+        Self {
+            capacity: wake_ticks as usize / effective_diagnostic_window(width, growth).max(1),
+            context_frames: observation_horizon_for_width(width, economy, growth),
+            tail_frames: usize::from(growth.deepening_max_lag),
+            entries: VecDeque::new(),
+            evictions: 0,
+        }
+    }
+
+    /// Stores one entry, trimming context and tail to their bounds. Overflow evicts the oldest
+    /// entry and counts: each refutation resets the lock evidence, so it is a defect.
+    pub fn push(&mut self, mut entry: Counterexample) {
+        let stale = entry.context.len().saturating_sub(self.context_frames);
+        entry.context.drain(..stale);
+        entry.after_last_probe.truncate(self.tail_frames);
+        self.entries.push_back(entry);
+        if self.entries.len() > self.capacity {
+            self.entries.pop_front();
+            self.evictions += 1;
+        }
+    }
+
+    /// Derived capacity.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Stored entries, oldest first.
+    #[must_use]
+    pub const fn entries(&self) -> &VecDeque<Counterexample> {
+        &self.entries
+    }
+
+    /// `counterexample_buffer_evictions` (must be 0).
+    #[must_use]
+    pub const fn counterexample_buffer_evictions(&self) -> u64 {
+        self.evictions
     }
 }

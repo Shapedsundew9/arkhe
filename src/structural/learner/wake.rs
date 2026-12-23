@@ -15,6 +15,12 @@ impl ArkheLearner {
         )
     }
 
+    /// Declares the ports whose channel is overridden on the next observed tick (DR #69.8): no
+    /// reward, null-model update or comparator score. Cleared by that observation.
+    pub fn mask_intervened_ports(&mut self, masked_ports: u64) {
+        self.editable.economy_mut().set_masked_ports(masked_ports);
+    }
+
     pub(super) fn predict_wake(&mut self, _budget: &mut TickBudget) -> Vec<u64> {
         let pre_epoch = self.editable.structure_epoch();
         let pre_registers = self.editable.state().registers().to_vec();
@@ -187,7 +193,8 @@ impl ArkheLearner {
                 .port_shares
                 .get(p)
                 .is_some_and(|shares| shares.iter().sum::<f64>() > 0.0);
-            let scored = is_driven && has_causal_ancestry;
+            let masked = self.editable.economy().is_port_masked(p);
+            let scored = is_driven && has_causal_ancestry && !masked;
             self.port_states[p].scored_last_observe = scored;
             if scored {
                 *reward_slot = self
@@ -289,34 +296,20 @@ impl ArkheLearner {
         self.reserve_mismatch_floored += econ_tick.mismatch_floored_nodes as u64;
         self.record_juvenile_shielded(&econ_tick);
 
+        let masked_ports = self.editable.economy().masked_ports();
         if let Some(audit) = self.epistemic_audit.as_mut() {
-            let port_scored = self
-                .port_states
-                .iter()
-                .map(|ps| ps.scored_last_observe)
-                .collect();
-            let comp_evals = if comp_alt_vals.is_empty() {
-                Vec::new()
-            } else {
-                self.editable
-                    .economy()
-                    .comparators()
-                    .iter()
-                    .enumerate()
-                    .map(|(m, comp)| WakeCompAudit {
-                        comp_id: self.comp_audit_ids[m],
-                        target_port: comp.target_port,
-                        alt_val: comp_alt_vals[m],
-                    })
-                    .collect()
-            };
-            audit.push(EpistemicAuditEvent::WakeTick {
-                preds: predictions.clone(),
-                facts: truth[..num_ports].to_vec(),
-                port_scored,
-                comp_evals,
-            });
+            let scored = self.port_states.iter().map(|ps| ps.scored_last_observe);
+            crate::structural::interventions::record_wake_audit(
+                audit,
+                masked_ports,
+                (&predictions, &truth[..num_ports]),
+                scored.collect(),
+                self.editable.economy().comparators(),
+                &self.comp_audit_ids,
+                &comp_alt_vals,
+            );
         }
+        self.editable.economy_mut().set_masked_ports(0);
 
         // Update mature comparator rolling diagnostic windows and check Wake handoff / refutation.
         if !comp_rewards.is_empty() {
@@ -333,6 +326,7 @@ impl ArkheLearner {
                     .is_some_and(|s| s.iter().sum::<f64>() > 0.0);
                 if mature
                     && primed
+                    && masked_ports & (1u64 << comp.target_port) == 0
                     && let Some(win) = self.comparator_windows.get_mut(m)
                 {
                     let tp = usize::from(comp.target_port);

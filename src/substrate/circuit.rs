@@ -75,6 +75,13 @@ pub struct Circuit {
     nodes: Vec<Primitive>,
     edges: Vec<Edge>,
     widths: Option<Box<CircuitWidths>>,
+    /// Action ports `K_act`, addressed after the `num_outputs = K_obs` predicting ports.
+    action_output_count: u16,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero(n: &u16) -> bool {
+    *n == 0
 }
 
 impl Serialize for Circuit {
@@ -93,6 +100,8 @@ impl Serialize for Circuit {
             output_widths: &'a [Width],
             #[serde(skip_serializing_if = "<[Width]>::is_empty")]
             node_widths: &'a [Width],
+            #[serde(skip_serializing_if = "is_zero")]
+            action_output_count: u16,
         }
         CircuitSerdeRef {
             width: self.width,
@@ -104,6 +113,7 @@ impl Serialize for Circuit {
             input_widths: self.raw_input_widths(),
             output_widths: self.raw_output_widths(),
             node_widths: self.raw_node_widths(),
+            action_output_count: self.action_output_count,
         }
         .serialize(serializer)
     }
@@ -125,6 +135,8 @@ impl<'de> Deserialize<'de> for Circuit {
             output_widths: Vec<Width>,
             #[serde(default)]
             node_widths: Vec<Width>,
+            #[serde(default)]
+            action_output_count: u16,
         }
         let raw = CircuitSerdeDe::deserialize(deserializer)?;
         let widths = if raw.input_widths.is_empty()
@@ -147,6 +159,7 @@ impl<'de> Deserialize<'de> for Circuit {
             nodes: raw.nodes,
             edges: raw.edges,
             widths,
+            action_output_count: raw.action_output_count,
         })
     }
 }
@@ -168,6 +181,7 @@ impl Circuit {
             nodes: Vec::new(),
             edges: Vec::new(),
             widths: None,
+            action_output_count: 0,
         }
     }
 
@@ -204,6 +218,7 @@ impl Circuit {
             nodes: Vec::new(),
             edges: Vec::new(),
             widths,
+            action_output_count: 0,
         }
     }
 
@@ -328,6 +343,20 @@ impl Circuit {
     #[must_use]
     pub const fn num_inputs(&self) -> u16 {
         self.num_inputs
+    }
+
+    /// Declares `count` action ports, `BoundaryOut(K_obs..K_obs + count)` with
+    /// `K_obs = num_outputs()`. They are not predictions: no scorer, no score and no loop-back.
+    #[must_use]
+    pub const fn with_action_outputs(mut self, count: u16) -> Self {
+        self.action_output_count = count;
+        self
+    }
+
+    /// Number of action ports `K_act`.
+    #[must_use]
+    pub const fn action_output_count(&self) -> u16 {
+        self.action_output_count
     }
 
     /// Number of boundary prediction output ports.

@@ -220,7 +220,9 @@ impl Circuit {
         // Precompute contiguous wire/slot bases matching `SignalSource` and `SignalSink` Ord order.
         let mut next_wire = num_inputs;
         let mut node_out_base: Vec<usize> = Vec::with_capacity(nodes.len());
-        let mut total_sink_slots = num_outputs;
+        // Action ports take the sink slots after the predicting ports.
+        let num_sinks = num_outputs + usize::from(self.action_output_count());
+        let mut total_sink_slots = num_sinks;
         let mut node_in_base: Vec<usize> = Vec::with_capacity(nodes.len());
         for &prim in nodes {
             node_out_base.push(next_wire);
@@ -286,7 +288,7 @@ impl Circuit {
 
             let dst_slot = match edge.dst {
                 SignalSink::BoundaryOut(p) => {
-                    if p >= self.num_outputs() {
+                    if usize::from(p) >= num_sinks {
                         return Err(InvariantError::InvalidBoundaryOutput {
                             port: p,
                             num_outputs: self.num_outputs(),
@@ -329,7 +331,7 @@ impl Circuit {
         }
 
         let slot_to_sink = |target_slot: usize| -> SignalSink {
-            if target_slot < num_outputs {
+            if target_slot < num_sinks {
                 SignalSink::BoundaryOut(
                     u16::try_from(target_slot).expect("boundary output port fits in u16"),
                 )
@@ -654,6 +656,10 @@ impl Circuit {
             output_drivers.push(boundary_out_wire(p));
         }
 
+        let action_drivers = (0..self.action_output_count())
+            .map(|j| boundary_out_wire(self.num_outputs() + j))
+            .collect();
+
         let active_boundary_inputs =
             u16::try_from(self.active_boundary_input_count()).expect("port count fits in u16");
 
@@ -675,6 +681,7 @@ impl Circuit {
             delay_latches,
             shift_chains,
             output_drivers,
-        ))
+        )
+        .with_action_drivers(action_drivers))
     }
 }

@@ -471,6 +471,17 @@ Change a value only with the reasoned governance required by
   - Telemetry: `consolidation_budget_exhausted`, `consolidation_node_evals`
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-066).
 
+- **M6 lock and refutation laws** (`src/structural/interventions.rs`, `DR #69`; nothing acts on the refutation side yet)
+  - Value: lock at `S_t >= h*(k) = k W + sum_{i<W} log2((i+1/2)/(i+2^k/2))`, `W = W_diag(k)` (60.17 / 118.15 / 470.66 bits at `k` = 1 / 2 / 4); KT prior `1/2`; refutation at `Lambda >= L(H) + log2 j(j+1)`; counted ticks `s(H) = 1 +` widest read lag apart
+  - Class: Derived (`69.2`: an error-free run of `W` meets `h*`; `69.4`: Ville bound, `sum 1/(j(j+1)) = 1`)
+  - Telemetry: `lock_guard_short_buffer`, `lock_blocked_by_growth_guard`, `refutation_span_unbounded` (a failure)
+- **M6 `CounterexampleBuffer`** (per scored port, `69.5`)
+  - Value: capacity `floor(T_wake / W_diag(k))` (20 / 20 / 10 at 1280 wake ticks); context `W_obs(k)`; tail `deepening_max_lag`
+  - Class: Derived (a refutation resets the lock, which needs `W_diag` scored ticks to return)
+  - Telemetry: `counterexample_buffer_evictions` (must be 0)
+- **M6 latent pattern period** (`MIN_PATTERN_PERIOD` = 2, `MAX_PATTERN_PERIOD` = 6, `69.7`)
+  - Class: Pre-registered generator constants, independent of the learner's ring search bounds
+
 ### 1.1 Verification & Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, `src/verify_m4b/`, `src/verify_m4c/`)
 
 - **Historical confirmation closure (Chief Scientist, 2026-12-06):** the canonical

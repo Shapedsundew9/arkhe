@@ -322,6 +322,8 @@ pub struct EconomyState {
     comparator_agreement_ticks: u64,
     comparator_disagreement_ticks: u64,
     cumulative_comparator_flux: f64,
+    /// Ports whose channel is overridden on the pending wake tick (DR #69.8).
+    masked_ports: u64,
 }
 
 impl EconomyState {
@@ -382,6 +384,7 @@ impl EconomyState {
             comparator_agreement_ticks: 0,
             comparator_disagreement_ticks: 0,
             cumulative_comparator_flux: 0.0,
+            masked_ports: 0,
         })
     }
 
@@ -731,6 +734,21 @@ impl EconomyState {
         Ok(rewards)
     }
 
+    /// Sets the ports with no reward, null-model update or comparator score until reset to `0`.
+    pub(crate) fn set_masked_ports(&mut self, masked_ports: u64) {
+        self.masked_ports = masked_ports;
+    }
+
+    /// Bitmask set by [`Self::set_masked_ports`].
+    pub(crate) const fn masked_ports(&self) -> u64 {
+        self.masked_ports
+    }
+
+    /// Whether `port` is masked on the pending tick.
+    pub(crate) const fn is_port_masked(&self, port: usize) -> bool {
+        port < 64 && (self.masked_ports >> port) & 1 == 1
+    }
+
     /// Computes reward for a single output port against its observation.
     ///
     /// Returns `0.0` without mutating the port's wake null model in [`ExecutionPhase::Sleep`].
@@ -743,7 +761,7 @@ impl EconomyState {
         if port >= self.scorers.len() {
             return Err(EconomyError::DimensionMismatch);
         }
-        if self.phase == ExecutionPhase::Sleep {
+        if self.phase == ExecutionPhase::Sleep || self.is_port_masked(port) {
             return Ok(0.0);
         }
         let scorer = &mut self.scorers[port];
@@ -768,7 +786,7 @@ impl EconomyState {
         if port >= self.scorers.len() {
             return Err(EconomyError::DimensionMismatch);
         }
-        if self.phase == ExecutionPhase::Sleep {
+        if self.phase == ExecutionPhase::Sleep || self.is_port_masked(port) {
             return Ok(());
         }
         self.scorers[port]
@@ -830,7 +848,8 @@ impl EconomyState {
         let mode = self.config.reward_mode;
 
         for m in 0..count {
-            if suspended.is_some_and(|s| s[m]) {
+            let target = usize::from(self.comparators[m].target_port);
+            if suspended.is_some_and(|s| s[m]) || self.is_port_masked(target) {
                 rewards.push(0.0);
                 continue;
             }

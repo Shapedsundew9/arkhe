@@ -133,6 +133,7 @@ pub struct CompiledCircuit {
     delay_latches: Vec<(usize, usize)>,
     shift_chains: Vec<ShiftChain>,
     output_drivers: Vec<Option<usize>>,
+    action_drivers: Vec<Option<usize>>,
 }
 
 impl CompiledCircuit {
@@ -176,7 +177,13 @@ impl CompiledCircuit {
             delay_latches,
             shift_chains,
             output_drivers,
+            action_drivers: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_action_drivers(mut self, action_drivers: Vec<Option<usize>>) -> Self {
+        self.action_drivers = action_drivers;
+        self
     }
 
     /// Uniform (or ambient maximum) wire bit-width $k$.
@@ -311,6 +318,17 @@ impl ScalarState {
     #[must_use]
     pub fn registers(&self) -> &[u64] {
         &self.regs
+    }
+
+    /// Values driving the action ports on the last [`Self::step`] (`0` if undriven). `step` writes
+    /// predicting ports only, so these never reach a scorer or a loop-back input.
+    #[must_use]
+    pub fn action_values(&self, compiled: &CompiledCircuit) -> Vec<u64> {
+        compiled
+            .action_drivers
+            .iter()
+            .map(|driver| driver.map_or(0, |wire| self.wires[wire]))
+            .collect()
     }
 
     /// Read-only snapshot of current input, register, and combinational wire values.

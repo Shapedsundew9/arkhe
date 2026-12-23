@@ -538,6 +538,11 @@ pub(crate) struct SleepCompAudit {
 /// Trace events emitted when epistemic conservation auditing is explicitly enabled.
 #[derive(Clone, Debug)]
 pub(crate) enum EpistemicAuditEvent {
+    /// Precedes the `WakeTick` of an override: these ports and their comparators are unscored and
+    /// their null models do not advance (DR #69.8).
+    InterventionalTick {
+        masked_ports: u64,
+    },
     WakeTick {
         preds: Vec<u64>,
         facts: Vec<u64>,
@@ -668,9 +673,12 @@ pub fn verify_epistemic_mdl_conservation(
     let mut current_schedule = SleepSchedule::None;
     let mut pending_escrow: Vec<(u64, usize, f64)> = Vec::new();
     let mut ref_net_flux = 0.0f64;
+    let mut masked_ports = 0u64;
+    let is_masked = |mask: u64, port: usize| port < 64 && (mask >> port) & 1 == 1;
 
     for event in &audit.events {
         match event {
+            EpistemicAuditEvent::InterventionalTick { masked_ports: mask } => masked_ports = *mask,
             EpistemicAuditEvent::RegisterComparator {
                 comp_id,
                 target_port,
@@ -704,6 +712,9 @@ pub fn verify_epistemic_mdl_conservation(
                     .zip(preds.iter().zip(facts.iter()))
                     .enumerate()
                 {
+                    if is_masked(masked_ports, p) {
+                        continue;
+                    }
                     if scored {
                         let port_w = port_scorers[p].width();
                         ref_net_flux +=
@@ -713,6 +724,9 @@ pub fn verify_epistemic_mdl_conservation(
                     }
                 }
                 for ce in comp_evals {
+                    if is_masked(masked_ports, usize::from(ce.target_port)) {
+                        continue;
+                    }
                     if let Some(scorer) = comp_wake_scorers.get_mut(&ce.comp_id) {
                         let comp_w = scorer.width();
                         let fact = facts[usize::from(ce.target_port)];
@@ -720,6 +734,7 @@ pub fn verify_epistemic_mdl_conservation(
                             score_with_reward_mode(scorer, mode, comp_w, ce.alt_val, fact);
                     }
                 }
+                masked_ports = 0;
             }
             EpistemicAuditEvent::SleepSegmentStart { schedule } => {
                 current_schedule = *schedule;

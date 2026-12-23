@@ -46,8 +46,8 @@ use crate::structural::sensitivity::{
 };
 use crate::structural::sleep::{
     ComputeLedger, EpistemicAuditEvent, EpistemicTraceCollector, FactBuffer, SleepCompAudit,
-    SleepSchedule, SleepSegmentReport, SleepTelemetry, WakeCompAudit, WakeSleepEpisodeReport,
-    compose_old_to_new, run_wake_sleep_episode as sleep_run_wake_sleep_episode,
+    SleepSchedule, SleepSegmentReport, SleepTelemetry, WakeSleepEpisodeReport, compose_old_to_new,
+    run_wake_sleep_episode as sleep_run_wake_sleep_episode,
     run_wake_sleep_episode_with_cap as sleep_run_wake_sleep_episode_with_cap,
     two_sample_kt_match_test,
 };
