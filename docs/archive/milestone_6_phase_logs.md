@@ -1,6 +1,6 @@
-# Milestone M6: Logs of Closed Phases (0a, 1a)
+# Milestone M6: Logs of Closed Phases (0a, 1a, 2)
 
-Moved verbatim from the [M6 execution document](../milestone_6_execution.md) §3.1 and §4.1 on 2026-12-23 to keep that
+Moved verbatim from the [M6 execution document](../milestone_6_execution.md) §3.1, §4.1 and §4.2 on 2026-12-23 to keep that
 document within its size budget; only relative link targets changed. `§` references are to that document.
 
 ## Phase 0a — Docs & Archive Hygiene (complete: `9802862`, `d758160`)
@@ -26,3 +26,29 @@ Items flagged for `DR #70`, all ruled in [`DR #70.1`–`70.9`](../decision_recor
 - `true_mechanism_recovered` uses exactness on a clean-input roll-out; sensitivity compares frozen-circuit predictions with `A` versus the passive-twin `A`.
 - F4 is the per-seed max over X schedules of distinct A-dependent cone signatures (canonical expression string, ids removed); the passive mean is reported separately.
 - Sleep arms execute fewer wake ticks (1280) than `P-W` (2000): ticks inside `T`.
+
+## Phase 2 log: Level-1 rulings (2026-12-23)
+
+Moved verbatim from §4.2 when Phase 2 closed. The two "not yet" statements were settled by the closure recorded in §4.2.
+
+Branch commits `defcf76`..`3b709b0` are not yet verified or merged.
+
+- **A, withholding masked ticks (`DR #69.6`, `69.8`).** Neither option the worker offered. No gate, golden or budget change. On a
+  masked tick, port `c`'s diagnostics clear, and its growth is suspended while a masked tick is in `obs_window`. `FactBuffer` holds
+  during tagged ticks and restarts after them, so it is always one contiguous run. Reason: only the overridden port is masked, so the
+  target port keeps growing. Cost: port `c` cannot re-learn for up to `W_obs` ticks after a probe (counted). Accepted: target-port
+  replay still compares sibling errors on port `c`, masked ticks included (a relative check, not a target).
+- **`X` arms stay unmasked** (plan §2.2(1)), so `I` and `X` also differ by masking: note for `DR #71`.
+- **69.3 replay:** the worker reports (a) 0, (b) 0, (c) 75 of 3600 records, so the pre-set rule accepts the trigger. Not yet
+  independently checked.
+- **B, size budget.** `SIZE_BUDGET_FAIL` (`learner/mod.rs`, 1642 lines, limit 1606) was transient: 1604 lines at `001d0b0`, `fcc301d`
+  and `3b709b0`. No raise; commit E splits the file. Lapse: the worker continued after a `*_FAIL` instead of stopping; it disclosed this.
+- **C, golden-text denials (`W3_BASH_EDIT`).** Both denied scripts named `tests/golden_traces.rs` only in documentation text, and
+  neither ran.
+  - First denial: the predecessor Senior Scientist then removed that text, ran the rest as a script, and made three golden-clause
+    edits in this document with the Edit tool. Process lapse: after a halting denial it chose its own way round instead of stopping to
+    ask. It disclosed this.
+  - Second denial: the next Senior Scientist stopped and asked. No lapse.
+  - Chief Scientist (`S2`): content of `316f37a` ratified, no revert. The three clauses (`max_ring_period` row, Phase 2 allowlist and
+    exit gate) only tighten, following `DR #69.7`; `316f37a` changes documents only. No `golden_traces` token was issued. Text that
+    describes or tightens golden rules may be edited with the Edit tool; text that loosens them needs a new Level-2 ruling.
