@@ -8,12 +8,12 @@ use arkhe::env::{
 use arkhe::harness::action_runner::{EpisodeState, PortLockTracker, RunUntil};
 use arkhe::harness::action_tasks::{
     ActionTaskSpec, EVAL_CAUSAL_STREAM, FrozenView, M6Regime, RolloutOutcome, XSchedule, XTape,
-    de_bruijn_sequence, eval_tape, frozen_rollout, x_db_order,
+    cone_signature, de_bruijn_sequence, eval_tape, frozen_rollout, x_db_order,
 };
 use arkhe::harness::tasks::DEFAULT_M4A_PL_HORIZON;
 use arkhe::metrics::circuit_code_bits_with_tax;
 use arkhe::rng::SeedBank;
-use arkhe::structural::sleep::{SleepSchedule, run_wake_sleep_episode};
+use arkhe::structural::sleep::{SleepSchedule, derived_wake_sleep_windows, run_wake_sleep_episode};
 use arkhe::structural::{ArkheLearner, EconomyConfig, GrowthConfig, port_cone_register_depth};
 use arkhe::substrate::{
     Circuit, Primitive, ScalarState, SignalSink, SignalSource, Width, WireDelayMode,
@@ -587,4 +587,133 @@ fn warm_up_does_not_rescue_the_spurious_c2_cone_or_a_wrong_phase_ring() {
     assert_eq!(right.warmup_ticks, p as u64 + 1);
     assert!(right.exact_on_clean_inputs, "right-phase control");
     assert!(!rollout(&c, &env, 1, &phase(1), &prev, &tape).exact_on_clean_inputs);
+}
+
+/// Encoding of one delay tap on `A = in0`.
+#[derive(Clone, Copy, Debug)]
+enum Tap {
+    /// Hop count on the tapping edge.
+    Hops(u16),
+    /// Number of `Delay` nodes between `in0` and the tap.
+    Delays(u8),
+}
+
+/// Where the cone's loop closes.
+#[derive(Clone, Copy, Debug)]
+enum Loop {
+    None,
+    Outer,
+    Inner,
+}
+
+/// `out0 = Add(inner, in1)` with `inner = Add(back, tap(in0))`; `back` is `in2` or closes a loop on
+/// the outer or the inner node. `reversed` renumbers the two adders.
+fn tap_cone(tap: Tap, lp: Loop, reversed: bool) -> Circuit {
+    let mut c = Circuit::new(width(2), 3, 1, WireDelayMode::TicksPerHop);
+    let out = |node| SignalSource::NodeOut { node, port: 0 };
+    let into = |node, port| SignalSink::NodeIn { node, port };
+    let (first, second) = (c.add_node(Primitive::Add), c.add_node(Primitive::Add));
+    let (outer, inner) = if reversed {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    let mut src = SignalSource::BoundaryIn(0);
+    let mut hops = 1;
+    match tap {
+        Tap::Hops(h) => hops = h,
+        Tap::Delays(n) => {
+            for _ in 0..n {
+                let d = c.add_node(Primitive::delay_zero());
+                c.connect(src, into(d, 0));
+                src = out(d);
+            }
+        }
+    }
+    c.connect_hops(src, into(inner, 1), hops);
+    let back = match lp {
+        Loop::None => SignalSource::BoundaryIn(2),
+        Loop::Outer => out(outer),
+        Loop::Inner => out(inner),
+    };
+    c.connect(back, into(inner, 0));
+    c.connect(out(inner), into(outer, 0));
+    c.connect(SignalSource::BoundaryIn(1), into(outer, 1));
+    c.connect(out(outer), SignalSink::BoundaryOut(0));
+    c
+}
+
+fn tap_signature(tap: Tap, lp: Loop, reversed: bool) -> String {
+    let (sig, depends) = cone_signature(&tap_cone(tap, lp, reversed), 0, 0).unwrap();
+    assert!(depends, "{tap:?} {lp:?}: the cone reads A");
+    sig
+}
+
+#[test]
+fn cone_signature_names_the_node_a_loop_closes_on() {
+    let tap = Tap::Hops(1);
+    assert_ne!(
+        tap_signature(tap, Loop::Outer, false),
+        tap_signature(tap, Loop::Inner, false)
+    );
+}
+
+#[test]
+fn cone_signature_separates_delay_taps_of_a_in_both_encodings() {
+    for lp in [Loop::None, Loop::Outer, Loop::Inner] {
+        for (a, b) in [
+            (Tap::Hops(1), Tap::Hops(2)),
+            (Tap::Delays(1), Tap::Delays(2)),
+        ] {
+            assert_ne!(
+                tap_signature(a, lp, false),
+                tap_signature(b, lp, false),
+                "{lp:?} {a:?} {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cone_signature_changes_with_tap_and_loop_target_alone_and_ignores_node_ids() {
+    for taps in [
+        [Tap::Hops(1), Tap::Hops(2)],
+        [Tap::Delays(1), Tap::Delays(2)],
+    ] {
+        let mut seen = BTreeSet::new();
+        for tap in taps {
+            for lp in [Loop::Outer, Loop::Inner] {
+                let sig = tap_signature(tap, lp, false);
+                assert_eq!(
+                    sig,
+                    tap_signature(tap, lp, true),
+                    "renumbered {tap:?} {lp:?}"
+                );
+                seen.insert(sig);
+            }
+        }
+        assert_eq!(seen.len(), 4, "{taps:?}: {seen:?}");
+    }
+}
+
+/// Coverage of `(t mod P, q_t)` (DR #70.15) within one wake window of the fork. `k = 4` is recorded
+/// as incomplete and not asserted.
+#[test]
+fn x_db_tape_covers_every_ring_phase_and_query_pair_at_k1_and_k2() {
+    let growth = GrowthConfig::default();
+    let (w_wake, _) = derived_wake_sleep_windows(&EconomyConfig::default(), &growth);
+    for k in [1u8, 2] {
+        let q = x_db_queries(k, w_wake as usize);
+        for p in growth.min_ring_period..=growth.max_ring_period {
+            // The tape starts at the fork tick, so check every ring phase at the fork.
+            for fork in 0..p {
+                let pairs: BTreeSet<(usize, u64)> = q
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| ((fork + i) % p, v))
+                    .collect();
+                assert_eq!(pairs.len(), p << k, "k={k} P={p} fork={fork}");
+            }
+        }
+    }
 }

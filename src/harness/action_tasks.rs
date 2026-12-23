@@ -517,8 +517,9 @@ fn source_expr(
     match src {
         SignalSource::BoundaryIn(c) => format!("in{c}{hop}"),
         SignalSource::NodeOut { node, port } => {
-            if on_path.contains(&node) {
-                return format!("^{hop}");
+            // A back-reference names its target by distance up the path, not by node id.
+            if let Some(up) = on_path.iter().rev().position(|&n| n == node) {
+                return format!("^{up}{hop}");
             }
             on_path.push(node);
             let mut inputs: Vec<(u8, String)> = circuit
