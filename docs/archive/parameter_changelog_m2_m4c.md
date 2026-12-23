@@ -1030,3 +1030,25 @@ Characterisation on `0..20` (`55.20s`, 16 threads) and `20..220` (`550.98s = 9.1
     `20..220` M4a-0 characterisation (frozen), `520..720` M4a dev sweep, `20_200..=20_299` confirmation, and `60_000..=60_099` single-shot holdout
     (consumed once at `0f62e2f` under `S3` `#65` and permanently closed `allow_with_flag: false` via
     `VERIFY_M4A_HOLDOUT_BANKS = crate::stats::HOLDOUT_BANKS`).
+
+### M2b/M3 verification constants (moved 2026-12-23)
+
+Moved verbatim from `docs/parameter_inventory.md` §1.1; only relative link targets changed.
+
+- `verify-m2b` suite & holdout guard constants ([`src/verify_m2b/mod.rs`](../../src/verify_m2b/mod.rs)): `DEFAULT_M2B_HORIZON = 2_000`,
+  `DEFAULT_M2B_WARMUP = 500`, `DEFAULT_M2B_BUDGET = 200_000`, `DEFAULT_M2B_LOOPBACK_TICKS = 128` (`2 * W_diag`), deferring to canonical [`HOLDOUT_BANKS`](../../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`, `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_599`, `60_100..=60_199`, `allow_with_flag: false`),
+  `G2B1_TARGET_RATE = 0.90`, `G2B2_TARGET_RATE = 0.90`, `G2B3_TARGET_RATE = 0.95`, `G2B4_TARGET_RATE = 0.85`, `G2B5_TARGET_RATE = 0.90`,
+  `G2B1_EPISTEMIC_MDL_TOL_BITS_PER_SYMBOL = 1e-11`, `G2B1_EXCESS_BITS_MAX = 0.005`, `G2B4_NOISE_EPSILON = 0.05`, `G2B4_KT_DIFF_MAX = 0.040`,
+  `G2B4_DISAGREEMENT_TOL = 0.040`, `G2B5_FAULT_TICK = 1_000`, `G2B5_RECOVERY_WINDOW_TICKS = 64`, `G2B5_POST_FAULT_KT_ADVANTAGE_MIN = 0.15`
+  (`cli_verify_m2b_refuses_holdout_ranges`).
+- `verify-m3` suite constants ([`src/verify_m3/mod.rs`](../../src/verify_m3/mod.rs)): `M3_MAX_SETTLE_TICKS = 2_000`,
+  `M3_INJECTION_TICK_BUDGET = 200_000`, `M3_SPONTANEOUS_T2000 = 2_000`, `M3_SPONTANEOUS_T8000 = 8_000`, `M3_SPONTANEOUS_BUDGET_T8000 = 800_000`,
+  `M3_SPONTANEOUS_WARMUP = 500`, `G31_CONSERVATION_TOL_BITS_PER_SYMBOL = 1e-11`, `G32_CLEAN_EXCESS_MAX = 0.005`, `G32_CLEAN_RAW_KT_MAX = 0.0075`,
+  `G32_NOISY_KT_DIFF_MAX = 0.040`, `G33_D2_TRANSIENT_KT_EXCESS_MAX = 0.020`, `G33_D2_PAIRED_KT_DIFF_MAX = 0.015`, `G35B_MIN_SPLIT_TAX_BITS = 6.58`,
+  `G31_TARGET_RATE = 1.0`, `G32_TARGET_RATE = 0.90`, `G33_TARGET_RATE = 0.90`, `G34_TARGET_RATE = 0.90`, `G35A_TARGET_RATE = 0.95`,
+  `G35B_TARGET_RATE = 1.0`; `DR #66d` Ruling 3: `M3BayesOracle::MultiView` uses valid-view regret `kt_learner - max(kt_v0, kt_v1)` and `g34_primary_cone_nodes` excludes only multi-port shared `Split`s; Option B confirmation & holdout ranges: M3 v2 confirmation `20100..=20199` (`100` seeds, `5 × 20`) and M3 v2 holdout
+  `50_100..=50_199` (`100` seeds, consumed once at `2b62140` under `S3` `#32` / `S4` `#36`), plus M4a confirmation `20200..=20299` (`100` seeds,
+  `5 × 20`) and M4a holdout `60_000..=60_099` (`100` seeds, consumed once at `0f62e2f` under `S3` `#65`). Holdout guards unconditionally reject
+  (`allow_with_flag: false`, even with `--holdout`) all ranges in [`HOLDOUT_BANKS`](../../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`,
+  `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_699`, `60_100..=60_199`, and `60_200..=60_299`)
+  across `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, `verify-m4b`, and `verify-m4c`.

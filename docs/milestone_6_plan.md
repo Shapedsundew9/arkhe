@@ -1,7 +1,7 @@
 # Milestone M6: Action & Interventional Falsification (`H10`) — Scientific Pre-Registration
 
 **Date:** 2026-12-18  
-**Status:** `Draft awaiting pre-registration sign-off`  
+**Status:** `Signed 2026-12-23 by the Chief Scientist, delegated by the User (§6)`  
 **Companion Execution Plan:** [Milestone M6 Verification Governance, Parameter Inventory & Phased Execution Plan](milestone_6_execution.md) (global seed ledger, parameter inventory & Rule-5 binding dispositions, Phase 0 hygiene/guards, Phase 1–7 deliverables & executable allowlists, harness-neutral playbook)  
 **Charter Links:** [Charter v3](foundational_research_charter_v3.md), [Parameter Inventory](parameter_inventory.md), [Research Record](research_record.md), [Decision Records](decision_records.md), [Milestone Invariants](milestone_invariants.md)\
 **Handoff Baseline:** Clean post-M5 + pre-M6 refactoring (`R0`–`R4`) baseline [`retained_baselines_pre_m6_refactor.json`](evidence/m5/retained_baselines_pre_m6_refactor.json) (`8cb70f6`, `source_tree_fnv1a128 = 85a37c99d374590179445ef7c9cd54ac`, `38/38` gates across `m2a`–`m5` + `golden_traces`, `excluded_cases = 0`, `sprout_blocked_max_nodes = 0`), M5 `S4` closeout [`DR #68`](decision_records.md), and M5 witness [`reusable_axiom_m5_trunc_witness.json`](evidence/m5/reusable_axiom_m5_trunc_witness.json).
@@ -26,28 +26,23 @@
 
 ### 1.2 Verified Codebase Delta Entering M6
 
-Items 1–5 are listed by title; their full text is in the
-[archived codebase delta](archive/milestone_6_codebase_delta.md).
+Items 1–5 (`UMQ-M6-0` to `UMQ-M6-3`, Phase 0a hygiene): see the [archived codebase delta](archive/milestone_6_codebase_delta.md).
 
-1. **Purely observational environment & boundary contract (`UMQ-M6-1`):**
-2. **Self-intervention reward & conservation seam (`UMQ-M6-2`):**
-3. **Untagged passive buffers & one-tick reserve inertia (`UMQ-M6-3`):**
-4. **Carried-over M5 Rule-5 `(b)` obligation (`UMQ-M6-0`, `DR #67`/`#68`):**
-5. **Pre-M6 doc hygiene (`Phase 0a`) — complete:**
-6. **Integration constraints verified in code (2026-12-18 review; binding on `DR #69`):**
-   - **Wake comparator pruning cannot act on sparse probes.** `try_wake_comparator_bankruptcy_refutation` ([`growth_bridge_comparators.rs`](../src/structural/learner/growth_bridge_comparators.rs)) needs `>= min_match_gain` (`4`) disagreements inside `W_diag` (`64`), a starved arm, *and* a full-window losing-arm flux `<= 0`. A few interventional mismatches among ~60 rewarded passive ticks leave the spurious arm's flux positive, so routing `C2` through `ComparatorWakeWindow` alone would never prune. Refutation is therefore decided by the §2.1(4) sequential law for **all** cases; the existing excision routines are only its actuators.
-   - **Promotion Gate 2 does not check facts under the default sleep arm.** The S-B KT fact match applies only when `sb_kt_match_required_any` ([`promotion/evaluation.rs`](../src/structural/promotion/evaluation.rs)), yet `S-A` is the default since `G4A.7`, and a refuted spurious structure matches *passive* fact statistics by construction. Counterexample consistency must be a **schedule-independent hard gate**.
-   - **"Grounded" is weak.** `channel_is_grounded` ([`learner/mod.rs`](../src/structural/learner/mod.rs)) only requires calibrated `q_hat > p_null`, so it can fire long before lock; §2.1(3) uses the stricter lock.
+**Item 6: integration constraints verified in code (2026-12-18 review; binding on `DR #69`).**
+
+- **Wake comparator pruning cannot act on sparse probes.** `try_wake_comparator_bankruptcy_refutation` ([`growth_bridge_comparators.rs`](../src/structural/learner/growth_bridge_comparators.rs)) needs `>= min_match_gain` (`4`) disagreements inside `W_diag` (`64`), a starved arm, *and* a full-window losing-arm flux `<= 0`. A few interventional mismatches among ~60 rewarded passive ticks leave the spurious arm's flux positive, so routing `C2` through `ComparatorWakeWindow` alone would never prune. Refutation is therefore decided by the §2.1(4) sequential law for **all** cases; the existing excision routines are only its actuators.
+- **Promotion Gate 2 does not check facts under the default sleep arm.** The S-B KT fact match applies only when `sb_kt_match_required_any` ([`promotion/evaluation.rs`](../src/structural/promotion/evaluation.rs)), yet `S-A` is the default since `G4A.7`, and a refuted spurious structure matches *passive* fact statistics by construction. Counterexample consistency must be a **schedule-independent hard gate**.
+- **"Grounded" is weak.** `channel_is_grounded` ([`learner/mod.rs`](../src/structural/learner/mod.rs)) only requires calibrated `q_hat > p_null`, so it can fire long before lock; §2.1(3) uses the stricter lock.
 
 ### 1.3 Decision Rights & Escalation Levels
 
-Standard hierarchy per [Charter §7.1](foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [scientific rules](instructions/scientific-integrity.md) Rule 7 (roles and models: [Roles Index](instructions/roles/README.md), [`agent_roles.json`](instructions/agent_roles.json)); implementers run `xhigh` for Phases 2–3. M6-specific Level-2 rulings: `DR #69` (Phase 2 interventional design lock + `ring_period_bound`), `DR #70` (Phase 1 feasibility checkpoint + `M6a`/`M6b` split decision), `DR #71` (Phase 5 gate/power lock), and `DR #72` (`S4`). The User approves this pre-registration and decides only on Charter-Core Invariants.
+Standard hierarchy per [Charter §7.1](foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights) and [scientific rules](instructions/scientific-integrity.md) Rule 7 (roles and models: [Roles Index](instructions/roles/README.md), [`agent_roles.json`](instructions/agent_roles.json)); implementers run `xhigh` for Phases 2–3. M6-specific Level-2 rulings: `DR #69` (Phase 2 interventional design lock + `ring_period_bound`), `DR #70` (Phase 1 feasibility checkpoint + `M6a`/`M6b` split decision), `DR #71` (Phase 5 gate/power lock), and `DR #72` (`S4`). The Chief Scientist signed this pre-registration, delegated by the User (§6). The User decides only on Charter-Core Invariants.
 
 ---
 
 ## 2. Interventional Architecture, Epistemology & Exploratory Plan
 
-### 2.1 Minimal Parameter-Free Interventional Design (`§4.5`, `DR #69` Target)
+### 2.1 Minimal Parameter-Free Interventional Design (`§4.5`, `DR #69`)
 
 To satisfy [Charter §1.2–§1.4](foundational_research_charter_v3.md#12-what-true-means-in-this-system), [§3.1.4](foundational_research_charter_v3.md#314-reward-calibrated-point-forecast-surprisal-relative-to-a-null-model), [§4.5](foundational_research_charter_v3.md#45-observation-first-action-later), and [Milestone Invariants](milestone_invariants.md) (*keep meta-rules minimal and parameter-free for eventual substrate representation*):
 
@@ -73,7 +68,6 @@ To satisfy [Charter §1.2–§1.4](foundational_research_charter_v3.md#12-what-t
    - **No 1-error hair-trigger, no "log-BF > 0" trigger.** A sequential test that refutes the first time cumulative evidence favours the alternative has no error control under optional stopping. At $\varepsilon > 0$ it would wrongly refute true `C3` laws, contradicting `G6.4`. `DR #69.4` therefore locks a sequential test with a Ville-inequality guarantee of the claim that intervention does not lower the match rate of $H$. With match counts $(M_p, N_p)$ on passive ticks and $(M_d, N_d)$ on do-ticks (a tap in the support of $H$ reads an overridden sample) since the port's structure epoch began, $\Lambda = \text{KT}(M_p, N_p) + \text{KT}(M_d, N_d) - \max_{\theta_d \ge \theta_p} \log_2 [\text{Bern}(M_p, N_p; \theta_p)\, \text{Bern}(M_d, N_d; \theta_d)]$. Counted ticks are at least $s(H)$ apart (`DR #69.4`, spacing).
      - **Refuted** when $\Lambda \ge L(H) + \log_2(j(j+1))$, with $L(H)$ the description length in bits of the cone being refuted (derived, not tuned) and $j$ the index of the test on this port in this episode. All tests on one port in one episode together have $P(\text{false refutation}) \le 2^{-L_{\min}}$, with $L_{\min}$ the smallest $L(H)$ tested. No calibration of `q_hat` is assumed. This is the Rule-9 feasibility basis for the `G6.4` bound. On Clean, a true law is never refuted, and a law that misses every probe is refuted after 2 to 3 counted probes at 8.17 bits with $N_p \ge 64$.
      - **Corroborated** when the same $\Lambda$, with $M_d$ replaced by $N_d - M_d$, reaches the same threshold, counting only do-ticks where $H$ predicts a change from its value at the predicted natural input. Probing then stops for the current `(structure_epoch, port)`; any structural change re-opens it (agreement stays provisional, §1.2).
-     - Any alternative law proposed in `DR #69` must state an equivalent error bound. "Zero thresholds" is not a valid claim for a sequential decision rule.
    - **Refutation action & counterexample persistence:**
      - The sequential law decides refutation for `C1`, `C2`, and `C4` alike. Its actuators are existing routines: `excise_port_comparator` removes the losing arm (identified by boundary truth on the non-intervened target, never by the disagreement alone), and cone prune/reset handles single cones. `ComparatorWakeWindow` thresholds are not on the refutation path (§1.2(6)).
      - Each refutation commits one entry to a bounded `CounterexampleBuffer`: every tick of the refuting test (matches and misses), its `W_obs(k)` input context, and the `deepening_max_lag` ticks after the last probe, so that lagged variants also meet an overridden input (`DR #69.6`). Capacity is `floor(T_wake / W_diag(k))` entries per scored port (`DR #69.5`). `counterexample_buffer_evictions` is a Rule-5 binding and must be 0.
@@ -105,7 +99,7 @@ Every comparative claim in `G6.3`–`G6.5` (and exploratory sweeps in `explore-m
 - **Task-construction requirements (`C1`/`C2`):** on the passive stream the spurious theory must be **strictly** cheaper, $L(\text{spurious}) < L(\text{true})$. A tie makes `F1` a coin flip per seed. The true mechanism (autonomous $U \to B$ via $B$'s own history, or a delayed observable parent $C \to B$) must lie in a motif class the learner already solves passively in `m2a`–`m5` (checked by `F3`).
 - **Shared generator initialization & domain-separated noise:** For every `(task, k, noise, seed)` tuple comparing Arms `P-W`, `P-S`, `I`, and `I-Rand`, instantiate all arms from the identical initial generator state and domain-separated per-tick/per-channel `SeedBank` noise stream.
 - **Pre-action digest identity:** Hash the clean and observed frames **and the full learner state (circuit + economy)** up to the first non-passive tick of Arm `I`, and assert byte identity with its twin `P-S(S-A)` (`common_pre_action_digest_identical`, `G6.1`). This proves that `I` has zero information advantage before acting and that the paired contrast is valid per seed.
-- **Observation-first compliance:** Assert `first_action_tick > 0` and that every triggered action port met its groundedness/comparator precondition before firing (`observation_first_violations == 0`).
+- **Observation-first compliance:** Assert `first_action_tick > 0` and that every triggered action port met the `DR #69.2` lock (or the `69.3` fallback) before firing (`observation_first_violations == 0`).
 
 ### 3.2 Equal-Compute Accounting & Query Cost Metering
 
@@ -123,7 +117,7 @@ To prevent any circular or tautological grading, every arm's **final frozen circ
      - Any spurious $A \to B$ theory fails systematically on $\text{do}(A := a^*_t)$ (`C1`/`C2`).
      - Any true causal $A \to B$ theory predicts $B(t+1) = g(a^*_t)$ accurately (`C3`).
    - On `C4`: Deterministic schedule of non-zero query inputs $q_t \in \mathbb{Z}_{2^k}$ visiting the full query alphabet and hidden branches, scoring loss on all non-action observation channels (`O`).
-3. **Exact Structural Refutation Indicator:** Verified by exact counterfactual sensitivity on the final frozen circuit, **over every delay tap** of the proxy. `spurious_refuted` on `C1`/`C2` requires both (a) `spurious_locked_pre_action` (the twin held the spurious dependence at `first_action_tick`) and (b) zero final sensitivity of $B$'s cone to `BoundaryIn(A)` with causal KT near the true mechanism. A passive arm that never adopted the spurious theory scores `spurious_absent`, not a refutation. On `C3`, `true_invariant_preserved` requires non-zero final sensitivity to the true parent.
+3. **Exact Structural Refutation Indicator:** Verified by exact counterfactual sensitivity on the final frozen circuit, **over every delay tap** of the proxy. `spurious_refuted` on `C1`/`C2` requires both (a) `spurious_locked_pre_action` (the twin held the spurious dependence at the `DR #70.14` eligibility tick) and (b) zero final sensitivity of $B$'s cone to `BoundaryIn(A)` with causal KT near the true mechanism. A passive arm that never adopted the spurious theory scores `spurious_absent`, not a refutation. On `C3`, `true_invariant_preserved` requires non-zero final sensitivity to the true parent.
    **Eligibility (`DR #70.14`):** the `spurious_refuted` rate is taken over eligible seeds, i.e. those whose twin `P-S(S-A)` holds the spurious lock at the tick where `I` first becomes eligible to act. Eligibility is read from the twin, never from `I`, and is valid only under `G6.1` digest identity. Other seeds are `spurious_absent`: neither success nor failure, always reported as `n_eligible / N`. The Clean per-seed conjunction runs over a seed's eligible tasks. The paired tests on `L_eval_causal` keep all `N` seeds. `DR #71` computes power at the eligible `n`.
 
 ---
@@ -151,7 +145,7 @@ Reuses Arkhe's verified statistical machinery unmodified:
 2. **Paired Superiority & Non-Inferiority (`PairedEffectTest` in [`src/stats_paired.rs`](../src/stats_paired.rs)):**
    - **Superiority (`delta_0 = 0.0`):** Exact sign test retaining ties in $N$ + exact $O(N^3/4)$ Wilcoxon DP Hodges–Lehmann LCB `> 0.0`, Holm–Bonferroni per stratum at $\alpha_{\text{FWER}} = 0.01$. Right-censored `ticks_to_refutation` maps `None` conservatively to `horizon` for Walsh averages (`(refuted, None) -> Win`, `(None, None) -> Tie`).
    - **Non-inferiority (passive KT & `G6.4` specificity):** Exact Clopper–Pearson upper bound at Holm $\alpha_{\text{adj}}$ (`Clean`: `delta_NI = 1e-9, pi_max = 0.10`; `Noisy`: `delta_NI = 0.05, pi_max = 0.15`, refined in Phase 5) + machine-enforced `p95`/`max` bounds.
-3. **Exact Phase 5 Power Rule:** Every primary gated comparative cell locked in Phase 5 (`DR #71`) must exhibit `> 99%` exact statistical power on `5_000..=5_199` baselines; any genuine boundary cell (e.g., high-noise $k = 1$ or $k = 4$ multi-branch $L^*$) is retained honestly as a non-gating Rule-11 characterization cell with finite telemetry rather than dropped or tuned.
+3. **Exact Phase 5 Power Rule:** Every primary gated comparative cell locked in Phase 5 (`DR #71`) must exhibit `> 99%` exact statistical power on `5_000..=5_199` baselines; any genuine boundary cell (e.g., high-noise $k = 1$ or $k = 4$ multi-branch $L^*$) is retained honestly as a non-gating Rule-11 characterization cell with finite telemetry rather than dropped or tuned. `DR #70.12`(2)–(3) apply to every `G6.3`–`G6.5` cell: a cell is gated only if arm `I` in Phase 4 meets this rule at a target with a Rule-9 basis. A cell with no such basis at `DR #71` is characterisation, and no target may be lowered to an observed rate. So `C2` `k = 1` Noisy at 0.80 is not a gate today (99% upper bounds 0.769 and 0.790, `DR #70.14`).
 
 ### 4.3 Option D Per-Task Tail Metrics (`tail_metrics`)
 
@@ -184,10 +178,10 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 
 ## 6. User Sign-Off & Attainment Record
 
-- **Pre-registration sign-off:** `Pending Chief Scientist (delegated by the User, 2026-12-23)`
+- **Pre-registration sign-off:** signed 2026-12-23 by the Chief Scientist, delegated by the User, with amendments A1 (§3.1, §3.3(3)), A2 (§4.2(3)) and A3 (this record), effective when they are committed. Seeds and targets are unchanged. It covers Phases 2–4. Confirmatory runs still need `DR #71`; the holdout still needs `S3`.
 - **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
 - **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.
-- **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `<Pending Phase 2>`
+- **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `DR #69` ruled (`bd7f805`); commit `<Pending Phase 2>`
 - **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** `<Pending Phases 3–4>`
 - **Phase 5 pre-registration gate lock (`DR #71`, `G6.1`–`G6.5`, exact power table, `60_400..=60_499` opened strictly for `verify-m6 --holdout`):** `<Pending Phase 5>`
 - **Retained-baseline gate (`python3 scripts/check_retained_baselines.py --require-clean`):** `<Pending Phase 6 / Phase 7>`
