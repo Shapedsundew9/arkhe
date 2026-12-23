@@ -484,7 +484,7 @@ pub struct Counterexample {
     pub ticks: Vec<ScoredTick>,
     /// Frames before the test, newest last (at most `W_obs(k)`).
     pub context: Vec<Vec<u64>>,
-    /// Frames after the last probe (at most `deepening_max_lag`).
+    /// Frames `t+1..=t+L+1` after the last probe at `t`, `L = deepening_max_lag` (DR #70.16).
     pub after_last_probe: Vec<Vec<u64>>,
 }
 
@@ -510,7 +510,7 @@ impl CounterexampleBuffer {
         Self {
             capacity: wake_ticks as usize / effective_diagnostic_window(width, growth).max(1),
             context_frames: observation_horizon_for_width(width, economy, growth),
-            tail_frames: usize::from(growth.deepening_max_lag),
+            tail_frames: usize::from(growth.deepening_max_lag) + 1,
             entries: VecDeque::new(),
             evictions: 0,
         }

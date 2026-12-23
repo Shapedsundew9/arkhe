@@ -1,6 +1,6 @@
-# Milestone M6: Logs of Closed Phases (0a, 1a, 2)
+# Milestone M6: Logs of Closed Phases (0a, 1a, 2) and Phase 3 Rulings
 
-Moved verbatim from the [M6 execution document](../milestone_6_execution.md) §3.1, §4.1 and §4.2 on 2026-12-23 to keep that
+Moved verbatim from the [M6 execution document](../milestone_6_execution.md) §3.1 and §4.1-§4.3 on 2026-12-23 to keep that
 document within its size budget; only relative link targets changed. `§` references are to that document.
 
 ## Phase 0a — Docs & Archive Hygiene (complete: `9802862`, `d758160`)
@@ -52,3 +52,20 @@ Branch commits `defcf76`..`3b709b0` are not yet verified or merged.
   - Chief Scientist (`S2`): content of `316f37a` ratified, no revert. The three clauses (`max_ring_period` row, Phase 2 allowlist and
     exit gate) only tighten, following `DR #69.7`; `316f37a` changes documents only. No `golden_traces` token was issued. Text that
     describes or tightens golden rules may be edited with the Edit tool; text that loosens them needs a new Level-2 ruling.
+
+## Phase 3 rulings (Level 1, 2026-12-23; from reading code, nothing run)
+
+Moved verbatim from §4.3 after the work landed at `64effcc`. Line anchors are older than that commit.
+
+- **Action-port count (option B):** `PaletteCircuit` has no action count, so `expand_macros_to_primitives` returns count 0. After each
+  expansion that is installed or compared with a live circuit, chain `.with_action_outputs(<source circuit>.action_output_count())`.
+  Grant, for this purpose only: `src/structural/surgery/editable/runtime.rs`, `src/structural/surgery/editable/surgery.rs`,
+  `src/structural/surgery/palette.rs`.
+  - `runtime.rs:388` is the expansion that becomes the live circuit (`:469`, `:484`); `:152` and `:262` only feed probes.
+  - `surgery.rs:578` feeds the equality at `:582` and the edge-order fallback at `:596`. That fallback ignores the count, so today it
+    would install a circuit without it. At `:719` a lost count retires the palette.
+  - `promotion/evaluation.rs:241` (already allowlisted): a lost count skips the Level-2 proposals.
+  - `surgery/palette.rs:187` uses its expansion only for the register layout; no edit is expected.
+  - Test with a macro library active and count > 0: promotion, a macro splice and a later edit keep both the count and the palette.
+- **Not chosen:** A (a `PaletteCircuit` field) edits many more files for the same result. C (count outside `Circuit`) contradicts plan
+  §2.1(1) and `DR #69.8`; no Level-2 ruling is needed, because B works.

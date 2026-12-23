@@ -380,7 +380,7 @@ fn counterexample_buffer_has_the_derived_capacity_and_bounded_entries() {
             Some(&vec![999]),
             "newest context kept"
         );
-        assert_eq!(stored.after_last_probe, frames(12));
+        assert_eq!(stored.after_last_probe, frames(13));
         for _ in 1..capacity {
             buffer.push(entry.clone());
         }

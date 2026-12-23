@@ -478,7 +478,7 @@ Change a value only with the reasoned governance required by
 - **M6 query planner** (`src/structural/learner/action_ops.rs`): probes wait for the last read of the sample; capped by the twin's node evals less the live reserve
   - Class: Derived; stream arms 100/101 are identifiers. Telemetry: `action_query_budget_exhausted`, `refutation_actuation_failed`
 - **M6 `CounterexampleBuffer`** (per scored port, `69.5`)
-  - Value: capacity `floor(T_wake / W_diag(k))` (20 / 20 / 10 at 1280 wake ticks); context `W_obs(k)`; tail `deepening_max_lag`
+  - Value: capacity `floor(T_wake / W_diag(k))` (20 / 20 / 10 at 1280 wake ticks); context `W_obs(k)`; tail `deepening_max_lag + 1` (`70.16`)
   - Class: Derived (a refutation resets the lock, which needs `W_diag` scored ticks to return)
   - Telemetry: `counterexample_buffer_evictions` (must be 0)
 - **M6 override masking** (`src/structural/learner/masking.rs`, `69.6`, `69.8`)
