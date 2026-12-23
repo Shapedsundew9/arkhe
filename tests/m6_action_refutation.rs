@@ -202,6 +202,22 @@ fn guided_probes_never_refute_a_true_clean_law_on_c3() {
 }
 
 #[test]
+fn active_arms_never_exceed_the_twin_on_wide_noisy_units() {
+    // The twin has at most 11 node evals to spare here, too few for one probe (plan §3.2).
+    for kind in [
+        M6TaskKind::SpuriousComparatorPair,
+        M6TaskKind::TrueCausalChain,
+    ] {
+        for seed in [0, 2, 3] {
+            let unit = active_unit(kind, 4, M6Regime::NoisyLow, seed);
+            for arm in [&unit.guided, &unit.random] {
+                assert_eq!(arm.interventional_ticks, 0, "{kind:?} seed={seed}");
+            }
+        }
+    }
+}
+
+#[test]
 fn conservation_holds_across_probes_and_actuators() {
     for kind in [M6TaskKind::SpuriousFork, M6TaskKind::SpuriousComparatorPair] {
         let mut episode = clean_episode(kind, 0, ActionMode::EpistemicGuided);

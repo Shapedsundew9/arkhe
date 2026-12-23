@@ -162,7 +162,8 @@ pub struct EpisodeState {
     /// Wake tick at which to take [`Self::state_digest`] besides the first action.
     digest_at: Option<u64>,
     digest: Option<u64>,
-    /// Node-eval cap that replaces the initial one at the first action.
+    /// Twin's node-eval total, until the planner first spends evals or acts and it replaces the
+    /// initial cap for good.
     action_eval_cap: Option<u64>,
 }
 
@@ -305,7 +306,7 @@ impl EpisodeState {
             let pred = self.learner.predict(&mut self.budget);
             let active = self.learner.action_mode() != ActionMode::Disabled;
             let action = if active {
-                self.learner.plan_action()
+                self.plan_under_twin_cap()
             } else {
                 next_action(self.env.generator())
             };
@@ -371,7 +372,28 @@ impl EpisodeState {
         hasher.finish()
     }
 
-    /// Takes the digest and, at the first action, lowers the node-eval cap to the twin's total.
+    /// Plans under the twin's node-eval total, so the first probe is paid out of it. A plan that
+    /// neither spends nor acts restores the previous cap.
+    fn plan_under_twin_cap(&mut self) -> ActionFrame {
+        let Some(cap) = self.action_eval_cap else {
+            return self.learner.plan_action();
+        };
+        let previous = self.learner.max_episode_node_evals();
+        let spent = self.learner.compute_ledger().action_query_node_evals;
+        let end = Some(self.start_ticks.saturating_add(self.total_ticks));
+        self.learner.set_episode_node_eval_envelope(Some(cap), end);
+        let action = self.learner.plan_action();
+        if action.overridden_channel().is_none()
+            && self.learner.compute_ledger().action_query_node_evals == spent
+        {
+            self.learner.set_episode_node_eval_envelope(previous, end);
+        } else {
+            self.action_eval_cap = None;
+        }
+        action
+    }
+
+    /// Takes the digest at the first action and at `digest_at`.
     /// Called between `predict` and the environment step of wake tick `env_steps + 1`.
     fn note_action_point(&mut self, action: &ActionFrame) {
         let tick = self.env_steps + 1;
@@ -382,11 +404,6 @@ impl EpisodeState {
         }
         if first && active {
             self.first_action_tick = Some(tick);
-            if let Some(cap) = self.action_eval_cap {
-                let end = self.start_ticks.saturating_add(self.total_ticks);
-                self.learner
-                    .set_episode_node_eval_envelope(Some(cap), Some(end));
-            }
         }
     }
 
