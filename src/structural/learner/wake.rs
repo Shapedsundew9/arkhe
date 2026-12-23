@@ -133,6 +133,7 @@ impl ArkheLearner {
         };
         self.obs_window
             .push_frame_with_state(truth, pre_epoch, &pre_registers);
+        self.apply_intervention_mask();
         self.record_wake_fact(&predictions, truth, pre_epoch, &pre_registers);
         for (c, (slot, &val)) in self.prev_observed_frame.iter_mut().zip(truth).enumerate() {
             *slot = self.editable.circuit().input_width(c as u16).normalize(val);
@@ -546,6 +547,7 @@ impl ArkheLearner {
             if pre_epoch == self.editable.structure_epoch()
                 && diag_mature
                 && port_is_primed(self.editable.circuit(), base_ancestry, port_u16)
+                && !self.port_masked_now(p)
             {
                 self.port_states[p]
                     .diagnostic_buffer
@@ -579,7 +581,9 @@ impl ArkheLearner {
             let timer_ready =
                 self.port_states[p].ticks_since_last_check >= self.growth_config.sprout_interval;
 
-            if !(is_cone_mature && is_primed && buf_ready && timer_ready) {
+            if !(is_cone_mature && is_primed && buf_ready && timer_ready)
+                || self.port_growth_suspended(p)
+            {
                 continue;
             }
 
@@ -1167,6 +1171,7 @@ impl ArkheLearner {
                     && buf_ready
                     && timer_ready
                     && self.tick >= self.port_states[p].stage2_mature_at_tick)
+                    || self.port_growth_suspended(p)
                 {
                     continue;
                 }
@@ -1185,8 +1190,11 @@ impl ArkheLearner {
                     && self.port_comparators_primed(comp_ancestry, port_u16)
                     && self.port_q_hat_exceeds_null(p, predictions[p])
                     && self.port_redundancy_arity_eligible(port_u16);
-                let sibling_waiting_stage2 = (0..num_ports)
-                    .any(|q| q != p && self.port_states[q].stage2_checks_completed == 0);
+                let sibling_waiting_stage2 = (0..num_ports).any(|q| {
+                    q != p
+                        && !self.port_growth_suspended(q)
+                        && self.port_states[q].stage2_checks_completed == 0
+                });
                 if stage3_eligible && (self.sibling_has_juvenile_nodes(p) || sibling_waiting_stage2)
                 {
                     self.port_states[p].ticks_since_last_check = prev_ticks_since_check;
@@ -1211,8 +1219,9 @@ impl ArkheLearner {
                         .any(|c| c.target_port == port_u16);
                     let allow_stage3_macro_screen =
                         !(self.is_port_zero_error(p) && !has_comp_on_port);
-                    let any_sibling_needs_stage2 =
-                        (0..num_ports).any(|q| q != p && self.port_needs_stage2(q));
+                    let any_sibling_needs_stage2 = (0..num_ports).any(|q| {
+                        q != p && !self.port_growth_suspended(q) && self.port_needs_stage2(q)
+                    });
                     let mut growth_audit = GrowthEvalAudit {
                         max_additional_node_evals: stage3_eval_cap,
                         ..GrowthEvalAudit::default()

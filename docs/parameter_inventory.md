@@ -479,6 +479,10 @@ Change a value only with the reasoned governance required by
   - Value: capacity `floor(T_wake / W_diag(k))` (20 / 20 / 10 at 1280 wake ticks); context `W_obs(k)`; tail `deepening_max_lag`
   - Class: Derived (a refutation resets the lock, which needs `W_diag` scored ticks to return)
   - Telemetry: `counterexample_buffer_evictions` (must be 0)
+- **M6 override masking** (`src/structural/learner/masking.rs`, `69.6`, `69.8`)
+  - Value: `FactBuffer` withholds ticks `t..=t+L+1` (`L = deepening_max_lag`), then restarts; a masked port does not grow while `obs_window` holds the tick
+  - Class: Derived (tap `tau` at tick `u` reads frame `u-1-tau`; ring and replay read the whole window)
+  - Telemetry: `masked_port_growth_suspended_ticks` (per port), `fact_buffer_held_ticks`, `fact_buffer_restarts`
 - **M6 latent pattern period** (`MIN_PATTERN_PERIOD` = 2, `MAX_PATTERN_PERIOD` = 6, `69.7`)
   - Class: Pre-registered generator constants, independent of the learner's ring search bounds
 

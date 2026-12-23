@@ -39,6 +39,14 @@ pub struct FactBuffer {
     frames: VecDeque<Vec<u64>>,
     state_snapshots: VecDeque<(u64, Vec<u64>)>,
     consistent_masks: VecDeque<u64>,
+    /// Wake ticks still to withhold after an override (DR #69.8).
+    hold_remaining: u64,
+    /// Ticks withheld since the last stored frame; the next stored frame restarts the buffer.
+    withheld: u64,
+    /// Latest withheld frame, the `prior_frame` of a restart.
+    withheld_frame: Vec<u64>,
+    held_ticks: u64,
+    restarts: u64,
 }
 
 impl FactBuffer {
@@ -54,6 +62,11 @@ impl FactBuffer {
             frames: VecDeque::with_capacity(capacity),
             state_snapshots: VecDeque::with_capacity(capacity),
             consistent_masks: VecDeque::with_capacity(capacity),
+            hold_remaining: 0,
+            withheld: 0,
+            withheld_frame: Vec::new(),
+            held_ticks: 0,
+            restarts: 0,
         }
     }
 
@@ -85,6 +98,17 @@ impl FactBuffer {
         if self.capacity == 0 {
             return false;
         }
+        if self.hold_remaining > 0 {
+            self.hold_remaining -= 1;
+            self.withheld += 1;
+            self.held_ticks += 1;
+            self.withheld_frame.clear();
+            self.withheld_frame.extend_from_slice(frame);
+            return false;
+        }
+        if self.withheld > 0 {
+            self.restart();
+        }
         let mut evicted = false;
         if self.frames.len() >= self.capacity {
             if let Some(old_frame) = self.frames.pop_front() {
@@ -105,6 +129,40 @@ impl FactBuffer {
         evicted
     }
 
+    /// Withholds the next `ticks` pushes; a longer pending hold is kept. The buffer stays
+    /// contiguous: the old frames remain until the first push after the hold replaces them.
+    pub fn hold(&mut self, ticks: u64) {
+        self.hold_remaining = self.hold_remaining.max(ticks);
+    }
+
+    /// Whether ticks have been withheld, or will be, since the newest stored frame.
+    #[must_use]
+    pub const fn is_held(&self) -> bool {
+        self.hold_remaining > 0 || self.withheld > 0
+    }
+
+    /// Total wake ticks withheld by holds.
+    #[must_use]
+    pub const fn held_ticks(&self) -> u64 {
+        self.held_ticks
+    }
+
+    /// Total restarts after a hold. A restart counts no eviction.
+    #[must_use]
+    pub const fn restarts(&self) -> u64 {
+        self.restarts
+    }
+
+    fn restart(&mut self) {
+        self.start_tick += self.frames.len() as u64 + self.withheld;
+        self.withheld = 0;
+        std::mem::swap(&mut self.prior_frame, &mut self.withheld_frame);
+        self.frames.clear();
+        self.state_snapshots.clear();
+        self.consistent_masks.clear();
+        self.restarts += 1;
+    }
+
     /// Clears all buffered frames and resets tick/eviction counters while advancing `content_version`.
     pub fn clear(&mut self) {
         self.start_tick = 0;
@@ -113,6 +171,10 @@ impl FactBuffer {
         self.frames.clear();
         self.state_snapshots.clear();
         self.consistent_masks.clear();
+        self.hold_remaining = 0;
+        self.withheld = 0;
+        self.held_ticks = 0;
+        self.restarts = 0;
         self.content_version = self.content_version.saturating_add(1);
     }
 
@@ -192,9 +254,13 @@ impl FactBuffer {
     }
 
     /// Returns `true` iff `required_mask == 0` or the trailing `steps` frames in `FactBuffer` all
-    /// satisfy `(mask & required_mask) == required_mask` (`R3`).
+    /// satisfy `(mask & required_mask) == required_mask` (`R3`). Always `false` while held: the
+    /// stored tail is then older than the live state.
     #[must_use]
     pub fn has_consistent_tail(&self, required_mask: u64, steps: usize) -> bool {
+        if self.is_held() {
+            return false;
+        }
         if required_mask == 0 {
             return true;
         }
@@ -385,6 +451,14 @@ pub fn two_sample_kt_match_test(
 }
 
 /// Telemetry counters describing scheduled wake–sleep execution and onset/excision events.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+pub(crate) const fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SleepTelemetry {
@@ -404,6 +478,12 @@ pub struct SleepTelemetry {
     pub sleep_match_failures: u64,
     /// Number of wake frames evicted from the bounded `FactBuffer` (`FactBufferEvictions`, `R6`).
     pub fact_buffer_evictions: u64,
+    /// Wake ticks withheld from the `FactBuffer` after an override (DR #69.8).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub fact_buffer_held_ticks: u64,
+    /// `FactBuffer` restarts after a hold.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub fact_buffer_restarts: u64,
     /// Wake substrate tick at which the first sleep segment began, if onset occurred.
     pub first_onset_wake_tick: Option<u64>,
     /// Wake environment facts forgone while the environment was paused during sleep (`R2`).

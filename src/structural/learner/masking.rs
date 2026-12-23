@@ -23,6 +23,45 @@ impl ArkheLearner {
         self.editable.economy_mut().set_masked_ports(masked_ports);
     }
 
+    /// Applies the pending mask to the tick just pushed to `obs_window`: clears the masked ports'
+    /// diagnostics, holds the `FactBuffer`, and counts suspended ports.
+    pub(super) fn apply_intervention_mask(&mut self) {
+        let masked = self.editable.economy().masked_ports();
+        if masked != 0 {
+            // Tap `tau` at tick `u` reads frame `u - 1 - tau`, so ticks `t..=t + L + 1` can read `t`.
+            let lag = u64::from(self.growth_config.deepening_max_lag);
+            self.fact_buffer.hold(lag + 2);
+        }
+        let tick = self.newest_obs_tick();
+        let oldest = self.obs_window.start_tick();
+        for (p, state) in self.port_states.iter_mut().enumerate() {
+            if p < 64 && (masked >> p) & 1 == 1 {
+                state.masked_obs_tick = Some(tick);
+                state.diagnostic_buffer.clear();
+            }
+            if state.masked_obs_tick.is_some_and(|t| t >= oldest) {
+                state.growth_telemetry.masked_port_growth_suspended_ticks += 1;
+            }
+        }
+    }
+
+    fn newest_obs_tick(&self) -> u64 {
+        (self.obs_window.start_tick() + self.obs_window.len() as u64).saturating_sub(1)
+    }
+
+    /// Whether `port`'s channel is overridden on the newest observed tick.
+    pub(super) fn port_masked_now(&self, port: usize) -> bool {
+        self.port_states[port].masked_obs_tick == Some(self.newest_obs_tick())
+    }
+
+    /// Whether `obs_window` holds a tick on which `port`'s channel was overridden. Ring and replay
+    /// code read the whole window, so the port does not grow until that tick leaves it.
+    pub(super) fn port_growth_suspended(&self, port: usize) -> bool {
+        self.port_states[port]
+            .masked_obs_tick
+            .is_some_and(|t| t >= self.obs_window.start_tick())
+    }
+
     /// Stores one observed Wake tick in the passive [`FactBuffer`].
     pub(super) fn record_wake_fact(
         &mut self,
@@ -47,5 +86,7 @@ impl ArkheLearner {
             self.sleep_telemetry.fact_buffer_evictions =
                 self.sleep_telemetry.fact_buffer_evictions.saturating_add(1);
         }
+        self.sleep_telemetry.fact_buffer_held_ticks = self.fact_buffer.held_ticks();
+        self.sleep_telemetry.fact_buffer_restarts = self.fact_buffer.restarts();
     }
 }

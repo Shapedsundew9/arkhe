@@ -60,6 +60,9 @@ pub struct PortGrowthTelemetry {
     pub episode_envelope_exhausted: u64,
     pub surgery_cap_exhausted: u64,
     pub candidate_rejections: CandidateRejectionTelemetry,
+    /// Wake ticks on which growth of this port was suspended by an override in `obs_window`.
+    #[serde(default, skip_serializing_if = "crate::structural::sleep::is_zero")]
+    pub masked_port_growth_suspended_ticks: u64,
     #[serde(default)]
     pub stage2_eval_caps: DerivedEvalCapTelemetry,
     #[serde(default)]

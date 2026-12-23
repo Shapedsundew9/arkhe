@@ -93,6 +93,8 @@ pub struct PortDevelopmentalState {
     pub stage2_exhausted: bool,
     pub stage3_exhausted: bool,
     pub scored_last_observe: bool,
+    /// `obs_window` tick of the last override of this port's channel.
+    pub masked_obs_tick: Option<u64>,
     pub last_stage2_macro_screen: Option<(u64, usize, bool)>,
     pub last_stage2_macro_screen_tick: u64,
     pub growth_telemetry: PortGrowthTelemetry,
@@ -112,6 +114,7 @@ impl PortDevelopmentalState {
             stage2_exhausted: false,
             stage3_exhausted: false,
             scored_last_observe: false,
+            masked_obs_tick: None,
             last_stage2_macro_screen: None,
             last_stage2_macro_screen_tick: 0,
             growth_telemetry: PortGrowthTelemetry::default(),

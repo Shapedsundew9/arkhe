@@ -9,7 +9,7 @@ use arkhe::structural::interventions::{
     hypothesis_span, refutation_lambda, refutation_threshold_bits,
 };
 use arkhe::structural::{
-    ArkheLearner, EconomyConfig, EditableCircuit, GrowthConfig, LiveCircuit,
+    ArkheLearner, EconomyConfig, EditableCircuit, GrowthConfig, LiveCircuit, SleepSchedule,
     splice_comparator_onto_port, verify_epistemic_mdl_conservation,
 };
 use arkhe::substrate::{
@@ -388,5 +388,210 @@ fn counterexample_buffer_has_the_derived_capacity_and_bounded_entries() {
         buffer.push(entry);
         assert_eq!(buffer.entries().len(), capacity);
         assert_eq!(buffer.counterexample_buffer_evictions(), 1);
+    }
+}
+
+/// Three ports: a fair random channel 0 and its copies delayed by 2 and 3. Ports 1 and 2 can grow.
+struct Chain {
+    learner: ArkheLearner,
+    history: Vec<[u64; 3]>,
+    state: u64,
+}
+
+impl Chain {
+    fn new() -> Self {
+        let learner = ArkheLearner::new(
+            width(1),
+            3,
+            WireDelayMode::Combinational,
+            GrowthConfig::default(),
+            SeedBank::new(1),
+        )
+        .unwrap();
+        Self {
+            learner,
+            history: Vec::new(),
+            state: 0x2545_F491_4F6C_DD1D,
+        }
+    }
+
+    fn tick(&mut self, masked: u64) {
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        let x = (self.state >> 20) & 1;
+        let past = |d: usize| {
+            let h = &self.history;
+            h.len().checked_sub(d).map_or(0, |i| h[i][0])
+        };
+        let frame = [x, past(2), past(3)];
+        self.history.push(frame);
+        let mut budget = TickBudget::new(u64::MAX);
+        let _ = self.learner.predict(&mut budget);
+        self.learner.mask_intervened_ports(masked);
+        let _ = self.learner.observe(&frame, &mut budget);
+    }
+
+    fn lag(&self) -> u64 {
+        u64::from(GrowthConfig::default().deepening_max_lag)
+    }
+
+    fn suspended_ticks(&self) -> Vec<u64> {
+        let ports = self.learner.port_states().iter();
+        ports
+            .map(|p| p.growth_telemetry.masked_port_growth_suspended_ticks)
+            .collect()
+    }
+
+    fn has_comparator(&self, port: u16) -> bool {
+        let comps = self.learner.editable().economy().comparators();
+        comps.iter().any(|c| c.target_port == port)
+    }
+}
+
+#[test]
+fn a_masked_port_restarts_its_diagnostics_from_later_ticks() {
+    let mut chain = Chain::new();
+    for _ in 0..40 {
+        chain.tick(0);
+    }
+    assert!(
+        chain
+            .learner
+            .port_states()
+            .iter()
+            .any(|p| !p.diagnostic_buffer.truth.is_empty())
+    );
+    chain.tick(0b010);
+    assert!(
+        chain.learner.port_states()[1]
+            .diagnostic_buffer
+            .truth
+            .is_empty()
+    );
+    let unmasked_len = chain.learner.port_states()[2].diagnostic_buffer.truth.len();
+    assert!(unmasked_len > 0);
+    for later in 1..=20 {
+        chain.tick(0);
+        let diag = &chain.learner.port_states()[1].diagnostic_buffer;
+        assert!(!diag.truth.is_empty() && diag.truth.len() <= later);
+        // Buffered ticks are the newest ticks of the true history, so lags index it exactly.
+        let start = chain.history.len() - diag.truth.len();
+        for (i, (truth, inputs)) in diag.truth.iter().zip(&diag.inputs).enumerate() {
+            assert_eq!(truth[..], chain.history[start + i][..]);
+            assert_eq!(inputs[..], chain.history[start + i - 1][..]);
+        }
+    }
+}
+
+#[test]
+fn a_masked_port_waits_for_the_window_and_the_other_port_completes_growth() {
+    let run = |period: Option<u64>| {
+        let mut chain = Chain::new();
+        let mut first = [None; 3];
+        for t in 0..1500 {
+            let masked = period.is_some_and(|p| t % p == 0);
+            chain.tick(u64::from(masked) << 1);
+            for (p, slot) in first.iter_mut().enumerate() {
+                if slot.is_none() && chain.learner.port_states()[p].port_sprout_events > 0 {
+                    *slot = Some(t);
+                }
+            }
+        }
+        (chain, first)
+    };
+    let horizon = |chain: &Chain| 2 * chain.learner.fact_buffer().capacity() as u64;
+
+    let (free, free_first) = run(None);
+    assert!(free_first[1].unwrap() < horizon(&free));
+    assert_eq!(free.suspended_ticks(), [0, 0, 0]);
+    let telemetry = free.learner.sleep_telemetry();
+    assert_eq!(telemetry.fact_buffer_held_ticks, 0);
+    assert_eq!(telemetry.fact_buffer_restarts, 0);
+
+    // One mask at tick 0: port 1 grows only once that tick has left `obs_window`.
+    let (once, once_first) = run(Some(u64::MAX));
+    assert!(once_first[1].unwrap() >= horizon(&once));
+    assert!(once.suspended_ticks()[1] >= horizon(&once));
+
+    // Masked often enough to stay suspended: port 2 still completes stages 2 and 3.
+    let (often, often_first) = run(Some(100));
+    assert_eq!(often_first[1], None);
+    assert_eq!(often.suspended_ticks(), [0, 1500, 0]);
+    let ports = often.learner.port_states();
+    assert_eq!(ports[1].stage2_checks_completed, 0);
+    assert!(!ports[1].stage2_exhausted && !ports[1].stage3_exhausted);
+    assert!(ports[2].stage2_checks_completed > 0 && often_first[2].is_some());
+    assert!(often.has_comparator(2));
+}
+
+#[test]
+fn no_stored_frame_can_read_an_overridden_sample() {
+    let mut chain = Chain::new();
+    let lag = chain.lag();
+    // The second probe extends the first hold; the third comes after a restart.
+    let probes = [200u64, 210, 400];
+    let mut held_until = None;
+    for t in 0..600u64 {
+        chain.tick(u64::from(probes.contains(&t)) << 1);
+        if probes.contains(&t) {
+            held_until = Some(t + lag + 1);
+        }
+        let held = held_until.is_some_and(|u| t <= u);
+        let buffer = chain.learner.fact_buffer();
+        assert_eq!(buffer.is_held(), held, "tick {t}");
+        assert_eq!(buffer.has_consistent_tail(0, 1), !held, "tick {t}");
+        let start = buffer.start_tick();
+        for i in 0..buffer.len() {
+            let u = start + i as u64;
+            // Tap `tau <= lag` at tick `u` reads frame `u - 1 - tau`.
+            assert!(
+                probes.iter().all(|&p| u < p || u > p + lag + 1),
+                "tick {t}: frame {u}"
+            );
+            assert_eq!(buffer.frame_at(i).unwrap(), chain.history[u as usize]);
+        }
+        if start > 0 {
+            let before = &chain.history[start as usize - 1];
+            assert_eq!(buffer.input_for_frame(0).unwrap(), before);
+        }
+    }
+    let telemetry = chain.learner.sleep_telemetry();
+    assert_eq!(telemetry.fact_buffer_restarts, 2);
+    assert_eq!(telemetry.fact_buffer_held_ticks, 10 + 2 * (lag + 2));
+    eprintln!(
+        "3 probes: held {} restarts {} suspended {:?}",
+        telemetry.fact_buffer_held_ticks,
+        telemetry.fact_buffer_restarts,
+        chain.suspended_ticks()
+    );
+}
+
+#[test]
+fn sleep_during_a_hold_and_after_a_restart_conserves_bits() {
+    for wake_after_probe in [1u64, 8, 15, 60] {
+        let mut learner = comparator_learner();
+        learner.set_sleep_schedule_for_fork(SleepSchedule::ConsistencyReplay);
+        learner.enable_epistemic_audit();
+        let start = learner.compute_ledger().total_substrate_ticks();
+        for t in 0..64 {
+            tick(&mut learner, t, 0);
+        }
+        tick(&mut learner, 64, 0b10);
+        for t in 0..wake_after_probe {
+            tick(&mut learner, 65 + t, 0);
+        }
+        let restarted = wake_after_probe > 14;
+        assert_eq!(learner.fact_buffer().is_held(), !restarted);
+        let report = learner.run_sleep_segment(32);
+        assert!(report.replay_ticks > 0);
+        let ticks = learner.compute_ledger().total_substrate_ticks() - start;
+        let audit = learner.take_epistemic_audit().unwrap();
+        let report = verify_epistemic_mdl_conservation(&audit, &learner, ticks);
+        assert!(
+            report.flux_mdl_err_bits_per_symbol <= 1e-11
+                && report.energy_flux_err_bits_per_symbol <= 1e-11,
+            "{wake_after_probe}: {report:?}"
+        );
     }
 }
