@@ -1,0 +1,51 @@
+//! Intervention masking on the Wake path (DR #69.6, #69.8).
+
+use super::*;
+
+impl ArkheLearner {
+    /// Read-only growth guard of the lock law (DR #69.2): `(criterion met, buffered ticks)`.
+    #[must_use]
+    pub fn lock_growth_guard(&self, port: u16) -> (bool, usize) {
+        let diag = &self.port_states[usize::from(port)].diagnostic_buffer;
+        let (editable, window) = (&self.editable, &self.obs_window);
+        crate::structural::interventions::growth_guard(
+            diag,
+            editable,
+            window,
+            self.growth_config,
+            port,
+        )
+    }
+
+    /// Declares the ports whose channel is overridden on the next observed tick (DR #69.8): no
+    /// reward, null-model update or comparator score. Cleared by that observation.
+    pub fn mask_intervened_ports(&mut self, masked_ports: u64) {
+        self.editable.economy_mut().set_masked_ports(masked_ports);
+    }
+
+    /// Stores one observed Wake tick in the passive [`FactBuffer`].
+    pub(super) fn record_wake_fact(
+        &mut self,
+        predictions: &[u64],
+        truth: &[u64],
+        pre_epoch: u64,
+        pre_registers: &[u64],
+    ) {
+        let mut consistent_channel_mask = 0u64;
+        for (c, (&p_val, &o_val)) in predictions.iter().zip(truth.iter()).enumerate() {
+            let port_w = self.editable.circuit().output_width(c as u16);
+            if c < 64 && port_w.normalize(p_val) == port_w.normalize(o_val) {
+                consistent_channel_mask |= 1u64 << c;
+            }
+        }
+        if self.fact_buffer.push_frame_with_state_and_consistency(
+            truth,
+            pre_epoch,
+            pre_registers,
+            consistent_channel_mask,
+        ) {
+            self.sleep_telemetry.fact_buffer_evictions =
+                self.sleep_telemetry.fact_buffer_evictions.saturating_add(1);
+        }
+    }
+}
