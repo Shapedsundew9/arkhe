@@ -43,7 +43,8 @@ LONG_KILL_SECS = 900.0
 SLOW_LIST_MIN_SECS = 120.0
 ALERT_LINE_RE = re.compile(r"(?m)^\s*(?:[A-Za-z]+(?::[A-Za-z]+)? )?(?:hook error:\s*)?\[(W\d+[A-Z0-9_]*)\]")
 HOOK_ERROR_RE = re.compile(r"^\s*(?:[A-Za-z]+(?::[A-Za-z]+)? )?hook error:")
-FAIL_RE = re.compile(r"\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_FAIL)\b")
+# A gate prints its verdict at the start of a line; a mid-line mention is quoted documentation or a report.
+FAIL_RE = re.compile(r"(?m)^\s*([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_FAIL)\b")
 TAG_RE = re.compile(r"^\s*\[([a-z0-9][a-z0-9-]*)\]")
 EXIT_RE = re.compile(r"Exit code (\d+)")
 ATTEMPT_RE = re.compile(r"PREFLIGHT_OK\b.*?\battempt=(\d+)/(\d+)")

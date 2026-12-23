@@ -218,6 +218,18 @@ class AnalyzeRunTest(unittest.TestCase):
         self.assertEqual(self.rep["coordinator"]["alerts"], {"W9_PRICE_STEP": 1})
         self.assertEqual(self.rep["agents"][0]["alerts"], {"W3_HOLDOUT": 1})
 
+    def test_gate_fail_needs_a_verdict_line_not_a_quoted_mention(self) -> None:
+        # Run 56fd7404: 9 of 12 hits were agents printing the harness document or a handoff through Bash.
+        def codes(text: str) -> list[str]:
+            return _adapter.FAIL_RE.findall(text)
+
+        self.assertEqual(codes("fails. Stop on any `PREFLIGHT_FAIL`. `--brief` is required"), [])
+        self.assertEqual(codes("   token it names must be authorized (`PREFLIGHT_FAIL claude auth`), and"), [])
+        self.assertEqual(codes("Blocker: SIZE_BUDGET_FAIL docs/plan.md bytes=48826 limit=40960"), [])
+        self.assertEqual(codes('    f"SIZE_BUDGET_FAIL {path} {metric}={value}"'), [])
+        self.assertEqual(codes("main\nPREFLIGHT_FAIL claude clean:  M docs/x.md\n  SIZE_BUDGET_FAIL count=1"),
+                         ["PREFLIGHT_FAIL", "SIZE_BUDGET_FAIL"])
+
     def test_quota_window_brackets_the_run(self) -> None:
         q = self.rep["quota"]
         self.assertEqual((q["five_hour"]["delta"], q["seven_day"]["delta"]), (7.0, 1.0))
