@@ -406,6 +406,12 @@ impl RefutationTest {
         self.threshold = refutation_threshold_bits(self.hypothesis_bits, test_index);
     }
 
+    /// `L(H)` of the hypothesis under test, in bits.
+    #[must_use]
+    pub const fn hypothesis_bits(&self) -> f64 {
+        self.hypothesis_bits
+    }
+
     /// Records a tick and, if it is counted (at least `s(H)` after the previous counted tick,
     /// whatever its outcome), evaluates the law.
     pub fn observe(&mut self, tick: ScoredTick) -> Option<Verdict> {

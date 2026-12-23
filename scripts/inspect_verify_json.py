@@ -246,7 +246,7 @@ def _fmt_opt(value: Any, digits: int = 3) -> str:
 
 
 def _summarize_explore_m6(doc: dict[str, Any], lines: list[str], task_filter: str | None) -> None:
-    """Per-cell F1-F4 table of an `explore-m6` feasibility report (M6 plan §2.2(1))."""
+    """Per-cell F1-F4 table of an `explore-m6` report (M6 plan §2.2(1))."""
     totals = doc.get("totals") or {}
     lines.append(
         f"EXPLORE_M6: mode={doc.get('mode')} seeds={doc.get('seed_offset')}+{doc.get('banks')}x"
@@ -275,6 +275,91 @@ def _summarize_explore_m6(doc: dict[str, Any], lines: list[str], task_filter: st
         )
 
 
+def _fmt_diff(diff: Any) -> str:
+    if not diff:
+        return "n/a"
+    return (
+        f"mean={_fmt_opt(diff.get('mean'))} med={_fmt_opt(diff.get('median'))} "
+        f"worst={_fmt_opt(diff.get('worst'))}@{diff.get('worst_seed')}"
+    )
+
+
+def _fmt_nonzero(cliff: Any) -> str:
+    if not isinstance(cliff, dict):
+        return MISSING
+    parts = [f"{k}={v:g}" for k, v in cliff.items() if v]
+    return " ".join(parts) or "none"
+
+
+def _summarize_explore_m6_active(
+    active: dict[str, Any], lines: list[str], task_filter: str | None
+) -> None:
+    """Per-cell active-arm table of an `explore-m6 --mode active` report (M6 plan §2.2(2))."""
+    violations = active.get("hard_check_violations") or []
+    lines.append(
+        f"ACTIVE: exploratory, gates nothing; promotions={active.get('promotions')} "
+        f"hard_check_violations={len(violations)}"
+    )
+    lines.extend(f"  VIOLATION {v}" for v in violations)
+    for cell in active.get("cells") or []:
+        label = f"{cell.get('task')}/k{cell.get('width_bits')}/{cell.get('regime')}"
+        if task_filter and task_filter not in label:
+            continue
+        early = cell.get("early_actions") or []
+        lines.append(
+            f"  ACTIVE_CELL {label} N={cell.get('seeds')} eligible={cell.get('n_eligible')}/{cell.get('seeds')} "
+            f"spurious_absent={cell.get('spurious_absent')} early_actions={len(early)}"
+            f"{' NON-GATING' if cell.get('non_gating') else ''}"
+        )
+        for e in early:
+            lines.append(
+                f"    EARLY seed={e.get('seed')} arm={e.get('arm')} first_action={e.get('first_action_tick')} "
+                f"twin_lock={e.get('twin_t_lock_trigger')}"
+            )
+        for a in cell.get("arms") or []:
+            ticks = a.get("wake_ticks") or {}
+            runs = a.get("runs")
+            lines.append(
+                f"    ARM {a.get('arm')} n={runs} sensitive={a.get('final_sensitive_to_a')}/{runs} | "
+                f"recovered={a.get('true_mechanism_recovered')}/{runs} "
+                f"regret={_fmt_opt(a.get('mean_causal_regret'))} l_causal={_fmt_opt(a.get('mean_l_eval_causal'))} | "
+                f"wake={_fmt_opt(ticks.get('mean'), 0)}[{ticks.get('min')},{ticks.get('max')}] | "
+                f"cliff: {_fmt_nonzero(a.get('cliff'))}"
+            )
+        for a in cell.get("active_arms") or []:
+            lat = a.get("latency") or {}
+            lines.append(
+                f"    PROBE {a.get('arm')} refuted_units={a.get('target_refuted_units')}/{cell.get('seeds')} "
+                f"target_refutations={a.get('target_refutations')} not_probed[no_lock={a.get('not_probed_no_lock')} "
+                f"no_budget={a.get('not_probed_no_budget')} other={a.get('not_probed_other')}] "
+                f"latency[obs={lat.get('observed')} cens={lat.get('censored')} med={_fmt_opt(lat.get('median'), 1)} "
+                f"max={lat.get('max_observed')}]"
+            )
+            lines.append(
+                f"      lost={a.get('refutation_cones_lost')} split_only={a.get('refutation_cones_lost_split')} "
+                f"unbounded={a.get('refutation_span_unbounded')} actuation_failed={a.get('refutation_actuation_failed')} "
+                f"budget_exhausted={a.get('action_query_budget_exhausted')} "
+                f"cex[stored={a.get('counterexamples_stored')} rejected={a.get('counterexample_rejections')} "
+                f"evicted={a.get('counterexample_buffer_evictions')}] "
+                f"cons_err[mdl={a.get('max_flux_mdl_err', 0.0):.1e} energy={a.get('max_energy_flux_err', 0.0):.1e}]"
+            )
+            for p in a.get("ports") or []:
+                bound = p.get("false_refutation_bound")
+                bound_s = "n/a" if bound is None else f"{bound:.1e}"
+                kind = "false_refutations" if cell.get("task") == "C3" else "refutations"
+                lines.append(
+                    f"      port={p.get('port')} {kind}={p.get('refutations')} units={p.get('units')} "
+                    f"L_min={_fmt_opt(p.get('min_tested_bits'), 2)} bound={bound_s}"
+                )
+        for name, rows in (("PAIRED", cell.get("paired")), ("VS_X", cell.get("versus_x"))):
+            for row in rows or []:
+                star = "*" if row.get("is_x_star") else ""
+                lines.append(
+                    f"    {name} I-{row.get('comparator')}{star} n={row.get('n')} "
+                    f"causal[{_fmt_diff(row.get('causal'))}] passive[{_fmt_diff(row.get('passive'))}]"
+                )
+
+
 def summarize_artifact(
     path: Path,
     *,
@@ -301,6 +386,8 @@ def summarize_artifact(
 
     if doc.get("suite") == "explore-m6" and isinstance(doc.get("cells"), list):
         _summarize_explore_m6(doc, lines, task_filter)
+        if isinstance(doc.get("active"), dict):
+            _summarize_explore_m6_active(doc["active"], lines, task_filter)
         return "\n".join(lines)
 
     # Case 1: retained_baselines_*.json report

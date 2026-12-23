@@ -147,6 +147,11 @@ pub(crate) struct PortLaw {
     unbounded: BTreeSet<String>,
     /// Indexed tests dropped before a verdict because the cone changed.
     pub(crate) lost: u64,
+    /// The subset of `lost` whose cone was only re-signed: a new cone has its identity
+    /// (DR #70.17).
+    pub(crate) lost_split: u64,
+    /// Smallest `L(H)` of the tests that received an index.
+    pub(crate) min_tested_bits: Option<f64>,
     /// Counterexamples of this port (DR #69.6).
     pub(crate) buffer: Arc<CounterexampleBuffer>,
 }
@@ -159,6 +164,8 @@ impl PortLaw {
             tests_started: 0,
             unbounded: BTreeSet::new(),
             lost: 0,
+            lost_split: 0,
+            min_tested_bits: None,
             buffer: Arc::new(buffer),
         }
     }
@@ -182,6 +189,7 @@ impl PortLaw {
             .map(|c| c.sub_node)
             .collect();
         let mut previous = std::mem::take(&mut self.hypotheses);
+        let mut created = BTreeSet::new();
         for (arm, roots) in port_cones(circuit, &subs, port) {
             let signature = roots_signature(circuit, &roots);
             let Some(reads) = cone_reads(circuit, &roots) else {
@@ -196,9 +204,11 @@ impl PortLaw {
             }
             let bits = cone_code_bits(circuit, port, &roots, split_code_tax);
             let test = RefutationTest::unindexed(bits, span_of_reads(port, &reads));
+            let identity = exclusion_signature(circuit, &roots);
+            created.insert(identity.clone());
             self.hypotheses.push(Hypothesis {
                 arm,
-                identity: exclusion_signature(circuit, &roots),
+                identity,
                 signature,
                 roots,
                 reads,
@@ -208,10 +218,12 @@ impl PortLaw {
                 natural: None,
             });
         }
-        self.lost += previous
-            .iter()
-            .filter(|h| h.test_index.is_some() && h.verdict.is_none())
-            .count() as u64;
+        for h in &previous {
+            if h.test_index.is_some() && h.verdict.is_none() {
+                self.lost += 1;
+                self.lost_split += u64::from(created.contains(&h.identity));
+            }
+        }
     }
 }
 
@@ -461,6 +473,8 @@ impl InterventionalState {
                     law.tests_started += 1;
                     h.test_index = Some(law.tests_started);
                     h.test.set_index(law.tests_started);
+                    let bits = h.test.hypothesis_bits();
+                    law.min_tested_bits = Some(law.min_tested_bits.map_or(bits, |m| m.min(bits)));
                 }
                 h.verdict = h.test.observe(ScoredTick {
                     tick,
@@ -545,5 +559,53 @@ impl InterventionalState {
                 })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structural::economy::EconomyConfig;
+    use crate::structural::growth::GrowthConfig;
+    use crate::substrate::{Primitive, WireDelayMode};
+
+    /// Port 1 driven by channel 0 through `primitives`, in series.
+    fn chain(primitives: &[Primitive]) -> Circuit {
+        let width = Width::new(4).unwrap();
+        let mut circuit = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+        let mut src = SignalSource::BoundaryIn(0);
+        for &primitive in primitives {
+            let node = circuit.add_node(primitive);
+            circuit.connect(src, SignalSink::NodeIn { node, port: 0 });
+            src = SignalSource::NodeOut { node, port: 0 };
+        }
+        circuit.connect(src, SignalSink::BoundaryOut(1));
+        circuit
+    }
+
+    /// `(lost, lost_split)` after a test of `before` is under way and the circuit becomes `after`.
+    fn lost_counts(before: &[Primitive], after: &[Primitive]) -> (u64, u64) {
+        let width = Width::new(4).unwrap();
+        let econ = EconomyConfig::default();
+        let buffer = CounterexampleBuffer::new(width, 100, &econ, &GrowthConfig::default());
+        let mut law = PortLaw::new(width, 16, buffer);
+        law.sync(&chain(before), &[], 1, true);
+        law.hypotheses[0].test_index = Some(1);
+        law.sync(&chain(after), &[], 1, true);
+        (law.lost, law.lost_split)
+    }
+
+    #[test]
+    fn a_split_in_a_live_cone_under_test_is_counted_and_a_real_change_is_not() {
+        let base = [Primitive::Eqz];
+        assert_eq!(lost_counts(&base, &base), (0, 0));
+        assert_eq!(
+            lost_counts(&base, &[Primitive::Eqz, Primitive::Split]),
+            (1, 1)
+        );
+        assert_eq!(
+            lost_counts(&base, &[Primitive::Eqz, Primitive::Eqz]),
+            (1, 0)
+        );
     }
 }

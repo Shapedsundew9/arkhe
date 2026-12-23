@@ -8,16 +8,21 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::config::CliffCountersSummary;
-use crate::harness::action_runner::{ArmRecord, SeedRecord, run_seed_unit};
+use crate::harness::action_runner::{
+    ActiveUnit, ArmRecord, SeedRecord, run_seed_and_active_unit, run_seed_unit,
+};
 use crate::harness::action_tasks::{ActionTaskSpec, XSchedule};
 use crate::harness::bank_exec::run_task_seed_banks;
+use crate::harness::m6_active::{ActiveReport, ActiveSeedRecord, summarize_active};
 use crate::harness::tasks::DEFAULT_M4A_PL_HORIZON;
 use crate::stats::check_milestone_seed_range;
 
 /// Suite id owning seeds `5_000..=5_199` (`stats::check_milestone_seed_range`).
 pub const EXPLORE_M6_SUITE_ID: &str = "explore-m6";
-/// The only supported census mode (M6 plan §2.2(1)).
+/// Passive and `X` census (M6 plan §2.2(1)).
 pub const EXPLORE_M6_MODE_FEASIBILITY: &str = "feasibility";
+/// Phase 4a active census on `C1`-`C3` (M6 plan §2.2(2), DR #70.19).
+pub const EXPLORE_M6_MODE_ACTIVE: &str = "active";
 /// Seeds per `t_20` projection (the runtime extrapolation gate unit).
 pub const T20_SEEDS: u64 = 20;
 /// Runtime extrapolation gate in seconds (30 minutes, worker contract §3).
@@ -141,7 +146,7 @@ pub struct M6ExploreTotals {
 pub struct M6ExploreReport {
     /// Suite id (`explore-m6`).
     pub suite: String,
-    /// Census mode (`feasibility`).
+    /// Census mode (`feasibility` or `active`).
     pub mode: String,
     /// Substrate-tick horizon `T` per arm (`DEFAULT_M4A_PL_HORIZON`).
     pub horizon: u64,
@@ -159,6 +164,9 @@ pub struct M6ExploreReport {
     pub totals: M6ExploreTotals,
     /// Raw per-unit records.
     pub records: Vec<SeedRecord>,
+    /// Active arms and their summaries (`active` mode only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<ActiveReport>,
 }
 
 fn rate(hits: usize, n: usize) -> f64 {
@@ -309,9 +317,11 @@ pub fn run_explore_m6(
 ) -> Result<M6ExploreReport, String> {
     let span = (seeds as u64).saturating_mul(banks as u64);
     check_milestone_seed_range(EXPLORE_M6_SUITE_ID, seed_offset, span, false)?;
-    if mode != EXPLORE_M6_MODE_FEASIBILITY {
+    let active_mode = mode == EXPLORE_M6_MODE_ACTIVE;
+    if !active_mode && mode != EXPLORE_M6_MODE_FEASIBILITY {
         return Err(format!(
-            "explore-m6 supports only --mode {EXPLORE_M6_MODE_FEASIBILITY}, got {mode}"
+            "explore-m6 supports --mode {EXPLORE_M6_MODE_FEASIBILITY} or \
+             {EXPLORE_M6_MODE_ACTIVE}, got {mode}"
         ));
     }
     let total_seeds = usize::try_from(span).map_err(|e| e.to_string())?;
@@ -319,6 +329,9 @@ pub fn run_explore_m6(
         Vec::new()
     } else {
         ActionTaskSpec::all_cells()
+            .into_iter()
+            .filter(|c| !(active_mode && c.kind.uses_queries()))
+            .collect()
     };
     let start = Instant::now();
     let exec = run_task_seed_banks(
@@ -327,18 +340,39 @@ pub fn run_explore_m6(
         seed_offset,
         total_seeds,
         threads,
-        |spec, _, seed| run_seed_unit(*spec, seed, DEFAULT_M4A_PL_HORIZON),
+        |spec, _, seed| -> Result<(SeedRecord, Option<ActiveUnit>), String> {
+            if active_mode {
+                let (record, unit) = run_seed_and_active_unit(*spec, seed, DEFAULT_M4A_PL_HORIZON)?;
+                Ok((record, Some(unit)))
+            } else {
+                Ok((run_seed_unit(*spec, seed, DEFAULT_M4A_PL_HORIZON)?, None))
+            }
+        },
     );
     let wall = start.elapsed().as_secs_f64();
 
     let mut summaries = Vec::new();
     let mut records = Vec::new();
+    let mut active = ActiveReport::default();
     let mut totals_cliff = CliffCountersSummary::default();
     let mut cpu_seconds = 0.0;
     for (spec, results) in cells.iter().zip(exec.results_by_task) {
         let mut cell_records = Vec::with_capacity(results.len());
+        let mut cell_active = Vec::new();
         for result in results {
-            cell_records.push(result?);
+            let (record, unit) = result?;
+            if let Some(unit) = unit {
+                cell_active.push(ActiveSeedRecord::new(*spec, &record, unit));
+            }
+            cell_records.push(record);
+        }
+        if active_mode {
+            let summary = summarize_active(*spec, &cell_records, &cell_active);
+            for unit in &cell_active {
+                totals_cliff.accumulate(&unit.guided.record.cliff);
+                totals_cliff.accumulate(&unit.random.record.cliff);
+            }
+            active.push_cell(summary, &cell_records, cell_active, DEFAULT_M4A_PL_HORIZON);
         }
         let summary = summarize_cell(*spec, &cell_records);
         totals_cliff.accumulate(&summary.cliff);
@@ -371,5 +405,6 @@ pub fn run_explore_m6(
         },
         cells: summaries,
         records,
+        active: active_mode.then_some(active),
     })
 }

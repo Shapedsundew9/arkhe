@@ -595,6 +595,63 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("any=n/a censored=20", out)
             filtered = ivj.summarize_artifact(path, task_filter="C3")
             self.assertNotIn("CELL C1/", filtered)
+            self.assertNotIn("ACTIVE", out)
+
+            report["mode"] = "active"
+            report["active"] = self._explore_m6_active()
+            path.write_text(json.dumps(report), encoding="utf-8")
+            out = ivj.summarize_artifact(path)
+            self.assertIn("promotions=not exercised hard_check_violations=1", out)
+            self.assertIn("VIOLATION C3/k2/clean seed=3 arm=I: clean_c3_refutation", out)
+            self.assertIn("ACTIVE_CELL C3/k4/noisy_q0.025 N=20 eligible=4/20", out)
+            self.assertIn("NON-GATING", out)
+            self.assertIn("EARLY seed=7 arm=I first_action=12 twin_lock=None", out)
+            self.assertIn("cliff: lag_deepening_steps=6", out)
+            self.assertIn("not_probed[no_lock=1 no_budget=2 other=0]", out)
+            self.assertIn("latency[obs=3 cens=14 med=n/a max=9]", out)
+            self.assertIn("split_only=1", out)
+            self.assertIn("false_refutations=1 units=1 L_min=10.00 bound=9.8e-04", out)
+            self.assertIn("I-P-S(S-A) n=20 causal[mean=-0.500 med=-0.400 worst=0.100@5] passive[n/a]", out)
+            self.assertIn("I-X-U* n=0 causal[n/a]", out)
+
+    @staticmethod
+    def _explore_m6_active() -> dict:
+        diff = {"mean": -0.5, "median": -0.4, "worst": 0.1, "worst_seed": 5}
+        probe = {
+            "arm": "I",
+            "target_refuted_units": 3,
+            "target_refutations": 4,
+            "not_probed_no_lock": 1,
+            "not_probed_no_budget": 2,
+            "not_probed_other": 0,
+            "latency": {"observed": 3, "censored": 14, "median": None, "max_observed": 9},
+            "ports": [
+                {"port": 1, "refutations": 1, "units": 1, "min_tested_bits": 10.0,
+                 "false_refutation_bound": 2.0**-10}
+            ],
+            "refutation_cones_lost": 2,
+            "refutation_cones_lost_split": 1,
+        }
+        cell = {
+            "task": "C3",
+            "width_bits": 4,
+            "regime": "noisy_q0.025",
+            "seeds": 20,
+            "non_gating": True,
+            "n_eligible": 4,
+            "spurious_absent": 16,
+            "early_actions": [{"seed": 7, "arm": "I", "first_action_tick": 12, "twin_t_lock_trigger": None}],
+            "arms": [{"arm": "I", "runs": 20, "cliff": {"lag_deepening_steps": 6, "ring_period_bound": 0}}],
+            "active_arms": [probe],
+            "paired": [{"comparator": "P-S(S-A)", "n": 20, "causal": diff, "passive": None}],
+            "versus_x": [{"comparator": "X-U", "n": 0, "causal": None, "passive": None, "is_x_star": True}],
+        }
+        return {
+            "promotions": "not exercised",
+            "hard_check_violations": ["C3/k2/clean seed=3 arm=I: clean_c3_refutation"],
+            "cells": [cell],
+            "records": [],
+        }
 
 
 if __name__ == "__main__":

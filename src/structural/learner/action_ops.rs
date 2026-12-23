@@ -137,6 +137,23 @@ impl ArkheLearner {
         })
     }
 
+    /// The subset of the cones lost before a verdict that only a `Split` edit re-signed.
+    #[must_use]
+    pub fn refutation_cones_lost_split(&self) -> u64 {
+        self.actions
+            .as_ref()
+            .map_or(0, |s| s.ports.iter().map(|law| law.lost_split).sum())
+    }
+
+    /// `(port, smallest L(H))` over the tests of the port that received an index.
+    #[must_use]
+    pub fn min_tested_hypothesis_bits(&self) -> Vec<(u16, f64)> {
+        let ports = self.actions.iter().flat_map(|s| s.ports.iter().enumerate());
+        ports
+            .filter_map(|(p, law)| law.min_tested_bits.map(|bits| (p as u16, bits)))
+            .collect()
+    }
+
     /// Stored counterexamples of `port`, oldest first.
     #[must_use]
     pub fn counterexamples(&self, port: u16) -> Vec<Counterexample> {

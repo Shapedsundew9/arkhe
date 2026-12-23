@@ -22,7 +22,9 @@ use crate::harness::action_tasks::{
 use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
 use crate::structural::interventions::EvidenceLock;
-use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
+use crate::structural::sleep::{
+    SleepSchedule, derived_wake_sleep_windows, verify_epistemic_mdl_conservation,
+};
 use crate::structural::{ActionMode, ArkheLearner, EconomyConfig, GrowthConfig};
 use crate::substrate::WireDelayMode;
 
@@ -593,6 +595,17 @@ pub struct SeedRecord {
 ///
 /// Returns a message if an environment or learner cannot be built.
 pub fn run_seed_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<SeedRecord, String> {
+    Ok(run_passive_unit(spec, seed, horizon)?.record)
+}
+
+/// A passive unit with what the active arms need from its `P-W` and twin runs.
+struct PassiveUnit {
+    record: SeedRecord,
+    wake_evals: u64,
+    twin_substrate_ticks: u64,
+}
+
+fn run_passive_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<PassiveUnit, String> {
     let unit_start = Instant::now();
 
     let arm_start = Instant::now();
@@ -641,15 +654,19 @@ pub fn run_seed_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Se
         arm_start.elapsed().as_secs_f64(),
     );
 
-    Ok(SeedRecord {
-        task: spec.kind.id().to_owned(),
-        width_bits: spec.width.bits(),
-        regime: spec.regime.label().to_owned(),
-        seed,
-        passive_arms: vec![wake_record, sa_record, sb_record],
-        x_start,
-        x_arms,
-        wall_seconds: unit_start.elapsed().as_secs_f64(),
+    Ok(PassiveUnit {
+        record: SeedRecord {
+            task: spec.kind.id().to_owned(),
+            width_bits: spec.width.bits(),
+            regime: spec.regime.label().to_owned(),
+            seed,
+            passive_arms: vec![wake_record, sa_record, sb_record],
+            x_start,
+            x_arms,
+            wall_seconds: unit_start.elapsed().as_secs_f64(),
+        },
+        wake_evals,
+        twin_substrate_ticks: sa.elapsed_ticks(),
     })
 }
 
@@ -684,6 +701,16 @@ pub struct ActiveRecord {
     pub counterexample_rejections: u64,
     /// Entries evicted from a full buffer (must be 0).
     pub counterexample_buffer_evictions: u64,
+    /// The subset of `refutation_cones_lost` that only a `Split` edit re-signed.
+    pub refutation_cones_lost_split: u64,
+    /// `(port, smallest L(H))` over the tests that received an index (DR #69.4).
+    pub min_tested_hypothesis_bits: Vec<(u16, f64)>,
+    /// Whether any port held the evidence lock.
+    pub port_locked: bool,
+    /// `I4` error of the MDL flux, bits per symbol (`<= 1e-11`).
+    pub flux_mdl_err_bits_per_symbol: f64,
+    /// `I4` error of the energy flux, bits per symbol (`<= 1e-11`).
+    pub energy_flux_err_bits_per_symbol: f64,
 }
 
 /// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
@@ -716,11 +743,66 @@ pub fn run_active_unit(
     wake.run(RunUntil::End, |_| ActionFrame::Passive);
     let wake_evals = wake.learner.compute_ledger().total_node_evals();
     let schedule = SleepSchedule::ConsistencyOnly;
-    let fresh = || EpisodeState::new(spec, seed, schedule, horizon, Some(wake_evals));
-
-    let mut twin = fresh()?;
+    let mut twin = EpisodeState::new(spec, seed, schedule, horizon, Some(wake_evals))?;
     twin.run(RunUntil::End, |_| ActionFrame::Passive);
     let twin_record = twin.finalize(PassiveArm::SleepA.label(), 0.0);
+    let evals = twin_record.total_node_evals;
+    let [guided, random] = run_active_arms(spec, seed, horizon, wake_evals, evals)?;
+    Ok(ActiveUnit {
+        twin: twin_record,
+        twin_substrate_ticks: twin.elapsed_ticks(),
+        guided,
+        random,
+    })
+}
+
+/// [`run_seed_unit`] and [`run_active_unit`] of one `C1`-`C3` unit, sharing `P-W` and the twin.
+///
+/// # Errors
+///
+/// As [`run_active_unit`].
+pub fn run_seed_and_active_unit(
+    spec: ActionTaskSpec,
+    seed: u64,
+    horizon: u64,
+) -> Result<(SeedRecord, ActiveUnit), String> {
+    if spec.kind.uses_queries() {
+        return Err("active arms do not support query tasks yet".to_owned());
+    }
+    let start = Instant::now();
+    let PassiveUnit {
+        mut record,
+        wake_evals,
+        twin_substrate_ticks,
+    } = run_passive_unit(spec, seed, horizon)?;
+    let twin = record
+        .passive_arms
+        .iter()
+        .find(|a| a.arm == PassiveArm::SleepA.label())
+        .cloned()
+        .ok_or("twin record missing")?;
+    let evals = twin.total_node_evals;
+    let [guided, random] = run_active_arms(spec, seed, horizon, wake_evals, evals)?;
+    record.wall_seconds = start.elapsed().as_secs_f64();
+    let unit = ActiveUnit {
+        twin,
+        twin_substrate_ticks,
+        guided,
+        random,
+    };
+    Ok((record, unit))
+}
+
+/// `I` and `I-Rand`, capped at the twin's `twin_evals` node evals.
+fn run_active_arms(
+    spec: ActionTaskSpec,
+    seed: u64,
+    horizon: u64,
+    wake_evals: u64,
+    twin_evals: u64,
+) -> Result<[ActiveRecord; 2], String> {
+    let schedule = SleepSchedule::ConsistencyOnly;
+    let fresh = || EpisodeState::new(spec, seed, schedule, horizon, Some(wake_evals));
 
     let active = |label: &str, mode, budget: Option<u64>| -> Result<ActiveRecord, String> {
         let start = Instant::now();
@@ -729,8 +811,15 @@ pub fn run_active_unit(
         if let Some(budget) = budget {
             arm.learner.set_action_budget(budget);
         }
-        arm.action_eval_cap = Some(twin_record.total_node_evals);
+        arm.action_eval_cap = Some(twin_evals);
+        arm.learner.enable_epistemic_audit();
         arm.run(RunUntil::End, |_| ActionFrame::Passive);
+        let audit = arm
+            .learner
+            .take_epistemic_audit()
+            .ok_or("epistemic audit missing")?;
+        let conservation =
+            verify_epistemic_mdl_conservation(&audit, &arm.learner, arm.elapsed_ticks());
         let identical = match arm.first_action_tick {
             Some(tick) => {
                 let mut again = fresh()?;
@@ -742,6 +831,10 @@ pub fn run_active_unit(
         };
         let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
         let [stored, rejected, evicted] = arm.learner.counterexample_counters();
+        let ports = 0..spec.kind.channels();
+        let port_locked = ports
+            .into_iter()
+            .any(|p| arm.learner.port_lock_tick(p).is_some());
         Ok(ActiveRecord {
             record: arm.finalize(label, start.elapsed().as_secs_f64()),
             substrate_ticks: arm.elapsed_ticks(),
@@ -762,6 +855,11 @@ pub fn run_active_unit(
             counterexamples_stored: stored,
             counterexample_rejections: rejected,
             counterexample_buffer_evictions: evicted,
+            refutation_cones_lost_split: arm.learner.refutation_cones_lost_split(),
+            min_tested_hypothesis_bits: arm.learner.min_tested_hypothesis_bits(),
+            port_locked,
+            flux_mdl_err_bits_per_symbol: conservation.flux_mdl_err_bits_per_symbol,
+            energy_flux_err_bits_per_symbol: conservation.energy_flux_err_bits_per_symbol,
         })
     };
     let guided = active("I", ActionMode::EpistemicGuided, None)?;
@@ -770,10 +868,5 @@ pub fn run_active_unit(
         ActionMode::RandomExploratory,
         Some(guided.interventional_ticks),
     )?;
-    Ok(ActiveUnit {
-        twin: twin_record,
-        twin_substrate_ticks: twin.elapsed_ticks(),
-        guided,
-        random,
-    })
+    Ok([guided, random])
 }

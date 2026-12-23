@@ -197,7 +197,7 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Run the non-gating Milestone 6 Phase 1 feasibility census (`F1`-`F4`, owner-scoped seeds `5_000..=5_199`).
+    /// Run the non-gating Milestone 6 censuses (`F1`-`F4`, active arms; owner-scoped seeds `5_000..=5_199`).
     ExploreM6 {
         /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
         #[arg(long, default_value_t = 0)]
@@ -208,7 +208,7 @@ pub enum Commands {
         /// Number of consecutive seed banks to score.
         #[arg(long, default_value_t = 1)]
         banks: usize,
-        /// Census mode (only `feasibility` is defined).
+        /// Census mode: `feasibility` or `active` (`C1`-`C3`, all plan arms).
         #[arg(long, default_value = "feasibility")]
         mode: String,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
@@ -217,6 +217,9 @@ pub enum Commands {
         /// Validate the seed span and exit without running the census.
         #[arg(long, default_value_t = false)]
         dry_run: bool,
+        /// Write one binding-counter JSON line per unit and arm (`--mode active` only).
+        #[arg(long)]
+        binding_trace: Option<PathBuf>,
         /// Optional path to write the JSON `M6ExploreReport` (prints to stdout when omitted).
         #[arg(long)]
         output: Option<PathBuf>,
@@ -553,8 +556,12 @@ where
             mode,
             threads,
             dry_run,
+            binding_trace,
             output,
         }) => {
+            if binding_trace.is_some() && mode != harness::m6_explore::EXPLORE_M6_MODE_ACTIVE {
+                return Err("--binding-trace requires --mode active".into());
+            }
             // Non-gating: findings are data, so a completed census always exits 0.
             let report = harness::m6_explore::run_explore_m6(
                 seed_offset,
@@ -564,6 +571,9 @@ where
                 threads,
                 dry_run,
             )?;
+            if let Some(path) = binding_trace {
+                harness::m6_active::write_binding_trace(&report, &path)?;
+            }
             let json = serde_json::to_string_pretty(&report)?;
             if let Some(out_path) = output {
                 if let Some(parent) = out_path.parent()
