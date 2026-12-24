@@ -184,7 +184,7 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 ### Universal Execution & Token-Hygiene Rules (All Harnesses)
 
 1. **Clean startup & CodeGraph indexing:** Start from a clean tree, refresh the index (`codegraph index /workspaces/arkhe`) before Phase 0b and after every symbol-changing phase commit, and navigate with `codegraph_explore` (3–4 file cap) or `codegraph node -f <file> --symbols-only` before reading source files.
-2. **EOQ session sizing & Test-First long-command gate ([`token-efficiency-strategy.md`](instructions/design/token-efficiency-strategy.md)):** Keep worker pre-edit warmup `<= 60K` and sessions inside `110–160K` (zero compactions). Never launch `>= 5 min` sweeps (`explore-m6`, `verify-m6`, `check_retained_baselines.py`) at `> 80K` context—commit clean code and run slow sweeps on **Turn 1** of a fresh verifier/runner before reading source files.
+2. **Session sizing & Test-First long-command gate:** Session targets, ceilings and long-command rules are in the [token-efficiency strategy](instructions/design/token-efficiency-strategy.md) (§5 sizes per model and role, §4 long commands); no sizes are repeated here. Commit clean code, then run slow sweeps (`explore-m6`, `verify-m6`, `check_retained_baselines.py`) on **Turn 1** of a fresh verifier or runner, before it reads source files.
 3. **Scoped context hygiene:** Obey Phase Executable File Allowlists (§4); avoid reading cold archives (`docs/archive/*`) or unrelated verifiers (`src/verify_m{2a,2b,3,4a,4b,4c,5}/`); read bounded slices (`<= 40` lines) in wide docs (`Charter`, `research_record.md`, `parameter_inventory.md`); inspect JSON reports and traces deterministically via `python3 scripts/inspect_verify_json.py <path.json> [--failed-gates] [--tails]` and `python3 scripts/binding_attribution.py`.
 4. **Foreground sweeps & shared trajectory hoisting:** Build `target/release/arkhe` once per commit; run finite builds, tests, and sweeps as single foreground commands with generous hang guards chained with deterministic post-processing (zero polling); hoist shared passive `P-W`/`P-S` trajectories inside `src/harness/action_runner.rs`; write all non-canonical JSON/trace intermediates to `/tmp/`.
 5. **Fresh diff-first verification per phase:** After each phase commit lands, run a fresh [`verifier`](instructions/roles/verifier.md) (`medium` effort) on `git diff <base>..HEAD` plus `cargo test --locked`, `cargo test --locked --test golden_traces`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo fmt --check`, `python3 scripts/check_doc_links.py`, and `python3 scripts/check_size_budgets.py` before opening the next phase.
@@ -195,36 +195,35 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24, base `87056c9` plus the `DR #71` part 1 record. **Phase 3 is closed; Phase 4 is open. `DR #71` is open: part 1 ruled items (a)-(f); no comparative gate is locked.**
+**Checkpoint:** 2026-12-24, code base `9d6123a`. **Phases 0a-3 are closed and verified; Phase 4 is open. `DR #71` is open: (a)-(f) are ruled, no comparative gate is locked.**
 
 ### 6.1 Status
 
-- **Phases 0a-3:** complete, verified PASS.
-- **Phase 4:** OPEN. Level 1 had closed it, but no fresh verifier run on the census documents (`bf95554`, `767785e`) was found, and §4 and §5 rule 5 need one.
-  The three census steps ran at `3034fbe` (§4.4, §4.5); `DR #70.24` ordered no rerun and ruled three counters (a), limits retained (§2.1).
-  `G6.1` was narrowed after a nonzero count was seen; the promotion units had not met it as written.
-- **`verify-m6`:** held draft at `scratchpad/m6/brief_phase6_verify_m6.md`; not dispatched until `DR #71` is locked.
-- **Results:** [census tables](evidence/m6/phase4_active_census.md). Raw files, uncommitted: `scratchpad/m6/m6_rerun_*`.
-- **Failed check on record:** `440e595` (cited by `DR #70.23`) is not in `main`'s history; its replay is `7be3a70`. Keep branch `m6-phase4b-removal-fix`.
-- **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
+- **`DR #71` part 1 code (71.1-71.4):** merged as `9d6123a` (worker `089cdce`, base `dd1b1b0`, same patch). **No verdict yet:** the first verifier
+  (12:25Z) ended mid-audit; a fresh one was dispatched. The 12:25Z Senior run's edits are applied. Redo neither.
+- **Phase 4 census:** runs done at `3034fbe` (§4.4, §4.5), bindings ruled (`DR #70.24`, §2.1). The [census tables](evidence/m6/phase4_active_census.md)
+  (`bf95554`, `767785e`) have no verifier verdict, and their eligible counts and KT differences are provisional until the `DR #71` rerun.
+- **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before the `DR #71` lock.
+- **Pre-registration (plan §6):** signed for Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
+- Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
 
-- [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, other counters with `action_query_budget_exhausted`.
-- **Two gaps, open for the Chief; neither blocks the recode worker:** (1) 5 of the 46 off-port-2 `C3` refutations are on `A`'s own port, which the
-  causal tape overrides every tick: unscorable; (2) `C3` and `C4` each ran on one 100-seed range; the power rule says "either range".
-- Separate: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2).
-- `k = 4`, `q = 0.025` stays non-gating (70.9). `lag_horizon_bound` may not be cited for low `C4` recovery. No text may call `G6.4` met or feasible yet (71.6).
-- **Before `S4`:** the `verify-m6` counts need their own dispositions (§2.1). None exist yet, because `verify-m6` is not written.
-- Tune nothing to the census rates. A learner change means a rerun of 4a and 4b (70.19, 70.22).
+- [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, the remaining counters.
+- **Two gaps for the Chief:** 5 of the 46 off-port-2 `C3` refutations are on `A`'s own port, so unscorable; `C3` and `C4` each ran on one
+  100-seed range, but the power rule says "either range".
+- Also: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2). `k = 4`, `q = 0.025` stays non-gating (70.9).
+- No text may call `G6.4` met or feasible yet (71.6). Tune nothing to the census rates; a learner change means a rerun (70.19).
+- **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1).
 
 ### 6.3 Next dispatch
 
-1. Senior Scientist: worker brief for one evaluation and telemetry commit (71.1-71.4), learner unchanged; then worker and verifier.
-2. Rerun `0..=19`, `5_000..=5_099`, `5_100..=5_199`. A fresh verifier must pass the census documents, this rerun included, before Phase 4 closes and Phase 5 opens.
-3. One diagnostic job for the §6.2 items, then packet 2 to the Chief Scientist (`s2`) for the lock.
-4. After the lock: complete the `verify-m6` draft, then request the spawn.
+1. Verifier on `9d6123a`: wait for its verdict. A FAIL goes to the Senior Scientist.
+2. On PASS: implementation worker, `scratchpad/m6/brief_dr71_rerun.md` (part 2; no commit, no verifier).
+3. Senior Scientist: update the census documents and write the census verifier brief. That merge closes Phase 4, so its verifier runs the **strict** baselines.
+4. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
+5. After the lock: complete the `verify-m6` draft.
 
-The old rerun, 4a, 4b and removal-fix briefs are spent: do not dispatch them.
+Every other `brief_*` in `scratchpad/m6/` is spent.
 
-**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.` (The harness weekly-cap band still applies.)
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`

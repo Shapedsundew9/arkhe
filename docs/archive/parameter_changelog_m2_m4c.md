@@ -1052,3 +1052,26 @@ Moved verbatim from `docs/parameter_inventory.md` §1.1; only relative link targ
   (`allow_with_flag: false`, even with `--holdout`) all ranges in [`HOLDOUT_BANKS`](../../src/stats.rs) (`10_000..=10_019`, `30_000..=30_019`,
   `40_000..=40_019`, `50_000..=50_019`, `50_100..=50_199`, `60_000..=60_099`, `20_300..=20_699`, `60_100..=60_199`, and `60_200..=60_299`)
   across `verify-m2a`, `verify-m2b`, `verify-m3`, `verify-m4a`, `verify-m4b`, and `verify-m4c`.
+
+### Pre-M5 Diagnostic Seed Reservations (moved 2026-12-24)
+
+- **Pre-M5 diagnostic seed reservations:** `PRE_M5_DIAGNOSTIC_RANGES` reserves
+  `3_400..=3_499` for the budget diagnostic and `3_500..=3_519` for the noise
+  diagnostic. Class: pre-registered non-holdout governance (WP0a); refusal
+  telemetry: descriptive seed-range error. See the [reservation ledger](pre_m5_noisy_robustness_plan.md#wp0a-collision-check-and-reservation-ledger).
+
+### M6 Roll-Out Fingerprint Depth
+
+`FINGERPRINT_TICKS = 1024` in `src/harness/m6_eval.rs` (`DR #71.3`, commit `9d6123a`). Class: Numerical guard.
+The learner and the losses never read it; it only feeds the check that all arms of a unit are scored on the same environment.
+
+- **Requirement:** at least the scored roll-out length `T_eval(k) = W_obs(k) = t_juv + 2 W_diag(k)`, which is
+  256 / 256 / 384 at `k` = 1 / 2 / 4.
+- **Why that is enough:** the hash covers the whole generator state, the tick and the next 1024 passive clean and observed
+  frames. These show every noise flip and its offset from the clean symbol. An override changes neither the flips nor the
+  offsets on the other channels, and its own channel is read exactly. So equal start hashes mean that both scored roll-outs
+  see the same environment frames, unless two different states share a 64-bit hash.
+- **Value:** 1024 is chosen, not derived. Any value that meets the requirement gives the same guarantee.
+- **Limits:** it says nothing about noise after 1024 ticks. `W_obs(16)` = 1152 exceeds it, so derive the depth from `T_eval`
+  before scoring at that width.
+- **Telemetry:** `rollout_env`; a mismatch is a hard failure, except on `C4`, where it is reported (`DR #71.3`).
