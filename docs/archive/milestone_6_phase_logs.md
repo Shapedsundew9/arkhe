@@ -205,3 +205,28 @@ does not exist: `run_active_unit` and `run_seed_and_active_unit` refuse query ta
 - **Memoised refusal (verifier note 1): does not block stage 4a.** A promotion refused only because an entry is pending is not retried
   until the consolidation key changes (`consolidation_ops.rs:123`, `:421`). It never admits wrongly. The fix is condition (2) of
   `DR #70.18`.
+
+## Stage 4b code verdicts and checkpoint before harness step A (moved 2026-12-24)
+
+Moved verbatim from execution §4.3, §6.1 and §6.3; superseded by §4.5 and the current checkpoint.
+
+- **Promotion safety, `37817cf`: verifier PASS, no defects** (`DR #70.18` (1)-(4)). 501 tests, `golden_traces` and retained baselines
+  `m2a`-`m5` pass. With the memo-key change reverted, 2 tests fail, so the tests detect it.
+- **`C4` code, `29baf89` and `2549067`: verifier PASS, no defects** (`DR #70.12`). 509 tests and retained baselines pass; the `C1`-`C3`
+  active and feasibility records on `0..=19` equal the references except timing, so 4a stands.
+- **Promotion is still not exercised by any M6 arm:** consolidation is off in all of them until the harness brief adds the units.
+
+§6.1:
+
+- **Stage 4b (`C4`, promotion safety):** open. Promotion safety `37817cf` and `C4` code `29baf89`, `2549067`: both verifier PASS, no
+  defects (evidence: `scratchpad/m6/phase4b_verify/`). `C1`-`C3` records are unchanged. Natural `C4` refutations on seeds `0..=1`: 0, not
+  exercised. The harness (`scratchpad/m6/brief_phase4b_harness.md`) and the census have not started.
+
+§6.3:
+
+No open ruling blocks the next step. In this order:
+
+1. One worker: `brief_phase4b_harness.md` step A (`requires-auth: none`; anchors at `2549067`).
+2. A fresh verifier on the merged step A.
+3. After PASS: a Senior Scientist writes the step B command; the census on `5_100..=5_199` is its own dispatch. Do not spawn from the 4b
+   section of `brief_phase4.md`.
