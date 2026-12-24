@@ -231,9 +231,16 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertEqual(verdict(65, role="senior-scientist"), "QUOTA_SPAWN_FREEZE")
         self.assertEqual(verdict(60, role="chief-scientist"), "QUOTA_OK")
         self.assertEqual(verdict(78), "QUOTA_PAUSE")
-        self.assertEqual(verdict(10, seven=80), "QUOTA_WEEKLY_CAP")
-        self.assertEqual(verdict(10, seven=80, seven_reset=NOW + 7200), "QUOTA_PAUSE")
-        self.assertEqual(verdict(10, seven=80, seven_reset=NOW - 1), "QUOTA_OK")
+        self.assertEqual(verdict(10, seven=90), "QUOTA_WEEKLY_CAP")
+        self.assertEqual(verdict(10, seven=90, seven_reset=NOW + 7200), "QUOTA_PAUSE")
+        self.assertEqual(verdict(10, seven=90, seven_reset=NOW - 1), "QUOTA_OK")
+        # The cap is 10% of the week, and the spawn margin above it is converted, so 11-22% stays usable.
+        self.assertEqual(verdict(10, seven=80), "QUOTA_OK")
+        self.assertEqual(verdict(10, seven=80, role="senior-scientist"), "QUOTA_OK")
+        self.assertEqual(verdict(10, seven=89), "QUOTA_OK")
+        self.assertEqual(verdict(10, seven=89.5), "QUOTA_SPAWN_FREEZE")
+        self.assertEqual(verdict(10, seven=88, role="senior-scientist"), "QUOTA_SPAWN_FREEZE")
+        self.assertEqual(verdict(78, seven=80), "QUOTA_PAUSE")  # the 5-hour line has not moved
 
     def test_rate_limit_pauses_until_the_next_reset_and_detects_weekly_cap(self) -> None:
         state = cw._init_state({"quota": {"ts": NOW, "five_hour": {"used": 40, "resets_at": NOW + 600}}})

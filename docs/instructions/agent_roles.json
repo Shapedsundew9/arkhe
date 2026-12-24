@@ -124,6 +124,7 @@
       "five_min_cache_gate": {
         "slow_cmd_runtime_secs": 210
       },
+      "weekly_cap_pct": 10,
       "auto_compact_window": 400000,
       "coordinator_compact_window": 110000,
       "auto_compact_trigger_ratio": 0.77,

@@ -213,6 +213,16 @@ def calibrate(sdir: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------- quota (W8)
 
 
+def weekly_cap_pct() -> float:
+    """7-day percentage left at which the run stops; Claude's own setting, apart from the 5-hour pause line."""
+    return float(agent_roles.load_registry()["harnesses"][CLAUDE]["weekly_cap_pct"])
+
+
+def _five_hour_equivalent(seven_left: float, cfg: WatchdogConfig) -> float:
+    """Weekly remaining on the 5-hour scale, so one spawn margin fits both windows: the cap maps to the pause line."""
+    return round(min(100.0, cfg.quota_pause_pct + (seven_left - weekly_cap_pct()) * cfg.weekly_cap_window_ratio), 1)
+
+
 def quota_status(
     state: dict[str, Any], now: float, role: str | None = None, model: str | None = None, effort: str | None = None
 ) -> dict[str, Any]:
@@ -251,7 +261,9 @@ def quota_status(
         min_pct = max(cfg.carbon_freeze_pct, cfg.quota_pause_pct + (proj or 0))
     else:
         min_pct = max(DEFAULT_MIN_QUOTA_PCT, cfg.quota_pause_pct + (proj or 0))
-    effective = [w.get("est_remaining", w["remaining"]) for w in out["windows"].values()]
+    effective = [five.get("est_remaining", five["remaining"])] if five else []
+    if seven:
+        effective.append(_five_hour_equivalent(seven.get("est_remaining", seven["remaining"]), cfg))
     eff = min(effective) if effective else None
     out.update({"min_pct": min_pct, "projection": proj_label, "effective": eff})
     out["parallel"] = eff is not None and eff >= cfg.parallel_min_quota_pct
@@ -260,7 +272,7 @@ def quota_status(
         out["resume_at"] = _iso(rl["resume_at"]) if known else "after `quota --clear-rate-limit`"
         verdict = "QUOTA_WEEKLY_CAP" if rl.get("weekly_cap") else "QUOTA_PAUSE"
         out.update(verdict=verdict, reason=f"rate limit (429) at {_iso(rl.get('ts'))}")
-    elif seven and seven.get("est_remaining", seven["remaining"]) <= cfg.quota_pause_pct:
+    elif seven and seven.get("est_remaining", seven["remaining"]) <= weekly_cap_pct():
         hours = (float(seven["resets_at"] or now) - now) / 3600.0
         out["resume_at"] = _iso(float(seven["resets_at"] or now) + QUOTA_RESUME_MARGIN_SECS)
         verdict = "QUOTA_WEEKLY_CAP" if hours > cfg.weekly_cap_reset_hours else "QUOTA_PAUSE"
@@ -284,7 +296,7 @@ def rate_limit_resume_at(state: dict[str, Any], now: float) -> tuple[float | Non
     seven = quota.get("seven_day")
     if isinstance(seven, dict) and seven.get("resets_at") and float(seven["resets_at"]) > now:
         seven_rem = max(0.0, 100.0 - float(seven.get("used", 0.0)))
-        if seven_rem <= cfg.quota_pause_pct:
+        if seven_rem <= weekly_cap_pct():
             reset_ts = float(seven["resets_at"])
             is_weekly = (reset_ts - now) > cfg.weekly_cap_reset_hours * 3600.0
             return reset_ts + QUOTA_RESUME_MARGIN_SECS, is_weekly

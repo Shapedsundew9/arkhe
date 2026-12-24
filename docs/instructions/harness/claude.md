@@ -150,11 +150,15 @@ apply to whatever is dispatched on Opus, including an opted-in worker:
 
 | Verdict | Condition | Coordinator action |
 | :--- | :--- | :--- |
-| `QUOTA_OK` | Effective remaining (5h and 7d, after subtracting live `wtok` burn) above the role minimum: `> 25%` (`>= 30%` or `22% + proj` for Opus roles: Senior & Chief Scientist). | Dispatch. Run parallel tracks only with `parallel=yes` (`>= 35%`). |
+| `QUOTA_OK` | Effective remaining (the lower of 5h and converted 7d, after subtracting live `wtok` burn) above the role minimum: `> 25%` (`>= 30%` or `22% + proj` for Opus roles: Senior & Chief Scientist). | Dispatch. Run parallel tracks only with `parallel=yes` (`>= 35%`). |
 | `QUOTA_SPAWN_FREEZE` | Below the role minimum. | Do not start that role. Let running agents finish. |
-| `QUOTA_PAUSE` | 5-hour `<= 22%`, 7-day `<= 22%` with reset `<= 6h`, or a 429 on the 5-hour window. | Dispatch nothing. Report `resume_at` (reset + 180 s) to the User. |
-| `QUOTA_WEEKLY_CAP` | 7-day `<= 22%` (or a 429 while 7-day is exhausted) with reset `> 6h`. | Checkpoint, stop all agents and notify the User. |
+| `QUOTA_PAUSE` | 5-hour `<= 22%`, 7-day `<= 10%` with reset `<= 6h`, or a 429 on the 5-hour window. | Dispatch nothing. Report `resume_at` (reset + 180 s) to the User. |
+| `QUOTA_WEEKLY_CAP` | 7-day `<= 10%` (or a 429 while 7-day is exhausted) with reset `> 6h`. | Checkpoint, stop all agents and notify the User. |
 | `QUOTA_UNKNOWN` | No reading: non-interactive session, API billing or no response yet. | Run serially. Stop at the first rate limit. |
+
+The weekly cap is the registry's Claude-only `weekly_cap_pct` (`10%`, User decision 2026-12-24). Spawn minimums are
+5-hour points, and a weekly point is worth `3.4` of them, so 7-day remaining converts as `22% + 3.4 × (7d - 10%)`: a
+`25%` minimum is reached at `10.9%` weekly, `30%` at `12.4%` and `parallel=yes` at `13.8%`.
 
 A 429 without a known reset pauses until `quota --clear-rate-limit`. Readings refresh only when the
 main session receives a response, so while a subagent runs the watchdog subtracts live weighted token
