@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import agent_roles
@@ -10,6 +11,8 @@ from .claude_coord import deny
 from .config import is_coordinator
 
 AGENT_TOOLS = ("Agent", "Task")
+# A trailer with a name after the colon. A brief that only forbids such lines sets nothing (11d07532: 4 false denials).
+COAUTHOR_RE = re.compile(r"co-authored-by:\s*\w", re.IGNORECASE)
 
 
 def resolve_dispatch(role: str, stage: str | None = None, opt_in: bool = False) -> tuple[str, str]:
@@ -42,7 +45,7 @@ def check_agent_dispatch(
     if not is_coordinator(name) or str(payload.get("tool_name") or "") not in AGENT_TOOLS:
         return None
     tool_input = payload.get("tool_input") or {}
-    if "co-authored-by" in str(tool_input.get("prompt") or "").lower():
+    if COAUTHOR_RE.search(str(tool_input.get("prompt") or "")):
         msg = (
             "[W1_DISPATCH] The prompt sets a Co-Authored-By line, which would credit the wrong model. Remove it: "
             "each agent adds its own."

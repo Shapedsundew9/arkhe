@@ -45,7 +45,7 @@ from watchdog.claude_guards import (
     check_subagent_report_evidence,
     run_claude_preflight,
 )
-from watchdog import claude_calibration, claude_coord, claude_dispatch, claude_lifecycle
+from watchdog import claude_calibration, claude_coord, claude_dispatch, claude_lifecycle, verifier_gate
 from watchdog.config import (
     CODEGRAPH_CMD_RE,
     TEST_FAIL_RE,
@@ -98,6 +98,7 @@ EOQ_ROLES = {"coordinator", "implementation-worker", "senior-scientist"}
 TOK_KEYS = ("in", "cw", "cw1h", "cr", "out")
 HALT_ACTIONS = ("ACTION=HALT_WORKER", "ACTION=PAUSE_SWARM")
 EXIT_RE = re.compile(r"Exit code (\d+)")
+BACKGROUNDED_RE = re.compile(r"^Command was moved to the background \(ID:", re.MULTILINE)  # the harness's own notice
 CD_PREFIX_RE = re.compile(r"^(?:cd\s+\S+\s*&&\s*)+")
 REDIRECT_RE = re.compile(r"\s(?:\d?>&\d|\d?>\s*/dev/null)")
 OUTPUT_FILTER_RE = re.compile(r"\s*\|\s*(?:tail|head|grep|egrep|rg|tee|sed|awk|cut|sort|uniq|wc|less)\b.*$")
@@ -468,7 +469,7 @@ def config_for(inst: dict[str, Any], repo: Path) -> tuple[WatchdogConfig, dict[s
         coordinator_ctx_warn=lim(base.coordinator_ctx_warn),
         worker_ctx_warn=lim(base.worker_ctx_warn),
         verifier_ctx_warn=lim(base.verifier_ctx_warn),
-        senior_ctx_warn=lim(base.senior_ctx_warn),
+        senior_ctx_warn=cap or base.senior_ctx_warn,  # the model profile's own ceiling, not another harness's
         diag_ctx_warn=lim(base.diag_ctx_warn),
         chief_ctx_hard=lim(base.chief_ctx_hard),
         chief_ctx_warn=min(base.chief_ctx_warn, lim(base.chief_ctx_hard)),
@@ -508,7 +509,10 @@ def get_instance(state: dict[str, Any], payload: dict[str, Any], now: float) -> 
             "chief_reads": 0,
         }
         state["agents"][key] = inst
+        if not agent_id and is_coordinator(name):
+            claude_lifecycle.drop_stale_context_alerts(state)
     inst["seen"] = now
+    verifier_gate.note_verifier_start(state, inst)
     return inst
 
 
@@ -872,7 +876,8 @@ def _post_bash(
     tid = str(payload.get("tool_use_id") or "")
     start_ts = (inst.get("cmd_starts") or {}).pop(tid, None) if tid else None
     secs = (raw_ms / 1000.0) if raw_ms > 0 else (max(0.0, now - float(start_ts)) if start_ts is not None else 0.0)
-    if "moved to the background" in text:
+    resp = payload.get("tool_response")
+    if (isinstance(resp, dict) and resp.get("backgroundTaskId")) or BACKGROUNDED_RE.search(text):
         secs = max(secs, cfg.slow_cmd_runtime_secs)
     _record_duration(state, cmd, secs, now)
     if CODEGRAPH_CMD_RE.search(low):
@@ -925,7 +930,7 @@ def _post_bash(
         touched = _git(repo, "diff", "--name-only", "ORIG_HEAD", "HEAD").stdout.split() if exit_code == 0 else []
         if any(t.startswith(("src/", "tests/")) for t in touched):
             head = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
-            state["pending_verifier"] = {"ts": now, "head": head}
+            verifier_gate.mark_merged(state, head, now)
     elif is_implementation_worker(name) and "git commit" in low:
         _mark_progress(inst, "commit")
     elif is_implementation_worker(name) and any(t in low for t in ("cargo test", "verify-", "check_retained_baselines")):
@@ -969,7 +974,7 @@ def post_tool_use(
     elif tool in AGENT_TOOLS and is_coordinator(name):
         _mark_progress(inst, "spawn")
         if "verifier" in str((payload.get("tool_input") or {}).get("subagent_type") or ""):
-            state["pending_verifier"] = None
+            verifier_gate.mark_dispatched(state, payload.get("session_id"), now)
     return alerts
 
 
@@ -1062,6 +1067,7 @@ def _post_output(event: str, own: list[str]) -> dict[str, Any] | None:
 def _subagent_stop(inst: dict[str, Any], payload: dict[str, Any], state: dict[str, Any], sdir: Path, now: float) -> None:
     message = str(payload.get("last_assistant_message") or "")
     size = len(message.encode("utf-8"))
+    verifier_gate.on_verifier_stop(state, inst, message)
     if size > MAX_REPORT_BYTES:
         _add_alert(
             state,
@@ -1292,11 +1298,12 @@ def main(argv: list[str] | None = None) -> int:
                 stage=args.stage,
                 opt_in=args.opt_in,
             )
-            budget = REPORT_MAX_LINES - 1 - len(text.splitlines())
+            budget = REPORT_MAX_LINES - 2 - len(text.splitlines())
             lines = claude_lifecycle.drain_alerts(state, max(1, budget))
             sent = (state.get("dispatch") or {}).get(args.role) or {}
             status = quota_status(state, now, args.role, sent.get("model"), sent.get("effort"))
-        print("\n".join([text, *lines, f"STATUS {quota_line(status)}"]))
+        warm = claude_coord.keepwarm_missing(sdir / "keepwarm.pid") if code == 0 else None
+        print("\n".join([text, *([warm] if warm else []), *lines, f"STATUS {quota_line(status)}"]))
         return code
     if args.cmd == "resume":
         text, code = claude_coord.resume_section(args.repo.resolve(), args.doc, claude_coord.load_json(sdir / "state.json"))

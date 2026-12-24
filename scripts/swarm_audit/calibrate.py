@@ -130,7 +130,7 @@ def _agent_sample(run: Run, view: metrics.AgentView) -> dict[str, Any]:
     if is_coord:
         cutoff = next((e for e in events if e.kind == "dispatch"), None)
     else:
-        cutoff = next((e for e in events if e.kind == "edit" and not e.error), None)
+        cutoff = next((e for e in events if metrics.is_edit(e)), None)
 
     warmup_x = warmup_kw = warmup_o = None
     prod_calls = calls

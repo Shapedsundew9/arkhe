@@ -436,7 +436,7 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("PREFLIGHT_FAIL worker worker-failseed codegraph_seed:", out.getvalue())
 
-    def test_verifier_pending_blocks_worker_and_senior_and_clears_on_verifier_pass(self) -> None:
+    def test_verifier_pending_blocks_worker_and_senior_and_survives_the_verifier_spawn(self) -> None:
         pending_path = self.state / "verifier_pending.json"
         pending_path.write_text(
             json.dumps({"head": self.head, "files": ["src/lib.rs"], "ts": self.now.isoformat()}),
@@ -489,11 +489,14 @@ class SwarmPreflightTests(unittest.TestCase):
         self.assertIn("quota:", out_vf)
         self.assertTrue(pending_path.is_file())
 
-        # Passing verifier spawn clears verifier_pending.json
+        # A passing verifier spawn is recorded; only its verdict clears the file
         self.watchdog.write_text(json.dumps({"last_quota": {"pct": 90}, "quota_paused_reset": None}), encoding="utf-8")
         rc_vp, out_vp = self._spawn("wp2-verifier")
         self.assertEqual(rc_vp, 0, out_vp)
-        self.assertFalse(pending_path.is_file())
+        self.assertEqual(json.loads(pending_path.read_text(encoding="utf-8"))["dispatched"], "wp2-verifier")
+        rc_mid, out_mid = self._spawn("impl-before-verdict")
+        self.assertEqual(rc_mid, 1, out_mid)
+        pending_path.unlink()  # the verdict path is covered in test_steward_11d07532.py
 
         rc_after, out_after = self._spawn("impl-after-verify")
         self.assertEqual(rc_after, 0, out_after)

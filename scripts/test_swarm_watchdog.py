@@ -840,7 +840,7 @@ class SwarmWatchdogTests(unittest.TestCase):
         self._append_transcript("mon-0003", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 43_000, "cache_read_tokens": 0}])
         self._append_transcript("cs-0002", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 110_000, "cache_read_tokens": 0}])
         self._append_transcript("diag-0001", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 165_000, "cache_read_tokens": 0}])
-        self._append_transcript("ss-0001", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 155_000, "cache_read_tokens": 0}])
+        self._append_transcript("ss-0001", [{"step_index": 5, "type": "PLANNER_RESPONSE", "input_tokens": 240_000, "cache_read_tokens": 0}])
 
         res = sw.inspect_once(self._cfg(), state, procs_override=[], diff_files_override=[])
         self.assertTrue(any("[W9_MONITOR_RESET]" in a and "monitor-3" in a for a in res.alerts), res.alerts)

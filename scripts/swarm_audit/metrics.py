@@ -13,13 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
 from swarm_audit.common import wtok, wtok_calls  # noqa: E402,F401
 from swarm_audit.ledger import LEDGER_SCHEMA, Agent, Call, Run, Signal, ToolEvent  # noqa: E402
-from watchdog.shell_reads import shell_read_paths  # noqa: E402
+from watchdog.shell_reads import edits_source, shell_read_paths  # noqa: E402
 from watchdog.transcript_checks import normalize_read_path  # noqa: E402
 
 ANALYZER_VERSION = "3"
 IDLE_GAP_SECS = 60.0
 SHELL_TOOLS = ("Bash", "run_command")
 TTL_SECS = {"5m": 300.0, "1h": 3600.0}
+
+
+def is_edit(event: ToolEvent) -> bool:
+    """An edit-tool call, or a shell command that writes ``src/`` or ``tests/`` (most Claude workers edit that way)."""
+    return not event.error and (event.kind == "edit" or (event.tool in SHELL_TOOLS and edits_source(event.cmd or "")))
 
 
 def watchdog_default(name: str) -> Any:
@@ -69,7 +74,7 @@ class AgentView:
 
     @property
     def first_edit(self) -> ToolEvent | None:
-        return next((e for e in self.events if e.kind == "edit" and not e.error), None)
+        return next((e for e in self.events if is_edit(e)), None)
 
     @property
     def ctx_at_first_edit(self) -> int | None:
@@ -106,7 +111,7 @@ class AgentView:
         if not a.model_ref:
             return {}
         try:
-            return agent_roles.session_bounds(a.model_ref, self.harness, a.cache_ttl)
+            return agent_roles.session_bounds(a.model_ref, self.harness, a.cache_ttl, a.role)
         except (KeyError, ValueError):
             return {}
 

@@ -7,9 +7,9 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
-from swarm_preflight import DR_RE, EXEMPT_BUDGET_ROLES
+from swarm_preflight import DOC_WRITERS, DR_RE, EXEMPT_BUDGET_ROLES
 
-from .claude_coord import check_brief
+from .claude_coord import LIVE_AGENT_SECS, check_brief
 from .claude_dispatch import resolve_dispatch
 from .config import (
     GUARDRAIL_MASK_PATTERNS,
@@ -26,6 +26,7 @@ from .git_allow import checkpoint_git_allowed
 from .index_drift import drift_is_markdown_only
 from .quota_and_env_checks import check_size_budgets
 from .transcript_checks import normalize_read_path
+from .verifier_gate import claude_blocker
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READONLY_GIT_RE = re.compile(
@@ -236,6 +237,9 @@ def run_claude_preflight(
     status_out = _git(repo, "status", "--porcelain", "--untracked-files=normal")
     # Claude Code's own agent worktrees live under .claude/worktrees/; they are never main's dirt.
     dirty = [ln for ln in status_out.stdout.splitlines() if ln.strip() and not ln[3:].startswith(".claude/worktrees/")]
+    docs_note = ""
+    if status_out.returncode == 0 and dirty and role in DOC_WRITERS and all(ln[3:].startswith("docs/") for ln in dirty):
+        docs_note, dirty = f" warn=uncommitted-docs({len(dirty)})", []
     if status_out.returncode != 0 or dirty:
         detail = "\n".join(dirty) or status_out.stderr.strip()
         hint = "commit or remove dirty files on main"
@@ -278,15 +282,13 @@ def run_claude_preflight(
             1,
         )
 
-    pending = state.get("pending_verifier")
-    if pending and role in ("implementation-worker", "senior-scientist") and lifecycle != "w9":
+    blocked = claude_blocker(state, role, now, LIVE_AGENT_SECS) if lifecycle != "w9" else None
+    if blocked:
         return (
-            f"PREFLIGHT_FAIL claude verifier_pending: {pending.get('head') or 'a merge'} changed src/ or tests/ and no "
-            "verifier was dispatched hint=preflight --role verifier and dispatch arkhe-claude-verifier first",
+            f"PREFLIGHT_FAIL claude verifier_pending: {blocked} hint=preflight --role verifier and dispatch "
+            "arkhe-claude-verifier first",
             1,
         )
-    if role == "verifier":
-        state["pending_verifier"] = None
 
     brief_note = ""
     if brief is not None:
@@ -339,6 +341,6 @@ def run_claude_preflight(
         state["dispatch"][role] = {"ts": now, "model": model, "effort": effort}
     ok = (
         f"PREFLIGHT_OK claude role={role} model={model} effort={effort} quota={qstatus['verdict']}"
-        f"{attempt_note} head={main_head[:10]}{brief_note}"
+        f"{attempt_note} head={main_head[:10]}{brief_note}{docs_note}"
     )
     return "\n".join([ok, *(low_headroom(repo) if role == HEADROOM_ROLE else [])]), 0

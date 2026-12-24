@@ -123,13 +123,11 @@ def check_strategy_tables(strategy_path: Path | None = None, registry: dict[str,
         smin_doc, sstar_doc, smax_doc = _parse_k(r[8]), _parse_k(r[9]), _parse_k(r[10])
         if abs(rate_doc - float(prof["quota_pts_per_mwtok"])) > 1e-6:
             errors.append(f"{tag} rate: strategy={rate_doc} != registry={prof['quota_pts_per_mwtok']}")
-        # Role-variant rows (e.g. Verifier on gemini-helium-medium) share rate and S_max with the registry
-        # profile, while each profile's primary row must match all five bounds (rate, X, S_min, S*, S_max).
+        # A role-variant row (Verifier on gemini-helium-medium) is checked against the profile's role override.
         if "verifier" in role_label.lower():
-            if smax_doc != int(prof["max_ctx"]):
-                errors.append(f"{tag} S_max: strategy={smax_doc} != registry={int(prof['max_ctx'])}")
-            continue
-        primary_matched.add(model_id)
+            prof = {**prof, **((prof.get("role_overrides") or {}).get("verifier") or {})}
+        else:
+            primary_matched.add(model_id)
         for label, got, exp in (
             ("X", x_doc, int(prof["target_warmup_ctx"])),
             ("S_min", smin_doc, int(prof["min_restart_ctx"])),

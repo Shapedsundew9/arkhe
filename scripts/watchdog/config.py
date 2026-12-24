@@ -18,6 +18,14 @@ from swarm_common import (
 DEFAULT_BRAIN_DIR = str(DEFAULT_BRAIN_DIR_PATH)
 DEFAULT_REPO_DIR = str(DEFAULT_REPO_DIR_PATH)
 
+
+def _antigravity_max_ctx(role: str) -> int:
+    return int(agent_roles.session_bounds(agent_roles.resolve_model(role), "antigravity", role=role)["max_ctx"])
+
+
+SENIOR_CTX_MAX = _antigravity_max_ctx("senior-scientist")
+COORDINATOR_CTX_MAX = _antigravity_max_ctx("coordinator")
+
 QUOTA_RE = re.compile(
     r"\[quota\]\s+model\s+(?P<model>\S+)\s+is low on quota\s+"
     r"\((?P<pct>\d+)%\s+remaining,\s+resets at\s+(?P<resets>[^)\s]+)\)",
@@ -223,13 +231,13 @@ class WatchdogConfig:
     cache_miss_retention_ratio: float = 0.30
     diag_ctx_warn: int = 150_000
     verifier_ctx_warn: int = 150_000
-    senior_ctx_warn: int = 150_000
+    senior_ctx_warn: int = SENIOR_CTX_MAX
     chief_ctx_warn: int = 150_000
     chief_ctx_hard: int = 220_000
     chief_max_calls_per_wake: int = 10
     chief_max_src_reads_per_session: int = 12
     monitor_ctx_warn: int = 40_000
-    coordinator_ctx_warn: int = 250_000
+    coordinator_ctx_warn: int = COORDINATOR_CTX_MAX
     worker_pre_edit_ctx_warn: int = 120_000
     worker_pre_edit_ctx_halt: int = 180_000
     worker_progress_ctx_warn: int = 100_000

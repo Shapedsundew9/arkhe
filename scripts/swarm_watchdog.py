@@ -34,6 +34,7 @@ from watchdog.board_checks import (
 )
 from watchdog.config import (
     ACTION_BY_PREFIX,
+    COORDINATOR_CTX_MAX,
     DEFAULT_BRAIN_DIR,
     DEFAULT_REPO_DIR,
     ERR_429_RE,
@@ -45,6 +46,7 @@ from watchdog.config import (
     QUOTA_POOL_PREFIX,
     QUOTA_RE,
     REREAD_EXEMPT_PREFIXES,
+    SENIOR_CTX_MAX,
     RETAINED_JSON_RE,
     RG_GREP_PREFIX_RE,
     S3_S4_REQUEST_RE,
@@ -272,8 +274,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Base active minutes between quota heartbeats (tightens automatically <=40%% / <=25%%).",
     )
     parser.add_argument("--monitor-ctx-warn", type=int, default=40000, help="W9_MONITOR_RESET context token ceiling for stateless monitor respawn.")
-    parser.add_argument("--coordinator-ctx-warn", type=int, default=250000, help="W9 coordinator context ceiling.")
-    parser.add_argument("--senior-ctx-warn", type=int, default=150000, help="W9 Senior Scientist context respawn ceiling.")
+    parser.add_argument("--coordinator-ctx-warn", type=int, default=COORDINATOR_CTX_MAX, help="W9 coordinator context ceiling.")
+    parser.add_argument("--senior-ctx-warn", type=int, default=SENIOR_CTX_MAX, help="W9 Senior Scientist context respawn ceiling.")
     parser.add_argument("--chief-ctx-warn", type=int, default=150000, help="W9_CHIEF_WRAP soft context ceiling for Chief Scientist.")
     parser.add_argument("--chief-ctx-hard", type=int, default=220000, help="W9_CTX hard context ceiling for Chief Scientist.")
     parser.add_argument("--diag-ctx-warn", type=int, default=150000, help="W9_CTX context ceiling for read-only diagnostic workers.")

@@ -24,6 +24,7 @@ from swarm_common import (
     swarm_state_dir,
     watchdog_state_path,
 )
+from watchdog import verifier_gate
 from watchdog.claude_coord import HOLDOUT_AUTH, parse_requires_auth
 from watchdog.config import PROTECTED_HOLDOUT_PATTERNS
 from watchdog.doc_headroom import HEADROOM_ROLE, low_headroom
@@ -34,6 +35,8 @@ Runner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
 DR_RE = re.compile(r"^DR #\d+[a-z]?$")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([a-z0-9][a-z0-9_-]{0,23})\b")
 CROSS_WORKTREE_RE = re.compile(r"\.claude/worktrees/|/worktrees/")
+# Scientists read and write docs/ on main itself; workers and verifiers need a clean tree.
+DOC_WRITERS = ("senior-scientist", "chief-scientist")
 EXEMPT_BUDGET_ROLES = {"senior-scientist", "chief-scientist", "watchdog", "verifier"}
 WEEKLY_CAP_RESET_HOURS = 6.0
 DEFAULT_MIN_QUOTA_PCT = 25
@@ -185,6 +188,7 @@ def spawn_preflight(
     stage: str | None = None,
     min_quota_pct: int = DEFAULT_MIN_QUOTA_PCT,
     now: datetime | None = None,
+    swarm_dir: Path | None = None,
 ) -> int:
     now = now or datetime.now(timezone.utc)
     role_name = agent_roles.role_for_member(name)
@@ -312,10 +316,13 @@ def spawn_preflight(
     )
 
     status = _git(root, "status", "--porcelain", "--untracked-files=normal", runner=runner)
+    dirty = [ln for ln in status.stdout.splitlines() if ln.strip()]
+    if role_name in DOC_WRITERS:
+        dirty = [ln for ln in dirty if not ln[3:].startswith("docs/")]
     checks.append(
         (
             "clean",
-            status.returncode == 0 and not status.stdout.strip(),
+            status.returncode == 0 and not dirty,
             status.stdout.strip() or status.stderr.strip() or "clean",
             "commit or remove main-worktree changes",
         )
@@ -369,17 +376,17 @@ def spawn_preflight(
     )
 
     pending_path = state_dir / "verifier_pending.json"
-    if pending_path.is_file() and role_name in ("implementation-worker", "senior-scientist") and lifecycle != "w9":
-        pending = load_json_file(pending_path, {})
-        pending_head = pending.get("head") if isinstance(pending, dict) else None
-        checks.append(
-            (
-                "verifier_pending",
-                False,
-                f"{pending_head or 'a merge'} changed src/ or tests/ and no verifier was dispatched",
-                "run spawn preflight and dispatch verifier before spawning implementation-worker or senior-scientist",
+    if role_name in verifier_gate.GATED_ROLES and lifecycle != "w9":
+        blocked = verifier_gate.antigravity_blocker(pending_path, swarm_dir)
+        if blocked:
+            checks.append(
+                (
+                    "verifier_pending",
+                    False,
+                    blocked,
+                    "run spawn preflight and dispatch verifier before spawning implementation-worker or senior-scientist",
+                )
             )
-        )
 
     model_ok, model_detail = _spawn_model_check(name, model, stage=stage)
     checks.append(("model", model_ok, model_detail, "use the model assigned to this role"))
@@ -469,7 +476,7 @@ def spawn_preflight(
                 record=record,
             )
     if role_name == "verifier" and pending_path.is_file():
-        pending_path.unlink(missing_ok=True)
+        verifier_gate.mark_member_dispatched(pending_path, name, swarm_dir)
     record["result"] = "OK"
     record["budget_override"] = budget_override
     _record(record_path, record)
@@ -662,6 +669,7 @@ def main(argv: list[str] | None = None) -> int:
             lifecycle=args.lifecycle,
             stage=args.milestone_stage,
             min_quota_pct=args.min_quota_pct,
+            swarm_dir=args.brain_dir / swarm_id / ".system_generated" / "swarm",
         )
     return worker_preflight(
         name=args.name,

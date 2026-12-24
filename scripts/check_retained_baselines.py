@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from typing import Any
 
 from baseline_checks import *  # noqa: F403
@@ -225,12 +226,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     max_workers = max(1, min(max_workers, len(selected_suites)))
 
+    wall_secs: dict[str, float] = {}
+
     def _run_one_suite(suite_name: str) -> tuple[str, bool, dict[str, Any], str | None, list[str]]:
         suite_cfg = manifest["suites"][suite_name]
         tier_cfg = suite_cfg["tiers"][tier]
         cmd = [str(args.binary), suite_cfg["subcommand"], *tier_cfg["args"]]
         logs: list[str] = [f"[RUN] {suite_name} ({tier}): {' '.join(cmd)}"]
+        started = time.monotonic()
         proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
+        wall_secs[suite_name] = round(time.monotonic() - started, 1)
         if proc.returncode != 0:
             msg = (
                 f"{suite_name} failed with exit code {proc.returncode}: "
@@ -289,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
         for line in logs:
             print(line)
         verdict["suites"][suite_name] = summary
+        summary["wall_secs"] = wall_secs.get(suite_name)
+        print(f"[TIME] {suite_name}: {wall_secs.get(suite_name)}s")
         if not ok:
             all_suites_ok = False
             if err_msg:

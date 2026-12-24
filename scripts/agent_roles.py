@@ -236,6 +236,13 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
                         if not isinstance(defaults, dict) or not {"warmup_turns", "handoff_out"}.issubset(defaults):
                             errors.append(f"harness {hname} EOQ profiles require eoq_defaults warmup_turns/handoff_out")
                         continue
+                    for o_role, over in (prof.get("role_overrides") or {}).items():
+                        sizes = [over.get(k) for k in ("min_restart_ctx", "target_ctx", "max_ctx")]
+                        if o_role not in roles or None in sizes or sizes != sorted(sizes):
+                            errors.append(
+                                f"harness {hname} model_session_profiles.{m_id}.role_overrides.{o_role} needs a known role "
+                                "and min_restart_ctx <= target_ctx <= max_ctx"
+                            )
                     for fk in req_fields:
                         val = prof.get(fk)
                         if not isinstance(val, (int, float)) or isinstance(val, bool) or val <= 0:
@@ -618,24 +625,33 @@ def role_cache_ttl(role_name: str, harness: str = "claude") -> str | None:
     return (spec.get(f"{harness}_agent") or {}).get("cache_ttl")
 
 
-def session_bounds(model: str, harness: str = DEFAULT_HARNESS, ttl: str | None = None) -> dict[str, Any]:
+def _for_role(bounds: dict[str, Any], role: str | None) -> dict[str, Any]:
+    base = {k: v for k, v in bounds.items() if k != "role_overrides"}
+    return {**base, **((bounds.get("role_overrides") or {}).get(role or "") or {})}
+
+
+def session_bounds(
+    model: str, harness: str = DEFAULT_HARNESS, ttl: str | None = None, role: str | None = None
+) -> dict[str, Any]:
     """Return EOQ session token bounds and cost profile for ``model`` on ``harness``.
+
+    ``role`` applies the profile's ``role_overrides`` where two roles of different size share one model.
 
     ``ttl`` ("5m" or "1h") overrides an EOQ profile's ``cache_ttl``, selecting its cache-write weight.
     """
     spec = load_registry()["harnesses"].get(harness, {})
     profiles = spec.get("model_session_profiles") or {}
     if model in profiles:
-        return _resolve_profile(spec, profiles[model], ttl)
+        return _for_role(_resolve_profile(spec, profiles[model], ttl), role)
     low = model.lower()
     for key, val in profiles.items():
         if key.lower() == low:
-            return _resolve_profile(spec, val, ttl)
+            return _for_role(_resolve_profile(spec, val, ttl), role)
     # Fall back to the first profile sharing the same model family if effort suffix differs.
     fam = _priced_family(model)
     for key, val in profiles.items():
         if fam in key.lower():
-            return _resolve_profile(spec, val, ttl)
+            return _for_role(_resolve_profile(spec, val, ttl), role)
     return {
         "quota_pts_per_mwtok": quota_pts_per_mwtok(model, harness),
         "target_warmup_ctx": 60000,
@@ -663,6 +679,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bounds.add_argument("model")
     p_bounds.add_argument("--harness", default=DEFAULT_HARNESS)
     p_bounds.add_argument("--ttl", choices=("5m", "1h"), help="prompt-cache TTL for EOQ profiles (default: profile's)")
+    p_bounds.add_argument("--role", help="apply the role's override where two roles share a model")
     args = parser.parse_args(argv)
 
     try:
@@ -671,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "role-of":
             print(role_for_member(args.member))
         elif args.cmd == "bounds":
-            print(json.dumps(session_bounds(args.model, args.harness, args.ttl), sort_keys=True))
+            print(json.dumps(session_bounds(args.model, args.harness, args.ttl, args.role), sort_keys=True))
         else:
             for name, spec in load_registry()["roles"].items():
                 if args.harness not in spec.get("harnesses", []):

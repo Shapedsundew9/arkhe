@@ -65,8 +65,8 @@ class StrategyTablesTest(unittest.TestCase):
     def test_verifier_variant_smax_drift_and_missing_primary_fail(self) -> None:
         text = cst.STRATEGY_PATH.read_text(encoding="utf-8")
         mutated = text.replace(
-            "| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `45K` | `57K` | ~34 | `80K` | `115K` | `150K` |",
-            "| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `45K` | `57K` | ~34 | `80K` | `115K` | `180K` |",
+            "| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `80K` | `99K` | ~45 | `155K` | `230K` | `305K` ",
+            "| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `80K` | `99K` | ~45 | `155K` | `230K` | `335K` ",
         )
         mutated = "\n".join(
             ln for ln in mutated.splitlines() if "Coordinator / Monitor" not in ln

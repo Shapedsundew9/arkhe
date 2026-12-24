@@ -30,50 +30,58 @@
       "model_session_profiles": {
         "gemini-helium-medium": {
           "quota_pts_per_mwtok": 4.9,
-          "target_warmup_ctx": 25000,
-          "min_restart_ctx": 45000,
-          "target_ctx": 70000,
-          "max_ctx": 150000,
-          "long_cmd_ctx_gate": 80000
+          "target_warmup_ctx": 40000,
+          "min_restart_ctx": 75000,
+          "target_ctx": 85000,
+          "max_ctx": 95000,
+          "long_cmd_ctx_gate": 80000,
+          "role_overrides": {
+            "verifier": {
+              "target_warmup_ctx": 80000,
+              "min_restart_ctx": 155000,
+              "target_ctx": 230000,
+              "max_ctx": 305000
+            }
+          }
         },
         "gemini-helium-high": {
           "quota_pts_per_mwtok": 4.9,
-          "target_warmup_ctx": 60000,
-          "min_restart_ctx": 110000,
-          "target_ctx": 160000,
-          "max_ctx": 300000,
+          "target_warmup_ctx": 80000,
+          "min_restart_ctx": 155000,
+          "target_ctx": 230000,
+          "max_ctx": 305000,
           "long_cmd_ctx_gate": 80000
         },
         "gemini-4-neon-medium": {
           "quota_pts_per_mwtok": 9.7,
-          "target_warmup_ctx": 60000,
-          "min_restart_ctx": 100000,
-          "target_ctx": 145000,
-          "max_ctx": 150000,
+          "target_warmup_ctx": 80000,
+          "min_restart_ctx": 130000,
+          "target_ctx": 185000,
+          "max_ctx": 235000,
           "long_cmd_ctx_gate": 80000
         },
         "gemini-4-neon-high": {
           "quota_pts_per_mwtok": 9.7,
-          "target_warmup_ctx": 60000,
-          "min_restart_ctx": 110000,
-          "target_ctx": 160000,
-          "max_ctx": 200000,
+          "target_warmup_ctx": 80000,
+          "min_restart_ctx": 130000,
+          "target_ctx": 185000,
+          "max_ctx": 235000,
           "long_cmd_ctx_gate": 80000
         },
         "gemini-4-neon-xhigh": {
           "quota_pts_per_mwtok": 9.7,
-          "target_warmup_ctx": 75000,
+          "target_warmup_ctx": 80000,
           "min_restart_ctx": 130000,
           "target_ctx": 185000,
-          "max_ctx": 220000,
+          "max_ctx": 235000,
           "long_cmd_ctx_gate": 80000
         },
         "gemini-4-carbon-high": {
           "quota_pts_per_mwtok": 51.3,
           "target_warmup_ctx": 80000,
-          "min_restart_ctx": 150000,
-          "target_ctx": 200000,
-          "max_ctx": 220000,
+          "min_restart_ctx": 130000,
+          "target_ctx": 185000,
+          "max_ctx": 235000,
           "long_cmd_ctx_gate": 80000
         }
       }

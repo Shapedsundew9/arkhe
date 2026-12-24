@@ -52,7 +52,8 @@ notifications.
    milestone execution document's **Resume Checkpoint** section (`<= 3 KB`; `RESUME_SIZE` asks the
    Senior Scientist to trim it). `RESUME_STALE` lists dispatches and agent worktrees newer than the
    checkpoint, and `RESUME_MISSING` lists cited files a new session can't find: on either, the first
-   dispatch is a Senior Scientist to reconcile the checkpoint. Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
+   dispatch is a Senior Scientist to reconcile the checkpoint. `RESUME_VERIFY` names a merge without a verdict and
+   comes before both: dispatch its verifier, then the Senior Scientist while it runs. Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
    or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near the `40K`
    warmup target.
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Model and effort come from the
@@ -90,7 +91,10 @@ notifications.
    token it names must already be authorized (`PREFLIGHT_FAIL claude auth`), and no brief may name
    another agent's `.claude/worktrees/` path (`PREFLIGHT_FAIL claude handover`). After a merge that
    touches `src/` or `tests/`, worker and Senior Scientist preflights fail with
-   `verifier_pending` until `preflight --role verifier` runs. `preflight --role senior-scientist` and
+   `verifier_pending` until a verifier for that head is running, and again if it ends without a verdict or a new
+   session starts; only its returned verdict (`PASS`, `FAIL`, `[done]`, `[defect]`, `[escalation]`) clears the gate.
+   Scientist preflights accept uncommitted `docs/` files (`warn=uncommitted-docs`). `KEEPWARM_MISSING` means no
+   [keep-warm](#coordinator-keep-warm) timer is alive: start one after the dispatch. `preflight --role senior-scientist` and
    `resume` print `DOC_HEADROOM` when a current milestone document has under 5% of its size budget left.
 4. Check the brief's scope, evidence pointers, attempt budget, fresh workspace and expected base
    commit before dispatch. Antigravity's `--stage spawn` and `--stage worker` preflights depend on
@@ -127,8 +131,7 @@ before dispatching the worker (and `authorize --clear` after the phase merges). 
 `[escalation]` whose only blocker is such a missing authorization goes straight to the Chief
 Scientist; everything else goes to the Senior Scientist first. After a phase commit merges to
 `main`, dispatch a fresh `arkhe-claude-verifier` for the authoritative checks (full suite,
-`golden_traces`, and `check_retained_baselines.py --require-clean --rebuild` when the phase's
-acceptance names it). Commit the Senior Scientist's milestone-document edits with
+`golden_traces`, and the retained-baseline tier the brief's `verifier:` line names). Commit the Senior Scientist's milestone-document edits with
 `git add <paths> && git commit -m "docs(m<k>): <phase> checkpoint"`; on a `*_FAIL` line, forward it
 to the Senior Scientist rather than editing the document yourself. The
 verifier has Bash for tests, **not** permission to edit code; excluding editor tools is not a
@@ -177,7 +180,7 @@ prefix (`0.1×`) instead of a full `2×` rewrite later:
 
 | Line | Coordinator action |
 | :--- | :--- |
-| `KEEPWARM_FIRE` | Start `keepwarm` again in the background. Do nothing else. |
+| `KEEPWARM_FIRE` | Expected about once an hour; the line says when the timer was armed and how long it slept. Start `keepwarm` again in the background. Do nothing else. |
 | `KEEPWARM_EXPIRED` | Re-arm only if agents are still running (the timer lives `12` h, longer once the cache is cold). |
 | `KEEPWARM_SUPERSEDED`, `KEEPWARM_ORPHANED` | Nothing: a newer timer owns `keepwarm.pid`, or the session is gone. |
 

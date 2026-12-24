@@ -55,13 +55,13 @@ class AgentRolesTest(unittest.TestCase):
         self.assertEqual(agent_roles.projected_session_pts("gemini-4-neon-high"), 10)
         self.assertEqual(agent_roles.projected_session_pts("gemini-helium-high"), 6)
         hb = agent_roles.session_bounds("gemini-helium-high")
-        self.assertEqual(hb["min_restart_ctx"], 110000)
-        self.assertEqual(hb["target_ctx"], 160000)
-        self.assertEqual(hb["max_ctx"], 300000)
+        self.assertEqual(hb["min_restart_ctx"], 155000)
+        self.assertEqual(hb["target_ctx"], 230000)
+        self.assertEqual(hb["max_ctx"], 305000)
         self.assertEqual(hb["long_cmd_ctx_gate"], 80000)
         cb = agent_roles.session_bounds("gemini-4-carbon-high")
-        self.assertEqual(cb["min_restart_ctx"], 150000)
-        self.assertEqual(cb["max_ctx"], 220000)
+        self.assertEqual(cb["min_restart_ctx"], 130000)
+        self.assertEqual(cb["max_ctx"], 235000)
 
     def test_claude_eoq_bounds_follow_profile_cache_ttl_and_price_cliff(self) -> None:
         # Haiku is capped below its measured 100K whole-request price step; Sonnet/Opus have 1M windows and no step.

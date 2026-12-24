@@ -16,7 +16,7 @@ typing them from memory.
 
 | Primitive | Antigravity mechanism |
 | :--- | :--- |
-| `spawn-fresh(role)` | `swarm` spawn of a new member with `model = role-model(role)`. **Never** `fork: "coordinator"`. Before every spawn require `PREFLIGHT_OK` from `python3 scripts/swarm_preflight.py --stage spawn --name <name> --subphase <id> --model <model> --brief <path> [--lifecycle w9] [--milestone-stage <stage>] [--min-quota-pct <pct>]` (`--min-quota-pct` defaults to `25`; overriding it requires explicit instruction from the User; `verifier*`, `monitor*`, `senior-scientist*`, `chief-scientist*`, `investigator*`, and `*-diag*` default to `inherit`; implementation workers default to `share`). Brief lint rejects any `@` token outside line 1 and any cross-worktree path (`/worktrees/` or `.claude/worktrees/`, `brief_handover`), and requires `requires-auth:` (`none` or authorized tokens, `brief_auth`) for `implementation-worker`. Pending `verifier_pending.json` blocks `implementation-worker` and `senior-scientist` spawns (except `--lifecycle w9`) until a `verifier` passes spawn preflight (which clears it). A `senior-scientist` spawn prints `DOC_HEADROOM` when a current milestone document has under 5% of its size budget left. `senior-scientist*` must use `--subphase senior-<phase>` (or `l1-*`); `--lifecycle w9` and non-implementer roles are exempt from the 3-attempt subphase fix budget. |
+| `spawn-fresh(role)` | `swarm` spawn of a new member with `model = role-model(role)`. **Never** `fork: "coordinator"`. Before every spawn require `PREFLIGHT_OK` from `python3 scripts/swarm_preflight.py --stage spawn --name <name> --subphase <id> --model <model> --brief <path> [--lifecycle w9] [--milestone-stage <stage>] [--min-quota-pct <pct>]` (`--min-quota-pct` defaults to `25`; overriding it requires explicit instruction from the User; `verifier*`, `monitor*`, `senior-scientist*`, `chief-scientist*`, `investigator*`, and `*-diag*` default to `inherit`; implementation workers default to `share`). Brief lint rejects any `@` token outside line 1 and any cross-worktree path (`/worktrees/` or `.claude/worktrees/`, `brief_handover`), and requires `requires-auth:` (`none` or authorized tokens, `brief_auth`) for `implementation-worker`. Pending `verifier_pending.json` blocks `implementation-worker` and `senior-scientist` spawns (except `--lifecycle w9`) until a `verifier` for that head is live, and clears only when that member posts a verdict (`PASS`, `FAIL`, `[done]`, `[defect]`, `[escalation]`) on the board; killed without one, it blocks again. Scientist spawns accept uncommitted `docs/` files. A `senior-scientist` spawn prints `DOC_HEADROOM` when a current milestone document has under 5% of its size budget left. `senior-scientist*` must use `--subphase senior-<phase>` (or `l1-*`); `--lifecycle w9` and non-implementer roles are exempt from the 3-attempt subphase fix budget. |
 | `retire(agent)` | `swarm{action: "kill", name: "<member>"}`. |
 | `sleep-until-addressed` | **Coordinator rule:** call `swarm_wait` in its **own turn** after observing the tool outputs of `swarm{add/kill}`, `post_message`, or merges — never batch `swarm_wait` in parallel with a mutating tool call (swallowed errors stall the swarm until `W5_IDLE`). |
 | `long-lived-service` | `IsDaemon: true` — strictly for indefinite services. |
@@ -92,18 +92,20 @@ by `12–16` pts. Watchdog tracks `est_q = max(0, last_q - Σpts)` and triggers 
 ## Lifecycle, EOQ session bounds & context ceilings
 
 Derived from [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md) ($S^* = X + \sqrt{2 C F \Delta}$
-with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_roles.py bounds <model>`):
+with $C = 20$, $w_o = 3.0$; query programmatically via `python3 scripts/agent_roles.py bounds <model> [--role <role>]`).
+The sizes were copied from the Claude Code profiles on 2026-12-24 ([why](../design/token-efficiency-strategy.md#51-arkhe-antigravity-gemini-4-profiles))
+and are this harness's own from then on; the wraps, the monitor and the read-only diagnostic row were not changed:
 
 | Model & Effort | Role | Rate (`pts/Mwtok`) | Warmup $X$ | Min $S_{\min}$ | Target $S^*$ | Hard Max $S_{\max}$ | Action |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `gemini-helium-medium` | Coordinator (root) | `4.9` | `15–25K` | — | `< 100K` | `120K` soft (`250K` W9) | Stay purely mechanical, never read `src/`/`docs/`, skip `swarm{models}` above `40%`. |
+| `gemini-helium-medium` | Coordinator (root) | `4.9` | `40K` | `75K` | `85K` | `95K` (`W9_CTX`) | Stay purely mechanical, never read `src/`/`docs/`, skip `swarm{models}` above `40%`. |
 | `gemini-helium-medium` | Monitor (`@monitor`) | `4.9` | `12K` | `30K` | `40K` | `40K` (`W9_MONITOR_RESET`) | Kill and respawn fresh; resumes from `/tmp` state file. Also kill before quota pause. |
-| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `45K` | `80K` | `115K` | `150K` | Spawn after merge; launch authoritative suite on **Turn 1** before reading diffs; kill right after `[done]`. |
-| `gemini-helium-high` | Impl Worker (default) | `4.9` | `60K` | `110K` | `160K` | `300K` (`200K` pre-pause) | Land clean checkpoint commit (`Phase Xa-1`) + `<= 2 KB` `scratch/handoff_<phase>.md`, kill, respawn (`--lifecycle w9`). |
-| `gemini-4-neon-medium` | Impl Worker (opt-in) | `9.7` | `60K` | `100K` | `145K` | `150K` | Opt-in via `--opt-in` for novel core-engine work; checkpoint/handoff at target or before cooldown. |
-| `gemini-4-neon-medium` | Senior Scientist (L1) | `9.7` | `60K` | `100K` | `145K` | `150K` | Kill & `spawn-fresh` (`~15K`) at every phase boundary, `>= 150K`, and every quota pause. |
-| `gemini-4-neon-high` / `xhigh` | Chief Scientist (`S2`/`S3`/`S4`) | `9.7` | `60–75K` | `110–130K` | `160–185K` | `150K` wrap / `220K` hard | At `150K`, post `[finish-ruling]`; `<= 10` calls/wake, `<= 12` `src/` reads; kill after ruling, at `220K`, or before cooldown; `est_q >= 32%`. |
-| `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `80K` | `150K` | `200K` | `150K` wrap / `220K` hard | Same wrap/cap discipline + `est_q >= 52%` spawn gate & `<= 30%` live freeze. |
+| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `80K` | `155K` | `230K` | `305K` (`W9_CTX` at `150K`) | Spawn after merge; launch authoritative suite on **Turn 1** before reading diffs; kill right after `[done]`. |
+| `gemini-helium-high` | Impl Worker (default) | `4.9` | `80K` | `155K` | `230K` | `305K` (`W9_CTX` at `300K`; `200K` pre-pause) | Land clean checkpoint commit (`Phase Xa-1`) + `<= 2 KB` `scratch/handoff_<phase>.md`, kill, respawn (`--lifecycle w9`). |
+| `gemini-4-neon-medium` | Impl Worker (opt-in) | `9.7` | `80K` | `130K` | `185K` | `235K` | Opt-in via `--opt-in` for novel core-engine work; checkpoint/handoff at target or before cooldown. |
+| `gemini-4-neon-medium` | Senior Scientist (L1) | `9.7` | `80K` | `130K` | `185K` | `235K` | Kill & `spawn-fresh` (`~15K`) at every phase boundary, `>= 235K`, and every quota pause. |
+| `gemini-4-neon-high` / `xhigh` | Chief Scientist (`S2`/`S3`/`S4`) | `9.7` | `80K` | `130K` | `185K` | `150K` wrap / `220K` hard | At `150K`, post `[finish-ruling]`; `<= 10` calls/wake, `<= 12` `src/` reads; kill after ruling, at `220K`, or before cooldown; `est_q >= 32%`. |
+| `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `80K` | `130K` | `185K` | `150K` wrap / `220K` hard | Same wrap/cap discipline + `est_q >= 52%` spawn gate & `<= 30%` live freeze. |
 | `gemini-helium-high` | Read-only diag (`*-diag*`, `investigator*`) | `4.9` | `45K` | `80K` | `120K` | `150K` (`W9_CTX`) | Write findings to `scratch/` and retire; never run unbounded exploration. |
 
 - Update `plan.json` (`swarm_pane`) only at phase milestones via
@@ -127,7 +129,7 @@ guardrail masking; `W5` deadlock; `W6` runaway sweeps (`3600s` for baseline rebu
 5-bank sweeps); `W7` missing machine-checked evidence on `S3`/`S4` requests; `W8` calibrated `est_q` quota
 pause (`22%` global pause, `30%` live-`carbon` freeze, `W8_WEEKLY_CAP` when reset `> 6h`) with `8`-pt
 (`4`-pt `<= 40%`) / adaptive-time heartbeat (`30m`/`10m`/`5m`) plus `carbon` cold-wake burst detection;
-`W9` context bloat (`40K` monitor*, `150K` verifier / `*-diag*` / `senior-scientist`, `150K` soft wrap
+`W9` context bloat (`40K` monitor*, `95K` coordinator, `150K` verifier / `*-diag*`, `235K` `senior-scientist`, `150K` soft wrap
 `[W9_CHIEF_WRAP]` & `220K` hard cap `chief-scientist`, `300K` impl worker) plus Long-Command Context
 Gate (`[W9_LONG_CMD]` when launching known `>= 5m` or empirically `>= 180s` sweeps above `80K` context,
 and `[W9_CACHE_MISS]` when an active mid-session wait drops cache retention `< 30%` at `>= 80K`); `W10` pre-first-edit progress
@@ -173,7 +175,7 @@ spilled output, or `codegraph node`/`callers`); worktree `.codegraph/codegraph.d
 `46,080`-byte `read_file` Markdown truncation loops; `edit_file` error rates; `CHECKPOINT` compactions
 (especially post-cooldown cold-cache compactions); active mid-session soft-decay cache misses from
 `>= 3–5 min` commands launched above `80K` context (`W9_LONG_CMD` / `W9_CACHE_MISS`); role ceilings
-(`coordinator` `120K` soft/`250K` W9, `senior-scientist`/`verifier`/`*-diag*`/`neon` worker `150K`,
+(`coordinator` `95K`, `senior-scientist`/`neon` worker `235K`, `verifier`/`*-diag*` `150K`,
 `chief-scientist` `150K` wrap/`220K` hard, `helium` worker `300K` / `200K` pre-pause, and always-retire
 `senior-scientist` & `chief-scientist` before cooldown); `W8` pre-emptive pause (`<= 22%`) with
 `TimerCondition: "never"` auto-resume, weekly-cap stop (`> 6h` reset), zero worker/verifier/Senior

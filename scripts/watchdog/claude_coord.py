@@ -189,7 +189,9 @@ COORD_CONTRACT = "docs/instructions/roles/coordinator.md"
 COORD_COMPACTION_GUIDE = (
     "Arkhe coordinator compaction: keep verbatim the User's instructions and stop conditions, the milestone and phase, "
     "each running agent's id, role and task, unmerged branches, scratch and hand-over paths, pending requests, whether "
-    "keep-warm is running, and the exact next step. Drop report bodies and tool output already acted on."
+    "keep-warm is running, and the exact next step. Drop report bodies and tool output already acted on. State first in "
+    f"the summary: before any dispatch, commit or merge, read {COORD_CONTRACT} again; and a dispatch prompt never sets a "
+    "commit co-author."
 )
 
 
@@ -506,9 +508,11 @@ def keepwarm(
         last, live = coordinator_activity(load_state())
         idle = now - last if last else 0.0
         if live and after <= idle < ttl:
+            armed = time.strftime("%H:%MZ", time.gmtime(start))
             return (
-                f"KEEPWARM_FIRE coordinator idle {int(idle // 60)} min with agents running; cache refreshed by this "
-                "turn. Re-arm keep-warm in the background and do nothing else."
+                f"KEEPWARM_FIRE as planned: armed {armed}, slept {int((now - start) // 60)} min, coordinator idle "
+                f"{int(idle // 60)} min with agents running. This turn refreshed the cache. Re-arm keep-warm in the "
+                "background now and do nothing else; it fires about once an hour for as long as agents run."
             )
         if os.getppid() != parent:
             return "KEEPWARM_ORPHANED the session that started this timer is gone."
@@ -516,6 +520,20 @@ def keepwarm(
             return "KEEPWARM_EXPIRED timer lifetime reached; re-arm only if agents are still running."
         wait = poll if not live or idle >= ttl else max(1.0, min(poll, after - idle))
         sleep(wait)
+
+
+def keepwarm_missing(pidfile: Path) -> str | None:
+    """A line for the dispatch preflight when no live keep-warm process owns ``pidfile``."""
+    try:
+        pid = int(pidfile.read_text(encoding="utf-8").strip())
+        if b"keepwarm" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return None
+    except (OSError, ValueError):
+        pass
+    return (
+        "KEEPWARM_MISSING no keep-warm timer is running: after this dispatch, start `python3 "
+        "scripts/claude_watchdog.py keepwarm` as a background Bash task."
+    )
 
 
 def load_json(path: Path) -> dict[str, Any]:

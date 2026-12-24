@@ -31,7 +31,7 @@ The hook raises the `timeout` of a long suite itself, except in auto permission 
 ## Limits the hooks enforce
 
 You see your own alerts; act on them. `[W9_EOQ]` means hand off at the next clean commit if `>= 20` turns
-remain. `[W9_CTX]` and `[W9_COMPACT]` lock you to a checkpoint. On `[W8_PAUSE]`, `[W8_WEEKLY_CAP]` or
+remain (your role's target; `[W9_CTX]` is the ceiling, from `agent_roles.py bounds`). `[W9_CTX]` and `[W9_COMPACT]` lock you to a checkpoint. On `[W8_PAUSE]`, `[W8_WEEKLY_CAP]` or
 `[W8_OPUS_FREEZE]`, edits and tests are blocked: write your handoff or findings to scratch and return
 `[quota-checkpoint]` immediately.
 

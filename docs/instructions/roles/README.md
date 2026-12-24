@@ -56,7 +56,7 @@ resulting values, may restrict an opt-in further, and takes precedence over the 
 - **Coordinator (Mechanical Dispatcher):** `sidecar` tier at `medium` — purely mechanical
   spawning, merges, ledger, and quota timers with minimal context growth over 15–20 hour runs.
 - **Senior Scientist (Level 1):** `senior-reasoning` tier at `medium` by default (opt-in `high` for
-  complex algorithmic phases), respawned fresh per phase, at `>= 150K` context, and before quota pauses.
+  complex algorithmic phases), respawned fresh per phase, at its harness context ceiling, and before quota pauses.
 - **Implementation Worker / Verifier:** `implementer` tier — workers at `high` by default (opt-in `xhigh`
   reserved for novel, mathematically/algorithmically complex core-engine phases or after a `high` worker
   escalates a subtle algorithmic failure); verifiers at `medium` (opt-in `high`).

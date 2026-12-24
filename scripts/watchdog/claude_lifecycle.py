@@ -103,6 +103,11 @@ def count_src_read(inst: dict[str, Any], path: str, cfg: WatchdogConfig) -> list
 # ---------------------------------------------------------------- pending alerts
 
 
+def drop_stale_context_alerts(state: dict[str, Any]) -> None:
+    """A new coordinator session: W9/W10 alerts describe contexts that are gone. Integrity and quota alerts stay."""
+    state["alerts"] = [a for a in state["alerts"] if not str(a.get("text") or "").startswith(("[W9_", "[W10_"))]
+
+
 def drain_alerts(state: dict[str, Any], budget: int, *, keep: bool = False) -> list[str]:
     """Pending alerts as at most ``budget`` lines; consumes them unless ``keep``."""
     alerts = [str(a["text"]) for a in state["alerts"]]

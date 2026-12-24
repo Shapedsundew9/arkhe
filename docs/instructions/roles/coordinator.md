@@ -85,8 +85,8 @@ roles own that context.
      compaction, or quota pause; otherwise direct the worker to land a clean checkpoint (with a
      `<= 2 KB` `scratch-dir/handoff_<phase>.md`), `retire` it, and `spawn-fresh` a replacement
      (using `--lifecycle w9`). For `W9_MONITOR_RESET`, `retire` and respawn `monitor` immediately.
-     For Senior Scientist `>= 150K`, diagnostic worker `>= 150K`, or Chief Scientist `>= 220K`,
-     `retire` and respawn fresh on demand.
+     For a Senior Scientist at its harness ceiling, a diagnostic worker `>= 150K`, or a Chief Scientist
+     `>= 220K`, `retire` and respawn fresh on demand.
    - `W9_LONG_CMD` / `W9_CACHE_MISS` (`WARN_ONLY`): note the slow command; ensure subsequent runs of
      that command happen on Turn 1 of a fresh worker/verifier (`<= 80K` context) rather than at high
      context.
@@ -107,7 +107,7 @@ roles own that context.
 1. **Verifiers:** `spawn-fresh` one [Verifier](verifier.md) per phase **only after** the phase commit is
    on `main` (never concurrently with a merge), and `retire` it immediately after `[done]`.
 2. **Respawnable Senior & Chief Scientists:** always `retire` and respawn the Senior Scientist at every
-   phase boundary, at `>= 150K` context, and before every quota pause. Always `spawn-fresh` the Chief
+   phase boundary, at its harness context ceiling, and before every quota pause. Always `spawn-fresh` the Chief
    Scientist on demand (never before the first Level-2 escalation or `S3` gate); at `150K` soft wrap
    post `[finish-ruling]` instead of respawning mid-ruling, and `retire` at `>= 220K` hard cap, after
    the ruling lands, or before every quota pause.

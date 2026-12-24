@@ -60,7 +60,8 @@ WATCHDOG_ALERT_RE = re.compile(r"\[(W\d+_[A-Z0-9_]+)\]")
 
 def _role_ctx_ceiling(name: str, model: str) -> int:
     """Antigravity hard context ceiling for a swarm member: the registry's ``max_ctx`` for its model."""
-    return int(agent_roles.session_bounds(model, "antigravity")["max_ctx"])
+    role = agent_roles.role_for_member(name)
+    return int(agent_roles.session_bounds(model, "antigravity", role=role)["max_ctx"])
 
 
 def normalize_read_path(raw: str, repo_dir: Path | None = None) -> str:

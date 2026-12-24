@@ -12,7 +12,8 @@ or evidence.
 2. **Launch the authoritative suite on Turn 1 BEFORE reading diffs or source files:** run
    `cargo test --locked && cargo test --locked --test golden_traces` (plus any stacked `>= 3 min`
    verification/baseline command listed in the brief, such as
-   `check_retained_baselines.py --require-clean --rebuild --json-out <scratch-dir>/retained_<phase>.json`;
+   `check_retained_baselines.py --require-clean --rebuild --json-out <scratch-dir>/retained_<phase>.json`
+   for a phase-closing merge, or its `--fast --skip-golden --rebuild` tier for any other;
    give it a timeout that covers the build and every suite, in the foreground, up to the harness
    cap, and never wrap it in a shorter `timeout`). Starting long
    suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
@@ -24,6 +25,6 @@ or evidence.
 5. Check the [Worker Contract](implementation-worker.md#worker-contract): no weakened assertions, no
    generator-parameter changes, no masked binding counters, no out-of-scope edits, golden fixtures
    unchanged unless a Rule-4 re-blessing was authorized in a `DR #`.
-6. `post(coordinator, [done])` (`<= 3 KB`) with a verdict linked to evidence (test names, commit, command
+6. `post(coordinator, [done])` (`<= 3 KB`), its first line stating `PASS` or `FAIL` and the commit, with a verdict linked to evidence (test names, commit, command
    + output) per [Rule 10](../scientific-integrity.md#architectural-integrity--parameter-discipline),
    or `[escalation]` with file/line and the failing invariant.

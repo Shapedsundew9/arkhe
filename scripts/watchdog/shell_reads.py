@@ -9,8 +9,22 @@ from pathlib import Path
 from .config import SHELL_READ_RE, WORKTREE_PREFIX_RE
 
 CD_PREFIX_RE = re.compile(r"^(?:\s*cd\s+\S+\s*(?:&&|;))+")
+_SOURCE_PATH = r"(?:[\w./~-]*/)?(?:src|tests)/[\w./-]+"
+SOURCE_PATH_RE = re.compile(rf"(?<![\w-]){_SOURCE_PATH}")
+# Editors that change the file their own text names; plain redirection counts only when it targets src/ or tests/.
+SHELL_SOURCE_EDIT_RE = re.compile(
+    r"\bsed\s+(?:-\w+\s+)*-\w*i|\bperl\s+-\w*i|open\([^)]*['\"][wa]\+?b?['\"]|\.write_(?:text|bytes)\(|\bgit\s+apply\b"
+)
+SOURCE_REDIRECT_RE = re.compile(rf">>?\s*['\"]?{_SOURCE_PATH}")
 SEGMENT_END = {"|", "||", "&&", ";", "&"}
 PATTERN_FIRST = {"grep", "rg", "sed"}  # the first operand is a pattern or script, not a file
+
+
+def edits_source(cmd: str) -> bool:
+    """True when a shell command writes a ``src/`` or ``tests/`` file (post-hoc: from the command text alone)."""
+    if SOURCE_REDIRECT_RE.search(cmd):
+        return True
+    return bool(SHELL_SOURCE_EDIT_RE.search(cmd) and SOURCE_PATH_RE.search(cmd))
 
 
 def shell_read_paths(cmd: str, repo_dir: Path) -> list[str]:

@@ -27,6 +27,7 @@ from swarm_audit.common import (  # noqa: E402,F401
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
 from watchdog.claude_coord import GUARDED_FILES  # noqa: E402
 from watchdog.config import PROTECTED_HOLDOUT_PATTERNS, SHELL_READ_RE  # noqa: E402
+from watchdog.shell_reads import edits_source  # noqa: E402
 
 HARNESS = "claude"
 CACHE_MODEL = agent_roles.cache_model(HARNESS)
@@ -331,8 +332,9 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
     ttl = "1h" if tok["cw1h"] else ("5m" if tok["cw"] else None)
     bounds = _bounds(model, ttl)
     tools = Counter(e["name"] for e in parsed["events"])
-    first_edit = next((e for e in parsed["events"] if e["name"] in ("Edit", "Write", "MultiEdit", "NotebookEdit")
-                       and not e["error"]), None)
+    first_edit = next((e for e in parsed["events"] if not e["error"] and (
+        e["name"] in ("Edit", "Write", "MultiEdit", "NotebookEdit")
+        or (e["name"] == "Bash" and edits_source(str(e["input"].get("command") or ""))))), None)
     ctx_at_first_edit = None
     if first_edit:
         before = [c for c in calls if c["ts"] and first_edit["ts"] and c["ts"] <= first_edit["ts"]]

@@ -219,6 +219,18 @@ sized from the soft-cache tiers. `BASH_MAX_TIMEOUT_MS` is `3 h` so a longer suit
 retained-baseline pass) still finishes in the foreground; the cache expires during it, which on
 Turn 1 costs one re-read of `~15K` tokens.
 
+### 4.4 Wall-Clock Time
+
+`wtok` leaves out one cost: unused weekly quota lapses at the reset. While a run waits on a seed bank it spends almost nothing, so
+wall-clock time is lost research capacity whenever quota would otherwise be left over. In run 11d07532 the strict retained-baseline
+check ran `9` times at about `100` min each, serially, and passed every time; it was `~60%` of the run's `25.8 h`. Each pass also outlasted
+the 1-hour cache of both the verifier and the coordinator.
+
+A long check therefore runs where its verdict decides something: the strict tier at a phase-closing merge, `S3` and `S4`, and the
+`--fast` tier (20 of 100 seeds) at every other merge. **Accepted risk (User, 2026-12-24):** a regression that the full tests,
+`golden_traces` and the fast seeds all miss surfaces at the phase close and is bisected over that phase's merges. The Charter's
+`S3`/`S4` gate is unchanged. The checker records `wall_secs` per suite, so the next audit can price each one.
+
 ## 5. Per-Model & Effort Cost Table and Recommended Session Sizes
 
 ### 5.1 Arkhe Antigravity Gemini-4 Profiles
@@ -228,20 +240,28 @@ Turn 1 costs one re-read of `~15K` tokens.
 
 | Model & Effort | Role | Rate (`pts/Mwtok`) | Emp. Avg Out | Emp. Med $\Delta$ | Target Warmup $X$ | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** | Est. Session Quota |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `gemini-helium-medium` | Coordinator / Monitor | `4.9` | `444` | `1.5K` | `15–25K` | `33K` | ~30 | `45K` | `70K` | `150K` *(coord soft `100K`, mon `40K`)* | `~0.9 pts` |
-| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `45K` | `57K` | ~34 | `80K` | `115K` | `150K` | `~1.5 pts` |
-| `gemini-helium-high` | Impl Worker (default) | `4.9` | `1,294` | `2.8K` | `60K` | `86K` | ~35 | `110K` | `160K` | `300K` *(soft `240K`)* | `~2.5 pts` |
-| `gemini-4-neon-medium` | Senior Scientist (L1) / Impl Worker (opt-in) | `9.7` | `794` | `2.0K` | `60K` | `87K` | ~42 | `100K` | `145K` | `150K` | `~4.7 pts` |
-| `gemini-4-neon-high` | Chief Scientist (`S2`) | `9.7` | `2,482` | `2.5K` | `60K` | `101K` | ~40 | `110K` | `160K` | `200K` *(wrap `150K`)* | `~7.0 pts` |
-| `gemini-4-neon-xhigh` | Chief Scientist (`S3`/`S4`) | `9.7` | `1,800` | `2.5K` | `75K` | `123K` | ~44 | `130K` | `185K` | `220K` *(wrap `150K`)* | `~7.7 pts` |
-| `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `2,316` | `4.0K` | `80K` | `133K` | ~36 | `150K` | `200K` | `220K` *(wrap `150K`)* | `~41.5 pts` |
+| `gemini-helium-medium` | Coordinator / Monitor | `4.9` | `444` | `1.5K` | `40K` | `55K` | ~38 | `75K` | `85K` | `95K` *(mon `40K`)* | `~1.1 pts` |
+| `gemini-helium-medium` | Verifier (Test-First) | `4.9` | `444` | `2.0K` | `80K` | `99K` | ~45 | `155K` | `230K` | `305K` *(`W9_CTX` `150K`)* | `~4.6 pts` |
+| `gemini-helium-high` | Impl Worker (default) | `4.9` | `1,294` | `2.8K` | `80K` | `110K` | ~40 | `155K` | `230K` | `305K` *(`W9_CTX` `300K`)* | `~4.3 pts` |
+| `gemini-4-neon-medium` | Senior Scientist (L1) / Impl Worker (opt-in) | `9.7` | `794` | `2.0K` | `80K` | `104K` | ~46 | `130K` | `185K` | `235K` | `~6.6 pts` |
+| `gemini-4-neon-high` | Chief Scientist (`S2`) | `9.7` | `2,482` | `2.5K` | `80K` | `124K` | ~45 | `130K` | `185K` | `235K` *(wrap `150K`, hard `220K`)* | `~8.0 pts` |
+| `gemini-4-neon-xhigh` | Chief Scientist (`S3`/`S4`) | `9.7` | `1,800` | `2.5K` | `80K` | `116K` | ~43 | `130K` | `185K` | `235K` *(wrap `150K`, hard `220K`)* | `~7.0 pts` |
+| `gemini-4-carbon-high` | Chief Scientist (opt-in) | `51.3` | `2,316` | `4.0K` | `80K` | `122K` | ~35 | `130K` | `185K` | `235K` *(wrap `150K`, hard `220K`)* | `~29.9 pts` |
+
+**Sizes copied from Claude Code (User decision, 2026-12-24).** The earlier Antigravity sizes assumed a `45–75K` warmup that no
+harness reaches (Claude workers measured `124K` and Senior Scientists `150K` before their first edit), so they were too low.
+$X$, $S_{\min}$, $S^*$ and $S_{\max}$ are the §5.3 values of the matching role, copied once; the two harnesses keep separate
+registry values. $F$, $N^*$ and the session quota use Gemini's own weights at the new $X$, and Gemini's own law then gives
+$S^* = 171\text{K}$ (Senior), `188–220K` (Chief), `191K` (worker) and `98K` (coordinator): the copies lie within `16%` of it, except the
+worker's `230K` (`+20%`) and the verifier's (`169K`, `+36%`), whose watchdog limit stays `150K`. The coordinator copy lowers a former `250K`
+alert; Haiku's price step does not exist on Gemini, so recalibrate that row first when Antigravity ledgers are available.
 
 *Model ID note:* `gemini-helium-medium` and `gemini-helium-high` replaced the historical
 `gemini-4-hydrogen-medium` / `gemini-4-hydrogen-high` aliases (kept in `agent_roles.json`
 `quota_pts_per_mwtok` for historical ledger replay). The former `gemini-4-hydrogen-xhigh` row is
 retired; opt-in implementer escalation now uses `gemini-4-neon-medium`. The `gemini-helium-medium`
-Verifier row is a role variant sharing `rate` and `S_max` with the primary Coordinator / Monitor
-profile while keeping the Test-First Verifier warmup and EOQ targets documented in `antigravity.md`.
+Verifier row is a role variant of the Coordinator / Monitor profile: same model and `rate`, with its own sizes in the
+registry's `role_overrides`.
 
 *Quota-pause override:* Entering a 5-hour quota cooldown sets $p(\text{miss}) \to 1.0$, so workers at
 `>= 200K` (and all `monitor`, `senior-scientist`, and `chief-scientist` instances) are retired before

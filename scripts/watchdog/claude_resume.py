@@ -84,6 +84,10 @@ def resume_checks(repo: Path, doc: Path, body: str, state: dict[str, Any]) -> li
     gone = [p for p in cited if not (repo / p).exists()]
     gone += [f"{ref} (names no directory a new session can find)" for ref in dict.fromkeys(SESSION_SCRATCH_RE.findall(body))]
     lines += _bounded("RESUME_MISSING", gone)
+    pending = state.get("pending_verifier") or {}
+    if pending:
+        lines.insert(0, f"RESUME_VERIFY {pending.get('head')} is on main without a verifier verdict: dispatch the verifier "
+                        "first. The Senior Scientist can start once it is running.")
     if lines:
         lines.append(
             "RESUME_ACTION the checkpoint does not match the recorded work. Dispatch the Senior Scientist to reconcile "

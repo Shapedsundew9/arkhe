@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -124,7 +125,7 @@ class BriefAndPreflightTest(CoordTestBase):
             fail, _ = cc.check_brief(self.brief(text), role, set())
             self.assertIn("PREFLIGHT_FAIL claude handover", fail or "")
 
-    def test_preflight_ignores_agent_worktrees_and_blocks_dispatch_until_a_verifier_runs(self) -> None:
+    def test_preflight_ignores_agent_worktrees_and_blocks_dispatch_until_a_verifier_is_dispatched(self) -> None:
         repo = self.make_repo()
         (repo / ".codegraph").mkdir()
         (repo / ".codegraph" / "codegraph.db").write_text("", encoding="utf-8")
@@ -156,15 +157,18 @@ class BriefAndPreflightTest(CoordTestBase):
         blocked = preflight("senior-scientist", "--subphase", "senior-1")
         self.assertIn("PREFLIGHT_FAIL claude verifier_pending", blocked.stdout)
         self.assertEqual(preflight("verifier").returncode, 0)
+        self.assertIn("verifier_pending", preflight("senior-scientist", "--subphase", "senior-1").stdout)  # not a dispatch
+        with cw.locked_state(self.sdir, NOW) as state:
+            state["pending_verifier"]["dispatched"] = {"ts": time.time(), "session": "s1"}
         self.assertEqual(preflight("senior-scientist", "--subphase", "senior-1").returncode, 0)
 
-    def test_verifier_dispatch_clears_the_pending_verifier(self) -> None:
+    def test_verifier_dispatch_is_recorded_but_does_not_clear_the_merge(self) -> None:
         self.hook("PostToolUse", "x0", name=COORD, agent=None, tool="Read", tool_input={"file_path": "README.md"})
         with cw.locked_state(self.sdir, NOW) as state:
             state["pending_verifier"] = {"ts": NOW, "head": "abc"}
         self.hook("PostToolUse", "a1", name=COORD, agent=None, tool="Agent",
                   tool_input={"subagent_type": "arkhe-claude-verifier", "prompt": "Verify abc"})
-        self.assertIsNone(self.state()["pending_verifier"])
+        self.assertEqual(self.state()["pending_verifier"]["dispatched"]["session"], "s1")
 
 
 class CoordinatorContextTest(CoordTestBase):
