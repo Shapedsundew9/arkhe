@@ -92,12 +92,12 @@
       ],
       "status": "mechanized",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:37.548508+00:00",
         "by": "user",
-        "rationale": "Uniform verifier_pending merge/preflight gate live on Claude and Antigravity (W11_PREFLIGHT); blocks worker/senior spawns after src/tests merge until verifier runs.",
+        "rationale": "Loop failure of the 2026-12-20 decision: the gate cleared at dispatch, so 9d6123a sat on main unverified in 11d07532. Fixed under ER-0101.",
         "layers": [
           "enforcement",
-          "catalog",
           "harness"
         ],
         "harnesses": [
@@ -106,7 +106,8 @@
         ],
         "commits": [
           "7fdfc9d",
-          "ff146bc"
+          "ff146bc",
+          "c078563"
         ]
       },
       "reopen_if": null
@@ -2309,25 +2310,25 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-23",
-        "decided_at": "2026-12-23T10:42:20.619202+00:00",
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:38.324090+00:00",
         "by": "user",
-        "rationale": "The latest cost was a keep-warm exit on a cold cache, now removed. Claude only: Antigravity misses on this role keep their existing controls.",
+        "rationale": "The coordinator misses came from the lost keep-warm timer and from 100-minute strict checks; both are addressed by ER-0105 and ER-0102.",
         "layers": [
-          "enforcement",
-          "harness"
+          "harness",
+          "strategy"
         ],
         "harnesses": [
           "claude"
         ],
         "commits": [
-          "6bab0a4"
+          "c078563"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
@@ -3300,28 +3301,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "deferred",
       "decision": {
-        "date": "2026-12-23",
-        "decided_at": "2026-12-23T10:42:20.191966+00:00",
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:39.349051+00:00",
         "by": "user",
-        "rationale": "The priced case was a full document, now caught by DOC_HEADROOM. FAILED_ATTEMPT is self-signalling: the tagged hand-back is the live signal, so recurrence alone is not a missing detector.",
+        "rationale": "5 of 6 were rulings, failed checks, a halt or a planned hand-off. One brief had a scope gap (263K wtok).",
         "layers": [
-          "enforcement",
-          "role",
-          "catalog"
+          "role"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
-        "commits": [
-          "67a8c30",
-          "6da5e6d"
-        ]
+        "commits": []
       },
-      "reopen_if": null,
-      "loop_failure": true,
+      "reopen_if": "A second attempt is lost to a brief scope gap.",
+      "loop_failure": false,
       "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
@@ -3440,26 +3435,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-20",
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:38.732743+00:00",
         "by": "user",
-        "rationale": "Uniform bounded coordinator orientation (claude_watchdog.py resume / phase_ledger.py show) plus W10_COORD_READ on both harnesses.",
+        "rationale": "First dispatch at 48.9K against 40K after acting on a stale W9 alert from an earlier session; those alerts are now dropped.",
         "layers": [
-          "enforcement",
-          "harness"
+          "enforcement"
         ],
         "harnesses": [
-          "antigravity",
           "claude"
         ],
         "commits": [
-          "7fdfc9d",
-          "ff146bc"
+          "c078563"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
@@ -3523,26 +3516,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "rejected",
       "decision": {
-        "date": "2026-12-22",
-        "decided_at": "2026-12-22T10:40:13.143659+00:00",
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:39.542472+00:00",
         "by": "user",
-        "rationale": "Worktrees now branch from local HEAD, removing the reason workers queried the main checkout. The code is marked self-signalling.",
+        "rationale": "One refused call per audit; no remedy costs less.",
         "layers": [
-          "harness",
-          "catalog"
+          "harness"
         ],
         "harnesses": [
           "claude"
         ],
-        "commits": [
-          "600a7f7",
-          "4387b1c"
-        ]
+        "commits": []
       },
-      "reopen_if": null,
-      "loop_failure": true,
+      "reopen_if": "Three or more in one run.",
+      "loop_failure": false,
       "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
@@ -3804,24 +3793,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
+      "status": "accepted",
       "decision": {
-        "date": "2026-12-23",
-        "decided_at": "2026-12-23T10:42:20.904052+00:00",
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:39.015785+00:00",
         "by": "user",
-        "rationale": "The preflight failures were uncommitted milestone edits. The failure line now gives the coordinator the exact commit command.",
+        "rationale": "Uncommitted docs/ files caused most clean-tree failures; they no longer block Senior or Chief dispatch. Workers and verifiers still need a clean tree.",
         "layers": [
           "enforcement"
         ],
         "harnesses": [
+          "antigravity",
           "claude"
         ],
         "commits": [
-          "6bab0a4"
+          "c078563"
         ]
       },
       "reopen_if": null,
-      "loop_failure": true,
+      "loop_failure": false,
       "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
@@ -6664,8 +6654,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:38.886687+00:00",
+        "by": "user",
+        "rationale": "11 denied calls: the compaction guide now says to re-read the contract first, and the co-author check matches a real trailer, not a sentence that forbids one.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8110,9 +8115,22 @@
         "antigravity",
         "claude"
       ],
-      "status": "open",
-      "decision": null,
-      "reopen_if": null
+      "status": "rejected",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:39.785172+00:00",
+        "by": "user",
+        "rationale": "3.6 min without a running agent in 25.8 h.",
+        "layers": [
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": []
+      },
+      "reopen_if": "Idle time above 5% of the run's span."
     },
     {
       "id": "ER-0101",
@@ -8147,8 +8165,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:37.323469+00:00",
+        "by": "user",
+        "rationale": "Gate now clears on the verifier's returned verdict for that head, not on its dispatch; it blocks again if the verifier ends without one or the session is replaced. Antigravity side is unit-tested only.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8184,8 +8218,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:37.721032+00:00",
+        "by": "user",
+        "rationale": "Strict check only at phase-closing merges, S3 and S4; --fast tier otherwise. Risk accepted: weekly quota lapses unused while seed banks run. A regression the fast tier misses is bisected at the phase close.",
+        "layers": [
+          "role",
+          "strategy",
+          "tooling"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8221,8 +8272,25 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:37.856144+00:00",
+        "by": "user",
+        "rationale": "Reclassified as adherence: the hook used another harness's 150K cap. Claude Senior ceiling is now its profile max (235K). Antigravity sizes copied once from Claude at the User's request; separate values from here on.",
+        "layers": [
+          "registry",
+          "enforcement",
+          "strategy"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8258,8 +8326,24 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "accepted",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:37.991909+00:00",
+        "by": "user",
+        "rationale": "Reclassified as adherence. doc_section.py lists and prints sections; the Senior contract names it and asks for section citations. Governance documents were 34-37% of Senior reading.",
+        "layers": [
+          "role",
+          "tooling"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8295,8 +8379,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:38.156845+00:00",
+        "by": "user",
+        "rationale": "KEEPWARM_FIRE states when it was armed and how long it slept; preflight prints KEEPWARM_MISSING when no live timer exists. Antigravity has no such timer.",
+        "layers": [
+          "enforcement",
+          "harness"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8332,8 +8431,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:38.450600+00:00",
+        "by": "user",
+        "rationale": "Backgrounding is read from the tool's backgroundTaskId, not from words in its output; 44 false duration entries purged from live state.",
+        "layers": [
+          "enforcement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8369,8 +8482,22 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:38.600057+00:00",
+        "by": "user",
+        "rationale": "A new coordinator session drops W9/W10 alerts of earlier contexts; integrity and quota alerts stay.",
+        "layers": [
+          "enforcement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
@@ -8406,8 +8533,23 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "open",
-      "decision": null,
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:42:39.146536+00:00",
+        "by": "user",
+        "rationale": "Both preflights accept uncommitted docs/ files for Senior and Chief Scientists and say so.",
+        "layers": [
+          "enforcement"
+        ],
+        "harnesses": [
+          "antigravity",
+          "claude"
+        ],
+        "commits": [
+          "c078563"
+        ]
+      },
       "reopen_if": null
     },
     {
