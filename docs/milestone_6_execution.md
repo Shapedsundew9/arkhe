@@ -195,7 +195,8 @@ Scientist keeps it current and `<= 3 KB`.
 - **Phase 4: closed.** Verifier PASS at `bd96b62`; strict baselines passed at `e32fae1` and stand while nothing outside `docs/` changes.
 - **Ruling 71.7-71.14: recorded** in `DR #71`, plan §2.2(2), §4, §6, §2.1 here and the census counter table. Full text: `scratchpad/m6/chief_dr71_ruling_2.md`.
 - **Split (71.11):** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`. `M6b` = `C4`, `G6.5`: own plan and fresh banks, not started.
-- **`C3` run on `5_100..=5_199`:** approved (71.10), not run. Brief: `scratchpad/m6/brief_dr71_c3_5100.md`.
+- **`C3` on `5_100..=5_199` (71.10): run once, approval spent; do not rerun.** Table: `scratchpad/m6/dr71_c3/dr71_c3_g64.md`, input to Level 2 only.
+- **Its audit: FAIL** (`scratchpad/m6/handback_dr71_c3_verify.md`), only for departures the hand-back did not name; recounts and table reruns matched. They are now named in `scratchpad/m6/dr71_c3_departures.md`; re-check pending. Provenance rests on the worker's log; the run was not independently reproduced.
 - **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before `DR #71` closes.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
@@ -210,9 +211,9 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. **Now:** implementation worker, default tier, no commit, on `scratchpad/m6/brief_dr71_c3_5100.md` (run and power table).
-2. Fresh verifier on its output; the Senior Scientist writes that brief from the hand-back.
-3. Chief Scientist, `s2`: short `G6.4` lock ruling. Then the `verify-m6` brief.
+1. **Now:** fresh verifier, default effort, no commit, on `scratchpad/m6/brief_dr71_c3_reverify.md` (named departures only).
+2. After its PASS: Chief Scientist, `s2`, short `G6.4` lock ruling. Open point: "exercised" rests on corroborations only (0 port-2 refutations).
+3. Then the `verify-m6` brief (Senior Scientist).
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
