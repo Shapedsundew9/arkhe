@@ -137,7 +137,8 @@ impl ArkheLearner {
         })
     }
 
-    /// The subset of the cones lost before a verdict that only a `Split` edit re-signed.
+    /// Guard: cones lost before a verdict whose law a new test on the port still holds. 0 by
+    /// construction (DR #70.20).
     #[must_use]
     pub fn refutation_cones_lost_split(&self) -> u64 {
         self.actions
@@ -487,6 +488,38 @@ impl ArkheLearner {
         parts.join("|")
     }
 
+    /// Actuates the refutations of this tick, those from index `from` on. A `Split` edit, of this
+    /// tick or of an earlier actuation, re-signs a cone without ending its test, so each actuator
+    /// gets the signature the cone has now (DR #70.20).
+    fn actuate_refutations(&mut self, state: &mut InterventionalState, from: usize) {
+        let split_tax = self.economy_config.split_code_tax;
+        for r in &state.refutations[from..] {
+            let law = &mut state.ports[usize::from(r.port)];
+            law.sync(
+                self.editable.circuit(),
+                self.editable.economy().comparators(),
+                r.port,
+                split_tax,
+            );
+            // No test with this index: the refuted cone is already gone.
+            let tested = law
+                .hypotheses
+                .iter()
+                .position(|h| h.test_index == Some(r.test_index));
+            if let Some(at) = tested {
+                let signature = law.hypotheses[at].signature.clone();
+                if self.actuate_refutation(r.port, &signature) {
+                    // No surviving cone may inherit the verdict.
+                    law.hypotheses.remove(at);
+                } else {
+                    state.actuation_failed += 1;
+                }
+            }
+            // A refutation discards the evidence behind the lock (DR #69.2).
+            law.lock.reset();
+        }
+    }
+
     /// Removes the refuted structure: the losing comparator arm, or the single cone.
     fn actuate_refutation(&mut self, port: u16, signature: &str) -> bool {
         let circuit = self.editable.circuit();
@@ -605,14 +638,226 @@ impl ArkheLearner {
                 self.lock_growth_guard(port)
             });
         }
-        for r in &state.refutations[before..] {
-            if !self.actuate_refutation(r.port, &r.signature) {
-                state.actuation_failed += 1;
-            }
-            // A refutation discards the evidence behind the lock (DR #69.2).
-            state.ports[usize::from(r.port)].lock.reset();
-        }
+        self.actuate_refutations(&mut state, before);
         self.actions = Some(state);
         flux
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::substrate::Circuit;
+
+    fn width() -> Width {
+        Width::new(4).unwrap()
+    }
+
+    fn input(channel: u16) -> SignalSource {
+        SignalSource::BoundaryIn(channel)
+    }
+
+    fn output(node: NodeId, port: u8) -> SignalSource {
+        SignalSource::NodeOut { node, port }
+    }
+
+    fn node(circuit: &mut Circuit, primitive: Primitive, inputs: &[SignalSource]) -> NodeId {
+        let node = circuit.add_node(primitive);
+        for (port, &src) in (0u8..).zip(inputs) {
+            circuit.connect(src, SignalSink::NodeIn { node, port });
+        }
+        node
+    }
+
+    fn drive(circuit: &mut Circuit, src: SignalSource, port: u16) {
+        circuit.connect(src, SignalSink::BoundaryOut(port));
+    }
+
+    /// Channel 0 is overridden; ports 1 and 2 are scored.
+    fn blank() -> Circuit {
+        Circuit::new(width(), 3, 3, WireDelayMode::Combinational)
+    }
+
+    fn learner(circuit: Circuit, comparator: Option<(NodeId, NodeId)>) -> ArkheLearner {
+        let mut editable =
+            EditableCircuit::new(circuit, EconomyConfig::default()).expect("editable");
+        if let Some((sub, eqz)) = comparator {
+            editable
+                .register_comparator(sub, eqz, 1, 1, 1)
+                .expect("comparator");
+        }
+        let mut learner =
+            ArkheLearner::from_editable(editable, GrowthConfig::default(), SeedBank::new(0))
+                .expect("learner");
+        learner.set_action_mode(ActionMode::EpistemicGuided, &[], 2_000);
+        learner
+    }
+
+    /// One tick of the live tests: every law predicts 0 and misses exactly on its do-ticks.
+    fn tick(learner: &mut ArkheLearner, state: &mut InterventionalState, edit: Option<&Circuit>) {
+        let u = state.ticks();
+        // The first 64 ticks are passive; later every other sample of channel 0 is an override.
+        let masked = u64::from(u >= 64 && u.is_multiple_of(2));
+        let pending = state.begin_tick(
+            learner.editable.circuit(),
+            learner.editable.economy().comparators(),
+            true,
+            masked,
+            |_, _| 0,
+        );
+        if let Some(after) = edit {
+            apply(learner, after);
+        }
+        let miss = u64::from(u > 64 && u % 2 == 1);
+        state.finish_tick(&pending, &[0, miss, miss], |_| width());
+    }
+
+    /// Recompiles to `after`, which only appends nodes to the live circuit or rewires it.
+    fn apply(learner: &mut ArkheLearner, after: &Circuit) {
+        let map: Vec<Option<NodeId>> = (0..learner.editable.circuit().node_count())
+            .map(|i| Some(NodeId(i as u32)))
+            .collect();
+        learner
+            .editable
+            .recompile_preserving_state(after.clone(), &map)
+            .expect("edit");
+    }
+
+    /// Cones left on `port` of the live circuit.
+    fn laws(learner: &ArkheLearner, port: u16) -> Vec<String> {
+        let mut law = learner.actions.as_ref().expect("state").ports[usize::from(port)].clone();
+        law.sync(
+            learner.editable.circuit(),
+            learner.editable.economy().comparators(),
+            port,
+            true,
+        );
+        law.hypotheses.into_iter().map(|h| h.signature).collect()
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Edit {
+        Never,
+        EarlierTick,
+        RefutingTick,
+    }
+
+    /// Runs the tests until a refutation, editing the circuit to `after` as `when` says, and
+    /// actuates. Returns the ports refuted on that tick.
+    fn refute(learner: &mut ArkheLearner, after: Option<&Circuit>, when: Edit) -> Vec<u16> {
+        let mut state = *learner.actions.take().expect("state");
+        // A dry run on a copy finds the refuting tick.
+        let refuting = {
+            let (mut copy, mut dry) = (learner.clone(), state.clone());
+            while dry.refutations.is_empty() {
+                tick(&mut copy, &mut dry, None);
+                assert!(dry.ticks() < 200, "no refutation");
+            }
+            dry.ticks() - 1
+        };
+        while state.ticks() <= refuting {
+            let u = state.ticks();
+            let now = match when {
+                Edit::EarlierTick => u == 66,
+                Edit::RefutingTick => u == refuting,
+                Edit::Never => false,
+            };
+            if now && when == Edit::EarlierTick {
+                apply(learner, after.expect("edit"));
+            }
+            tick(
+                learner,
+                &mut state,
+                after.filter(|_| now && when == Edit::RefutingTick),
+            );
+        }
+        if let Some(after) = after {
+            assert_eq!(learner.editable.circuit(), after, "the edit never happened");
+        }
+        let ports = state.refutations.iter().map(|r| r.port).collect();
+        learner.actuate_refutations(&mut state, 0);
+        assert_eq!(state.actuation_failed, 0);
+        learner.actions = Some(Box::new(state));
+        ports
+    }
+
+    /// Port 1 reads `Eqz(in0)`; with `split`, port 2 reads the same node behind a `Split`.
+    fn single(split: bool) -> Circuit {
+        let mut c = blank();
+        let law = node(&mut c, Primitive::Eqz, &[input(0)]);
+        if split {
+            let fan = node(&mut c, Primitive::Split, &[output(law, 0)]);
+            drive(&mut c, output(fan, 0), 1);
+            drive(&mut c, output(fan, 1), 2);
+        } else {
+            drive(&mut c, output(law, 0), 1);
+        }
+        c
+    }
+
+    #[test]
+    fn a_single_cone_refuted_after_a_split_edit_is_removed() {
+        for when in [Edit::EarlierTick, Edit::RefutingTick] {
+            let mut bare = blank();
+            let law = node(&mut bare, Primitive::Eqz, &[input(0)]);
+            drive(&mut bare, output(law, 0), 1);
+            let mut fanned = blank();
+            let law = node(&mut fanned, Primitive::Eqz, &[input(0)]);
+            let fan = node(&mut fanned, Primitive::Split, &[output(law, 0)]);
+            let other = node(&mut fanned, Primitive::Eqz, &[output(fan, 1)]);
+            drive(&mut fanned, output(fan, 0), 1);
+            drive(&mut fanned, output(other, 0), 0);
+            let mut learner = learner(bare, None);
+            assert_eq!(refute(&mut learner, Some(&fanned), when), [1]);
+            assert!(laws(&learner, 1).is_empty(), "{:?}", laws(&learner, 1));
+        }
+    }
+
+    #[test]
+    fn a_second_refutation_of_the_tick_is_removed_after_the_first_re_signs_it() {
+        let mut learner = learner(single(true), None);
+        assert_eq!(refute(&mut learner, None, Edit::Never), [1, 2]);
+        assert!(laws(&learner, 1).is_empty());
+        assert!(laws(&learner, 2).is_empty(), "{:?}", laws(&learner, 2));
+    }
+
+    /// Comparator of port 1 over two `Eqz(Eqz(in0))` arms that share the inner node through a
+    /// `Split`; with `tap`, port 2 also reads the primary arm.
+    fn comparator(tap: bool) -> (Circuit, (NodeId, NodeId)) {
+        let mut c = blank();
+        let inner = node(&mut c, Primitive::Eqz, &[input(0)]);
+        let shared = node(&mut c, Primitive::Split, &[output(inner, 0)]);
+        let primary = node(&mut c, Primitive::Eqz, &[output(shared, 0)]);
+        let alt = node(&mut c, Primitive::Eqz, &[output(shared, 1)]);
+        let fan = node(&mut c, Primitive::Split, &[output(primary, 0)]);
+        drive(&mut c, output(fan, 0), 1);
+        let sub = node(&mut c, Primitive::Sub, &[output(fan, 1), output(alt, 0)]);
+        let eqz = node(&mut c, Primitive::Eqz, &[output(sub, 0)]);
+        if tap {
+            let more = node(&mut c, Primitive::Split, &[output(alt, 0)]);
+            c.disconnect(output(alt, 0), SignalSink::NodeIn { node: sub, port: 1 });
+            c.connect(output(more, 0), SignalSink::NodeIn { node: sub, port: 1 });
+            drive(&mut c, output(more, 1), 2);
+        }
+        (c, (sub, eqz))
+    }
+
+    #[test]
+    fn both_comparator_arms_refuted_on_one_tick_are_removed() {
+        let (circuit, sites) = comparator(false);
+        let mut learner = learner(circuit, Some(sites));
+        assert_eq!(refute(&mut learner, None, Edit::Never), [1, 1]);
+        assert!(laws(&learner, 1).is_empty(), "{:?}", laws(&learner, 1));
+    }
+
+    #[test]
+    fn a_comparator_arm_refuted_after_a_split_edit_is_removed() {
+        for when in [Edit::EarlierTick, Edit::RefutingTick] {
+            let (circuit, sites) = comparator(false);
+            let (tapped, _) = comparator(true);
+            let mut learner = learner(circuit, Some(sites));
+            assert_eq!(refute(&mut learner, Some(&tapped), when), [1, 1]);
+            assert!(laws(&learner, 1).is_empty(), "{:?}", laws(&learner, 1));
+        }
     }
 }

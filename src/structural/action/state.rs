@@ -13,7 +13,7 @@ use crate::structural::interventions::{
 };
 use crate::substrate::{Circuit, NodeId, ScalarState, SignalSink, SignalSource, Width};
 
-use super::gate::exclusion_signature;
+use super::gate::exclusion_identity_and_bits;
 use super::{PortGate, source_signature};
 
 /// Who writes the action ports.
@@ -44,11 +44,11 @@ pub enum HypothesisArm {
 pub struct HypothesisStatus {
     /// Scored port.
     pub port: u16,
-    /// Cone signature: the identity of the test epoch.
+    /// Raw signature of the cone as it stands. A `Split` edit changes it and keeps the test.
     pub signature: String,
     /// Index of the test on this port, once it has had a do-tick.
     pub test_index: Option<u32>,
-    /// Passive and do-ticks seen since the epoch started.
+    /// Passive and do-ticks seen since the test of `H` began.
     pub ticks: (usize, usize),
     /// Verdict, once reached.
     pub verdict: Option<Verdict>,
@@ -73,8 +73,10 @@ pub struct Refutation {
 #[derive(Clone, Debug)]
 pub(crate) struct Hypothesis {
     pub(crate) arm: HypothesisArm,
+    /// Raw signature of the cone, the one the actuator matches.
     pub(crate) signature: String,
-    /// Signature under which the exclusion gate stores this cone (DR #70.17).
+    /// What `H` is: the signature with every `Split` bypassed, under which the exclusion gate also
+    /// stores the cone (DR #70.17, #70.20).
     identity: String,
     /// Source and hops of the edges that root the cone.
     roots: Vec<(SignalSource, u16)>,
@@ -145,10 +147,10 @@ pub(crate) struct PortLaw {
     tests_started: u32,
     /// Cones already counted as untestable.
     unbounded: BTreeSet<String>,
-    /// Indexed tests dropped before a verdict because the cone changed.
+    /// Indexed tests dropped before a verdict because the law left the port.
     pub(crate) lost: u64,
-    /// The subset of `lost` whose cone was only re-signed: a new cone has its identity
-    /// (DR #70.17).
+    /// Guard: the subset of `lost` for which a new test has the same identity. The matching in
+    /// [`PortLaw::sync`] makes this 0 by construction (DR #70.20).
     pub(crate) lost_split: u64,
     /// Smallest `L(H)` of the tests that received an index.
     pub(crate) min_tested_bits: Option<f64>,
@@ -175,7 +177,9 @@ impl PortLaw {
         self.unbounded.len() as u64
     }
 
-    /// Aligns the tests with the cones of `port`: a test survives while its cone signature does.
+    /// Aligns the tests with the cones of `port`. A test survives, with its counts, index, threshold
+    /// and verdict, while its law stays on the port: `H` ignores `Split` (DR #70.20). Cones and tests
+    /// match one to one, first by raw signature and then, among the rest, by identity.
     pub(crate) fn sync(
         &mut self,
         circuit: &Circuit,
@@ -188,43 +192,76 @@ impl PortLaw {
             .filter(|c| c.target_port == port)
             .map(|c| c.sub_node)
             .collect();
-        let mut previous = std::mem::take(&mut self.hypotheses);
-        let mut created = BTreeSet::new();
+        let mut previous: Vec<Option<Hypothesis>> = std::mem::take(&mut self.hypotheses)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut cones = Vec::new();
         for (arm, roots) in port_cones(circuit, &subs, port) {
             let signature = roots_signature(circuit, &roots);
             let Some(reads) = cone_reads(circuit, &roots) else {
                 self.unbounded.insert(signature);
                 continue;
             };
-            if let Some(at) = previous.iter().position(|h| h.signature == signature) {
-                let mut kept = previous.swap_remove(at);
-                (kept.arm, kept.roots, kept.reads) = (arm, roots, reads);
-                self.hypotheses.push(kept);
-                continue;
-            }
-            let bits = cone_code_bits(circuit, port, &roots, split_code_tax);
-            let test = RefutationTest::unindexed(bits, span_of_reads(port, &reads));
-            let identity = exclusion_signature(circuit, &roots);
-            created.insert(identity.clone());
-            self.hypotheses.push(Hypothesis {
-                arm,
-                identity,
-                signature,
-                roots,
-                reads,
-                test,
-                test_index: None,
-                verdict: None,
-                natural: None,
-            });
+            cones.push((arm, roots, signature, reads));
         }
-        for h in &previous {
+        // Every raw match comes first: by identity a cone could take the test of a later cone.
+        let mut matched: Vec<Option<Hypothesis>> = cones
+            .iter()
+            .map(|(arm, _, signature, _)| {
+                take_test(&mut previous, *arm, |h| h.signature == *signature)
+            })
+            .collect();
+        let mut created = BTreeSet::new();
+        for ((arm, roots, signature, reads), kept) in cones.into_iter().zip(&mut matched) {
+            let mut h = match kept.take() {
+                Some(h) => h,
+                None => {
+                    let (identity, bits) =
+                        exclusion_identity_and_bits(circuit, port, &roots, split_code_tax);
+                    take_test(&mut previous, arm, |h| h.identity == identity).unwrap_or_else(|| {
+                        created.insert(identity.clone());
+                        Hypothesis {
+                            arm,
+                            signature: String::new(),
+                            identity,
+                            roots: Vec::new(),
+                            reads: Vec::new(),
+                            test: RefutationTest::unindexed(bits, span_of_reads(port, &reads)),
+                            test_index: None,
+                            verdict: None,
+                            natural: None,
+                        }
+                    })
+                }
+            };
+            (h.arm, h.signature, h.roots, h.reads) = (arm, signature, roots, reads);
+            self.hypotheses.push(h);
+        }
+        for h in previous.iter().flatten() {
             if h.test_index.is_some() && h.verdict.is_none() {
                 self.lost += 1;
                 self.lost_split += u64::from(created.contains(&h.identity));
             }
         }
     }
+}
+
+/// Takes a test that `fits`: one of the same `arm` first, else the first in order. Counts and
+/// verdicts never choose.
+fn take_test(
+    tests: &mut [Option<Hypothesis>],
+    arm: HypothesisArm,
+    fits: impl Fn(&Hypothesis) -> bool,
+) -> Option<Hypothesis> {
+    let fitting = |same_arm: bool| {
+        tests.iter().position(|t| {
+            t.as_ref()
+                .is_some_and(|h| fits(h) && (!same_arm || h.arm == arm))
+        })
+    };
+    let at = fitting(true).or_else(|| fitting(false))?;
+    tests[at].take()
 }
 
 /// Each hypothesis cone of `port`: both arms of every comparator on it (`subs` are their `Sub`
@@ -565,9 +602,18 @@ impl InterventionalState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::env::interactive::ActionFrame;
+    use crate::env::interactive_tasks::M6TaskKind;
+    use crate::harness::action_runner::{EpisodeState, RunUntil};
+    use crate::harness::action_tasks::{ActionTaskSpec, M6Regime};
+    use crate::structural::action::arm_value;
+    use crate::structural::action::gate::exclusion_signature;
     use crate::structural::economy::EconomyConfig;
     use crate::structural::growth::GrowthConfig;
+    use crate::structural::sleep::SleepSchedule;
+    use crate::structural::{EditableCircuit, interventions::refutation_threshold_bits};
     use crate::substrate::{Primitive, WireDelayMode};
+    use rand_core::SeedableRng;
 
     /// Port 1 driven by channel 0 through `primitives`, in series.
     fn chain(primitives: &[Primitive]) -> Circuit {
@@ -596,16 +642,335 @@ mod tests {
     }
 
     #[test]
-    fn a_split_in_a_live_cone_under_test_is_counted_and_a_real_change_is_not() {
+    fn a_split_in_a_live_cone_under_test_keeps_it_and_a_real_change_is_counted() {
         let base = [Primitive::Eqz];
         assert_eq!(lost_counts(&base, &base), (0, 0));
         assert_eq!(
             lost_counts(&base, &[Primitive::Eqz, Primitive::Split]),
-            (1, 1)
+            (0, 0)
         );
         assert_eq!(
             lost_counts(&base, &[Primitive::Eqz, Primitive::Eqz]),
             (1, 0)
         );
+    }
+
+    fn port_law() -> PortLaw {
+        let width = Width::new(4).unwrap();
+        let econ = EconomyConfig::default();
+        let buffer = CounterexampleBuffer::new(width, 100, &econ, &GrowthConfig::default());
+        PortLaw::new(width, 16, buffer)
+    }
+
+    /// One port-1 test fed through `begin_tick` and `finish_tick`: channel 0 is overridden on
+    /// every other sample when `probe`, and the law always predicts the observation.
+    fn run(state: &mut InterventionalState, circuit: &Circuit, ticks: u32, probe: bool) {
+        let width = Width::new(4).unwrap();
+        for _ in 0..ticks {
+            let masked = u64::from(probe && state.ticks().is_multiple_of(2));
+            let pending = state.begin_tick(circuit, &[], true, masked, |_, _| 0);
+            if let Some(h) = state.ports[1].hypotheses.first_mut() {
+                h.natural = Some(1);
+            }
+            state.finish_tick(&pending, &[0, 0], |_| width);
+        }
+    }
+
+    fn live_state() -> InterventionalState {
+        InterventionalState::new(
+            ActionMode::EpistemicGuided,
+            vec![port_law(), port_law()],
+            Vec::new(),
+            ChaCha8Rng::seed_from_u64(0),
+        )
+    }
+
+    /// Everything the test of `H` holds.
+    fn test_of(
+        state: &InterventionalState,
+    ) -> (Option<u32>, Option<Verdict>, Vec<ScoredTick>, f64) {
+        let h = &state.ports[1].hypotheses[0];
+        let bits = h.test.hypothesis_bits();
+        (h.test_index, h.verdict, h.test.ticks().to_vec(), bits)
+    }
+
+    fn threshold(state: &InterventionalState) -> Option<f64> {
+        let h = &state.ports[1].hypotheses[0];
+        h.test_index
+            .map(|j| refutation_threshold_bits(h.test.hypothesis_bits(), j))
+    }
+
+    fn assert_re_signed(state: &InterventionalState, after: &Circuit) {
+        let h = &state.ports[1].hypotheses[0];
+        let cones = port_cones(after, &[], 1);
+        assert_eq!(h.roots, cones[0].1);
+        assert_eq!(h.signature, roots_signature(after, &cones[0].1));
+        assert_eq!(h.reads, cone_reads(after, &cones[0].1).unwrap());
+    }
+
+    const BARE: [Primitive; 1] = [Primitive::Eqz];
+    const FANNED: [Primitive; 2] = [Primitive::Eqz, Primitive::Split];
+
+    #[test]
+    fn a_split_added_or_removed_keeps_the_test() {
+        // `(ticks, probe)`: before the first do-tick, under way, and after corroboration.
+        let stages = [
+            &[(20, false)][..],
+            &[(64, false), (2, true)],
+            &[(64, false), (80, true)],
+        ];
+        for (stage, (from, to)) in stages.iter().flat_map(|s| {
+            [(&BARE[..], &FANNED[..]), (&FANNED[..], &BARE[..])].map(|edit| (s, edit))
+        }) {
+            let (before, after) = (chain(from), chain(to));
+            let mut state = live_state();
+            for &(ticks, probe) in *stage {
+                run(&mut state, &before, ticks, probe);
+            }
+            let (kept, law) = (test_of(&state), threshold(&state));
+            let old = state.ports[1].hypotheses[0].signature.clone();
+            state.ports[1].sync(&after, &[], 1, true);
+            assert_eq!(test_of(&state), kept);
+            assert_eq!(threshold(&state), law);
+            assert_ne!(state.ports[1].hypotheses[0].signature, old);
+            assert_re_signed(&state, &after);
+            assert_eq!((state.ports[1].lost, state.ports[1].lost_split), (0, 0));
+            match stage.last() {
+                Some(&(_, false)) => assert!(kept.0.is_none() && !kept.2.is_empty()),
+                Some(&(2, true)) => assert!(kept.0 == Some(1) && kept.1.is_none()),
+                _ => assert_eq!(kept.1, Some(Verdict::Corroborated)),
+            }
+        }
+    }
+
+    #[test]
+    fn a_real_change_restarts_the_test() {
+        let mut state = live_state();
+        run(&mut state, &chain(&BARE), 64, false);
+        run(&mut state, &chain(&BARE), 2, true);
+        assert_eq!(state.ports[1].hypotheses[0].test_index, Some(1));
+        let other = chain(&[Primitive::Eqz, Primitive::Eqz]);
+        state.ports[1].sync(&other, &[], 1, true);
+        let (index, verdict, ticks, _) = test_of(&state);
+        assert_eq!((index, verdict, ticks.len()), (None, None, 0));
+        run(&mut state, &other, 2, true);
+        assert_eq!(state.ports[1].hypotheses[0].test_index, Some(2));
+    }
+
+    #[test]
+    fn a_cone_first_tested_with_a_split_is_priced_without_it() {
+        let bits = |primitives: &[Primitive]| {
+            let mut law = port_law();
+            law.sync(&chain(primitives), &[], 1, true);
+            law.hypotheses[0].test.hypothesis_bits()
+        };
+        assert_eq!(bits(&FANNED), bits(&BARE));
+    }
+
+    /// Comparator on port 1 whose arms are `Eqz(in0)`, each behind `splits` `Split` nodes.
+    fn arms(splits: [usize; 2]) -> EditableCircuit {
+        let width = Width::new(4).unwrap();
+        let mut circuit = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+        // A boundary source fans out through a `Split` too, which the identity also bypasses.
+        let shared = circuit.add_node(Primitive::Split);
+        let sink = SignalSink::NodeIn {
+            node: shared,
+            port: 0,
+        };
+        circuit.connect(SignalSource::BoundaryIn(0), sink);
+        let arm = [0, 1].map(|port| {
+            let count = splits[usize::from(port)];
+            let mut src = SignalSource::NodeOut { node: shared, port };
+            for primitive in [Primitive::Eqz]
+                .into_iter()
+                .chain(std::iter::repeat_n(Primitive::Split, count))
+            {
+                let node = circuit.add_node(primitive);
+                circuit.connect(src, SignalSink::NodeIn { node, port: 0 });
+                src = SignalSource::NodeOut { node, port: 0 };
+            }
+            src
+        });
+        let sub = circuit.add_node(Primitive::Sub);
+        for (port, src) in (0u8..).zip(arm) {
+            circuit.connect(src, SignalSink::NodeIn { node: sub, port });
+        }
+        let eqz = circuit.add_node(Primitive::Eqz);
+        let diff = SignalSource::NodeOut { node: sub, port: 0 };
+        circuit.connect(diff, SignalSink::NodeIn { node: eqz, port: 0 });
+        let mut editable = EditableCircuit::new(circuit, EconomyConfig::default()).unwrap();
+        editable.register_comparator(sub, eqz, 1, 1, 1).unwrap();
+        editable
+    }
+
+    #[test]
+    fn two_arms_of_one_identity_each_keep_their_own_test() {
+        let sync = |law: &mut PortLaw, splits| {
+            let editable = arms(splits);
+            let comparators = editable.economy().comparators();
+            law.sync(editable.circuit(), comparators, 1, true);
+        };
+        // One arm is re-signed, the other keeps its raw signature: primary first, then alt.
+        for after in [[2, 1], [0, 2]] {
+            let mut law = port_law();
+            sync(&mut law, [0, 1]);
+            assert_eq!(law.hypotheses[0].identity, law.hypotheses[1].identity);
+            assert_ne!(law.hypotheses[0].signature, law.hypotheses[1].signature);
+            for (j, h) in (1..).zip(&mut law.hypotheses) {
+                h.test_index = Some(j);
+            }
+            sync(&mut law, after);
+            let indices: Vec<_> = law.hypotheses.iter().map(|h| h.test_index).collect();
+            assert_eq!(indices, [Some(1), Some(2)], "{after:?}");
+            assert_eq!(law.lost, 0);
+        }
+    }
+
+    /// Splits feeding the cone rooted at `roots`, and whether it holds a `Delay`.
+    fn splits_and_delay(circuit: &Circuit, roots: &[(SignalSource, u16)]) -> (usize, bool) {
+        let mut members = BTreeSet::new();
+        let mut stack: Vec<SignalSource> = roots.iter().map(|&(src, _)| src).collect();
+        while let Some(src) = stack.pop() {
+            if let SignalSource::NodeOut { node, .. } = src
+                && members.insert(node)
+            {
+                stack.extend(circuit.edges().iter().filter_map(|e| match e.dst {
+                    SignalSink::NodeIn { node: n, .. } if n == node => Some(e.src),
+                    _ => None,
+                }));
+            }
+        }
+        let count = |wanted: fn(&Primitive) -> bool| {
+            members
+                .iter()
+                .filter(|n| wanted(&circuit.nodes()[n.index()]))
+                .count()
+        };
+        (
+            count(|p| *p == Primitive::Split),
+            count(|p| matches!(p, Primitive::Delay { .. })) > 0,
+        )
+    }
+
+    /// Every cone of `port` of a live learner: identity, raw signature, arm and roots.
+    type Cone = (String, String, HypothesisArm, Vec<(SignalSource, u16)>);
+
+    fn live_cones(editable: &EditableCircuit, port: u16) -> Vec<Cone> {
+        let circuit = editable.circuit();
+        let comparators = editable.economy().comparators().iter();
+        let subs: Vec<NodeId> = comparators
+            .filter(|c| c.target_port == port)
+            .map(|c| c.sub_node)
+            .collect();
+        port_cones(circuit, &subs, port)
+            .into_iter()
+            .map(|(arm, roots)| {
+                let identity = exclusion_signature(circuit, &roots);
+                (identity, roots_signature(circuit, &roots), arm, roots)
+            })
+            .collect()
+    }
+
+    /// The arm's prediction after one step on `frame`.
+    fn step_arm(
+        editable: &EditableCircuit,
+        state: &mut ScalarState,
+        port: u16,
+        arm: HypothesisArm,
+        frame: &[u64],
+    ) -> u64 {
+        let compiled = editable.compiled();
+        let mut outputs = vec![0u64; usize::from(compiled.num_outputs())];
+        state.step(compiled, frame, &mut outputs).unwrap();
+        arm_value(compiled, state, &outputs, port, arm)
+    }
+
+    /// DR #70.20: a test continues across a `Split` edit, so its predictions must be those of the
+    /// unedited circuit, tick by tick. The edits are the learner's own.
+    #[test]
+    fn predictions_through_a_delay_continue_across_split_edits() {
+        // Cones compared after an added `Split` and after a removed one.
+        let (mut added, mut removed) = (0u32, 0u32);
+        let kinds = [
+            M6TaskKind::SpuriousFork,
+            M6TaskKind::SpuriousComparatorPair,
+            M6TaskKind::TrueCausalChain,
+        ];
+        let units = kinds.into_iter().flat_map(|kind| {
+            [1, 2].into_iter().flat_map(move |bits| {
+                [M6Regime::Clean, M6Regime::NoisyLow].map(|regime| (kind, bits, regime))
+            })
+        });
+        for (kind, bits, regime) in units {
+            let width = Width::new(bits).unwrap();
+            let spec = ActionTaskSpec {
+                kind,
+                width,
+                regime,
+            };
+            // No sleep: between two wake ticks the registers only step once and follow the edit.
+            let mut episode = EpisodeState::new(spec, 0, SleepSchedule::None, 2_000, None).unwrap();
+            episode.set_action_mode(ActionMode::EpistemicGuided);
+            episode.enable_trace();
+            let channels = usize::from(episode.learner.editable().circuit().num_inputs());
+            let ports = episode.learner.editable().circuit().num_outputs();
+            let mut before = episode.learner.editable().clone();
+            for tick in 1usize.. {
+                episode.run(RunUntil::Tick(tick as u64), |_| ActionFrame::Passive);
+                let after = episode.learner.editable();
+                if before.circuit() != after.circuit() {
+                    // The input of this tick is the frame observed on the one before.
+                    let observed = &episode.trace().unwrap().observations;
+                    let input = tick
+                        .checked_sub(2)
+                        .map_or_else(|| vec![0; channels], |i| observed[i].clone());
+                    let mut unedited = before.state().clone();
+                    let mut outputs = vec![0u64; usize::from(before.compiled().num_outputs())];
+                    unedited
+                        .step(before.compiled(), &input, &mut outputs)
+                        .unwrap();
+                    for port in 0..ports {
+                        let old = live_cones(&before, port);
+                        for (identity, raw, arm, roots) in live_cones(after, port) {
+                            if old.iter().any(|(_, r, ..)| *r == raw) {
+                                continue;
+                            }
+                            let Some((_, was_raw, was_arm, was_roots)) =
+                                old.iter().find(|(i, ..)| *i == identity)
+                            else {
+                                continue;
+                            };
+                            let (splits, delay) = splits_and_delay(after.circuit(), &roots);
+                            let (had, _) = splits_and_delay(before.circuit(), was_roots);
+                            if !delay {
+                                continue;
+                            }
+                            let reads = cone_reads(after.circuit(), &roots).unwrap();
+                            let lag = reads.iter().map(|&(_, lag)| lag).max().unwrap_or(0);
+                            let (mut a, mut b) = (unedited.clone(), after.state().clone());
+                            for i in 0..u64::from(lag) + 4 {
+                                let frame: Vec<u64> = (0..channels as u64)
+                                    .map(|c| (i * 5 + c * 3 + (i >> c)) & width.mask())
+                                    .collect();
+                                assert_eq!(
+                                    step_arm(&before, &mut a, port, *was_arm, &frame),
+                                    step_arm(after, &mut b, port, arm, &frame),
+                                    "{spec:?} tick {tick} port {port}: {was_raw} -> {raw} at {i}"
+                                );
+                            }
+                            added += u32::from(splits > had);
+                            removed += u32::from(splits < had);
+                        }
+                    }
+                }
+                before = after.clone();
+                if episode.is_finished() {
+                    break;
+                }
+            }
+        }
+        println!("Delay cones compared: {added} with an added Split, {removed} with a removed one");
+        assert!(added > 0, "no added Split");
+        assert!(removed > 0, "no removed Split");
     }
 }

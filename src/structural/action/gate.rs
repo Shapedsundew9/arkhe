@@ -76,6 +76,38 @@ pub(crate) fn exclusion_signature(circuit: &Circuit, roots: &[(SignalSource, u16
     roots_signature(&bypass_splits(circuit), &bypass_roots(circuit, roots))
 }
 
+/// `(identity, L(H))` of the cone of `port` rooted at `roots`, both with every `Split` bypassed (DR
+/// #70.17, #70.20). `bypassed` is [`bypass_splits`] of `circuit`.
+fn bare_cone(
+    bypassed: &Circuit,
+    circuit: &Circuit,
+    port: u16,
+    roots: &[(SignalSource, u16)],
+    split_code_tax: bool,
+) -> (String, f64) {
+    let bare = bypass_roots(circuit, roots);
+    (
+        roots_signature(bypassed, &bare),
+        cone_code_bits(bypassed, port, &bare, split_code_tax),
+    )
+}
+
+/// [`bare_cone`] of one cone, for the live test of `H` (DR #70.20).
+pub(crate) fn exclusion_identity_and_bits(
+    circuit: &Circuit,
+    port: u16,
+    roots: &[(SignalSource, u16)],
+    split_code_tax: bool,
+) -> (String, f64) {
+    bare_cone(
+        &bypass_splits(circuit),
+        circuit,
+        port,
+        roots,
+        split_code_tax,
+    )
+}
+
 /// Exclusion gate of one port, carried by the growth audit that pays for its replays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PortGate {
@@ -190,8 +222,8 @@ impl PortGate {
         let bypassed = bypass_splits(candidate);
         let mut compiled = None;
         for (arm, roots) in port_cones(candidate, subs, self.port) {
-            let bare = bypass_roots(candidate, &roots);
-            let signature = roots_signature(&bypassed, &bare);
+            let (signature, bits) =
+                bare_cone(&bypassed, candidate, self.port, &roots, self.split_code_tax);
             if self
                 .buffer
                 .entries()
@@ -214,7 +246,6 @@ impl PortGate {
                 };
                 compiled = Some(built);
             }
-            let bits = cone_code_bits(&bypassed, self.port, &bare, self.split_code_tax);
             let span = span_of_reads(self.port, &reads);
             let hypothesis = Candidate {
                 compiled: compiled.as_ref().expect("compiled above"),

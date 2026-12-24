@@ -16,8 +16,8 @@ use arkhe::structural::interventions::{
 };
 use arkhe::structural::sleep::SleepSchedule;
 use arkhe::structural::{
-    ActionMode, EconomyConfig, EditableCircuit, GrowthConfig, stack_output_binary_op,
-    verify_epistemic_mdl_conservation,
+    ActionMode, EconomyConfig, EditableCircuit, GrowthConfig, HypothesisStatus,
+    stack_output_binary_op, verify_epistemic_mdl_conservation,
 };
 use arkhe::substrate::{
     Circuit, Edge, NodeId, Primitive, ScalarState, SignalSink, SignalSource, Width, WireDelayMode,
@@ -495,4 +495,113 @@ fn adv_act_6_no_excluded_hypothesis_returns() {
         }
     }
     assert_eq!(total[2], 0, "counterexample_buffer_evictions");
+}
+
+/// The raw cones of `port` with their `Split`-free signatures (DR #70.20).
+fn laws(editable: &EditableCircuit, port: u16) -> Vec<(String, String, Circuit)> {
+    cone_circuits(editable, port)
+        .into_iter()
+        .map(|cone| {
+            let identity = signature(&without_splits(&cone, port), port);
+            (signature(&cone, port), identity, cone)
+        })
+        .collect()
+}
+
+/// Every unit of the two `DR #70.20` integration tests.
+fn split_edit_units() -> impl Iterator<Item = ActionTaskSpec> {
+    let kinds = [
+        M6TaskKind::SpuriousFork,
+        M6TaskKind::SpuriousComparatorPair,
+        M6TaskKind::TrueCausalChain,
+    ];
+    kinds.into_iter().flat_map(|kind| {
+        [1, 2].into_iter().flat_map(move |bits| {
+            [M6Regime::Clean, M6Regime::NoisyLow].map(|regime| ActionTaskSpec {
+                kind,
+                width: Width::new(bits).unwrap(),
+                regime,
+            })
+        })
+    })
+}
+
+#[test]
+fn a_split_edit_of_a_live_cone_keeps_its_test() {
+    // Kept edits seen, and those among them of a test that held ticks.
+    let (mut edits, mut held) = (0u32, 0u32);
+    for spec in split_edit_units() {
+        let mut episode =
+            EpisodeState::new(spec, 0, SleepSchedule::ConsistencyOnly, HORIZON, None).unwrap();
+        episode.set_action_mode(ActionMode::EpistemicGuided);
+        let ports = episode.learner.editable().circuit().num_outputs();
+        // Before the previous tick's step: cones, and the tests synced with them after it.
+        let mut before: Vec<Vec<(String, String, Circuit)>> = vec![Vec::new(); usize::from(ports)];
+        let mut synced = episode.learner.hypothesis_status();
+        let mut last = before.clone();
+        let mut refuted = 0;
+        for tick in 1.. {
+            episode.run(RunUntil::Tick(tick), |_| ActionFrame::Passive);
+            // The tests are now synced with the cones `last` holds.
+            let status = episode.learner.hypothesis_status();
+            let new = &episode.learner.refutations()[refuted..];
+            for port in 0..ports {
+                let p = usize::from(port);
+                if new.iter().any(|r| r.port == port) {
+                    continue;
+                }
+                // Identities under which a cone has a new raw signature.
+                let edited: BTreeSet<&String> = last[p]
+                    .iter()
+                    .filter(|(raw, ..)| before[p].iter().all(|(r, ..)| r != raw))
+                    .map(|(_, identity, _)| identity)
+                    .filter(|identity| before[p].iter().any(|(_, i, _)| i == *identity))
+                    .collect();
+                for identity in edited {
+                    let of = |cones: &[(String, String, Circuit)], h: &HypothesisStatus| {
+                        h.port == port
+                            && cones
+                                .iter()
+                                .any(|(r, i, _)| *r == h.signature && i == identity)
+                    };
+                    let mut old: Vec<_> = synced.iter().filter(|h| of(&before[p], h)).collect();
+                    let mut new: Vec<_> = status.iter().filter(|h| of(&last[p], h)).collect();
+                    // One law can sit on two arms: tests and cones match one to one.
+                    let pairs = old.len().min(new.len());
+                    old.sort_by_key(|h| std::cmp::Reverse(h.ticks.0 + h.ticks.1));
+                    new.sort_by_key(|h| h.ticks.0 + h.ticks.1);
+                    let mut matched = 0;
+                    for was in &old {
+                        let successor = new.iter().position(|now| {
+                            (was.test_index.is_none() || was.test_index == now.test_index)
+                                && (was.verdict.is_none() || was.verdict == now.verdict)
+                                && now.ticks.0 >= was.ticks.0
+                                && now.ticks.1 >= was.ticks.1
+                        });
+                        if let Some(at) = successor {
+                            new.remove(at);
+                            matched += 1;
+                            edits += 1;
+                            held += u32::from(was.ticks != (0, 0));
+                        }
+                    }
+                    assert!(
+                        matched >= pairs,
+                        "{spec:?} tick {tick} port {port}: {old:?} {status:?}"
+                    );
+                }
+            }
+            refuted = episode.learner.refutations().len();
+            synced = status;
+            before = std::mem::take(&mut last);
+            last = (0..ports)
+                .map(|port| laws(episode.learner.editable(), port))
+                .collect();
+            if episode.is_finished() {
+                break;
+            }
+        }
+    }
+    println!("kept Split edits: {edits}, of tests with ticks: {held}");
+    assert!(held > 0, "no Split edit of a test under way");
 }
