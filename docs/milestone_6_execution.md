@@ -210,7 +210,7 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. Implementation worker, `phase6-verify-m6-c23`, default effort, on `scratchpad/m6/brief_phase6_verify_m6_c23.md`. Smoke seeds `0..=19` only. Then a fresh verifier, with the brief's two extra checks.
+1. Implementation worker, `phase6-verify-m6-c23`, default effort, on `scratchpad/m6/brief_phase6_verify_m6_c23.md`. Preflight OK at 22:48Z (Senior's check, attempt 1/3); not dispatched yet. Smoke `0..=19` only. Then a fresh verifier, with the brief's two extra checks.
 2. **Open at Level 2:** (a) before any development-run brief: the "undecided at 7" rule and the power figures are for 100 seeds, the bank has 200; (b) sealing the confirmation and holdout banks needs its own ruling and token.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
