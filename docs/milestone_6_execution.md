@@ -149,7 +149,7 @@ exploratory). The triage below reads that file and the code; nothing was rerun.
 - **`Split`-only lost tests: ruled, `DR #70.20` (option C).** `I` 190 of 265 lost tests, `I-Rand` 191 of 265; nonzero in 23 of 27 cells.
   Probed eligible `C1`/`C2` units of `I-Rand` with such a loss and no target refutation: 61, against 50.9 expected from pooled cell rates
   (Level-2 recount; the packet's 45 against 34.9 omitted `C2` `k2` Clean). Ruled after `0..=19` was seen, so not blind.
-- **Step B is HELD and may not run on `e9038c9`.** Order: code, verifier PASS on the merged commit, new `0..=19` reference, step B. The
+- **Step B may not run on `e9038c9`.** The 70.20 code is `1eff613` (verified PASS) and the new `0..=19` reference is made on it (§6.1). The
   reference above predates 70.20: use it only to check passive and `X` records.
 - **Early actions: 8, all `I-Rand`, no defect.** On `C2`/`C3` `k1` Noisy it acts at or before the twin's lock tick. It probes once any port except
   `A` locks, while the twin's tick is the target port's; pre-action digests are identical, so the earlier lock was on port 0. `I` has none, so
@@ -183,16 +183,18 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-23. Stage 4a step A is done (`e9038c9`, verified PASS). `DR #70.20` changes the live 69.4 test. **Step B is HELD: it
-may not run on `e9038c9`, only after §6.3 items 1-3.** Phase 3 stays open: the `C4` code is absent.
+**Checkpoint:** 2026-12-24. The `DR #70.20` code is merged (`1eff613`, verified PASS) and the new `0..=19` reference exists. **Step B is
+ready: brief written, not yet dispatched.** Phase 3 stays open: the `C4` code is absent.
 
 ### 6.1 Status
 
 - **Phases 0a-2:** complete ([F1-F4 census](evidence/m6/phase1_feasibility_census.md); Phase 2 verified PASS at `4e8c428`, §4.2).
 - **Phase 3:** open. `C1`-`C3` path done, commit 3 at `1af342e`, verified PASS (`scratchpad/m6/verify_phase3c.txt`). `C4` commits not
   started; `run_active_unit` refuses query tasks.
-- **Stage 4a:** step A done (§4.4; `scratchpad/m6/verify_phase4a.txt`). 70.20 code not started. Step B (census, `5_000..=5_099`) HELD;
-  not run.
+- **Stage 4a:** step A (§4.4) and 70.20 code done. Reference: `scratchpad/m6/m6_p4a_7020_s0_19.json` and `.jsonl`, made at `1eff613`, equal
+  to the verifier's sweep except timing. Lost tests `I` 87, `I-Rand` 59 (were 265, 265); `Split`-only 0, 0. `C3` refutations: Clean 0, 0;
+  Noisy `I` 6, `I-Rand` 0 (were 1, 0), all 6 at `k1` on ports 0 and 1, none on target port 2; cause not examined. No hard-check
+  violation; passive and `X` records unchanged; `t_20` 208 s. Step B (census, `5_000..=5_099`): not run.
 - **Stage 4b:** not dispatchable. Needs the `C4` code and `DR #70.18` (1)-(4).
 - **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
@@ -211,14 +213,11 @@ may not run on `e9038c9`, only after §6.3 items 1-3.** Phase 3 stays open: the 
 
 ### 6.3 Next dispatch
 
-No open ruling. Strictly in this order:
+No open ruling. The 70.20 code, verifier PASS and reference are done. Strictly in this order:
 
-1. One worker: `/workspaces/arkhe/scratchpad/m6/brief_phase4_69_4.md` (70.20 code and tests). Then merge.
-2. A fresh verifier on the merged commit. Continue only on PASS.
-3. A fresh runner on that commit: new `0..=19` reference `scratchpad/m6/m6_p4a_7020_s0_19.json` (command in the brief). It replaces
-   `m6_p4a_s0_19.json`, also for the 70.19 `C4` check. A fresh Senior Scientist checks the ruling's conditions on it; no new Level-2
-   ruling if all hold.
-4. Step B of `/workspaces/arkhe/scratchpad/m6/brief_phase4.md`, by a fresh runner; then a fresh Senior Scientist records the 4a tables.
-5. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. Do not spawn from the 4b section of the 4a brief.
+1. One worker on clean `main`, `src/` as at `1eff613`: `/workspaces/arkhe/scratchpad/m6/brief_phase4_stageB.md` (step B; a run, no code).
+2. A fresh Senior Scientist triages the returns and records the 4a tables.
+3. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. The 70.19 `C4` check uses `m6_p4a_7020_s0_19.json`. Do not
+   spawn from the 4b section of `brief_phase4.md`.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.` (The harness weekly-cap band still applies.)
