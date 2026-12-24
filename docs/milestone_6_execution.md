@@ -199,8 +199,8 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.1 Status
 
-- **`DR #71` part 1 code (71.1-71.4):** merged as `9d6123a` (worker `089cdce`, base `dd1b1b0`, same patch). **No verdict yet:** the first verifier
-  (12:25Z) ended mid-audit; a fresh one was dispatched. The 12:25Z Senior run's edits are applied. Redo neither.
+- **`DR #71` part 1 code (71.1-71.4):** merged as `9d6123a`. **Verifier: PASS `9d6123a`** (2026-12-24, at HEAD `bb5a74b`; all checks green), with two notes:
+  `C4` roll-out mismatches are stored but not summarised (now counted by the part 2 checker); the `j` test is weak (§6.2). Redo nothing.
 - **Phase 4 census:** runs done at `3034fbe` (§4.4, §4.5), bindings ruled (`DR #70.24`, §2.1). The [census tables](evidence/m6/phase4_active_census.md)
   (`bf95554`, `767785e`) have no verifier verdict, and their eligible counts and KT differences are provisional until the `DR #71` rerun.
 - **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before the `DR #71` lock.
@@ -214,15 +214,17 @@ Scientist keeps it current and `<= 3 KB`.
   100-seed range, but the power rule says "either range".
 - Also: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2). `k = 4`, `q = 0.025` stays non-gating (70.9).
 - No text may call `G6.4` met or feasible yet (71.6). Tune nothing to the census rates; a learner change means a rerun (70.19).
+- **`j` never restarts (71.4):** true by code reading (one counter per arm, only incremented); `a_real_change_restarts_the_test` shows 1 to 2 on one port.
+  The harness test cannot show it (one refutation in its unit). **Open, owner Senior Scientist:** a harness test with two refutations on one port, in the
+  `verify-m6` merge. The part 2 checker reports repeats.
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1).
 
 ### 6.3 Next dispatch
 
-1. Verifier on `9d6123a`: wait for its verdict. A FAIL goes to the Senior Scientist.
-2. On PASS: implementation worker, `scratchpad/m6/brief_dr71_rerun.md` (part 2; no commit, no verifier).
-3. Senior Scientist: update the census documents and write the census verifier brief. That merge closes Phase 4, so its verifier runs the **strict** baselines.
-4. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
-5. After the lock: complete the `verify-m6` draft.
+1. **Now:** implementation worker, `scratchpad/m6/brief_dr71_rerun.md` (part 2; `requires-auth: none`; no commit, no verifier).
+2. Senior Scientist: update the census documents and write the census verifier brief. That merge closes Phase 4, so its verifier runs the **strict** baselines.
+3. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
+4. After the lock: complete the `verify-m6` draft.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
