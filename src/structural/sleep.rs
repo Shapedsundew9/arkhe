@@ -637,6 +637,8 @@ pub(crate) enum EpistemicAuditEvent {
         facts: Vec<u64>,
         port_scored: Vec<bool>,
         comp_evals: Vec<WakeCompAudit>,
+        /// The port and comparator rewards given to the economy on this tick.
+        rewards: (Vec<f64>, Vec<f64>),
     },
     SleepSegmentStart {
         schedule: SleepSchedule,
@@ -741,6 +743,8 @@ pub struct EpistemicConservationReport {
     pub energy_flux_err_bits_per_symbol: f64,
     /// Direct `|ΔE - (-ΔL_null^epistemic + E_exog)| / T` when no pruned/debt/clip/juvenile adjustments occurred.
     pub direct_i4_err_bits_per_symbol: Option<f64>,
+    /// Largest `|reward|` the learner gave the economy for a masked port or a comparator on one.
+    pub masked_reward_abs_max: f64,
 }
 
 /// Independently replays wake + sleep scorer streams to verify `I4` (`ΔE == -ΔL_null^epistemic + E_exog`)
@@ -763,6 +767,7 @@ pub fn verify_epistemic_mdl_conservation(
     let mut pending_escrow: Vec<(u64, usize, f64)> = Vec::new();
     let mut ref_net_flux = 0.0f64;
     let mut masked_ports = 0u64;
+    let mut masked_reward_abs_max = 0.0f64;
     let is_masked = |mask: u64, port: usize| port < 64 && (mask >> port) & 1 == 1;
 
     for event in &audit.events {
@@ -795,7 +800,15 @@ pub fn verify_epistemic_mdl_conservation(
                 facts,
                 port_scored,
                 comp_evals,
+                rewards: (port_rewards, comp_rewards),
             } => {
+                let targets = comp_evals.iter().map(|ce| usize::from(ce.target_port));
+                let comps = targets.zip(comp_rewards);
+                for (p, reward) in port_rewards.iter().enumerate().chain(comps) {
+                    if is_masked(masked_ports, p) {
+                        masked_reward_abs_max = masked_reward_abs_max.max(reward.abs());
+                    }
+                }
                 for (p, (&scored, (&pred, &fact))) in port_scored
                     .iter()
                     .zip(preds.iter().zip(facts.iter()))
@@ -924,6 +937,7 @@ pub fn verify_epistemic_mdl_conservation(
         flux_mdl_err_bits_per_symbol,
         energy_flux_err_bits_per_symbol,
         direct_i4_err_bits_per_symbol,
+        masked_reward_abs_max,
     }
 }
 

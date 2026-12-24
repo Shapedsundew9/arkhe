@@ -270,7 +270,7 @@ impl ArkheLearner {
                 audit,
                 masked_ports,
                 (&predictions, &truth[..num_ports]),
-                scored.collect(),
+                (scored.collect(), (port_rewards, &comp_rewards)),
                 self.editable.economy().comparators(),
                 &self.comp_audit_ids,
                 &comp_alt_vals,

@@ -408,6 +408,8 @@ fn add_counts(sum: &mut PromotionCounts, c: &PromotionCounts) {
     sum.gate_rejected_excluded += c.gate_rejected_excluded;
     sum.gate_rejected_pending += c.gate_rejected_pending;
     sum.gate_rejected_unpaid += c.gate_rejected_unpaid;
+    sum.apply_budget_rejected += c.apply_budget_rejected;
+    sum.apply_failed += c.apply_failed;
     sum.consolidation_budget_exhausted += c.consolidation_budget_exhausted;
 }
 
@@ -577,6 +579,15 @@ fn passive_records(unit: &SeedRecord) -> impl Iterator<Item = &ArmRecord> {
     arms.chain(&unit.x_db_rotated)
 }
 
+/// `DR #71.4`: the test index of a port never restarts within a unit.
+fn test_indices_increase(refuted: impl IntoIterator<Item = (u16, u32)>) -> bool {
+    let mut last = BTreeMap::new();
+    refuted.into_iter().all(|(port, index)| {
+        let previous = last.insert(port, index);
+        previous.is_none_or(|p| p < index)
+    })
+}
+
 /// Failed checks of one active arm against its twin.
 fn active_checks(
     arm: &ActiveRecord,
@@ -619,6 +630,10 @@ fn active_checks(
     }
     if arm.refutation_cones_lost_split > 0 {
         failed.push("refutation_cones_lost_split");
+    }
+    let indices = arm.refuted_cones.iter().map(|c| (c.port, c.test_index));
+    if !test_indices_increase(indices) {
+        failed.push("test_index_not_increasing");
     }
     failed
 }
@@ -1016,6 +1031,35 @@ pub fn write_binding_trace(report: &M6ExploreReport, path: &Path) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeated_or_restarted_test_index_fails_per_port() {
+        assert!(test_indices_increase([(0, 1), (1, 1), (0, 2)]));
+        assert!(!test_indices_increase([(0, 1), (0, 1)]));
+        assert!(!test_indices_increase([(0, 2), (1, 3), (0, 1)]));
+    }
+
+    #[test]
+    fn a_planted_accounting_mismatch_shows_in_either_direction() {
+        let balanced = PromotionCounts {
+            gate_calls: 6,
+            promotions_committed: 1,
+            gate_rejected_excluded: 1,
+            gate_rejected_pending: 1,
+            gate_rejected_unpaid: 1,
+            apply_budget_rejected: 1,
+            apply_failed: 1,
+            ..PromotionCounts::default()
+        };
+        assert_eq!(balanced.unaccounted(), 0);
+        for gate_calls in [5, 7] {
+            let planted = PromotionCounts {
+                gate_calls,
+                ..balanced
+            };
+            assert_eq!(planted.unaccounted(), 1);
+        }
+    }
 
     #[test]
     fn latency_converts_tick_bases_and_is_right_censored() {

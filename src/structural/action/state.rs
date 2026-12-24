@@ -773,6 +773,27 @@ mod tests {
         }
     }
 
+    /// DR #71.4: `j` never restarts within a unit.
+    #[test]
+    fn a_second_refutation_on_a_port_takes_the_next_index() {
+        let mut state = live_state();
+        for circuit in [chain(&[]), chain(&[Primitive::Eqz])] {
+            let before = state.refutations.len();
+            while state.refutations.len() == before {
+                let u = state.ticks();
+                let masked = u64::from(u >= 64 && u.is_multiple_of(2));
+                let pending = state.begin_tick(&circuit, &[], true, masked, |_, _| 0);
+                // The law predicts 0 and misses on the ticks after an override.
+                let miss = u64::from(u > 64 && u % 2 == 1);
+                state.finish_tick(&pending, &[0, miss], |_| Width::new(4).unwrap());
+                assert!(state.ticks() < 400, "no refutation");
+            }
+        }
+        let refutations = state.refutations.iter();
+        let indices: Vec<_> = refutations.map(|r| (r.port, r.test_index)).collect();
+        assert_eq!(indices, [(1, 1), (1, 2)]);
+    }
+
     fn live_state() -> InterventionalState {
         InterventionalState::new(
             ActionMode::EpistemicGuided,

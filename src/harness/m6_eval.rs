@@ -3,6 +3,8 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use crate::harness::m6_exclusion::LivePromotions;
+use crate::structural::ArkheLearner;
 use serde::{Deserialize, Serialize};
 
 use crate::env::interactive::{ActionFrame, InteractiveNoisyEnvironment};
@@ -140,7 +142,7 @@ pub fn replay_cone(
 }
 
 /// One refuted cone with the state it was refuted in (DR #71.1).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RefutedCone {
     /// Scored port.
     pub port: u16,
@@ -148,6 +150,8 @@ pub struct RefutedCone {
     pub tick: u64,
     /// Index of the test on the port.
     pub test_index: u32,
+    /// `L(H)` of the refuted law.
+    pub hypothesis_bits: f64,
     /// The cone circuit.
     pub cone: String,
     /// Its registers.
@@ -160,4 +164,42 @@ pub struct RefutedCone {
     pub clean_frame: Vec<u64>,
     /// The wrongful-refutation replay.
     pub replay: ConeReplay,
+}
+
+/// Per-tick telemetry of an audited episode. It only reads the learner.
+#[derive(Clone, Debug, Default)]
+pub struct TickAudit {
+    /// Largest number of live scorers beyond the predicting ports.
+    pub action_port_scored_max: u64,
+    /// `(port, observed tick)` of each corroborating verdict.
+    pub corroborations: Vec<(u16, u64)>,
+    /// Live promotions just before the last sleep segment, until the audit takes them.
+    pub before_sleep: Option<LivePromotions>,
+    /// Corroborations of each port so far.
+    corroborated: Vec<(u16, u64)>,
+}
+
+impl TickAudit {
+    /// Records the wake tick `tick` that `learner` has just observed.
+    pub fn after_observe(&mut self, learner: &ArkheLearner, tick: u64) {
+        let editable = learner.editable();
+        let predicting = usize::from(editable.circuit().num_outputs());
+        let beyond = editable
+            .economy()
+            .scorers()
+            .len()
+            .saturating_sub(predicting);
+        self.action_port_scored_max = self.action_port_scored_max.max(beyond as u64);
+        for (port, _, total) in learner.completed_judgements() {
+            let at = self.corroborated.iter().position(|&(p, _)| p == port);
+            let at = at.unwrap_or_else(|| {
+                self.corroborated.push((port, 0));
+                self.corroborated.len() - 1
+            });
+            for _ in self.corroborated[at].1..total {
+                self.corroborations.push((port, tick));
+            }
+            self.corroborated[at].1 = total;
+        }
+    }
 }

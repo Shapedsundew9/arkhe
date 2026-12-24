@@ -20,8 +20,8 @@ use crate::harness::action_tasks::{
     RolloutOutcome, XSchedule, XTape, eval_tape, frozen_rollout, frozen_rollout_with_env,
     port_is_driven,
 };
-use crate::harness::m6_eval::{RefutedCone, RolloutEnv, env_fingerprint, replay_cone};
-use crate::harness::m6_exclusion::ExclusionAudit;
+use crate::harness::m6_eval::{RefutedCone, RolloutEnv, TickAudit, env_fingerprint, replay_cone};
+use crate::harness::m6_exclusion::{ExclusionAudit, LivePromotions, price};
 use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
 use crate::structural::interventions::EvidenceLock;
@@ -179,6 +179,8 @@ pub struct EpisodeState {
     probe_digest: Option<u64>,
     /// Environment and clean frame of each refutation, in the learner's order.
     refuted_states: Vec<(InteractiveNoisyEnvironment<M6Generator>, Vec<u64>)>,
+    /// Per-tick telemetry of an audited episode (`None`: nothing is recorded).
+    tick_audit: Option<TickAudit>,
 }
 
 impl EpisodeState {
@@ -273,6 +275,7 @@ impl EpisodeState {
             first_probe_tick: None,
             probe_digest: None,
             refuted_states: Vec::new(),
+            tick_audit: None,
         })
     }
 
@@ -365,6 +368,9 @@ impl EpisodeState {
             let _ = self.learner.observe(&obs, &mut self.budget);
             self.env_steps += 1;
             self.wake_in_segment += 1;
+            if let Some(audit) = &mut self.tick_audit {
+                audit.after_observe(&self.learner, self.env_steps - 1);
+            }
             while self.refuted_states.len() < self.learner.refutations().len() {
                 self.refuted_states.push((self.env.clone(), clean.clone()));
             }
@@ -398,6 +404,9 @@ impl EpisodeState {
             }
             if self.schedule != SleepSchedule::None && self.wake_in_segment >= self.w_wake {
                 self.wake_in_segment = 0;
+                if let Some(audit) = &mut self.tick_audit {
+                    audit.before_sleep = Some(LivePromotions::of(&self.learner));
+                }
                 if self.learner.has_eligible_consolidation_trigger_for_sleep() {
                     let _ = self.learner.run_sleep_segment(self.w_sleep.min(remaining));
                 } else {
@@ -533,6 +542,7 @@ impl EpisodeState {
                 port: r.port,
                 tick: r.tick,
                 test_index: r.test_index,
+                hypothesis_bits: price(&r.cone, r.port),
                 cone: format!("{:?}", r.cone),
                 registers: r.cone_registers.clone(),
                 env_tick: env.tick(),
@@ -599,6 +609,7 @@ impl EpisodeState {
             l_eval_passive: passive.loss_bits_per_symbol(width),
             l_eval_causal: l_causal,
             l_oracle_causal: l_oracle,
+            l_oracle_passive: passive.oracle_bits_per_symbol(width),
             causal_regret_vs_oracle: l_causal - l_oracle,
             final_sensitive_to_a: causal.sensitive_to_input,
             true_mechanism_recovered: recovered,
@@ -651,6 +662,8 @@ pub struct ArmRecord {
     pub l_eval_causal: f64,
     /// Clean-oracle causal loss (noise floor) in bits per symbol.
     pub l_oracle_causal: f64,
+    /// Oracle loss on the passive roll-out.
+    pub l_oracle_passive: f64,
     /// `l_eval_causal - l_oracle_causal`.
     pub causal_regret_vs_oracle: f64,
     /// Final frozen circuit is behaviourally sensitive to `A` on the causal roll-out.
@@ -850,6 +863,12 @@ pub struct ActiveRecord {
     pub flux_mdl_err_bits_per_symbol: f64,
     /// `I4` error of the energy flux, bits per symbol (`<= 1e-11`).
     pub energy_flux_err_bits_per_symbol: f64,
+    /// Largest reward given for a masked port or comparator (`G6.1`).
+    pub self_intervened_reward_abs_max: f64,
+    /// Largest number of live scorers beyond the predicting ports (`G6.1`).
+    pub action_port_scored_max: u64,
+    /// `(port, observed tick)` of each corroborating verdict.
+    pub corroborations: Vec<(u16, u64)>,
     /// Query tasks only: `(port, tests that received an index)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub query_tests_started: Vec<(u16, u32)>,
@@ -998,6 +1017,9 @@ fn run_audited(episode: &mut EpisodeState, audit: Option<&mut ExclusionAudit>) {
         let tick = episode.env_steps() + 1;
         episode.run(RunUntil::Tick(tick), |_| ActionFrame::Passive);
         audit.observe(&episode.learner, tick);
+        let before_sleep = episode.tick_audit.as_mut();
+        let before_sleep = before_sleep.and_then(|a| a.before_sleep.take());
+        audit.observe_promotions(before_sleep, &episode.learner);
     }
 }
 
@@ -1020,6 +1042,7 @@ fn run_active_arm(
     }
     arm.action_eval_cap = Some(twin_evals);
     arm.learner.enable_epistemic_audit();
+    arm.tick_audit = Some(TickAudit::default());
     // A census arm is audited too (DR #70.21(7)); the audit only reads the learner.
     let mut census = PromotionAudit::default();
     audit.unwrap_or(&mut census).run(&mut arm);
@@ -1050,6 +1073,7 @@ fn run_active_arm(
     let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
     let [stored, rejected, evicted] = arm.learner.counterexample_counters();
     let removal_gate = arm.learner.removal_gate_counts();
+    let tick_audit = arm.tick_audit.take().ok_or("tick audit missing")?;
     let ports = 0..spec.kind.channels();
     let port_locked = ports
         .into_iter()
@@ -1079,6 +1103,9 @@ fn run_active_arm(
         port_locked,
         flux_mdl_err_bits_per_symbol: conservation.flux_mdl_err_bits_per_symbol,
         energy_flux_err_bits_per_symbol: conservation.energy_flux_err_bits_per_symbol,
+        self_intervened_reward_abs_max: conservation.masked_reward_abs_max,
+        action_port_scored_max: tick_audit.action_port_scored_max,
+        corroborations: tick_audit.corroborations,
         query_tests_started: if spec.kind.uses_queries() {
             arm.learner.tests_started()
         } else {
@@ -1116,6 +1143,10 @@ pub struct PromotionCounts {
     /// Gate calls rejected on an unpaid replay.
     pub gate_rejected_unpaid: u64,
     /// Consolidation attempts stopped by the node-eval budget.
+    /// Admitted promotions that did not fit under the node-eval cap.
+    pub apply_budget_rejected: u64,
+    /// Admitted promotions whose edit failed.
+    pub apply_failed: u64,
     pub consolidation_budget_exhausted: u64,
 }
 
@@ -1131,8 +1162,24 @@ impl PromotionCounts {
             gate_rejected_excluded: t.promotion_gate_rejected_excluded,
             gate_rejected_pending: t.promotion_gate_rejected_pending,
             gate_rejected_unpaid: t.promotion_gate_rejected_unpaid,
+            apply_budget_rejected: t.promotion_apply_budget_rejected,
+            apply_failed: t.promotion_apply_failed,
             consolidation_budget_exhausted: t.consolidation_budget_exhausted,
         }
+    }
+
+    /// `|gate_calls - (committed + excluded + pending + unpaid + refused + failed at apply)|`
+    /// (`DR #70.24`(4)). Every term is a counter of its own.
+    #[must_use]
+    pub const fn unaccounted(&self) -> u64 {
+        self.gate_calls.abs_diff(
+            self.promotions_committed
+                + self.gate_rejected_excluded
+                + self.gate_rejected_pending
+                + self.gate_rejected_unpaid
+                + self.apply_budget_rejected
+                + self.apply_failed,
+        )
     }
 }
 
@@ -1145,15 +1192,21 @@ pub struct PromotionAudit {
     pub violations: Vec<String>,
     /// Ticks at which a port gained structure while an entry waited for its tail.
     pub grew_while_waiting: Vec<String>,
+    /// Ticks on which a promotion went live in the circuit.
+    pub promotions_seen_live: u64,
+    /// Those of them that no committed, paid gate admission covers (`G6.1`).
+    pub unpaid_promotions_live: u64,
 }
 
 impl PromotionAudit {
     fn run(&mut self, episode: &mut EpisodeState) {
         let mut exclusion = ExclusionAudit::new(&episode.learner);
+        episode.tick_audit.get_or_insert_default();
         run_audited(episode, Some(&mut exclusion));
         self.counts = PromotionCounts::of(&episode.learner);
         self.violations = exclusion.violations().to_vec();
         self.grew_while_waiting = exclusion.grew_while_waiting().to_vec();
+        (self.promotions_seen_live, self.unpaid_promotions_live) = exclusion.live_promotions();
     }
 }
 
@@ -1229,6 +1282,24 @@ mod tests {
 
     /// DR #70.21(7): the census audit only reads the learner.
     #[test]
+    fn a_corroboration_gets_the_tick_of_its_verdict() {
+        let spec = ActionTaskSpec {
+            kind: M6TaskKind::TrueCausalChain,
+            width: Width::new(1).unwrap(),
+            regime: M6Regime::Clean,
+        };
+        let arm = run_active_unit(spec, 0, HORIZON).unwrap().guided;
+        assert!(!arm.corroborations.is_empty());
+        let total: u64 = arm.judgements.iter().map(|j| j.2).sum();
+        assert_eq!(arm.corroborations.len() as u64, total);
+        assert!(
+            arm.corroborations
+                .iter()
+                .all(|c| c.1 < arm.record.wake_ticks)
+        );
+    }
+
+    #[test]
     fn an_active_record_with_the_audit_equals_one_without() {
         let spec = ActionTaskSpec {
             kind: M6TaskKind::SpuriousFork,
@@ -1247,6 +1318,19 @@ mod tests {
                 Some(unit.guided.interventional_ticks),
             ),
         ];
+        for arm in [&unit.guided, &unit.random] {
+            assert_eq!(arm.self_intervened_reward_abs_max, 0.0);
+            assert_eq!(arm.action_port_scored_max, 0);
+            for &(port, _, corroborated) in &arm.judgements {
+                let ticks = arm.corroborations.iter().filter(|c| c.0 == port);
+                assert_eq!(ticks.count() as u64, corroborated);
+            }
+            for cone in &arm.refuted_cones {
+                let tested = arm.min_tested_hypothesis_bits.iter();
+                let (_, least) = tested.clone().find(|b| b.0 == cone.port).unwrap();
+                assert!(cone.hypothesis_bits >= *least);
+            }
+        }
         for (audited, mode, budget) in arms {
             let schedule = SleepSchedule::ConsistencyOnly;
             let mut arm = EpisodeState::new(spec, 0, schedule, HORIZON, cap).unwrap();

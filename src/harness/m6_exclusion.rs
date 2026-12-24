@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::metrics::mdl::circuit_code_bits_with_tax;
+use crate::metrics::mdl::{MacroNode, circuit_code_bits_with_tax};
 use crate::structural::action::cone_signature;
 use crate::structural::interventions::{
     Counterexample, RefutationTest, ScoredTick, Verdict, cone_reads, span_of_reads,
@@ -120,7 +120,7 @@ pub fn signature(cone: &Circuit, port: u16) -> String {
 }
 
 /// Price of `cone` with every `Split` bypassed.
-fn price(cone: &Circuit, port: u16) -> f64 {
+pub(crate) fn price(cone: &Circuit, port: u16) -> f64 {
     let tax = EconomyConfig::default().split_code_tax;
     circuit_code_bits_with_tax(&without_splits(cone, port), 0, tax)
 }
@@ -206,6 +206,50 @@ fn identity(cone: &Circuit, port: u16) -> String {
     signature(&without_splits(cone, port), port)
 }
 
+/// Promotion state of the live circuit: the call sites of each macro body, and two counters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LivePromotions {
+    calls: BTreeMap<String, usize>,
+    committed: u64,
+    unpaid: u64,
+}
+
+impl LivePromotions {
+    /// Reads the live palette circuit of `learner`.
+    #[must_use]
+    pub fn of(learner: &ArkheLearner) -> Self {
+        let mut calls = BTreeMap::new();
+        if let Some(live) = learner.editable().active_palette() {
+            for node in &live.nodes {
+                if let MacroNode::Call { macro_id } = node {
+                    let body = format!("{:?}", live.palette[*macro_id].body);
+                    *calls.entry(body).or_default() += 1;
+                }
+            }
+        }
+        let telemetry = learner.consolidation_telemetry();
+        Self {
+            calls,
+            committed: telemetry.promotions_committed,
+            unpaid: telemetry.promotion_gate_rejected_unpaid,
+        }
+    }
+
+    /// Whether some macro body has more call sites in `after`: a promotion went live.
+    #[must_use]
+    pub fn went_live(&self, after: &Self) -> bool {
+        let before = |body| self.calls.get(body).copied().unwrap_or(0);
+        after.calls.iter().any(|(body, &n)| n > before(body))
+    }
+
+    /// Whether a promotion went live that no committed gate admission covers. A step holds at most
+    /// one consolidation, so a refusal as unpaid in the same step is that promotion's.
+    #[must_use]
+    pub fn unpaid_live(&self, after: &Self) -> bool {
+        self.went_live(after) && (after.unpaid > self.unpaid || after.committed <= self.committed)
+    }
+}
+
 /// Tick-by-tick audit of one episode. Feed it the learner after every wake tick.
 #[derive(Clone, Debug)]
 pub struct ExclusionAudit {
@@ -223,6 +267,11 @@ pub struct ExclusionAudit {
     waited: Vec<bool>,
     violations: Vec<String>,
     grew_while_waiting: Vec<String>,
+    promotions: LivePromotions,
+    /// Steps on which a promotion went live.
+    seen_live: u64,
+    /// Those of them with no committed, paid admission.
+    unpaid_live: u64,
 }
 
 impl ExclusionAudit {
@@ -239,7 +288,30 @@ impl ExclusionAudit {
             waited: vec![false; ports],
             violations: Vec::new(),
             grew_while_waiting: Vec::new(),
+            promotions: LivePromotions::of(learner),
+            seen_live: 0,
+            unpaid_live: 0,
         }
+    }
+
+    /// Compares the live promotions after a step with those before its sleep segment
+    /// (`before_sleep`), or else with those after the previous step.
+    pub fn observe_promotions(
+        &mut self,
+        before_sleep: Option<LivePromotions>,
+        learner: &ArkheLearner,
+    ) {
+        let before = before_sleep.unwrap_or_else(|| std::mem::take(&mut self.promotions));
+        let after = LivePromotions::of(learner);
+        self.seen_live += u64::from(before.went_live(&after));
+        self.unpaid_live += u64::from(before.unpaid_live(&after));
+        self.promotions = after;
+    }
+
+    /// `(steps with a promotion going live, those not paid for)`.
+    #[must_use]
+    pub const fn live_promotions(&self) -> (u64, u64) {
+        (self.seen_live, self.unpaid_live)
     }
 
     /// Checks every cone that appeared by wake tick `tick` against the entries stored before it.
@@ -322,5 +394,31 @@ impl ExclusionAudit {
     #[must_use]
     pub fn grew_while_waiting(&self) -> &[String] {
         &self.grew_while_waiting
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn live(calls: usize, committed: u64, unpaid: u64) -> LivePromotions {
+        LivePromotions {
+            calls: BTreeMap::from([("law".to_owned(), calls)]),
+            committed,
+            unpaid,
+        }
+    }
+
+    #[test]
+    fn a_planted_unpaid_live_promotion_is_seen_from_the_circuit() {
+        let before = live(0, 0, 0);
+        assert!(!before.unpaid_live(&live(2, 1, 0)), "committed and paid");
+        assert!(!before.unpaid_live(&live(0, 0, 1)), "refused: not live");
+        assert!(before.unpaid_live(&live(1, 0, 1)), "live without a commit");
+        assert!(
+            before.unpaid_live(&live(1, 1, 1)),
+            "admitted although unpaid"
+        );
+        assert!(before.unpaid_live(&live(1, 0, 0)), "live, no admission");
     }
 }

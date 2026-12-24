@@ -187,7 +187,7 @@ pub(crate) fn record_wake_audit(
     audit: &mut EpistemicTraceCollector,
     masked_ports: u64,
     (predictions, facts): (&[u64], &[u64]),
-    port_scored: Vec<bool>,
+    (port_scored, rewards): (Vec<bool>, (&[f64], &[f64])),
     comparators: &[ComparatorSite],
     comp_audit_ids: &[u64],
     comp_alt_values: &[u64],
@@ -210,6 +210,7 @@ pub(crate) fn record_wake_audit(
         facts: facts.to_vec(),
         port_scored,
         comp_evals,
+        rewards: (rewards.0.to_vec(), rewards.1.to_vec()),
     });
 }
 
@@ -593,5 +594,61 @@ impl CounterexampleBuffer {
     #[must_use]
     pub const fn counterexample_buffer_evictions(&self) -> u64 {
         self.evictions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::SeedBank;
+    use crate::structural::sleep::verify_epistemic_mdl_conservation;
+    use crate::structural::{ArkheLearner, GrowthConfig};
+    use crate::substrate::{Width, WireDelayMode};
+
+    /// The key `g61_self_intervened_reward_abs_max` is read from the rewards in the audit: a
+    /// nonzero one on a masked port or comparator shows, one on an unmasked port does not.
+    #[test]
+    fn a_planted_masked_reward_is_read_from_the_audit() {
+        let mut learner = ArkheLearner::new_heterogeneous_with_config(
+            vec![Width::new(2).unwrap(); 2],
+            vec![Width::new(2).unwrap(); 2],
+            WireDelayMode::Combinational,
+            EconomyConfig::default(),
+            GrowthConfig::default(),
+            SeedBank::new(0),
+        )
+        .unwrap();
+        learner.enable_epistemic_audit();
+        let audit = learner.take_epistemic_audit().unwrap();
+        let max_of = |masked: u64, port: [f64; 2], comparator: f64| {
+            let mut planted = audit.clone();
+            record_wake_audit(
+                &mut planted,
+                masked,
+                (&[0, 0], &[0, 0]),
+                (vec![false; 2], (&port, &[])),
+                &[],
+                &[],
+                &[],
+            );
+            if let Some(EpistemicAuditEvent::WakeTick {
+                comp_evals,
+                rewards,
+                ..
+            }) = planted.events.last_mut()
+            {
+                comp_evals.push(WakeCompAudit {
+                    comp_id: 0,
+                    target_port: 1,
+                    alt_val: 0,
+                });
+                rewards.1.push(comparator);
+            }
+            verify_epistemic_mdl_conservation(&planted, &learner, 1).masked_reward_abs_max
+        };
+        assert_eq!(max_of(0b10, [3.0, 0.0], 0.0), 0.0);
+        assert_eq!(max_of(0b10, [0.0, -0.5], 0.0), 0.5);
+        assert_eq!(max_of(0b10, [0.0, 0.0], 0.25), 0.25);
+        assert_eq!(max_of(0, [1.0, 1.0], 1.0), 0.0);
     }
 }
