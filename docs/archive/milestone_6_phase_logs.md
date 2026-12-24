@@ -172,3 +172,19 @@ uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verba
 
 - **69.3 replay reproduced:** the `DR #69.2` trigger is accepted; the fallback is not used (details in the archive).
 - **Action-port count (option B):** done at `64effcc`; the surgery grant covers only this ([archive](milestone_6_phase_logs.md)).
+
+## §4.4 `C3` Noisy refutations (moved 2026-12-24)
+
+**`C3` Noisy refutations (`I` 46 in 43 units, `I-Rand` 1): expected, not a defect.** Port 0 (`C`) 41, port 1 (`A`) 5, target port 2 (`B`) 0.
+
+- **The refuted laws are false under `do(A)`.** Only `A` is ever overridden, and a test starts only when its cone reads an overridden sample, so
+  every refuted cone reads `A`. In `C3`, `C` is exogenous and `A(t) = C(t-1)`: no law of `C`, or of `A` from its own past, that depends on `A`
+  survives `do(A)`. Such laws fit passively because `A` copies `C`. This is deduced from the code; the records hold no cone signatures.
+- **Not chance:** the 69.4 bound is `<= 3.8e-26` per unit on port 0. **`C2` agrees:** its passive stream is identical, and port 0 is refuted in 27 `k1`
+  Noisy units against 38 on `C3`, 23 of them the same seed and `q`.
+- **Why `I` and not `I-Rand`, and why `k1`.** `I` picks values that change the prediction; at `k1` a random value equals the natural one half the
+  time. At 84 bits, 30 missed do-ticks refute, but 100 half-missed ones do not (computed at a 95% passive match rate).
+- **`DR #70.20` exposes them, it does not cause them:** tests no longer restart on `Split` edits, so they reach 84 bits (`0..=19`: 1 before,
+  6 after). Scope: 6 of 40 `k1` Noisy units there, 40 of 200 here.
+- **No cost to the target seen:** in the 43 units the true mechanism is recovered in 34 with `I` and 34 with the twin.
+- **The label is wrong, not the count:** `inspect_verify_json.py` prints `false_refutations` for every `C3` port.
