@@ -474,7 +474,7 @@ Change a value only with the reasoned governance required by
 - **M6 lock and refutation laws** (`src/structural/interventions.rs`, `DR #69`)
   - Value: lock at `S_t >= h*(k) = k W + sum_{i<W} log2((i+1/2)/(i+2^k/2))`, `W = W_diag(k)` (60.17 / 118.15 / 470.66 bits at `k` = 1 / 2 / 4); KT prior `1/2`; refutation at `Lambda >= L(H) + log2 j(j+1)`; counted ticks `s(H) = 1 +` widest read lag apart
   - Class: Derived (`69.2`: an error-free run of `W` meets `h*`; `69.4`: Ville bound, `sum 1/(j(j+1)) = 1`)
-  - Test identity (`70.20`): `H` and `L(H)` are taken with every `Split` bypassed, so a change that leaves this law on the port keeps its counts, `j`, threshold and verdict; any other change opens test `j + 1` with fresh counts. Cones match tests one to one, raw signature first, then `Split`-free identity
+  - Test identity (`70.20`): `H` and `L(H)` bypass every `Split`; an edit that keeps this law on the port keeps its test and verdict, any other opens test `j + 1` with fresh counts. Cones match one to one, raw signature first
   - Telemetry: `lock_guard_short_buffer`, `lock_blocked_by_growth_guard`, `refutation_span_unbounded` (a failure), `refutation_cones_lost_split` (a guard, must be 0)
 - **M6 query planner** (`src/structural/learner/action_ops.rs`): probes wait for the last read of the sample; capped by the twin's node evals less the live reserve
   - Class: Derived; stream arms 100/101 are identifiers. Telemetry: `action_query_budget_exhausted`, `refutation_actuation_failed`
@@ -482,8 +482,8 @@ Change a value only with the reasoned governance required by
 - **M6 `CounterexampleBuffer`** (per scored port, `69.5`)
   - Value: capacity `floor(T_wake / W_diag(k))`, `T_wake` = episode horizon (31 / 31 / 15 at 2000); context `W_obs(k)`; tail `deepening_max_lag + 1` (`70.16`)
   - Class: Derived (a refutation resets the lock, which needs `W_diag` scored ticks to return)
-  - Exclusion (`69.6`, `70.17`): refuted signature or the `69.4` law on a stored entry; signature and `L(H')` bypass `Split`; an unpaid replay excludes
-  - Telemetry: `counterexample_buffer_evictions` (must be 0), `counterexample_rejections`, `counterexamples_stored`
+  - Exclusion (`69.6`, `70.17`, `70.21`), every edit, removals too: refuted signature or the `69.4` law on a stored entry; both bypass `Split`; price `min(L(H'), L(H_j))` if `H'` predicts as `H_j` there; unpaid: not committed
+  - Telemetry: `counterexample_buffer_evictions` (must be 0), `removal_gate_unpaid` (same), `counterexample_rejections`, `counterexamples_stored`
 - **M6 override masking** (`src/structural/learner/masking.rs`, `69.6`, `69.8`)
   - Value: `FactBuffer` withholds ticks `t..=t+L+1` (`L = deepening_max_lag`), then restarts; a masked port does not grow while `obs_window` holds the tick
   - Class: Derived (tap `tau` at tick `u` reads frame `u-1-tau`; ring and replay read the whole window)

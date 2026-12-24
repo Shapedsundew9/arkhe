@@ -255,3 +255,115 @@ Harness `628c173` (branch `m6-phase4b-harness`, parent `ae39711`), **not merged*
 2. Then a fresh Senior Scientist, who writes the fix brief or a `[request-l2]`.
 3. Held until that is settled: the merge of `628c173`, its verifier, and step B (`5_100..=5_199`). Do not spawn from the 4b section of
    `brief_phase4.md`.
+
+## §4.4 stage 4a result, superseded whole by `DR #70.22` (moved 2026-12-24)
+
+**Superseded: do not cite as a result and do not mix these rows with the rerun's.** The learner of `1eff613` let removal edits bring refuted laws
+back (`DR #70.21`), in both `I` and `I-Rand`. Kept because the old and new `I` / `I-Rand` contrast must be reported side by side. Moved verbatim.
+
+**Closed for `C1`-`C3` (`DR #70.19`).** Step A (`0..=19`): [archived triage](milestone_6_phase_logs.md). Step B: seeds
+`5_000..=5_099`, code of `1eff613`, one run, exit 0, all hard checks pass; `t_20` 215 s. Exploratory: it gates nothing. Uncommitted files:
+`scratchpad/m6/m6_p4a_c123*`.
+
+- **Records 2700.** Lost tests `I` 470, `I-Rand` 350. `Split`-only losses, buffer evictions, `refutation_actuation_failed`,
+  `refutation_span_unbounded`: 0. The set of counters that bind is the same as on `0..=19`; `ring_period_bound` and `lag_horizon_bound` are 0.
+- **Not probed:** `I` 387 no budget, 101 `spurious_absent`; `I-Rand` 488 (its budget is `I`'s probe count, 0). Promotions: not exercised.
+
+All counts are over eligible seeds (`DR #70.14`) of `N` = 100 per cell. Refuted: final law ignores `A`. Re-learned: true mechanism recovered.
+No budget: units of all 100. Wake: mean ticks, twin / `I` / `I-Rand`. Exhausted: `action_query_budget_exhausted`, `I` / `I-Rand`.
+
+| Cell | Eligible | Refuted `I` / `I-Rand` | Re-learned `I` / `I-Rand` | No budget `I` | Wake | Exhausted |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `C1` `k1` Clean | 87 | 82 / 60 | 60 / 59 | 0 | 1255 / 1661 / 1516 | 8374 / 0 |
+| `C1` `k1` 0.01 | 82 | 74 / 32 | 61 / 31 | 0 | 1277 / 1696 / 1475 | 9031 / 4029 |
+| `C1` `k1` 0.025 | 84 | 74 / 30 | 62 / 29 | 1 | 1294 / 1683 / 1437 | 11974 / 1341 |
+| `C1` `k2` Clean | 97 | 97 / 89 | 95 / 89 | 0 | 1255 / 1484 / 1366 | 0 / 0 |
+| `C1` `k2` 0.01 | 89 | 89 / 61 | 85 / 60 | 0 | 1251 / 1609 / 1416 | 2099 / 2573 |
+| `C1` `k2` 0.025 | 88 | 88 / 60 | 86 / 60 | 2 | 1270 / 1479 / 1349 | 3989 / 1444 |
+| `C1` `k4` Clean | 100 | 100 / 98 | 100 / 98 | 0 | 1252 / 1590 / 1421 | 0 / 0 |
+| `C1` `k4` 0.01 | 79 | 74 / 68 | 74 / 68 | 13 | 1255 / 1475 / 1416 | 12031 / 2395 |
+| `C1` `k4` 0.025 | 48 | 44 / 40 | 44 / 40 | 29 | 1271 / 1360 / 1322 | 23809 / 4 |
+| `C2` `k1` Clean | 100 | 100 / 100 | 100 / 100 | 0 | 1280 / 1536 / 1301 | 0 / 0 |
+| `C2` `k1` 0.01 | 83 | 83 / 51 | 83 / 51 | 3 | 1394 / 1734 / 1509 | 44711 / 7093 |
+| `C2` `k1` 0.025 | 72 | 72 / 29 | 65 / 29 | 3 | 1613 / 1860 / 1650 | 36251 / 3568 |
+| `C2` `k2` Clean | 100 | 100 / 77 | 100 / 77 | 0 | 1232 / 2000 / 1752 | 0 / 0 |
+| `C2` `k2` 0.01 | 73 | 68 / 51 | 61 / 50 | 4 | 1608 / 1856 / 1869 | 34740 / 7699 |
+| `C2` `k2` 0.025 | 70 | 34 / 16 | 25 / 14 | 40 | 1944 / 1983 / 1964 | 66051 / 5024 |
+| `C2` `k4` Clean | 100 | 100 / 100 | 100 / 100 | 0 | 2000 / 2000 / 2000 | 0 / 0 |
+| `C2` `k4` 0.01 | 63 | 17 / 14 | 17 / 14 | 77 | 1992 / 1992 / 1992 | 111793 / 693 |
+| `C2` `k4` 0.025 | 68 | 36 / 31 | 36 / 31 | 44 | 2000 / 2000 / 2000 | 88631 / 2570 |
+| `C3` `k1` Clean | 100 | 0 / 0 | 100 / 100 | 0 | 1280 / 1280 / 1280 | 0 / 0 |
+| `C3` `k1` 0.01 | 83 | 0 / 0 | 83 / 83 | 3 | 1394 / 1514 / 1509 | 4443 / 3244 |
+| `C3` `k1` 0.025 | 72 | 0 / 0 | 72 / 72 | 3 | 1613 / 1711 / 1690 | 2033 / 0 |
+| `C3` `k2` Clean | 100 | 0 / 0 | 100 / 100 | 0 | 1232 / 1232 / 1232 | 0 / 0 |
+| `C3` `k2` 0.01 | 73 | 0 / 0 | 73 / 73 | 4 | 1608 / 1668 / 1768 | 20432 / 191 |
+| `C3` `k2` 0.025 | 70 | 0 / 0 | 70 / 70 | 40 | 1944 / 1939 / 1959 | 57609 / 4039 |
+| `C3` `k4` Clean | 100 | 0 / 0 | 100 / 100 | 0 | 2000 / 2000 / 2000 | 0 / 0 |
+| `C3` `k4` 0.01 | 63 | 2 / 8 | 61 / 55 | 77 | 1992 / 1992 / 1992 | 111793 / 693 |
+| `C3` `k4` 0.025 | 68 | 15 / 28 | 53 / 40 | 44 | 2000 / 2000 / 2000 | 90200 / 2570 |
+
+`k` = 4, `q` = 0.025 is non-gating (`DR #70.9`). On `C3` "refuted" means the true law was lost;
+at `k4` Noisy this happens with no refutation on port 2, and in the twin too (13 and 37 units).
+
+**`C3` Noisy refutations (`I` 46 in 43 units, `I-Rand` 1): expected, not a defect.** None is on target port 2; the refuted laws read `A` and are
+false under `do(A)`. [Archived analysis](milestone_6_phase_logs.md#44-c3-noisy-refutations-moved-2026-12-24).
+
+**For `DR #71` (not ruled here; seen after the data, so not blind):**
+
+- `G6.4` must say which ports count as wrongful. Only port 2 carries a true `A`-reading law; "zero Clean on any port" would penalise correct refutations.
+- **`I` acts before the twin's target lock in 8 seed-cells, each on `C2` and `C3`** (7 at `k1`, 1 at `k2`, all Noisy): it probes port 0 first. The
+  twin's flag is still free of `I`, but it is read later than 70.14 says. 7 of the 8 on `C2` count as eligible above (3, 3 and 1 in `k1` 0.01,
+  `k1` 0.025, `k2` 0.025).
+- **Raw KT differences are not noise-matched:** arms end wake at different ticks, and in 584 of 2700 units the oracle's own causal loss differs
+  between `I` and the twin. Read causal regret, not raw paired KT, until this is settled.
+
+## §4.5, checkpoint and §6.3 before `DR #70.21` (moved 2026-12-24)
+
+Moved verbatim; superseded by the current §4.5 and checkpoint.
+
+Harness `628c173` (branch `m6-phase4b-harness`), **not merged**. Seeds `0..=19`, exploratory.
+[Status before the diagnostic](milestone_6_phase_logs.md). Uncommitted evidence in `scratchpad/m6/`: `diag_regrow_return.md`, `diag_regrow_events.txt`.
+
+- **Cause, found for all 19 failing `I` runs of 720 (25 events):** the gate admits a longer variant of the refuted law, as `DR #69.6` allows.
+  A later removal edit strips the extra nodes. Removal edits never ask the gate. The checker is right.
+- **Mostly the same law in disguise.** Over 60 events (4a arms included), 52 variants predict exactly what the refuted law predicts on every
+  stored test and tail tick. The other 8 (one seed) differ on 1 tick of 149.
+- **Stage 4a is affected:** on `0..=19`, 10 `I` and 20 `I-Rand` runs of `C1`-`C2` violate, 4 of them Clean; `C3` has none. `5_000..=5_099` was
+  not checked. In 18 `I-Rand` runs and 1 `I` run the law stays to the end, so do not rely on the `I` / `I-Rand` contrast in §4.4.
+- **Not observed:** the sleep-side removal sites. By reading, they have the same gap.
+- **Decision: Level 2 rules.** 69.6 names only sprouts and promotions, so no fix is authorised yet. Level 1 recommends removing a cone
+  that a removal edit cuts down to an excluded law, and excluding variants that predict the same on the stored ticks. Either one changes
+  `C1`-`C2` records, so 4a reruns in full (`DR #70.19`). Packet: `scratchpad/m6/l2_removal_exclusion.md`.
+- **Level-1 fix, held for the same brief:** the checker can report a returned law twice after a `Split` edit. The 19 are unaffected.
+- **Not exercised:** `C2` promotion (0 gate calls) and `C4` refutation (0).
+
+Checkpoint, §6.1 and §6.3:
+
+**Checkpoint:** 2026-12-24. **Stage 4b failed the exact `G6.2` check; the cause is found (§4.5).** Next is a Level-2 ruling (§6.3).
+Phases 3 and 4 stay open; `DR #71` waits for 4b.
+
+- **Stage 4a:** closed, but its `I` and `I-Rand` arms have the §4.5 fault; a full rerun is expected. Reference on `0..=19`: `scratchpad/m6/m6_p4a_7020_s0_19.json` and `.jsonl`, made at `1eff613`. Census on
+  `5_000..=5_099`: `scratchpad/m6/m6_p4a_c123.json`, hard checks pass, `t_20` 215 s. The 46 `C3` Noisy refutations of `I` are on ports 0
+  and 1, none on the target: correct, not a defect.
+- **Stage 4b (`C4`, promotion safety):** open. Code on `main`, verifier PASS (§4.3). Harness `628c173` on branch `m6-phase4b-harness`: **do not
+  merge it, and do not delete the branch.** 19 of 720 `I` runs bring back a refuted law, by removal edits. The census has not started.
+
+1. **Chief Scientist, `s2`:** `scratchpad/m6/l2_removal_exclusion.md` (does 69.6 bind removal edits; what happens to the 4a census).
+2. Then a fresh Senior Scientist, who records the ruling and writes the fix brief, including the checker fix (§4.5) and sleep-side tests.
+3. Held until then: the merge of `628c173`, its verifier, any 4a rerun, and step B (`5_100..=5_199`). Do not spawn from the 4b section of
+   `brief_phase4.md`.
+
+## Exclusion-rule wording before `DR #70.21` (moved 2026-12-24)
+
+Plan §2.1(4):
+
+- A candidate is excluded if and only if the `DR #69.4` law refutes it on one stored entry, or it has the refuted cone's signature, `Split` nodes ignored (`DR #70.17`); there is no exact-match gate (`DR #69.6`). This is enforced in wake replay (`replay.rs`), candidate sprouting (`sprout.rs`), and as a **schedule-independent** hard promotion gate (`S-A` and `S-B`). Every tick on which any tap up to `deepening_max_lag` could read an overridden sample is tagged and excluded from passive `FactBuffer` statistics and S-B statistic matching, so they never bias the passive distribution.
+
+Execution §2, row `UMQ-M6-3`:
+
+A candidate `H'` is excluded if and only if the `DR #69.4` law refutes it on one stored entry (with its own passive counts, `L(H')` and `s(H')`, and `j` = the entry's index), or it has the refuted cone's signature; signature and `L(H')` ignore `Split` (`DR #70.17`). Enforced in `replay.rs`, `sprout.rs`, and as a schedule-independent promotion hard gate (`S-A` and `S-B`); every tick on which any tap up to `deepening_max_lag` could read an overridden sample is excluded from passive `FactBuffer` and S-B statistics.
+
+Parameter inventory (exclusion; test identity, shortened for size only):
+
+- Exclusion (`69.6`, `70.17`): refuted signature or the `69.4` law on a stored entry; signature and `L(H')` bypass `Split`; an unpaid replay excludes
+- Test identity (`70.20`): `H` and `L(H)` are taken with every `Split` bypassed, so a change that leaves this law on the port keeps its counts, `j`, threshold and verdict; any other change opens test `j + 1` with fresh counts. Cones match tests one to one, raw signature first, then `Split`-free identity
