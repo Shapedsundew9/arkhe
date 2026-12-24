@@ -13,9 +13,10 @@ use arkhe::harness::m6_exclusion::{
 };
 use arkhe::metrics::mdl::AxiomLibrary;
 use arkhe::metrics::{MacroDef, MacroNode, PaletteCircuit, expand_macros_to_primitives};
+use arkhe::rng::SeedBank;
 use arkhe::structural::sleep::SleepSchedule;
 use arkhe::structural::{
-    ActionMode, EconomyConfig, EditableCircuit, GrowthConfig, HypothesisStatus,
+    ActionMode, ArkheLearner, EconomyConfig, EditableCircuit, GrowthConfig, HypothesisStatus,
     stack_output_binary_op, verify_epistemic_mdl_conservation,
 };
 use arkhe::substrate::{
@@ -322,6 +323,58 @@ fn adv_act_6_reports_a_planted_violation() {
     planted.ban(port, signature(&without_splits(&cone, port), port));
     planted.observe(&episode.learner, 100);
     assert!(!planted.violations().is_empty());
+}
+
+/// A learner whose target is `in0 + in1`, behind an `Eqz` if `longer` and a `Split` if `split`.
+fn holding(longer: bool, split: bool) -> ArkheLearner {
+    let mut c = Circuit::new(Width::new(2).unwrap(), 2, 1, WireDelayMode::Combinational);
+    let sum = c.add_node(Primitive::Add);
+    for port in 0..2u8 {
+        c.connect(
+            SignalSource::BoundaryIn(u16::from(port)),
+            SignalSink::NodeIn { node: sum, port },
+        );
+    }
+    let mut src = SignalSource::NodeOut { node: sum, port: 0 };
+    for (wanted, primitive) in [(longer, Primitive::Eqz), (split, Primitive::Split)] {
+        if wanted {
+            let node = c.add_node(primitive);
+            c.connect(src, SignalSink::NodeIn { node, port: 0 });
+            src = SignalSource::NodeOut { node, port: 0 };
+        }
+    }
+    c.connect(src, SignalSink::BoundaryOut(0));
+    let editable = EditableCircuit::new(c, EconomyConfig::default()).unwrap();
+    ArkheLearner::from_editable(editable, GrowthConfig::default(), SeedBank::new(0)).unwrap()
+}
+
+/// DR #70.21(8)(e): a removal leaves an excluded law, and a `Split` edit of it follows.
+#[test]
+fn adv_act_6_reports_a_return_by_removal_once() {
+    let (longer, cut, edited) = (
+        holding(true, false),
+        holding(false, false),
+        holding(false, true),
+    );
+    let [(raw, identity, _)] = &laws(cut.editable(), 0)[..] else {
+        panic!("one cone");
+    };
+    let [(edited_raw, edited_identity, _)] = &laws(edited.editable(), 0)[..] else {
+        panic!("one cone");
+    };
+    assert_ne!(raw, edited_raw);
+    assert_eq!(identity, edited_identity);
+
+    let mut audit = ExclusionAudit::new(&longer);
+    audit.observe(&longer, 1);
+    assert_eq!(audit.violations(), [""; 0]);
+    // `observe` rebuilds the bans from the stored entries, so the plant is renewed for each tick.
+    audit.ban(0, identity.clone());
+    audit.observe(&cut, 2);
+    assert_eq!(audit.violations().len(), 1);
+    audit.ban(0, identity.clone());
+    audit.observe(&edited, 3);
+    assert_eq!(audit.violations().len(), 1, "{:?}", audit.violations());
 }
 
 #[test]
