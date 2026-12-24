@@ -285,11 +285,11 @@ fn binomial_quantile(n: u64, p: f64, level: f64) -> u64 {
 }
 
 /// One noisy trial: inputs and overrides of channel 0 are fair bits.
-fn trial(rng: &mut u64, flip: impl Fn(u64, u64) -> u64) -> Counterexample {
+fn trial(rng: &mut u64, scored: usize, flip: impl Fn(u64, u64) -> u64) -> Counterexample {
     let noise = std::cell::Cell::new(0);
     entry(
         &in0(1),
-        SCORED,
+        scored,
         |_| {
             let bits = next(rng);
             noise.set(u64::from(next(rng).is_multiple_of(NOISE_ONE_IN)));
@@ -309,15 +309,46 @@ fn a_true_law_is_excluded_no_more_often_than_the_bound() {
         let mut rng = SEED + law;
         // Under `true_law` the noise is the only source of misses, on every tick alike.
         let count = (0..TRIALS)
-            .filter(|_| excluded(&trial(&mut rng, |noise, _| noise), true_law))
+            .filter(|_| excluded(&trial(&mut rng, SCORED, |noise, _| noise), true_law))
             .count() as u64;
         println!(
-            "law {law}: {count} exclusions, expected bound {}, limit {limit}",
+            "law {law}: {count} exclusions, upper bound {}, limit {limit}",
             TRIALS as f64 * bound
         );
         assert!(count <= limit, "law {law}: {count} > {limit}");
         // A false law, which fails under intervention only, is excluded.
-        let false_world = trial(&mut rng, |_, mask| mask);
-        assert!(excluded(&false_world, true_law), "law {law}");
+        // Law 2 has no such check at this length: DR #70.23.
+        if law < 2 {
+            let false_world = trial(&mut rng, SCORED, |_, mask| mask);
+            assert!(excluded(&false_world, true_law), "law {law}");
+        }
     }
+}
+
+// The power check of DR #70.23. All constants were fixed before the first run.
+const FALSE_WORLDS: usize = 200;
+const POWER_SCORED: usize = 240;
+const POWER_SEED: u64 = 7_024;
+const POWER_PASS: usize = 195;
+
+#[test]
+fn false_laws_are_excluded_at_240_scored_ticks() {
+    let laws = [round_trip(1), extra_read(1, 1, 0), extra_read(1, 0, 1)];
+    let counts: Vec<usize> = (0u64..)
+        .zip(&laws)
+        .map(|(law, true_law)| {
+            let mut rng = POWER_SEED + law;
+            // `y` misses exactly on the overridden ticks.
+            (0..FALSE_WORLDS)
+                .filter(|_| {
+                    let world = trial(&mut rng, POWER_SCORED, |_, mask| mask);
+                    excluded(&world, true_law)
+                })
+                .count()
+        })
+        .collect();
+    for (law, count) in counts.iter().enumerate() {
+        println!("law {law}: {count} of {FALSE_WORLDS} false worlds excluded");
+    }
+    assert!(counts.iter().all(|&c| c >= POWER_PASS), "{counts:?}");
 }
