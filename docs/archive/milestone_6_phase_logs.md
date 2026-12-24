@@ -122,3 +122,53 @@ Moved verbatim from §4 after Phase 2 closed; only relative link targets changed
 | **0b** | **Global M6 Seed Protection (§3.2):** Register blocked `60_400..=60_499` in `HOLDOUT_BANKS` and owner-scoped `5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899` in `RESERVED_SEED_RANGES`; clean retired `explore-m5`/`verify-m5` branches; land `tests/m6_seed_guard.rs`. | `implementer` (`high`) | `src/{stats,stats_tests}.rs`, `tests/m6_seed_guard.rs`, `docs/milestone_6_{plan,execution}.md`; stale-fixture moves only (`60_400`→`60_500`, `20_800`→`20_900`, or `is_err`) in `src/{verify_m2a,verify_m2b,verify_m3}/tests.rs`, `src/verify_m4b/verify_tests.rs`, `src/harness/sleep_runner_tests.rs`, `tests/{cli,m5_seed_guard}.rs` | `golden_traces` bit-identical; `m6_seed_guard` + `stats` tests green; `clippy -D warnings`, `fmt --check`; `check_retained_baselines.py --require-clean` (`m2a`–`m5`). |
 | **1** | **Interactive Environment, Task Families & Fail-Early Feasibility Census (`DR #70`; zero `src/structural/` edits):** Implement `ActionFrame` / `InteractiveGenerator` / `InteractiveNoisyEnvironment` (`src/env/interactive.rs`), deterministic `C1` (`SpuriousFork`, strict $L(\text{spurious}) < L(\text{true})$), `C2` (`SpuriousComparatorPair`), `C3` (`TrueCausalChain`), `C4` (`ActiveQueryTransducer`; query symbol exposed as an ordinary observed channel until the efference inputs land, last in Phase 3, `DR #69.8`), each in `Clean` and `Noisy`, with the harness-applied open-loop $\text{do}$ schedule set `X-U`/`X-O`/`X-dB` (Plan §2.2) and frozen passive/causal roll-out evaluators (`src/env/interactive_tasks.rs`); shared `src/harness/{action_tasks,action_runner,m6_explore}.rs` (lift `run_wake_until_lock` from `verify_m4c`); wire `arkhe explore-m6` (`0..=19`, `5_000..=5_099`). Run `P-W`, `P-S` (`S-A`, `S-B`), and the exogenous schedule control `X` to measure Plan §2.2 `F1`–`F4`. Escalate a `<= 3 KB` packet: Chief Scientist rules `DR #70` (go / task revisit / `M6a`–`M6b` split). | `implementer` (`high`) + `chief-scientist` (`S2`) | `src/env/{mod,interactive,interactive_tasks}.rs`, `src/harness/{mod,action_tasks,action_runner,m6_explore}.rs`, `src/verify_m4c/controls.rs` *(lift only)*, `src/lib.rs`, `tests/{m6_interactive_env,cli}.rs`, `scripts/{inspect_verify_json,test_inspect_verify_json}.py`, `docs/{milestone_6_plan,milestone_6_execution,decision_records}.md` | `golden_traces` bit-identical; `t_20 <= 30 min`; `0` `SproutBlockedMaxNodes`; `F1`–`F4` tables recorded in Plan §2.2; `DR #70` committed. **Phase 2 does not open on a failed `F1`/`F2`**; an `F3` failure on every `X` schedule is ruled by `DR #70` (Plan §5.1(c)), not an automatic kill. |
 | **2** | **`DR #69` Design Lock, Interactive Substrate, Conservation & `CounterexampleBuffer` (`UMQ-M6-0..3`) — complete (verified PASS at `4e8c428`, §4.2):** Chief Scientist (`S2`, `DR #69`) locks the port/masking/efference contract, the Ville-bounded refutation law (Plan §2.1(4)), the counterexample capacity, content and exclusion laws (`DR #69.5`, `69.6`), and the `max_ring_period` (`DR #68` `(b)`) disposition. Worker implements `Circuit::action_output_count` (`substrate/`), masked-port `EconomyState` & `EpistemicAuditEvent::InterventionalTick` (`economy.rs`, `sleep.rs`), and the bounded `CounterexampleBuffer`, and updates `parameter_inventory.md`. Two separate commits, neither changing learner behaviour (a read-only accessor is allowed): the `DR #69.3` trigger replay with census rerun, and the `DR #69.7` decoupling of `PeriodicPattern::draw` from `GrowthConfig`. | `chief-scientist` (`S2`) + `implementer` (`xhigh`) | `src/env/{mod,generator,noise,interactive,interactive_tasks}.rs`, `src/harness/{action_runner,action_tasks,m6_explore}.rs`, `docs/evidence/m6/phase1_feasibility_census.md`, `src/substrate/{circuit,invariants,eval}.rs`, `src/structural/{mod,economy,sleep,interventions}.rs`, `src/structural/growth/{mod,diagnostics/mod}.rs` *(visibility only)*, `src/structural/learner/{mod,wake,comparator_window,masking,telemetry}.rs`, `tests/{m6_substrate_conservation,m6_interactive_env}.rs`, `docs/{parameter_inventory,decision_records,milestone_6_plan,milestone_6_execution}.md` | `golden_traces` bit-identical; `adv_act_1..4` unit proofs green (`conservation <= 1e-11`, `0.0` self-intervened flux); `Lambda` unit test on synthetic streams, including laws with several noisy reads of one channel: 99% Clopper-Pearson lower bound of the false-refutation rate `<= 2^-L(H)`; 0 on Clean. `cone_signature` tests (delay taps; loops closing on different nodes) and the `X-dB` (phase, query) coverage test at `k = 1, 2` green (`DR #70.1`, `70.15`). 69.3 replay recorded and its decision rule applied before the Phase 3 brief. |
+
+## Stage 4a, step A: result and triage (moved 2026-12-24)
+
+Moved verbatim from §4.4 after step B closed. "`I` has none" (early actions) holds for `0..=19` only: see §4.4.
+
+**Step A merged at `e9038c9`, verified PASS** (uncommitted report: `scratchpad/m6/verify_phase4a.txt`): all gates, no hard-check violation in
+1080 active arm runs, `t_20` 212 s for 4a. Reference: `scratchpad/m6/m6_p4a_s0_19.json` (seeds `0..=19`, 27 cells, 540 units per arm;
+exploratory). The triage below reads that file and the code; nothing was rerun.
+
+- **`Split`-only lost tests: ruled, `DR #70.20` (option C).** `I` 190 of 265 lost tests, `I-Rand` 191 of 265; nonzero in 23 of 27 cells.
+  Probed eligible `C1`/`C2` units of `I-Rand` with such a loss and no target refutation: 61, against 50.9 expected from pooled cell rates
+  (Level-2 recount; the packet's 45 against 34.9 omitted `C2` `k2` Clean). Ruled after `0..=19` was seen, so not blind.
+- **Step B may not run on `e9038c9`.** The 70.20 code is `1eff613` (verified PASS) and the new `0..=19` reference is made on it (§6.1). The
+  reference above predates 70.20: use it only to check passive and `X` records.
+- **Early actions: 8, all `I-Rand`, no defect.** On `C2`/`C3` `k1` Noisy it acts at or before the twin's lock tick. It probes once any port except
+  `A` locks, while the twin's tick is the target port's; pre-action digests are identical, so the earlier lock was on port 0. `I` has none, so
+  the `DR #70.14` eligibility holds for `I`. Do not condition `I-Rand` on the twin's flag in those units.
+- **Not probed, no defect.** `I`: 73 units with no budget, and 23 "other", all `spurious_absent` in the twin with a final law that ignores `A`.
+  `I-Rand`: 96, the same units, because its budget is `I`'s probe count, 0.
+- **For `DR #71`:** 24 of the 73 are eligible `C1`/`C2` units, all Noisy (19 at `k` = 4, 5 at `k` = 2). `I` never tests the lock there, which
+  lowers the `G6.3a` rate it can reach.
+
+## §4.3 tail: Rule 5 triage and `Split` loophole (moved 2026-12-24)
+
+Moved verbatim after stage 4a closed; only relative link targets changed.
+
+**Rule 5 triage before Phase 4** (scratch diagnostic, `C1`-`C3`, `k` 1/2/4, Clean and `q = 0.01`, seeds `0..=3`, code of `1e644d1`;
+uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attribution, not a rate.)
+
+- **Node-eval parity defect: fixed at `de57a23` (verified PASS).** Six of 8 `k = 4` Noisy `C2`/`C3` units had exceeded the twin; details
+  in the [archived phase logs](milestone_6_phase_logs.md).
+- **`action_query_budget_exhausted`:** provisional disposition **(a)**: the cap is the registered parity, so it stays. Phase 4 attributes it by
+  task, `k` and arm; units left without a probe are "not probed", not failed refutations. Four-seed counts:
+  [archive](milestone_6_phase_logs.md).
+- **Wake-tick excess.** An active arm has more wake ticks than its twin in 57 of 96 `k` 1, 2 arm runs (at most +768): it runs fewer
+  sleep segments, so more of `T` is wake. Total ticks are equal: `tests/m6_action_refutation.rs` asserts arm == twin == `T` on its units
+  (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
+  twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
+
+**`Split` loophole in the exclusion rule: closed** (`DR #70.17`, code `1af342e`; [archive](milestone_6_phase_logs.md)).
+
+## §4.2 and §4.3 excerpts (moved 2026-12-24)
+
+Moved verbatim; only relative link targets changed.
+
+**PASS at `4e8c428`** (fresh verifier): full tests, `golden_traces`, retained baselines `m2a`-`m5`, smoke and census rerun. Logs are
+uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verbatim: [archived phase logs](milestone_6_phase_logs.md).
+
+- **69.3 replay reproduced:** the `DR #69.2` trigger is accepted; the fallback is not used (details in the archive).
+- **Action-port count (option B):** done at `64effcc`; the surgery grant covers only this ([archive](milestone_6_phase_logs.md)).

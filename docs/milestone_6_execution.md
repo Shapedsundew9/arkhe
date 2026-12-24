@@ -103,10 +103,8 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 
 ### 4.2 Phase 2 closure (2026-12-23)
 
-**PASS at `4e8c428`** (fresh verifier): full tests, `golden_traces`, retained baselines `m2a`-`m5`, smoke and census rerun. Logs are
-uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verbatim: [archived phase logs](archive/milestone_6_phase_logs.md).
+**PASS at `4e8c428`:** [archived log](archive/milestone_6_phase_logs.md).
 
-- **69.3 replay reproduced:** the `DR #69.2` trigger is accepted; the fallback is not used (details in the archive).
 - **For `DR #71`:** `X` arms stay unmasked (plan §2.2(1)), so `I` and `X` also differ by masking.
 - **Standing rule (`S2`):** golden-rule text may be described or tightened with the Edit tool; loosening it needs a Level-2 ruling.
 
@@ -123,41 +121,77 @@ does not exist: `run_active_unit` refuses query tasks (`src/harness/action_runne
 - **Memoised refusal (verifier note 1): does not block stage 4a.** A promotion refused only because an entry is pending is not retried
   until the consolidation key changes (`consolidation_ops.rs:123`, `:421`). It never admits wrongly. The fix is condition (2) of
   `DR #70.18`.
-- **Action-port count (option B):** done at `64effcc`; the surgery grant covers only this ([archive](archive/milestone_6_phase_logs.md)).
 
-**Rule 5 triage before Phase 4** (scratch diagnostic, `C1`-`C3`, `k` 1/2/4, Clean and `q = 0.01`, seeds `0..=3`, code of `1e644d1`;
-uncommitted: `scratchpad/m6/diag_senior_3b.txt`. Four seeds per cell: attribution, not a rate.)
+Rule 5 triage before Phase 4 and the closed `Split` loophole (`DR #70.17`): [archive](archive/milestone_6_phase_logs.md).
 
-- **Node-eval parity defect: fixed at `de57a23` (verified PASS).** Six of 8 `k = 4` Noisy `C2`/`C3` units had exceeded the twin; details
-  in the [archived phase logs](archive/milestone_6_phase_logs.md).
-- **`action_query_budget_exhausted`:** provisional disposition **(a)**: the cap is the registered parity, so it stays. Phase 4 attributes it by
-  task, `k` and arm; units left without a probe are "not probed", not failed refutations. Four-seed counts:
-  [archive](archive/milestone_6_phase_logs.md).
-- **Wake-tick excess.** An active arm has more wake ticks than its twin in 57 of 96 `k` 1, 2 arm runs (at most +768): it runs fewer
-  sleep segments, so more of `T` is wake. Total ticks are equal: `tests/m6_action_refutation.rs` asserts arm == twin == `T` on its units
-  (`1373288`). Not a limit binding and **does not block Phase 4**, but it is a confound: `I` gets more scored wake ticks than the
-  twin. Phase 4 reports wake ticks per arm and reads `I` against `P-W` (all wake) beside the twin.
+### 4.4 Stage 4a result: `C1`-`C3` closed (Level 1, 2026-12-24)
 
-**`Split` loophole in the exclusion rule: closed** (`DR #70.17`, code `1af342e`; [archive](archive/milestone_6_phase_logs.md)).
+**Closed for `C1`-`C3` (`DR #70.19`).** Step A (`0..=19`): [archived triage](archive/milestone_6_phase_logs.md). Step B: seeds
+`5_000..=5_099`, code of `1eff613`, one run, exit 0, all hard checks pass; `t_20` 215 s. Exploratory: it gates nothing. Uncommitted files:
+`scratchpad/m6/m6_p4a_c123*`.
 
-### 4.4 Stage 4a, step A: result and triage (Level 1, 2026-12-23)
+- **Records 2700.** Lost tests `I` 470, `I-Rand` 350. `Split`-only losses, buffer evictions, `refutation_actuation_failed`,
+  `refutation_span_unbounded`: 0. The set of counters that bind is the same as on `0..=19`; `ring_period_bound` and `lag_horizon_bound` are 0.
+- **Not probed:** `I` 387 no budget, 101 `spurious_absent`; `I-Rand` 488 (its budget is `I`'s probe count, 0). Promotions: not exercised.
 
-**Step A merged at `e9038c9`, verified PASS** (uncommitted report: `scratchpad/m6/verify_phase4a.txt`): all gates, no hard-check violation in
-1080 active arm runs, `t_20` 212 s for 4a. Reference: `scratchpad/m6/m6_p4a_s0_19.json` (seeds `0..=19`, 27 cells, 540 units per arm;
-exploratory). The triage below reads that file and the code; nothing was rerun.
+All counts are over eligible seeds (`DR #70.14`) of `N` = 100 per cell. Refuted: final law ignores `A`. Re-learned: true mechanism recovered.
+No budget: units of all 100. Wake: mean ticks, twin / `I` / `I-Rand`. Exhausted: `action_query_budget_exhausted`, `I` / `I-Rand`.
 
-- **`Split`-only lost tests: ruled, `DR #70.20` (option C).** `I` 190 of 265 lost tests, `I-Rand` 191 of 265; nonzero in 23 of 27 cells.
-  Probed eligible `C1`/`C2` units of `I-Rand` with such a loss and no target refutation: 61, against 50.9 expected from pooled cell rates
-  (Level-2 recount; the packet's 45 against 34.9 omitted `C2` `k2` Clean). Ruled after `0..=19` was seen, so not blind.
-- **Step B may not run on `e9038c9`.** The 70.20 code is `1eff613` (verified PASS) and the new `0..=19` reference is made on it (§6.1). The
-  reference above predates 70.20: use it only to check passive and `X` records.
-- **Early actions: 8, all `I-Rand`, no defect.** On `C2`/`C3` `k1` Noisy it acts at or before the twin's lock tick. It probes once any port except
-  `A` locks, while the twin's tick is the target port's; pre-action digests are identical, so the earlier lock was on port 0. `I` has none, so
-  the `DR #70.14` eligibility holds for `I`. Do not condition `I-Rand` on the twin's flag in those units.
-- **Not probed, no defect.** `I`: 73 units with no budget, and 23 "other", all `spurious_absent` in the twin with a final law that ignores `A`.
-  `I-Rand`: 96, the same units, because its budget is `I`'s probe count, 0.
-- **For `DR #71`:** 24 of the 73 are eligible `C1`/`C2` units, all Noisy (19 at `k` = 4, 5 at `k` = 2). `I` never tests the lock there, which
-  lowers the `G6.3a` rate it can reach.
+| Cell | Eligible | Refuted `I` / `I-Rand` | Re-learned `I` / `I-Rand` | No budget `I` | Wake | Exhausted |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `C1` `k1` Clean | 87 | 82 / 60 | 60 / 59 | 0 | 1255 / 1661 / 1516 | 8374 / 0 |
+| `C1` `k1` 0.01 | 82 | 74 / 32 | 61 / 31 | 0 | 1277 / 1696 / 1475 | 9031 / 4029 |
+| `C1` `k1` 0.025 | 84 | 74 / 30 | 62 / 29 | 1 | 1294 / 1683 / 1437 | 11974 / 1341 |
+| `C1` `k2` Clean | 97 | 97 / 89 | 95 / 89 | 0 | 1255 / 1484 / 1366 | 0 / 0 |
+| `C1` `k2` 0.01 | 89 | 89 / 61 | 85 / 60 | 0 | 1251 / 1609 / 1416 | 2099 / 2573 |
+| `C1` `k2` 0.025 | 88 | 88 / 60 | 86 / 60 | 2 | 1270 / 1479 / 1349 | 3989 / 1444 |
+| `C1` `k4` Clean | 100 | 100 / 98 | 100 / 98 | 0 | 1252 / 1590 / 1421 | 0 / 0 |
+| `C1` `k4` 0.01 | 79 | 74 / 68 | 74 / 68 | 13 | 1255 / 1475 / 1416 | 12031 / 2395 |
+| `C1` `k4` 0.025 | 48 | 44 / 40 | 44 / 40 | 29 | 1271 / 1360 / 1322 | 23809 / 4 |
+| `C2` `k1` Clean | 100 | 100 / 100 | 100 / 100 | 0 | 1280 / 1536 / 1301 | 0 / 0 |
+| `C2` `k1` 0.01 | 83 | 83 / 51 | 83 / 51 | 3 | 1394 / 1734 / 1509 | 44711 / 7093 |
+| `C2` `k1` 0.025 | 72 | 72 / 29 | 65 / 29 | 3 | 1613 / 1860 / 1650 | 36251 / 3568 |
+| `C2` `k2` Clean | 100 | 100 / 77 | 100 / 77 | 0 | 1232 / 2000 / 1752 | 0 / 0 |
+| `C2` `k2` 0.01 | 73 | 68 / 51 | 61 / 50 | 4 | 1608 / 1856 / 1869 | 34740 / 7699 |
+| `C2` `k2` 0.025 | 70 | 34 / 16 | 25 / 14 | 40 | 1944 / 1983 / 1964 | 66051 / 5024 |
+| `C2` `k4` Clean | 100 | 100 / 100 | 100 / 100 | 0 | 2000 / 2000 / 2000 | 0 / 0 |
+| `C2` `k4` 0.01 | 63 | 17 / 14 | 17 / 14 | 77 | 1992 / 1992 / 1992 | 111793 / 693 |
+| `C2` `k4` 0.025 | 68 | 36 / 31 | 36 / 31 | 44 | 2000 / 2000 / 2000 | 88631 / 2570 |
+| `C3` `k1` Clean | 100 | 0 / 0 | 100 / 100 | 0 | 1280 / 1280 / 1280 | 0 / 0 |
+| `C3` `k1` 0.01 | 83 | 0 / 0 | 83 / 83 | 3 | 1394 / 1514 / 1509 | 4443 / 3244 |
+| `C3` `k1` 0.025 | 72 | 0 / 0 | 72 / 72 | 3 | 1613 / 1711 / 1690 | 2033 / 0 |
+| `C3` `k2` Clean | 100 | 0 / 0 | 100 / 100 | 0 | 1232 / 1232 / 1232 | 0 / 0 |
+| `C3` `k2` 0.01 | 73 | 0 / 0 | 73 / 73 | 4 | 1608 / 1668 / 1768 | 20432 / 191 |
+| `C3` `k2` 0.025 | 70 | 0 / 0 | 70 / 70 | 40 | 1944 / 1939 / 1959 | 57609 / 4039 |
+| `C3` `k4` Clean | 100 | 0 / 0 | 100 / 100 | 0 | 2000 / 2000 / 2000 | 0 / 0 |
+| `C3` `k4` 0.01 | 63 | 2 / 8 | 61 / 55 | 77 | 1992 / 1992 / 1992 | 111793 / 693 |
+| `C3` `k4` 0.025 | 68 | 15 / 28 | 53 / 40 | 44 | 2000 / 2000 / 2000 | 90200 / 2570 |
+
+`k` = 4, `q` = 0.025 is non-gating (`DR #70.9`). On `C3` "refuted" means the true law was lost;
+at `k4` Noisy this happens with no refutation on port 2, and in the twin too (13 and 37 units).
+
+**`C3` Noisy refutations (`I` 46 in 43 units, `I-Rand` 1): expected, not a defect.** Port 0 (`C`) 41, port 1 (`A`) 5, target port 2 (`B`) 0.
+
+- **The refuted laws are false under `do(A)`.** Only `A` is ever overridden, and a test starts only when its cone reads an overridden sample, so
+  every refuted cone reads `A`. In `C3`, `C` is exogenous and `A(t) = C(t-1)`: no law of `C`, or of `A` from its own past, that depends on `A`
+  survives `do(A)`. Such laws fit passively because `A` copies `C`. This is deduced from the code; the records hold no cone signatures.
+- **Not chance:** the 69.4 bound is `<= 3.8e-26` per unit on port 0. **`C2` agrees:** its passive stream is identical, and port 0 is refuted in 27 `k1`
+  Noisy units against 38 on `C3`, 23 of them the same seed and `q`.
+- **Why `I` and not `I-Rand`, and why `k1`.** `I` picks values that change the prediction; at `k1` a random value equals the natural one half the
+  time. At 84 bits, 30 missed do-ticks refute, but 100 half-missed ones do not (computed at a 95% passive match rate).
+- **`DR #70.20` exposes them, it does not cause them:** tests no longer restart on `Split` edits, so they reach 84 bits (`0..=19`: 1 before,
+  6 after). Scope: 6 of 40 `k1` Noisy units there, 40 of 200 here.
+- **No cost to the target seen:** in the 43 units the true mechanism is recovered in 34 with `I` and 34 with the twin.
+- **The label is wrong, not the count:** `inspect_verify_json.py` prints `false_refutations` for every `C3` port.
+
+**For `DR #71` (not ruled here; seen after the data, so not blind):**
+
+- `G6.4` must say which ports count as wrongful. Only port 2 carries a true `A`-reading law; "zero Clean on any port" would penalise correct refutations.
+- **`I` acts before the twin's target lock in 8 seed-cells, each on `C2` and `C3`** (7 at `k1`, 1 at `k2`, all Noisy): it probes port 0 first. The
+  twin's flag is still free of `I`, but it is read later than 70.14 says. 7 of the 8 on `C2` count as eligible above (3, 3 and 1 in `k1` 0.01,
+  `k1` 0.025, `k2` 0.025).
+- **Raw KT differences are not noise-matched:** arms end wake at different ticks, and in 584 of 2700 units the oracle's own causal loss differs
+  between `I` and the twin. Read causal regret, not raw paired KT, until this is settled.
 
 ---
 
@@ -183,41 +217,37 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24. The `DR #70.20` code is merged (`1eff613`, verified PASS) and the new `0..=19` reference exists. **Step B is
-ready: brief written, not yet dispatched.** Phase 3 stays open: the `C4` code is absent.
+**Checkpoint:** 2026-12-24. **Stage 4a is closed for `C1`-`C3` (`DR #70.19`); the result is in §4.4.** Next is the `C4` code. Phases 3 and 4
+stay open; `DR #71` is open.
 
 ### 6.1 Status
 
 - **Phases 0a-2:** complete ([F1-F4 census](evidence/m6/phase1_feasibility_census.md); Phase 2 verified PASS at `4e8c428`, §4.2).
 - **Phase 3:** open. `C1`-`C3` path done, commit 3 at `1af342e`, verified PASS (`scratchpad/m6/verify_phase3c.txt`). `C4` commits not
   started; `run_active_unit` refuses query tasks.
-- **Stage 4a:** step A (§4.4) and 70.20 code done. Reference: `scratchpad/m6/m6_p4a_7020_s0_19.json` and `.jsonl`, made at `1eff613`, equal
-  to the verifier's sweep except timing. Lost tests `I` 87, `I-Rand` 59 (were 265, 265); `Split`-only 0, 0. `C3` refutations: Clean 0, 0;
-  Noisy `I` 6, `I-Rand` 0 (were 1, 0), all 6 at `k1` on ports 0 and 1, none on target port 2; cause not examined. No hard-check
-  violation; passive and `X` records unchanged; `t_20` 208 s. Step B (census, `5_000..=5_099`): not run.
-- **Stage 4b:** not dispatchable. Needs the `C4` code and `DR #70.18` (1)-(4).
+- **Stage 4a:** closed. Reference on `0..=19`: `scratchpad/m6/m6_p4a_7020_s0_19.json` and `.jsonl`, made at `1eff613`. Census on
+  `5_000..=5_099`: `scratchpad/m6/m6_p4a_c123.json`, hard checks pass, `t_20` 215 s. The 46 `C3` Noisy refutations of `I` are on ports 0
+  and 1, none on the target: correct, not a defect.
+- **Stage 4b (`C4`, `DR #70.12`):** open, not dispatchable. Needs the `C4` code and `DR #70.18` (1)-(4).
 - **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
-- 4a: report wake ticks per arm, `action_query_budget_exhausted`, `n_eligible / N`,
-  refutation and re-learning separately, and unprobed units as not probed. Promotions are "not exercised".
-- After 4a, `C4` commits must leave `C1`-`C3` records on `0..=19` identical except timing; otherwise rerun 4a in full. Tune nothing to
-  4a results.
-- `t_20 <= 30 min` covers 4a plus 4b.
+- `C4` commits must leave `C1`-`C3` records on `0..=19` identical except timing; otherwise rerun 4a in full. Tune nothing to 4a results.
+- `t_20 <= 30 min` covers 4a (215 s) plus 4b.
 - `C4`-only code lands in separate commits; if inseparable, return for the split (70.12).
 - 4b: `X-dB` diagnostic, non-blocking, `k = 4` by `P` (70.1, 70.11).
-- `k = 4`, `q = 0.025` stays non-gating until a trigger meets the §2 conditions (70.9).
-- `DR #71` waits for 4b or a Level-2 `M6a`/`M6b` split. A `G6.3`-`G6.5` cell with no Rule-9 basis is characterisation (plan §4.2(3));
-  `I` and `X` differ by masking.
+- After 4b: the plan §2.2 tables and the §2.1 binding rows for `explore-m6`.
+- `DR #71` waits for 4b or a Level-2 `M6a`/`M6b` split. It must settle the three §4.4 items (`G6.4` ports, early actions of `I`,
+  unmatched KT noise). A `G6.3`-`G6.5` cell with no Rule-9 basis is characterisation (plan §4.2(3)); `k = 4`, `q = 0.025` stays
+  non-gating (70.9); `I` and `X` differ by masking.
 
 ### 6.3 Next dispatch
 
-No open ruling. The 70.20 code, verifier PASS and reference are done. Strictly in this order:
+No open ruling blocks the next step. In this order:
 
-1. One worker on clean `main`, `src/` as at `1eff613`: `/workspaces/arkhe/scratchpad/m6/brief_phase4_stageB.md` (step B; a run, no code).
-2. A fresh Senior Scientist triages the returns and records the 4a tables.
-3. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. The 70.19 `C4` check uses `m6_p4a_7020_s0_19.json`. Do not
+1. A fresh Senior Scientist writes the `C4` code brief, then the 4b brief. The 70.19 `C4` check uses `m6_p4a_7020_s0_19.json`. Do not
    spawn from the 4b section of `brief_phase4.md`.
+2. One worker on that brief, then a fresh verifier.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.` (The harness weekly-cap band still applies.)
