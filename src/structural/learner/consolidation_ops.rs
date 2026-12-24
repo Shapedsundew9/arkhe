@@ -22,6 +22,15 @@ impl ArkheLearner {
                 }
             }
         }
+        // The promotion gate reads these; without an entry nothing is mixed in.
+        for port in 0..self.editable.circuit().num_outputs() {
+            if let Some((pending, stored, evicted)) = self.port_counterexamples(port) {
+                mix(&mut sig, u64::from(port));
+                mix(&mut sig, u64::from(pending));
+                mix(&mut sig, stored);
+                mix(&mut sig, evicted);
+            }
+        }
         sig
     }
 

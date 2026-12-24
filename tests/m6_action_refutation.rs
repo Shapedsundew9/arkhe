@@ -246,9 +246,11 @@ fn conservation_holds_across_probes_and_actuators() {
 }
 
 /// The cones of `port` as circuits of their own, each driving `port`: both arms of every
-/// comparator on it, or else its driver.
+/// comparator on it, or else its driver. Macro calls are expanded first (DR #70.18).
 fn cone_circuits(editable: &EditableCircuit, port: u16) -> Vec<Circuit> {
-    let circuit = editable.circuit();
+    let circuit = &editable.expand_macros_to_primitives().unwrap();
+    // Comparator `Sub` ids index the live nodes, so the expansion must keep them in place.
+    assert_eq!(circuit.nodes(), editable.circuit().nodes());
     let comparators = editable.economy().comparators().iter();
     let mut sinks: Vec<SignalSink> = comparators
         .filter(|c| c.target_port == port)
@@ -472,6 +474,55 @@ fn adv_act_6(kind: M6TaskKind, bits: u8, regime: M6Regime, schedule: SleepSchedu
         }
     }
     episode.learner.counterexample_counters()
+}
+
+#[test]
+fn adv_act_6_sees_a_refuted_cone_behind_a_macro_call_only_after_expansion() {
+    let width = Width::new(4).unwrap();
+    let econ = EconomyConfig::default();
+    let growth = GrowthConfig {
+        palette_transfer_enabled: true,
+        ..GrowthConfig::default()
+    };
+    let mut lib = AxiomLibrary::new(econ.split_code_tax);
+    let id = lib
+        .push_verified_level1(add_macro(width), Some("family".to_owned()), 0)
+        .unwrap();
+    let base = Circuit::new(width, 2, 1, WireDelayMode::Combinational);
+    let mut editable = EditableCircuit::new_with_growth(base, econ, &growth).unwrap();
+    editable
+        .install_transferred_axiom_library(lib.clone())
+        .unwrap();
+    let mut call = editable.current_palette_circuit_over_library();
+    push_call(&mut call, id, [0, 1], 0);
+    editable
+        .splice_macro_call_motif(call, &[], None, 64)
+        .unwrap();
+
+    // The refuted law, `in0 + in1`, written out in primitives.
+    let law = add_macro(width).body;
+    let refuted = [signature(&law, 0)];
+    let caught = |cones: &[Circuit]| cones.iter().any(|c| excluded(c, 0, &refuted, &[]));
+
+    // Unexpanded, the host graph holds a call and no primitive: it has no cone to judge.
+    let host = editable.active_palette().expect("palette");
+    let mut unexpanded = Circuit::new(width, 2, 1, WireDelayMode::Combinational);
+    for node in &host.nodes {
+        if let MacroNode::Primitive(primitive) = node {
+            unexpanded.add_node(*primitive);
+        }
+    }
+    assert!(
+        host.nodes
+            .iter()
+            .all(|n| matches!(n, MacroNode::Call { .. }))
+    );
+    assert!(!caught(
+        &cone_into(&unexpanded, SignalSink::BoundaryOut(0), 0)
+            .into_iter()
+            .collect::<Vec<_>>()
+    ));
+    assert!(caught(&cone_circuits(&editable, 0)));
 }
 
 #[test]

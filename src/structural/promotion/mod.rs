@@ -129,6 +129,22 @@ pub struct ConsolidationTelemetry {
     /// Cones rejected by the §4.4 Markov-blanket admission filter across consolidation attempts (`M4c`).
     #[serde(default)]
     pub cones_rejected_markov_blanket: u64,
+    /// Calls of the learner's promotion exclusion gate (DR #70.18). Like the four counters
+    /// below, never serialized: retained reports are unchanged.
+    #[serde(skip)]
+    pub promotion_gate_calls: u64,
+    /// Gate calls made while some port had a stored or a pending counterexample entry.
+    #[serde(skip)]
+    pub promotion_gate_calls_with_entry: u64,
+    /// Gate calls rejected because a candidate cone is an excluded law.
+    #[serde(skip)]
+    pub promotion_gate_rejected_excluded: u64,
+    /// Gate calls rejected because a port's entry still waits for its tail.
+    #[serde(skip)]
+    pub promotion_gate_rejected_pending: u64,
+    /// Gate calls rejected because a replay did not fit under the node-eval envelope.
+    #[serde(skip)]
+    pub promotion_gate_rejected_unpaid: u64,
 }
 
 /// Exact 4-term Charter §3.4 & §4.3 epistemic MDL comparison on identical wake data and scorers.

@@ -206,8 +206,20 @@ impl ArkheLearner {
         self.actions.as_ref().is_some_and(|s| s.is_pending(port))
     }
 
+    /// `(pending, stored, evicted)` of a port with a stored or a pending entry, else `None`.
+    /// Entries are immutable and append-only, so the two counts identify the stored content.
+    pub(super) fn port_counterexamples(&self, port: u16) -> Option<(bool, u64, u64)> {
+        let state = self.actions.as_ref()?;
+        let buffer = &state.ports.get(usize::from(port))?.buffer;
+        let pending = state.is_pending(port);
+        let stored = buffer.entries().len() as u64;
+        (pending || stored > 0).then(|| (pending, stored, buffer.counterexample_buffer_evictions()))
+    }
+
     /// The exclusion gate of a promotion: every cone of every port of `circuit`, into which
     /// `old_to_new` maps the live nodes. Replays are charged under the episode envelope.
+    /// `circuit` must compile, as the promotion evaluator's winners do, so that
+    /// [`Admission::Exclude`] on a port without a pending entry means an excluded law.
     pub(super) fn admits_promotion(
         &mut self,
         circuit: &Circuit,
@@ -218,7 +230,17 @@ impl ArkheLearner {
             ..GrowthEvalAudit::default()
         };
         let mut admitted = true;
-        for port in 0..self.editable.circuit().num_outputs() {
+        let ports = self.editable.circuit().num_outputs();
+        self.consolidation_telemetry.promotion_gate_calls += 1;
+        if (0..ports).any(|p| self.port_counterexamples(p).is_some()) {
+            self.consolidation_telemetry.promotion_gate_calls_with_entry += 1;
+        }
+        for port in 0..ports {
+            if self.port_growth_pending(port) {
+                self.consolidation_telemetry.promotion_gate_rejected_pending += 1;
+                admitted = false;
+                break;
+            }
             let Some(mut gate) = self.exclusion_gate(port) else {
                 continue;
             };
@@ -235,10 +257,20 @@ impl ArkheLearner {
             });
             audit.gate = Some(gate);
             self.absorb_gate_rejections(&audit);
-            if admission != Admission::Admit {
-                admitted = false;
-                break;
-            }
+            let cause = match admission {
+                Admission::Admit => continue,
+                Admission::Exclude => {
+                    &mut self
+                        .consolidation_telemetry
+                        .promotion_gate_rejected_excluded
+                }
+                Admission::Unpaid => {
+                    &mut self.consolidation_telemetry.promotion_gate_rejected_unpaid
+                }
+            };
+            *cause += 1;
+            admitted = false;
+            break;
         }
         if audit.budget_cap_hit {
             self.consolidation_telemetry.consolidation_budget_exhausted += 1;
