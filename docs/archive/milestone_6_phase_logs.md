@@ -585,3 +585,28 @@ Moved verbatim from the [M6 plan](../milestone_6_plan.md) §2.2 after Phase 1 cl
    - **`F3` — recoverability (positive control, not a ceiling):** whether any schedule in the `X` set learns the true mechanism (zero sensitivity to `BoundaryIn(A)` over all delay taps, with causal loss near the oracle) within budget $T$. A pass is *sufficient* evidence that the learner can re-learn the true law from interventional data. A failure across the whole set is strong but *inconclusive* evidence of a re-learning bottleneck, and it is ruled under §5.1(c), not treated as an automatic kill.
    - **`F4` — dependence-variant count:** the number of distinct passively-equivalent $A$-dependent cones `X` passes through (lag and `g` variants), descriptive only; it may not size the `CounterexampleBuffer` (`DR #70.7`).
    `DR #70` reviews `F1`–`F4` per task family *before* Phase 2 opens.
+
+## Execution §4.4: the items for `DR #71`, before its part 2 rerun (moved 2026-12-24)
+
+Superseded: ruled in `DR #71`, part 1, and recounted in the [census tables](../evidence/m6/phase4_active_census.md).
+
+**Ruled since in [`DR #71`, part 1](../decision_records.md#dr-71-part-1), which stays open; it governs over the items below.**
+
+**For `DR #71` (not ruled here; seen after the old data, so not blind). The text is unchanged; "old" is the first census:**
+
+- `G6.4` must say which ports count as wrongful. Only port 2 carries a true `A`-reading law; "zero Clean on any port" would penalise correct refutations.
+  *Rerun:* port 2: 0 refutations by either arm. Other ports, all Noisy: `I` 46, `I-Rand` 1.
+- **`I` acts before the twin's target lock** in 8 old seed-cells, each on `C2` and `C3`, all Noisy: it probes port 0 first. The twin's flag is
+  still free of `I`, but it is read later than 70.14 says.
+  *Rerun:* the same 8 on each task. On `5_100..=5_199` (`C2`): `I` 13, `I-Rand` 26.
+- **Raw KT differences are not noise-matched:** arms end wake at different ticks, and in 584 of 2700 old units the oracle's own causal loss
+  differs between `I` and the twin. Read causal regret, not raw paired KT, until this is settled.
+  *Rerun:* 576 of 2700.
+- **Open: `L_min` for `G6.4`.** Level-1 calculation from `src/metrics/mdl/external.rs:33`, for `DR #71` to confirm: one wire costs
+  `4 + log2(inputs * outputs)` at any `k`. That is 6.00 bits for 2 x 2 (`C1`), 7.17 for 3 x 3 (`C2`, `C3`) and 5.00 for 2 x 1 (`C4`). The smallest
+  tested values on `0..=19` agree for `C1` (6.00) and `C4` (5.00); on `C2` and `C3` no one-wire law was tested. The 6.16 of 70.21 was inferred from
+  an event on `C1`, but 7.16 there is the evidence `Lambda`; the first-test threshold is 7.00. Both bounds together, `ports * 2 * 2^-L_min`, give
+  at most 0.063 (`C1`), 0.042 (`C2`, `C3`) and 0.063 (`C4`) per Noisy seed, below 0.15.
+  *Rerun:* smallest tested values unchanged, 6.00 (`C1`) and 5.00 (`C4`).
+- **New: passive loss.** On `C1` `k1` Clean, `I` ends with a higher passive loss than the twin in 22 of 100 seeds (4a) and 17 of 100 (`5_100..=5_199`), above the
+  provisional `pi_max` of 0.10 (plan §4.2(2)).

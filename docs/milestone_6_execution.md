@@ -88,7 +88,7 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 | :---: | :--- | :---: | :--- | :--- |
 | **0a-2** | **Complete:** 0a `9802862`, `d758160`; 0b; 1 (`DR #70`); 2 verified PASS at `4e8c428` (§4.2). Scope, allowlists and gates: [archived rows](archive/milestone_6_phase_logs.md). | - | - | Met. |
 | **3** | **Complete:** `C1`-`C3` at `1af342e`, `C4` at `2549067`, both verified PASS (§4.3). Scope, allowlist and gates: [archived row](archive/milestone_6_phase_logs.md). `C4` unit refutation uses a planted cone: a mechanism test only. | - | - | Met. |
-| **4** | **Full M6 Exploratory Census (`5_000..=5_199`), `G6.3b` Ablation & Binding Attribution, in two stages (`DR #70.19`): 4a = `C1`-`C3` on `0..=19`, then `5_000..=5_099`; 4b = `C4` and the promotion-safety units (`DR #70.18`) on `5_100..=5_199`, after the `C4` code lands. Status: OPEN until a fresh verifier passes the census documents (§5 rule 5); runs done at `3034fbe` (§4.4, §4.5), bindings ruled in `DR #70.24`.** Run `arkhe explore-m6` on `0..=19` (`t_20 <= 30 min`) and `5_000..=5_199` (`/tmp/`) comparing `P-W`, `P-S` (`S-A` twin & `S-B`), `X` (exogenous schedule set; `X*` = best), `I` (`EpistemicGuided`), and `I-Rand` (`RandomExploratory`) across `C1`–`C4` ($k \in \{1, 2, 4\}$, `Clean` & `Noisy`) with `--binding-trace`; run `binding_attribution.py`; record measured exploratory feasibility & decomposition tables in `milestone_6_plan.md` §2.2, with separate columns for refutation (zero sensitivity to `A`) and re-learning (causal KT) (`DR #70.14`). Non-blocking `X-dB` diagnostic: a per-seed cyclic rotation and symbol relabelling of the same sequence (`DR #70.11`), with `k = 4` reported by `P` (`DR #70.1`). | `implementer` (`high`) | `src/harness/{action_tasks,action_runner,m6_explore}.rs`, `docs/{milestone_6_plan,milestone_6_execution}.md`; stage 4a adds the counter, CLI, test and script files listed in its brief (Level 1) | `golden_traces` bit-identical; `t_20 <= 30 min` for 4a plus 4b; `0` `SproutBlockedMaxNodes`; conservation `<= 1e-11`; `raw_ratio_i <= 1.0`; feasibility tables recorded. *(Escalate on §5 kill/revisit trigger.)* |
+| **4** | **Full M6 Exploratory Census (`5_000..=5_199`), `G6.3b` Ablation & Binding Attribution, in two stages (`DR #70.19`): 4a = `C1`-`C3` on `0..=19`, then `5_000..=5_099`; 4b = `C4` and the promotion-safety units (`DR #70.18`) on `5_100..=5_199`, after the `C4` code lands. Status: OPEN until a fresh verifier passes the census documents (§5 rule 5); runs done at `3034fbe`, rerun at `9d6123a` (§4.4, §4.5), bindings ruled in `DR #70.24`.** Run `arkhe explore-m6` on `0..=19` (`t_20 <= 30 min`) and `5_000..=5_199` (`/tmp/`) comparing `P-W`, `P-S` (`S-A` twin & `S-B`), `X` (exogenous schedule set; `X*` = best), `I` (`EpistemicGuided`), and `I-Rand` (`RandomExploratory`) across `C1`–`C4` ($k \in \{1, 2, 4\}$, `Clean` & `Noisy`) with `--binding-trace`; run `binding_attribution.py`; record measured exploratory feasibility & decomposition tables in `milestone_6_plan.md` §2.2, with separate columns for refutation (zero sensitivity to `A`) and re-learning (causal KT) (`DR #70.14`). Non-blocking `X-dB` diagnostic: a per-seed cyclic rotation and symbol relabelling of the same sequence (`DR #70.11`), with `k = 4` reported by `P` (`DR #70.1`). | `implementer` (`high`) | `src/harness/{action_tasks,action_runner,m6_explore}.rs`, `docs/{milestone_6_plan,milestone_6_execution}.md`; stage 4a adds the counter, CLI, test and script files listed in its brief (Level 1) | `golden_traces` bit-identical; `t_20 <= 30 min` for 4a plus 4b; `0` `SproutBlockedMaxNodes`; conservation `<= 1e-11`; `raw_ratio_i <= 1.0`; feasibility tables recorded. *(Escalate on §5 kill/revisit trigger.)* |
 | **5** | **Pre-Registration Gate Lock (`G6.1`–`G6.5`), Exact Power Table & Strict `M6_HOLDOUT` Opening (`DR #71`):** Escalate `<= 3 KB` feasibility & exact power packet from `5_000..=5_199` to Chief Scientist (`S2`); lock `P_target`, `PairedEffectTest` margins, machine-enforced Option D tail bounds, honest Rule-11 characterization boundaries, and preliminary §2.1 binding dispositions; update `milestone_6_plan.md`, `milestone_6_execution.md`, & `parameter_inventory.md`; open `M6_HOLDOUT` (`60_400..=60_499`, `allow_with_flag: true` strictly for `verify-m6 --holdout`) in `src/stats.rs` + `tests/m6_seed_guard.rs`; record `DR #71`. | `chief-scientist` (`S2`) + `implementer` (`high`) | `src/{stats,stats_tests}.rs`, `tests/m6_seed_guard.rs`, `docs/{milestone_6_plan,milestone_6_execution,parameter_inventory,decision_records}.md` | `golden_traces` bit-identical; `m6_seed_guard` & `stats` tests pass; exact power table (`> 99%` on all primary gated cells) & `DR #71` committed before Phase 6. |
 | **6** | **Registered `verify-m6`, Dev (`5_200..=5_399`), Confirmation (`20_800..=20_899`), Immediate Confirmation Seal & Pre-`S3`:** Add thin, modular `src/verify_m6/{mod,registry,controls,eval,gates,paired_audit,witness,tests}.rs` (reusing `action_runner.rs` & `stats_paired.rs`; each file `<= 1,400L`), with the `DR #70.24` clauses of `G6.1` and the "exercised" label tested in code; wire `verify-m6` (`src/lib.rs`, `tests/cli.rs`, `scripts/inspect_verify_json.py` + tests); run clean `0..=19`, dev `5_200..=5_399`, and untouched confirmation `20_800..=20_899` (`/tmp/`); **immediately seal `20_800..=20_899` (`allow_with_flag: false` in `HOLDOUT_BANKS`) after confirmation runs—pass or fail**; run `binding_attribution.py` & `check_retained_baselines.py --require-clean`; request `S3`. | `implementer` (`high`) | `src/verify_m6/*`, `src/{lib,stats,stats_tests}.rs`, `tests/{cli,m6_seed_guard}.rs`, `scripts/{inspect_verify_json,test_inspect_verify_json}.py`, `docs/{milestone_6_plan,milestone_6_execution}.md` | `verify-m6` passes `G6.1`–`G6.5` (`StratifiedGateAudit` + `PairedEffectTest`) on dev & conf (`excluded_cases == 0`, finite enforced tails); `20_800..=20_899` sealed immediately; `check_retained_baselines.py --require-clean` passes `m2a`–`m5` + `golden_traces`. |
 | **7** | **Holdout (`60_400..=60_499`), Immediate Seal, Tooling Closeout & `S4` (`DR #72`):** *(After Chief Scientist `S3`)* Execute single-shot holdout once $\to$ `docs/evidence/m6/verify_m6_holdout_60400_60499.json` + causal witness `docs/evidence/m6/reusable_axiom_m6_causal_witness.json`; **7a (immediate post-holdout, pass or fail):** seal `60_400..=60_499` & retired `5_000..=5_199` (`allow_with_flag: false`), delete `explore-m6` (`src/harness/m6_explore.rs`, `Commands::ExploreM6`), wire `"m6"` into `scripts/check_retained_baselines.py`, `scripts/baseline_checks/*`, `scripts/test_check_retained_baselines.py`, `scripts/inspect_verify_json.py`, and `docs/retained_baselines.json`, complete §2.1 binding dispositions; **7b:** run `check_retained_baselines.py --require-clean --rebuild --json-out docs/evidence/m6/retained_baselines_closeout.json`, write `docs/evidence/m6/phase7_holdout_attainment.md`, update `milestone_invariants.md`, `research_record.md`, `milestone_6_plan.md`, `milestone_6_execution.md`, & Charter §7 (`M0`–`M6` complete, opening Charter v4), obtain `S4` (`DR #72`). | `implementer` (`high`) + `chief-scientist` (`S3`/`S4`) | `src/{lib,stats,stats_tests}.rs`, `src/harness/{mod,m6_explore}.rs`, `tests/{cli,m6_seed_guard,m6_action_refutation}.rs`, `scripts/{check_retained_baselines,test_check_retained_baselines,inspect_verify_json,test_inspect_verify_json}.py`, `scripts/baseline_checks/*`, `docs/retained_baselines.json`, `docs/evidence/m6/*`, `docs/{milestone_6_plan,milestone_6_execution,milestone_invariants,research_record,foundational_research_charter_v3,decision_records}.md` | Holdout passes `G6.1`–`G6.5` (`excluded_cases == 0`); `60_400..=60_499` sealed immediately; `check_retained_baselines.py --self-test` & `--require-clean --rebuild` pass `m2a`–`m6` + `golden_traces`; §2.1 complete; doc/size/lint green. |
@@ -126,26 +126,17 @@ The hard checks that were run passed; they did not test the `G6.1` zero clause (
   recovers more than `I` (78 / 74).
 - A learner change prompted by these rates, not by a failed hard check, returns to Level 2.
 
-**Ruled since in [`DR #71`, part 1](decision_records.md#dr-71-part-1), which stays open; it governs over the items below.**
+**`DR #71` part 2 rerun at `9d6123a`** ([rulings](decision_records.md#dr-71-part-1); [tables](evidence/m6/phase4_active_census.md); [earlier items](archive/milestone_6_phase_logs.md)).
+Exploratory; it gates nothing. All hard checks passed, and the learner records are unchanged. Level 1 decisions:
 
-**For `DR #71` (not ruled here; seen after the old data, so not blind). The text is unchanged; "old" is the first census:**
-
-- `G6.4` must say which ports count as wrongful. Only port 2 carries a true `A`-reading law; "zero Clean on any port" would penalise correct refutations.
-  *Rerun:* port 2: 0 refutations by either arm. Other ports, all Noisy: `I` 46, `I-Rand` 1.
-- **`I` acts before the twin's target lock** in 8 old seed-cells, each on `C2` and `C3`, all Noisy: it probes port 0 first. The twin's flag is
-  still free of `I`, but it is read later than 70.14 says.
-  *Rerun:* the same 8 on each task. On `5_100..=5_199` (`C2`): `I` 13, `I-Rand` 26.
-- **Raw KT differences are not noise-matched:** arms end wake at different ticks, and in 584 of 2700 old units the oracle's own causal loss
-  differs between `I` and the twin. Read causal regret, not raw paired KT, until this is settled.
-  *Rerun:* 576 of 2700.
-- **Open: `L_min` for `G6.4`.** Level-1 calculation from `src/metrics/mdl/external.rs:33`, for `DR #71` to confirm: one wire costs
-  `4 + log2(inputs * outputs)` at any `k`. That is 6.00 bits for 2 x 2 (`C1`), 7.17 for 3 x 3 (`C2`, `C3`) and 5.00 for 2 x 1 (`C4`). The smallest
-  tested values on `0..=19` agree for `C1` (6.00) and `C4` (5.00); on `C2` and `C3` no one-wire law was tested. The 6.16 of 70.21 was inferred from
-  an event on `C1`, but 7.16 there is the evidence `Lambda`; the first-test threshold is 7.00. Both bounds together, `ports * 2 * 2^-L_min`, give
-  at most 0.063 (`C1`), 0.042 (`C2`, `C3`) and 0.063 (`C4`) per Noisy seed, below 0.15.
-  *Rerun:* smallest tested values unchanged, 6.00 (`C1`) and 5.00 (`C4`).
-- **New: passive loss.** On `C1` `k1` Clean, `I` ends with a higher passive loss than the twin in 22 of 100 seeds (4a) and 17 of 100 (`5_100..=5_199`), above the
-  provisional `pi_max` of 0.10 (plan §4.2(2)).
+- **`C4` refutations: Level 1, accepted, no ruling needed.** All 12 (`I` 5, `I-Rand` 7; two seeds) are correct under 71.1: each law fits every passive tick and at most 76
+  of 255 under queries. 71.1 sends only wrongful ones to Level 2. "Expect about 0" was a Level 1 forecast, not a gate.
+- **Eligibility: new counts accepted, old ones superseded (71.2).** 7 seed-cells lost on each of `C2` and `C3` (`5_000..=5_099`), 14 on `C2` (`5_100..=5_199`), none gained. In each, `I`
+  could probe before the twin's lock. The change removes successes of `I`, so it does not favour the hypothesis.
+- **Removal gate: exercised in each step, on few edits.** Judged `I` / `I-Rand`: 2 / 3, 9 / 9, 7 / 11; unpaid 0. Not evidence of its power, which rests on the tests of §4.5.
+- **Wrongful refutations: 0 among scored laws.** Off port 2 on `C3`: 42 correct, 5 unscorable. On `C1` Clean, `I` also has 37 and 43 unscorable ones (4a, `5_100..=5_199`), on `A`'s own port.
+- **Passive loss on `C1` `k1` Clean, recounted (71.5):** `I` worse in 21 and 15 seeds, still above `pi_max` 0.10. By seed these are exactly the refuted-but-not-re-learned
+  ones: an association, not a tested cause. The power job applies the power rule.
 
 ### 4.5 Stage 4b: steps A and B done at `3034fbe`
 
@@ -199,10 +190,10 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.1 Status
 
-- **`DR #71` part 1 code (71.1-71.4):** merged as `9d6123a`. **Verifier: PASS `9d6123a`** (2026-12-24, at HEAD `bb5a74b`; all checks green), with two notes:
-  `C4` roll-out mismatches are stored but not summarised (now counted by the part 2 checker); the `j` test is weak (§6.2). Redo nothing.
-- **Phase 4 census:** runs done at `3034fbe` (§4.4, §4.5), bindings ruled (`DR #70.24`, §2.1). The [census tables](evidence/m6/phase4_active_census.md)
-  (`bf95554`, `767785e`) have no verifier verdict, and their eligible counts and KT differences are provisional until the `DR #71` rerun.
+- **`DR #71` part 1 code (71.1-71.4):** `9d6123a`, verifier PASS. Redo nothing.
+- **`DR #71` part 2 rerun (`dr71-rerun`): done, accepted by Level 1** (2026-12-24, no commit). All hard checks passed; decisions in §4.4, nothing escalated.
+  Raw files: `scratchpad/m6/m6_dr71_*`. Do not rerun.
+- **Phase 4 census:** the [census tables](evidence/m6/phase4_active_census.md) now hold the rerun, old beside new. **No verifier verdict yet; Phase 4 closes on that PASS.**
 - **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before the `DR #71` lock.
 - **Pre-registration (plan §6):** signed for Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
@@ -210,21 +201,18 @@ Scientist keeps it current and `<= 3 KB`.
 ### 6.2 Open obligations
 
 - [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, the remaining counters.
-- **Two gaps for the Chief:** 5 of the 46 off-port-2 `C3` refutations are on `A`'s own port, so unscorable; `C3` and `C4` each ran on one
-  100-seed range, but the power rule says "either range".
+- **For the Chief, in packet 2:** refutations on `A`'s own port are unscorable (`C3` 5 of 47; also `C1` Clean, `I` 37 and 43); `C3` and `C4` each ran on one
+  100-seed range, but the power rule says "either range"; `C1` `k1` Clean passive loss, 21 and 15 seeds (§4.4).
 - Also: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2). `k = 4`, `q = 0.025` stays non-gating (70.9).
 - No text may call `G6.4` met or feasible yet (71.6). Tune nothing to the census rates; a learner change means a rerun (70.19).
-- **`j` never restarts (71.4):** true by code reading (one counter per arm, only incremented); `a_real_change_restarts_the_test` shows 1 to 2 on one port.
-  The harness test cannot show it (one refutation in its unit). **Open, owner Senior Scientist:** a harness test with two refutations on one port, in the
-  `verify-m6` merge. The part 2 checker reports repeats.
+- **Open, owner Senior Scientist:** a harness test that `j` never restarts, with two refutations on one port, in the `verify-m6` merge. The rerun shows no repeat, which is not proof.
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1).
 
 ### 6.3 Next dispatch
 
-1. **Now:** implementation worker, `scratchpad/m6/brief_dr71_rerun.md` (part 2; `requires-auth: none`; no commit, no verifier).
-2. Senior Scientist: update the census documents and write the census verifier brief. That merge closes Phase 4, so its verifier runs the **strict** baselines.
-3. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
-4. After the lock: complete the `verify-m6` draft.
+1. **Now:** commit the documents, then a fresh verifier, `scratchpad/m6/brief_phase4_census_verify.md`. **Strict** baselines: this merge closes Phase 4.
+2. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
+3. After the lock: complete the `verify-m6` draft.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 

@@ -174,7 +174,7 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 - **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
 - **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.
 - **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `DR #69` ruled (`bd7f805`); commit `<Pending Phase 2>`
-- **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** run at `3034fbe`; the checks run passed, but the promotion units did not meet the `G6.1` zero clause as then written. Bindings ruled in `DR #70.24`, no rerun ordered. Phase 4 is open: a fresh verifier on the census documents is pending
+- **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** run at `3034fbe`, rerun at `9d6123a` (`DR #71`); the checks run passed, but the promotion units did not meet the `G6.1` zero clause as then written. Bindings ruled in `DR #70.24`, no rerun ordered. Phase 4 is open: a fresh verifier on the census documents is pending
 - **Phase 5 pre-registration gate lock (`DR #71`, `G6.1`–`G6.5`, exact power table, `60_400..=60_499` opened strictly for `verify-m6 --holdout`):** `<Pending Phase 5>`
 - **Retained-baseline gate (`python3 scripts/check_retained_baselines.py --require-clean`):** `<Pending Phase 6 / Phase 7>`
 - **Dev (`5_200..=5_399`) & 100-seed confirmation (`20_800..=20_899`) summary + immediate confirmation seal commit:** `<Pending Phase 6>`
