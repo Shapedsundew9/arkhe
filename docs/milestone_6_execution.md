@@ -209,8 +209,8 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. **Now:** Chief Scientist, `s2`: rule on the `closeout` token for commit 1 of the brief below (opens the `M6_Holdout` registry row; grants no run). Preflight fails until it is ruled and authorized.
-2. Then the implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`, after a passing preflight.
+1. **Pending, Level 2 (`s2`):** Chief Scientist, `chief-verify-m6-closeout`, dispatched 19:46Z; no ruling recorded yet. Question: does `DR #71` part 3 cover the `closeout` token for `verify-m6` commit 1 (opens the `M6_Holdout` registry row; grants no run)? Preflight: `PREFLIGHT_FAIL claude auth: brief requires closeout but authorized=none`. No `authorize` has been run; no worker is dispatched.
+2. Then the implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`, only after the ruling and a passing preflight.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
