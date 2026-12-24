@@ -230,3 +230,28 @@ No open ruling blocks the next step. In this order:
 2. A fresh verifier on the merged step A.
 3. After PASS: a Senior Scientist writes the step B command; the census on `5_100..=5_199` is its own dispatch. Do not spawn from the 4b
    section of `brief_phase4.md`.
+
+## §4.5 and §6.3 before the regrowth diagnostic returned (moved 2026-12-24)
+
+Moved verbatim; superseded by the current §4.5 and checkpoint.
+
+Harness `628c173` (branch `m6-phase4b-harness`, parent `ae39711`), **not merged**. Seeds `0..=19`; exploratory. Report:
+`scratchpad/m6/escalation_phase4b_harness.md`; data: `scratchpad/m6/m6_p4b_s0_19.json`.
+
+- **The exact check "`G6.2` violations `== 0`" fails** in 19 of 720 `I` runs (10 units, `C1` and `C2`, all Noisy) and in 0 twin runs. A refuted
+  law is live again behind a `Split`. Two units also fail with consolidation off, so promotion is not needed.
+- **Cause not known.** Lead from reading only: removal edits (pruning, comparator excision) install circuits without asking the exclusion
+  gate, so they may cut an admitted variant down to the refuted law. A checker error is not ruled out.
+- **Decision:** nothing is excluded or loosened, and no fix is written yet. A read-only diagnostic classifies all 19 runs first. A gate or
+  actuator fault is a Level-1 fix, because `DR #69.6` already forbids it. If removals cause it, Level 2 rules, because 69.6 names only sprouts
+  and promotions.
+- **Stage 4a is at risk:** its census never counted `G6.2`, and its `I` arms may have the same fault (not measured). A learner change that alters
+  `C1`-`C3` records means a full 4a rerun (`DR #70.19`).
+- **Not exercised:** `C2` promotion (0 gate calls) and `C4` refutation (0).
+
+§6.3:
+
+1. One worker (default effort): `scratchpad/m6/brief_phase4b_diag_regrow.md` (`requires-auth: none`; works on `628c173`, commits nothing).
+2. Then a fresh Senior Scientist, who writes the fix brief or a `[request-l2]`.
+3. Held until that is settled: the merge of `628c173`, its verifier, and step B (`5_100..=5_199`). Do not spawn from the 4b section of
+   `brief_phase4.md`.
