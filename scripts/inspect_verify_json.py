@@ -298,6 +298,33 @@ def _fmt_nonzero(cliff: Any) -> str:
     return " ".join(parts) or "none"
 
 
+def _fmt_dr71_cones(records: list[dict[str, Any]], cell: dict[str, Any]) -> list[str]:
+    """Wrongful-refutation replays and completed judgements per arm and port (DR #71.1)."""
+    keys = ("task", "width_bits", "regime")
+    units = [r for r in records if all(r.get(k) == cell.get(k) for k in keys)]
+    lines = []
+    for key, arm in (("guided", "I"), ("random", "I-Rand")):
+        ports: dict[int, dict[str, int]] = {}
+        for unit in units:
+            record = unit.get(key) or {}
+            for port, refuted, corroborated in record.get("judgements") or []:
+                row = ports.setdefault(port, {})
+                row["refuted"] = row.get("refuted", 0) + refuted
+                row["corroborated"] = row.get("corroborated", 0) + corroborated
+            for cone in record.get("refuted_cones") or []:
+                verdict = (cone.get("replay") or {}).get("wrongful")
+                name = {True: "wrongful", False: "correct", None: "unscorable"}[verdict]
+                row = ports.setdefault(cone.get("port"), {})
+                row[name] = row.get(name, 0) + 1
+        for port, row in sorted(ports.items()):
+            counts = " ".join(
+                f"{k}={row.get(k, 0)}"
+                for k in ("refuted", "corroborated", "wrongful", "correct", "unscorable")
+            )
+            lines.append(f"    CONES {arm} port={port} {counts}")
+    return lines
+
+
 def _summarize_explore_m6_active(
     active: dict[str, Any], lines: list[str], task_filter: str | None
 ) -> None:
@@ -323,6 +350,21 @@ def _summarize_explore_m6_active(
                 f"    EARLY seed={e.get('seed')} arm={e.get('arm')} first_action={e.get('first_action_tick')} "
                 f"twin_lock={e.get('twin_t_lock_trigger')}"
             )
+        if "eligibility_changed" in cell:
+            lines.append(
+                f"    DR71 eligible_acted={cell.get('n_eligible_acted')} "
+                f"eligibility_changed={cell.get('eligibility_changed')} rand_early={cell.get('rand_early_seeds')}"
+            )
+            for g in cell.get("g63b") or []:
+                paired = g.get("paired") or {}
+                med_i = (g.get("guided_latency") or {}).get("median")
+                med_r = (g.get("random_latency") or {}).get("median")
+                lines.append(
+                    f"    G6.3b without_rand_early={g.get('without_rand_early')} n={paired.get('n')} "
+                    f"latency_med[I={_fmt_opt(med_i, 1)} I-Rand={_fmt_opt(med_r, 1)}] "
+                    f"causal[{_fmt_diff(paired.get('causal'))}]"
+                )
+        lines.extend(_fmt_dr71_cones(active.get("records") or [], cell))
         for a in cell.get("arms") or []:
             ticks = a.get("wake_ticks") or {}
             runs = a.get("runs")

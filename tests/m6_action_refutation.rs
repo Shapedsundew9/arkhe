@@ -557,3 +557,42 @@ fn a_split_edit_of_a_live_cone_keeps_its_test() {
     println!("kept Split edits: {edits}, of tests with ticks: {held}");
     assert!(held > 0, "no Split edit of a test under way");
 }
+
+/// DR #71.1-71.4: the probe tick, the common roll-out start, the stored cones and a test index
+/// that never restarts.
+#[test]
+fn active_records_carry_the_dr71_telemetry() {
+    let kind = M6TaskKind::SpuriousFork;
+    let unit = active_unit(kind, 2, M6Regime::Clean, 0);
+    for arm in [&unit.guided, &unit.random] {
+        let label = arm.record.arm.as_str();
+        assert_eq!(arm.record.rollout_env, unit.twin.rollout_env, "{label}");
+        assert!(arm.first_probe_tick <= arm.first_action_tick, "{label}");
+        assert_eq!(arm.probe_digest_identical, Some(true), "{label}");
+
+        let cones: Vec<_> = arm.refuted_cones.iter().map(|c| (c.port, c.tick)).collect();
+        assert_eq!(cones, arm.refutations, "{label}");
+        for &(port, refuted, _) in &arm.judgements {
+            let of_port = arm.refuted_cones.iter().filter(|c| c.port == port);
+            let indices: Vec<u32> = of_port.map(|c| c.test_index).collect();
+            assert_eq!(indices.len() as u64, refuted, "{label} port {port}");
+            let mut unique = indices.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(
+                unique.len(),
+                indices.len(),
+                "{label} port {port}: {indices:?}"
+            );
+        }
+    }
+    assert!(unit.guided.eligible);
+    let wrongful: Vec<_> = unit
+        .guided
+        .refuted_cones
+        .iter()
+        .filter(|c| c.port == kind.target_port())
+        .map(|c| c.replay.wrongful)
+        .collect();
+    assert!(wrongful.contains(&Some(false)), "{wrongful:?}");
+}

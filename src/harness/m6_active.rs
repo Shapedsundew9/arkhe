@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::CliffCountersSummary;
 use crate::harness::action_runner::{
     ActiveRecord, ActiveUnit, ArmRecord, PromotionAudit, PromotionCounts, PromotionRun, SeedRecord,
+    rollout_mismatches,
 };
 use crate::harness::action_tasks::{ActionTaskSpec, M6Regime, XSchedule};
 use crate::harness::m6_explore::{EXPLORE_M6_SUITE_ID, M6ExploreReport};
@@ -268,8 +269,16 @@ pub struct ActiveCellSummary {
     pub seeds: usize,
     /// `k = 4`, `q = 0.025` (DR #70.9).
     pub non_gating: bool,
-    /// Seeds whose twin holds `spurious_locked_pre_action` (DR #70.14).
+    /// Seeds whose twin held the spurious lock on `I`'s first probe tick (DR #70.14, #71.2).
     pub n_eligible: usize,
+    /// The eligible seeds on which `I` acted.
+    pub n_eligible_acted: usize,
+    /// Seeds whose eligibility differs from the twin's `spurious_locked_pre_action`.
+    pub eligibility_changed: Vec<u64>,
+    /// Eligible seeds on which `I-Rand` acted before the twin's lock.
+    pub rand_early_seeds: Vec<u64>,
+    /// `G6.3b` on the eligible seeds, with and without `rand_early_seeds`.
+    pub g63b: Vec<G63bPopulation>,
     /// The other seeds.
     pub spurious_absent: usize,
     /// Units to return to the Senior Scientist.
@@ -282,6 +291,40 @@ pub struct ActiveCellSummary {
     pub paired: Vec<PairedSummary>,
     /// `I` against every `X` schedule.
     pub versus_x: Vec<PairedSummary>,
+}
+
+/// `I` against `I-Rand` on one `G6.3b` population.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct G63bPopulation {
+    /// Whether the seeds where `I-Rand` acted before the twin's lock are dropped.
+    pub without_rand_early: bool,
+    /// `I`'s latency to the first target refutation.
+    pub guided_latency: LatencySummary,
+    /// `I-Rand`'s.
+    pub random_latency: LatencySummary,
+    /// Paired losses.
+    pub paired: PairedSummary,
+}
+
+fn g63b_population(units: &[&ActiveSeedRecord], without_rand_early: bool) -> G63bPopulation {
+    let latency = |of: fn(&ActiveSeedRecord) -> (&ActiveRecord, Option<u64>)| {
+        let acted = units.iter().map(|&u| of(u));
+        let acted: Vec<Option<u64>> = acted
+            .filter(|(arm, _)| arm.first_action_tick.is_some())
+            .map(|(_, latency)| latency)
+            .collect();
+        latency_summary(&acted)
+    };
+    let pairs: Vec<_> = units
+        .iter()
+        .map(|u| (u.seed, &u.guided.record, &u.random.record))
+        .collect();
+    G63bPopulation {
+        without_rand_early,
+        guided_latency: latency(|u| (&u.guided, u.guided_latency)),
+        random_latency: latency(|u| (&u.random, u.random_latency)),
+        paired: paired(RANDOM, &pairs),
+    }
 }
 
 /// The `active` part of an `explore-m6` report.
@@ -431,6 +474,9 @@ pub fn promotion_hard_checks(unit: &PromotionSeedRecord, horizon: u64) -> Vec<St
         if run.twin.sprout_blocked_max_nodes > 0 {
             fail("P-S", "sprout_blocked_max_nodes");
         }
+        if run.guided.record.rollout_env != run.twin.rollout_env {
+            fail(GUIDED, "rollout_env");
+        }
         if run.twin_substrate_ticks != horizon {
             fail("P-S", "substrate_ticks");
         }
@@ -503,6 +549,12 @@ pub fn hard_checks(passive: &SeedRecord, unit: &ActiveSeedRecord, horizon: u64) 
             fail(&arm.arm, "sprout_blocked_max_nodes");
         }
     }
+    // Under queries (`C4`) a mismatch is reported, not failed (DR #71.3).
+    if unit.task != "C4" {
+        for arm in rollout_mismatches(passive, &[&unit.guided.record, &unit.random.record]) {
+            fail(arm, "rollout_env");
+        }
+    }
     let twin_evals = arm_of(passive, TWIN).map(|t| t.total_node_evals);
     for arm in [&unit.guided, &unit.random] {
         let label = arm.record.arm.as_str();
@@ -538,6 +590,9 @@ fn active_checks(
     }
     if arm.pre_action_digest_identical == Some(false) {
         failed.push("pre_action_digest_identical");
+    }
+    if arm.probe_digest_identical == Some(false) {
+        failed.push("probe_digest_identical");
     }
     if arm.substrate_ticks != twin_substrate_ticks || arm.substrate_ticks != horizon {
         failed.push("substrate_ticks");
@@ -748,9 +803,35 @@ pub fn summarize_active(
 ) -> ActiveCellSummary {
     let n = passive.len();
     let units = || passive.iter().zip(active);
-    let n_eligible = passive
+    let eligible: Vec<&ActiveSeedRecord> = active.iter().filter(|u| u.guided.eligible).collect();
+    let n_eligible = eligible.len();
+    let eligibility_changed = units()
+        .filter(|(record, unit)| {
+            let old = arm_of(record, TWIN).is_some_and(|a| a.spurious_locked_pre_action);
+            old != unit.guided.eligible
+        })
+        .map(|(_, unit)| unit.seed)
+        .collect();
+    let rand_early_seeds: Vec<u64> = units()
+        .filter(|(record, unit)| {
+            let lock = arm_of(record, TWIN).and_then(|a| a.t_lock_trigger);
+            let early = unit.random.first_action_tick;
+            unit.guided.eligible && early.zip(lock).is_some_and(|(tick, t)| tick <= t)
+        })
+        .map(|(_, unit)| unit.seed)
+        .collect();
+    let without: Vec<&ActiveSeedRecord> = eligible
         .iter()
-        .filter(|r| arm_of(r, TWIN).is_some_and(|a| a.spurious_locked_pre_action))
+        .copied()
+        .filter(|u| !rand_early_seeds.contains(&u.seed))
+        .collect();
+    let g63b = vec![
+        g63b_population(&eligible, false),
+        g63b_population(&without, true),
+    ];
+    let n_eligible_acted = eligible
+        .iter()
+        .filter(|u| u.guided.first_action_tick.is_some())
         .count();
     let early_actions = units()
         .flat_map(|(record, unit)| {
@@ -831,6 +912,10 @@ pub fn summarize_active(
         seeds: n,
         non_gating: spec.width.bits() == 4 && spec.regime == M6Regime::NoisyHigh,
         n_eligible,
+        n_eligible_acted,
+        eligibility_changed,
+        rand_early_seeds,
+        g63b,
         spurious_absent: n - n_eligible,
         early_actions,
         arms,

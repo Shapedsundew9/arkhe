@@ -376,6 +376,51 @@ impl<'a> FrozenView<'a> {
         }
     }
 
+    /// Advances the frozen circuit and a copy of `env` passively on observed frames, unscored,
+    /// to environment tick `until` (DR #71.3). Returns the registers, previous frame and env.
+    #[must_use]
+    pub fn advanced(
+        &self,
+        env: &InteractiveNoisyEnvironment<M6Generator>,
+        until: u64,
+    ) -> (Vec<u64>, Vec<u64>, InteractiveNoisyEnvironment<M6Generator>) {
+        let width = self.circuit.width();
+        let mut state = ScalarState::new(self.compiled);
+        state
+            .set_registers(self.compiled, self.registers)
+            .expect("valid live registers for frozen advance");
+        let mut env = env.clone();
+        let mut input = self.prev_observed.to_vec();
+        input.resize(usize::from(self.circuit.num_inputs()), 0);
+        let mut pred = vec![0u64; usize::from(self.circuit.num_outputs())];
+        let channels = usize::from(env.generator().channels());
+        let (mut clean, mut obs) = (vec![0u64; channels], vec![0u64; channels]);
+        while env.tick() < until {
+            state
+                .step(self.compiled, &input, &mut pred)
+                .expect("frozen step");
+            env.step_frame(&ActionFrame::Passive, &mut clean, &mut obs);
+            for (dst, &v) in input.iter_mut().zip(obs.iter()) {
+                *dst = width.normalize(v);
+            }
+        }
+        (state.registers().to_vec(), input, env)
+    }
+
+    /// The same circuit at other registers and another previous frame.
+    #[must_use]
+    pub const fn at<'b>(self, registers: &'b [u64], prev_observed: &'b [u64]) -> FrozenView<'b>
+    where
+        'a: 'b,
+    {
+        FrozenView {
+            circuit: self.circuit,
+            compiled: self.compiled,
+            registers,
+            prev_observed,
+        }
+    }
+
     /// The frozen circuit.
     #[must_use]
     pub const fn circuit(&self) -> &Circuit {
@@ -434,6 +479,18 @@ pub fn frozen_rollout(
     probe_input: Option<u16>,
     tape: &[ActionFrame],
 ) -> RolloutOutcome {
+    frozen_rollout_with_env(view, env, target, probe_input, tape).0
+}
+
+/// [`frozen_rollout`], also returning the environment as the roll-out left it.
+#[must_use]
+pub fn frozen_rollout_with_env(
+    view: FrozenView<'_>,
+    env: &InteractiveNoisyEnvironment<M6Generator>,
+    target: u16,
+    probe_input: Option<u16>,
+    tape: &[ActionFrame],
+) -> (RolloutOutcome, InteractiveNoisyEnvironment<M6Generator>) {
     let width = view.circuit.width();
     let num_in = usize::from(view.circuit.num_inputs());
     let num_out = usize::from(view.circuit.num_outputs());
@@ -517,7 +574,7 @@ pub fn frozen_rollout(
             in_ref[usize::from(a)] = width.normalize(twin_obs[usize::from(a)]);
         }
     }
-    outcome
+    (outcome, env_do)
 }
 
 /// `true` if some edge drives `BoundaryOut(port)`.

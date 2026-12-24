@@ -17,8 +17,10 @@ use crate::env::interactive::{ActionFrame, InteractiveNoisyEnvironment};
 use crate::env::interactive_tasks::{M6Generator, M6TaskKind};
 use crate::harness::action_tasks::{
     ActionTaskSpec, ConeSignatureTracker, EVAL_CAUSAL_STREAM, FrozenView, LOCK_PROBE_STREAM,
-    RolloutOutcome, XSchedule, XTape, eval_tape, frozen_rollout, port_is_driven,
+    RolloutOutcome, XSchedule, XTape, eval_tape, frozen_rollout, frozen_rollout_with_env,
+    port_is_driven,
 };
+use crate::harness::m6_eval::{RefutedCone, RolloutEnv, env_fingerprint, replay_cone};
 use crate::harness::m6_exclusion::ExclusionAudit;
 use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
@@ -171,6 +173,12 @@ pub struct EpisodeState {
     /// Twin's node-eval total, until the planner first spends evals or acts and it replaces the
     /// initial cap for good.
     action_eval_cap: Option<u64>,
+    /// First wake tick on which the planner issued a probe or had one refused (DR #71.2).
+    first_probe_tick: Option<u64>,
+    /// [`Self::state_digest`] on that tick.
+    probe_digest: Option<u64>,
+    /// Environment and clean frame of each refutation, in the learner's order.
+    refuted_states: Vec<(InteractiveNoisyEnvironment<M6Generator>, Vec<u64>)>,
 }
 
 impl EpisodeState {
@@ -262,6 +270,9 @@ impl EpisodeState {
             digest_at: None,
             digest: None,
             action_eval_cap: None,
+            first_probe_tick: None,
+            probe_digest: None,
+            refuted_states: Vec::new(),
         })
     }
 
@@ -329,7 +340,14 @@ impl EpisodeState {
             let pred = self.learner.predict(&mut self.budget);
             let active = self.learner.action_mode() != ActionMode::Disabled;
             let action = if active {
-                self.plan_under_twin_cap()
+                let refused = self.learner.refutation_counters()[3];
+                let action = self.plan_under_twin_cap();
+                let probed = action.is_active() || self.learner.refutation_counters()[3] > refused;
+                if probed && self.first_probe_tick.is_none() {
+                    self.first_probe_tick = Some(self.env_steps + 1);
+                    self.probe_digest = Some(self.state_digest());
+                }
+                action
             } else {
                 next_action(self.env.generator())
             };
@@ -347,6 +365,9 @@ impl EpisodeState {
             let _ = self.learner.observe(&obs, &mut self.budget);
             self.env_steps += 1;
             self.wake_in_segment += 1;
+            while self.refuted_states.len() < self.learner.refutations().len() {
+                self.refuted_states.push((self.env.clone(), clean.clone()));
+            }
             if let Some(trace) = &mut self.trace {
                 trace.predictions.push(pred.clone());
                 trace.observations.push(obs.clone());
@@ -466,6 +487,12 @@ impl EpisodeState {
             self.lock_sensitive = Some(false);
             return;
         }
+        self.lock_sensitive = Some(self.target_sensitive());
+    }
+
+    /// Whether the target of the learner as it stands is behaviourally sensitive to `A`.
+    fn target_sensitive(&self) -> bool {
+        let kind = self.spec.kind;
         let tape = eval_tape(
             kind,
             self.spec.width,
@@ -480,7 +507,48 @@ impl EpisodeState {
             Some(kind.actionable_channel()),
             &tape,
         );
-        self.lock_sensitive = Some(outcome.sensitive_to_input);
+        outcome.sensitive_to_input
+    }
+
+    /// Whether this passive twin already holds the spurious lock on the target (DR #71.2).
+    fn holds_spurious_lock(&self) -> bool {
+        self.trigger.t_lock().is_some()
+            && (self.spec.kind.uses_queries() || self.target_sensitive())
+    }
+
+    /// Every refuted cone with the state it was refuted in and its replay (DR #71.1).
+    fn refuted_cones(&self) -> Vec<RefutedCone> {
+        let kind = self.spec.kind;
+        let tape = eval_tape(
+            kind,
+            self.spec.width,
+            self.seed,
+            EVAL_CAUSAL_STREAM,
+            self.spec.eval_horizon(),
+        );
+        let refutations = self.learner.refutations().iter();
+        refutations
+            .zip(&self.refuted_states)
+            .map(|(r, (env, clean))| RefutedCone {
+                port: r.port,
+                tick: r.tick,
+                test_index: r.test_index,
+                cone: format!("{:?}", r.cone),
+                registers: r.cone_registers.clone(),
+                env_tick: env.tick(),
+                env_state: format!("{:?}", env.generator()),
+                clean_frame: clean.clone(),
+                replay: replay_cone(
+                    &r.cone,
+                    &r.cone_registers,
+                    r.port,
+                    kind.actionable_channel(),
+                    env,
+                    clean,
+                    &tape,
+                ),
+            })
+            .collect()
     }
 
     /// Freezes the learner (growth, pruning, sleep and actions off) and scores it (plan §3.3).
@@ -492,15 +560,26 @@ impl EpisodeState {
         let view = FrozenView::of(&self.learner);
         let target = kind.target_port();
         let probe = (!kind.uses_queries()).then_some(kind.actionable_channel());
-        let passive = frozen_rollout(
+        // DR #71.3: every arm is scored from one common tick, on the same frames and noise.
+        let lag = u64::from(GrowthConfig::default().deepening_max_lag);
+        let (registers, prev, env) = view.advanced(&self.env, self.total_ticks + lag + 1);
+        let view = view.at(&registers, &prev);
+        let (passive, passive_env) = frozen_rollout_with_env(
             view,
-            &self.env,
+            &env,
             target,
             None,
             &vec![ActionFrame::Passive; horizon as usize],
         );
         let tape = eval_tape(kind, width, self.seed, EVAL_CAUSAL_STREAM, horizon);
-        let causal = frozen_rollout(view, &self.env, target, probe, &tape);
+        let (causal, causal_env) = frozen_rollout_with_env(view, &env, target, probe, &tape);
+        let rollout_env = RolloutEnv {
+            start: env_fingerprint(&env),
+            passive_end: env_fingerprint(&passive_env),
+            causal_end: env_fingerprint(&causal_env),
+            passive_oracle_mismatches: passive.oracle_mismatches,
+            causal_oracle_mismatches: causal.oracle_mismatches,
+        };
         let recovered = true_mechanism_recovered(kind, &causal);
         let tel = self.learner.telemetry();
         let cliff = CliffCountersSummary::from(&tel);
@@ -530,6 +609,7 @@ impl EpisodeState {
             total_node_evals: ledger.total_node_evals(),
             sleep_segments_executed: self.learner.sleep_telemetry().sleep_segments_executed,
             wall_seconds,
+            rollout_env,
         }
     }
 }
@@ -591,6 +671,8 @@ pub struct ArmRecord {
     pub sleep_segments_executed: u64,
     /// Wall-clock seconds spent on the arm (training plus frozen evaluation).
     pub wall_seconds: f64,
+    /// Environment states and oracle losses of the frozen roll-outs (DR #71.3).
+    pub rollout_env: RolloutEnv,
 }
 
 /// All records of one `(task, k, regime, seed)` unit.
@@ -687,7 +769,7 @@ fn run_passive_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Pas
         arm_start.elapsed().as_secs_f64(),
     );
 
-    Ok(PassiveUnit {
+    let unit = PassiveUnit {
         record: SeedRecord {
             task: spec.kind.id().to_owned(),
             width_bits: spec.width.bits(),
@@ -701,7 +783,30 @@ fn run_passive_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Pas
         },
         wake_evals,
         twin_substrate_ticks: sa.elapsed_ticks(),
-    })
+    };
+    // Queries may change the hidden state (`C4`), so only the other families must agree.
+    let mismatched = rollout_mismatches(&unit.record, &[]);
+    if !spec.kind.uses_queries() && !mismatched.is_empty() {
+        return Err(format!(
+            "{} seed={seed}: roll-out environment differs on arms {mismatched:?}",
+            spec.kind.id()
+        ));
+    }
+    Ok(unit)
+}
+
+/// Arms of one unit (passive, `X`, diagnostic and `others`) whose roll-out environment or oracle
+/// loss differs from the first arm's (DR #71.3).
+#[must_use]
+pub fn rollout_mismatches<'a>(unit: &'a SeedRecord, others: &[&'a ArmRecord]) -> Vec<&'a str> {
+    let arms = unit.passive_arms.iter().chain(&unit.x_arms);
+    let mut arms = arms.chain(&unit.x_db_rotated).chain(others.iter().copied());
+    let Some(first) = arms.next() else {
+        return Vec::new();
+    };
+    arms.filter(|a| a.rollout_env != first.rollout_env)
+        .map(|a| a.arm.as_str())
+        .collect()
 }
 
 /// One active arm (`I` or `I-Rand`) of a `(task, k, regime, seed)` unit.
@@ -757,6 +862,16 @@ pub struct ActiveRecord {
     /// Removal edits under the exclusion rule, per site (DR #70.21).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removal_gate: Vec<RemovalSiteCounts>,
+    /// First wake tick on which the arm issued a probe or had one refused (DR #71.2).
+    pub first_probe_tick: Option<u64>,
+    /// Frames, circuit and economy equal the twin's on that tick.
+    pub probe_digest_identical: Option<bool>,
+    /// The twin already held the spurious lock on the target on that tick (`false`: no tick).
+    pub eligible: bool,
+    /// `(port, refuted, corroborated)` tests that ended in a verdict.
+    pub judgements: Vec<(u16, u64, u64)>,
+    /// Every refuted cone, in refutation order.
+    pub refuted_cones: Vec<RefutedCone>,
 }
 
 /// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
@@ -913,15 +1028,25 @@ fn run_active_arm(
         .take_epistemic_audit()
         .ok_or("epistemic audit missing")?;
     let conservation = verify_epistemic_mdl_conservation(&audit, &arm.learner, arm.elapsed_ticks());
-    let identical = match arm.first_action_tick {
-        Some(tick) => {
-            let mut again = fresh()?;
-            again.digest_at = Some(tick);
-            again.run(RunUntil::End, |_| ActionFrame::Passive);
-            Some(again.digest == arm.digest)
+    // The twin rerun, for every arm that had a probe tick (refused-only ones included).
+    let (mut identical, mut probe_identical, mut eligible) = (None, None, false);
+    if let Some(probe_tick) = arm.first_probe_tick {
+        let mut again = fresh()?;
+        if probe_tick > 1 {
+            again.run(RunUntil::Tick(probe_tick - 1), |_| ActionFrame::Passive);
+            eligible = again.holds_spurious_lock();
         }
-        None => None,
-    };
+        again.digest_at = Some(probe_tick);
+        again.run(RunUntil::Tick(probe_tick), |_| ActionFrame::Passive);
+        probe_identical = Some(again.digest == arm.probe_digest);
+        if let Some(tick) = arm.first_action_tick {
+            if tick != probe_tick {
+                again.digest_at = Some(tick);
+                again.run(RunUntil::End, |_| ActionFrame::Passive);
+            }
+            identical = Some(again.digest == arm.digest);
+        }
+    }
     let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
     let [stored, rejected, evicted] = arm.learner.counterexample_counters();
     let removal_gate = arm.learner.removal_gate_counts();
@@ -959,6 +1084,11 @@ fn run_active_arm(
         } else {
             Vec::new()
         },
+        first_probe_tick: arm.first_probe_tick,
+        probe_digest_identical: probe_identical,
+        eligible,
+        judgements: arm.learner.completed_judgements(),
+        refuted_cones: arm.refuted_cones(),
         violations: census.violations,
         grew_while_waiting: census.grew_while_waiting,
         removal_gate,

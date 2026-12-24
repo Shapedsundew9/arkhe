@@ -10,6 +10,7 @@ use arkhe::harness::action_tasks::{
     ActionTaskSpec, EVAL_CAUSAL_STREAM, FrozenView, M6Regime, RolloutOutcome, XSchedule, XTape,
     cone_signature, de_bruijn_sequence, eval_tape, frozen_rollout, x_db_order,
 };
+use arkhe::harness::m6_eval::replay_cone;
 use arkhe::harness::tasks::DEFAULT_M4A_PL_HORIZON;
 use arkhe::metrics::circuit_code_bits_with_tax;
 use arkhe::rng::SeedBank;
@@ -845,4 +846,72 @@ fn reading_the_growth_guard_does_not_change_the_learner() {
     let (quiet, probed) = (run(false), run(true));
     assert!(quiet.1.node_count() > 0, "the run must grow structure");
     assert_eq!(quiet, probed);
+}
+
+/// DR #71.1: the replay of a refuted cone. An exact true law with a ring that reads `A` ties 1
+/// against 1 (wrongful), the spurious copy of `A` matches less under do(A).
+#[test]
+fn cone_replay_calls_an_exact_ring_law_wrongful_and_a_spurious_law_not() {
+    let w = width(2);
+    let cell = spec(M6TaskKind::SpuriousFork, 2, M6Regime::Clean);
+    let mut env = cell.build_env(1).unwrap();
+    let pattern = env.generator().pattern().unwrap().clone();
+    let ring = c1_true(w, &pattern);
+    let p = pattern.minimal_period();
+    let ticks = 32;
+    let (_, prev) = warmed_state(&split_fan_out(&ring), &mut env, ticks);
+    let mut registers: Vec<u64> = (0..p)
+        .map(|i| pattern.symbols()[(ticks + p - 1 - i) % p])
+        .collect();
+    let tape = eval_tape(cell.kind, w, 1, EVAL_CAUSAL_STREAM, 64);
+    let replay =
+        |c: &Circuit, registers: &[u64]| replay_cone(c, registers, 1, 0, &env, &prev, &tape);
+
+    // A law that reads no `A` has no do-tick.
+    assert_eq!(replay(&split_fan_out(&ring), &registers).wrongful, None);
+
+    // The ring plus `x - x` of the delayed `A`: exact, and its support holds `A`.
+    let mut exact = Circuit::new(w, 2, 2, WireDelayMode::Combinational);
+    for node in ring.nodes() {
+        exact.add_node(*node);
+    }
+    for edge in ring.edges() {
+        if !matches!(edge.dst, SignalSink::BoundaryOut(_)) {
+            exact.connect(edge.src, edge.dst);
+        }
+    }
+    let node_out = |node, port| SignalSource::NodeOut { node, port };
+    let ring_out = ring.edges().iter().find_map(|e| match e.dst {
+        SignalSink::BoundaryOut(_) => Some(e.src),
+        SignalSink::NodeIn { .. } => None,
+    });
+    let lag = exact.add_node(Primitive::delay_zero());
+    let split = exact.add_node(Primitive::Split);
+    let sub = exact.add_node(Primitive::Sub);
+    let add = exact.add_node(Primitive::Add);
+    let into = |node, port| SignalSink::NodeIn { node, port };
+    exact.connect(SignalSource::BoundaryIn(0), into(lag, 0));
+    exact.connect(node_out(lag, 0), into(split, 0));
+    exact.connect(node_out(split, 0), into(sub, 0));
+    exact.connect(node_out(split, 1), into(sub, 1));
+    // The ring node now fans out to the ring and to the adder.
+    exact.connect(ring_out.unwrap(), into(add, 0));
+    exact.connect(node_out(sub, 0), into(add, 1));
+    exact.connect(node_out(add, 0), SignalSink::BoundaryOut(1));
+    let exact = split_fan_out(&exact);
+    registers.push(0);
+    let out = replay(&exact, &registers);
+    assert!(out.do_ticks > 0);
+    assert_eq!(
+        (out.passive_matches, out.do_matches),
+        (out.do_ticks, out.do_ticks)
+    );
+    assert_eq!(out.wrongful, Some(true));
+
+    let mut spurious = Circuit::new(w, 2, 2, WireDelayMode::Combinational);
+    spurious.connect(SignalSource::BoundaryIn(0), SignalSink::BoundaryOut(1));
+    let out = replay(&spurious, &[]);
+    assert_eq!(out.passive_matches, out.do_ticks);
+    assert!(out.do_matches < out.passive_matches);
+    assert_eq!(out.wrongful, Some(false));
 }

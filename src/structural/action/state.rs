@@ -11,7 +11,7 @@ use crate::structural::interventions::{
     Counterexample, CounterexampleBuffer, EvidenceLock, RefutationTest, RemovalSiteCounts,
     ScoredTick, Verdict, cone_reads, span_of_reads,
 };
-use crate::substrate::{Circuit, NodeId, ScalarState, SignalSink, SignalSource, Width};
+use crate::substrate::{Circuit, NodeId, Primitive, ScalarState, SignalSink, SignalSource, Width};
 
 use super::gate::exclusion_identity_and_bits;
 use super::{PortGate, source_signature};
@@ -67,6 +67,10 @@ pub struct Refutation {
     pub tick: u64,
     /// Every tick of the test.
     pub ticks: Vec<ScoredTick>,
+    /// The refuted cone as it stood on the refuting tick (DR #71.1, telemetry).
+    pub cone: Circuit,
+    /// Registers of `cone` after that tick's prediction.
+    pub cone_registers: Vec<u64>,
 }
 
 /// One hypothesis `H` under test on a port.
@@ -155,6 +159,8 @@ pub(crate) struct PortLaw {
     /// Guard: the subset of `lost` for which a new test has the same identity. The matching in
     /// [`PortLaw::sync`] makes this 0 by construction (DR #70.20).
     pub(crate) lost_split: u64,
+    /// Tests of this port that ended in a verdict: `[refuted, corroborated]` (DR #71.1).
+    pub(crate) judged: [u64; 2],
     /// Smallest `L(H)` of the tests that received an index.
     pub(crate) min_tested_bits: Option<f64>,
     /// Counterexamples of this port (DR #69.6).
@@ -170,6 +176,7 @@ impl PortLaw {
             unbounded: BTreeSet::new(),
             lost: 0,
             lost_split: 0,
+            judged: [0; 2],
             min_tested_bits: None,
             buffer: Arc::new(buffer),
         }
@@ -327,8 +334,8 @@ pub(crate) fn cone_code_bits(
     circuit_code_bits_with_tax(&cone_circuit(circuit, port, roots), 0, split_code_tax)
 }
 
-/// The circuit that holds only the cone rooted at `roots` and its boundary driver on `port`.
-pub(crate) fn cone_circuit(circuit: &Circuit, port: u16, roots: &[(SignalSource, u16)]) -> Circuit {
+/// Nodes of the cone rooted at `roots`.
+fn cone_members(circuit: &Circuit, roots: &[(SignalSource, u16)]) -> BTreeSet<NodeId> {
     let mut members = BTreeSet::new();
     let mut stack: Vec<SignalSource> = roots.iter().map(|&(src, _)| src).collect();
     while let Some(src) = stack.pop() {
@@ -341,6 +348,29 @@ pub(crate) fn cone_circuit(circuit: &Circuit, port: u16, roots: &[(SignalSource,
             }));
         }
     }
+    members
+}
+
+/// Registers of the cone rooted at `roots`, taken from the registers of `circuit`. Under
+/// `Combinational` wires only `Delay` nodes hold one, in node order.
+fn cone_registers(circuit: &Circuit, registers: &[u64], roots: &[(SignalSource, u16)]) -> Vec<u64> {
+    let members = cone_members(circuit, roots);
+    let delays = circuit
+        .nodes()
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| matches!(p, Primitive::Delay { .. }))
+        .map(|(i, _)| NodeId(i as u32));
+    delays
+        .zip(registers)
+        .filter(|(node, _)| members.contains(node))
+        .map(|(_, &value)| value)
+        .collect()
+}
+
+/// The circuit that holds only the cone rooted at `roots` and its boundary driver on `port`.
+pub(crate) fn cone_circuit(circuit: &Circuit, port: u16, roots: &[(SignalSource, u16)]) -> Circuit {
+    let members = cone_members(circuit, roots);
     let mut cone = if circuit.is_heterogeneous() {
         Circuit::new_heterogeneous(
             circuit.input_widths(),
@@ -390,6 +420,9 @@ pub(crate) struct PendingTick {
     pub(crate) masked: u64,
     /// Per port, per hypothesis: `(prediction, do-tick)`.
     pub(crate) scored: Vec<Vec<(u64, bool)>>,
+    /// The circuit the hypotheses were synced with, and its registers (telemetry only).
+    circuit: Circuit,
+    pub(crate) registers: Vec<u64>,
 }
 
 /// Natural-input copy of the circuit state that runs while a probe is in flight: its values are
@@ -503,7 +536,12 @@ impl InterventionalState {
             });
             scored.push(row.collect());
         }
-        PendingTick { masked, scored }
+        PendingTick {
+            masked,
+            scored,
+            circuit: circuit.clone(),
+            registers: Vec::new(),
+        }
     }
 
     /// Scores the observed frame. A masked port's tick is neither a match nor an error.
@@ -540,6 +578,11 @@ impl InterventionalState {
                         && natural.is_some_and(|n| w.normalize(n) != w.normalize(predicted)),
                     matched: w.normalize(predicted) == w.normalize(observed[p]),
                 });
+                match h.verdict {
+                    Some(Verdict::Refuted) => law.judged[0] += 1,
+                    Some(Verdict::Corroborated) => law.judged[1] += 1,
+                    None => {}
+                }
                 if h.verdict == Some(Verdict::Refuted) {
                     self.pending.push(PendingEntry {
                         port,
@@ -555,6 +598,12 @@ impl InterventionalState {
                         test_index: h.test_index.unwrap_or(0),
                         tick,
                         ticks: h.test.ticks().to_vec(),
+                        cone: cone_circuit(&pending.circuit, port, &h.roots),
+                        cone_registers: cone_registers(
+                            &pending.circuit,
+                            &pending.registers,
+                            &h.roots,
+                        ),
                     });
                 }
             }
@@ -648,8 +697,20 @@ mod tests {
     use crate::structural::growth::GrowthConfig;
     use crate::structural::sleep::SleepSchedule;
     use crate::structural::{EditableCircuit, interventions::refutation_threshold_bits};
-    use crate::substrate::{Primitive, WireDelayMode};
+    use crate::substrate::WireDelayMode;
     use rand_core::SeedableRng;
+
+    /// DR #71.4: `L_min = 4 + log2(inputs * outputs)`, a one-wire law.
+    #[test]
+    fn the_cheapest_testable_law_costs_four_bits_plus_the_port_pair() {
+        let width = Width::new(2).unwrap();
+        for (inputs, outputs, bits) in [(2, 2, 6.0), (3, 3, 7.17), (2, 1, 5.0)] {
+            let circuit = Circuit::new(width, inputs, outputs, WireDelayMode::Combinational);
+            let roots = [(SignalSource::BoundaryIn(1), 0)];
+            let found = cone_code_bits(&circuit, 0, &roots, true);
+            assert!((found - bits).abs() < 5e-3, "{inputs}x{outputs}: {found}");
+        }
+    }
 
     /// Port 1 driven by channel 0 through `primitives`, in series.
     fn chain(primitives: &[Primitive]) -> Circuit {

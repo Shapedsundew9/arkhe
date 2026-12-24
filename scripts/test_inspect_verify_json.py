@@ -643,6 +643,34 @@ class InspectVerifyJsonTests(unittest.TestCase):
         self.assertIn("PROMO C1/k1/clean S-B I", out)
         self.assertIn("gate[calls=0 ", out)
 
+    def test_summarizes_dr71_eligibility_and_cone_replays(self) -> None:
+        active = self._explore_m6_active()
+        cell = active["cells"][0]
+        cell.update(
+            n_eligible_acted=3,
+            eligibility_changed=[5],
+            rand_early_seeds=[],
+            g63b=[{"without_rand_early": False, "guided_latency": {"median": 2.0},
+                   "random_latency": {"median": None}, "paired": {"n": 4, "causal": None}}],
+        )
+        unit = {k: cell[k] for k in ("task", "width_bits", "regime")}
+        unit["guided"] = {
+            "judgements": [[2, 2, 1]],
+            "refuted_cones": [
+                {"port": 2, "replay": {"wrongful": True}},
+                {"port": 2, "replay": {"wrongful": None}},
+            ],
+        }
+        active["records"] = [unit]
+        report = {"suite": "explore-m6", "cells": [], "active": active}
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "explore_m6.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            out = ivj.summarize_artifact(path)
+        self.assertIn("eligible_acted=3 eligibility_changed=[5] rand_early=[]", out)
+        self.assertIn("G6.3b without_rand_early=False n=4 latency_med[I=2.0 I-Rand=n/a]", out)
+        self.assertIn("CONES I port=2 refuted=2 corroborated=1 wrongful=1 correct=0 unscorable=1", out)
+
     @staticmethod
     def _explore_m6_active() -> dict:
         diff = {"mean": -0.5, "median": -0.4, "worst": 0.1, "worst_seed": 5}

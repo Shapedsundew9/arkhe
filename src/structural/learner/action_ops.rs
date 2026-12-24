@@ -114,6 +114,15 @@ impl ArkheLearner {
         self.actions.as_ref().map_or(&[], |s| &s.refutations)
     }
 
+    /// `(port, refuted, corroborated)`: tests of each scored port that ended in a verdict.
+    #[must_use]
+    pub fn completed_judgements(&self) -> Vec<(u16, u64, u64)> {
+        let ports = self.actions.iter().flat_map(|s| s.ports.iter().enumerate());
+        ports
+            .map(|(p, law)| (p as u16, law.judged[0], law.judged[1]))
+            .collect()
+    }
+
     /// Lock tick (1-based observed tick) of `port` under the evidence law.
     #[must_use]
     pub fn port_lock_tick(&self, port: u16) -> Option<u64> {
@@ -645,7 +654,7 @@ impl ArkheLearner {
             .0
             .clone();
         let editable = &self.editable;
-        let pending = state.begin_tick(
+        let mut pending = state.begin_tick(
             editable.circuit(),
             editable.economy().comparators(),
             self.economy_config.split_code_tax,
@@ -660,6 +669,7 @@ impl ArkheLearner {
                 )
             },
         );
+        pending.registers = editable.state().registers().to_vec();
         // `observe_wake` reads `do_ports` while it updates the comparator windows.
         self.actions = Some(state);
         let flux = self.observe_wake(truth, budget);
