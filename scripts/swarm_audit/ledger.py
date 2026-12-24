@@ -41,6 +41,7 @@ class Agent:
     model_ref: str | None = None  # what the registry's tier and profile lookups take on this harness
     label: str = ""
     report_head: str = ""
+    carried_over: bool = False  # another agent merged, cherry-picked or branched from this agent's commits
 
 
 @dataclass

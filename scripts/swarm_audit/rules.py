@@ -29,6 +29,7 @@ EDITING_ROLES = (WORKER, SENIOR, CHIEF, VERIFIER)
 LOW_CODEGRAPH_MIN_READS = 8
 LOW_CODEGRAPH_RATIO = 4
 UNMECHANIZED_MIN_AUDITS = 2
+ALERT_CODE_RE = re.compile(r"\[(W\d+[A-Z0-9_]*)\]")
 
 
 def load_catalog() -> dict[str, dict[str, Any]]:
@@ -210,9 +211,16 @@ def _report_size(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
 @rule("HOOK_DENIAL")
 def _hook_denial(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     for v in ctx.vs.values():
+        groups: dict[str, list[Any]] = {}
         for s in v.signals:
             if s.type == "hook_denial":
-                yield Hit(v.agent.agent_id, s.text[:200], s.ts, f"signal {v.agent.agent_id[:8]} {hms(s.ts)}")
+                m = ALERT_CODE_RE.search(s.text)
+                groups.setdefault(m.group(1) if m else "", []).append(s)
+        for denials in groups.values():  # one finding per agent and watchdog code
+            first = denials[0]
+            count = f"x{len(denials)}: " if len(denials) > 1 else ""
+            yield Hit(v.agent.agent_id, count + first.text[:200], first.ts,
+                      f"signal {v.agent.agent_id[:8]} {hms(first.ts)}")
 
 
 @rule("HARNESS_REFUSAL")
@@ -247,8 +255,8 @@ def _failed(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
         a = v.agent
         if a.report_tag != "done":
             waste, note = v.wtok, ""
-            if a.report_tag == "checkpoint":
-                # A checkpoint's work carries over; what it wastes is at most one restart.
+            if a.report_tag == "checkpoint" or a.carried_over:
+                # Work that carries over (a checkpoint, or commits another agent built on) wastes at most one restart.
                 fixed = metrics.fixed_cost_wtok(v)
                 if fixed is None:
                     note = " (full spend: profile has no fixed cost F)"

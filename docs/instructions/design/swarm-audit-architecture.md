@@ -150,7 +150,7 @@ A versioned, JSON-serializable record. It is the only thing L2+ consume.
 | Entity | Fields (minimum) |
 | :--- | :--- |
 | `Run` | `schema`, `harness`, `run_id`, `start`, `end`, `coordinator_agent`, `cache_model`, `source_paths` |
-| `Agent` | `agent_id`, `role` (registry key or `null`), `model_family`, `efforts`, `cache_ttl`, `start`, `end`, `parent`, `dispatch_bytes`, `report_tag`, `report_bytes`, `commit`, `subphase`, `attempt` |
+| `Agent` | `agent_id`, `role` (registry key or `null`), `model_family`, `efforts`, `cache_ttl`, `start`, `end`, `parent`, `dispatch_bytes`, `report_tag`, `report_bytes`, `commit`, `subphase`, `attempt`, `carried_over` (another agent built on its commits) |
 | `Call` | `agent_id`, `ts`, `model`, `effort`, `in`, `cw`, `cw1h`, `cr`, `out` (one per API message, deduplicated) |
 | `ToolEvent` | `agent_id`, `ts`, `end`, `tool`, `kind` (`read`/`edit`/`shell`/`codegraph`/`dispatch`/`other`), `cmd`, `exit`, `error`, `bytes_out`, `writes_guarded` |
 | `Signal` | `agent_id`, `ts`, `type` (`alert`/`hook_denial`/`gate_fail`/`refusal`/`compaction`/`quota_warning`/`rate_limit`), `code`, `text` (bounded) |

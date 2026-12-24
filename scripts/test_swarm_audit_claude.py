@@ -138,6 +138,58 @@ def _tool_use_id(tr: Transcript, description: str) -> str:
     raise KeyError(description)
 
 
+def _bash(t: float, cmd: str, text: str = "", *, end: float | None = None, error: bool = False, msg: str = "m") -> dict:
+    return {"name": "Bash", "ts": t, "end": t + 1 if end is None else end, "input": {"command": cmd}, "text": text,
+            "error": error, "msg": msg}
+
+
+class DurationAndCarryOverTest(unittest.TestCase):
+    """Run 11d07532: `git diff` queued behind a 100-minute suite, and merged work priced as lost."""
+
+    def test_calls_of_one_response_add_up_to_its_wall_clock(self) -> None:
+        queued = [_bash(0, "suite", end=6000.0), _bash(1, "git diff", end=6000.5), _bash(7000, "ls", end=7002, msg="n")]
+        quick_first = [_bash(0, "ls", end=2.0), _bash(0, "suite", end=100.0)]
+        for events, secs in ((queued, [6000.0, 0.5, 2.0]), (quick_first, [2.0, 98.0])):
+            with self.subTest(events=[e["input"]["command"] for e in events]):
+                _adapter.attribute_durations(events)
+                self.assertEqual([e["secs"] for e in events], secs)
+
+    def test_parsed_transcripts_group_by_response(self) -> None:
+        tr = Transcript("claude-sonnet-5-6", "medium")
+        tr.call(ts(0), blocks=[{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": i}} for i in "ab"])
+        for i in "ab":
+            tr.rows.append({"type": "user", "timestamp": ts(10), "message": {"content": [
+                {"type": "tool_result", "tool_use_id": i, "content": ""}]}})
+        self.assertEqual([e["secs"] for e in audit.parse_transcript(tr.rows)["events"]], [600.0, 0.0])
+
+    def test_a_qualified_tag_is_still_that_tag(self) -> None:
+        for report, tag in (("[done: commits 1 and 2; commit 3 NOT started] x", "done"), ("[escalation] y", "escalation"),
+                            ("[W2_GRIND] z", None), ("[done but late] z", None)):
+            with self.subTest(report=report):
+                m = _adapter.TAG_RE.match(report)
+                self.assertEqual(m.group(1) if m else None, tag)
+
+    def test_only_a_takeover_of_the_agents_own_commits_carries_over(self) -> None:
+        report = "[escalation] base `aaaaaa1`; committed `bbbbbb2`"
+        commit = [_bash(1, "git log --oneline -1", "aaaaaa1 base"), _bash(2, "git commit -qm wip")]
+        cases = [
+            ("merge of its branch", commit, "git merge --ff-only worktree-agent-w1 2>&1 | tail -2", True),
+            ("cherry-pick range", commit, "cd /x; git -C y cherry-pick aaaaaa1..bbbbbb2 2>&1", True),
+            ("new branch from its commit", commit, "git checkout -b next bbbbbb2 && wc -l a", True),
+            ("switch -c", commit, "git switch -c next bbbbbb2", True),
+            ("restart from the base", commit, "git checkout -b next aaaaaa1", False),
+            ("reading only", commit, "git show bbbbbb2; git checkout --detach bbbbbb2; git diff worktree-agent-w1", False),
+            ("a brief that names the command", commit, "cat > b.md <<'E'\ngit cherry-pick bbbbbb2\nE\nls", False),
+            ("another agent's branch", commit, "git merge --ff-only worktree-agent-w10x", False),
+            ("nothing committed", commit[:1], "git merge --ff-only worktree-agent-w1", False),
+        ]
+        for label, own, cmd, expected in cases:
+            with self.subTest(label):
+                sink = {"w1": {"events": own, "handback": report, "texts": [], "prompts": []},
+                        "coordinator": {"events": [_bash(50, cmd)]}}
+                self.assertIs(_adapter.carried_over("w1", sink, 10.0), expected)
+
+
 class AnalyzeRunTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()

@@ -221,6 +221,22 @@ class CatalogTest(unittest.TestCase):
                 self.assertEqual(failed["waste_wtok"], waste)
                 self.assertEqual("one restart" in failed["text"], tag == "checkpoint")
 
+    def test_attempt_whose_commits_carried_over_is_priced_at_most_at_one_restart(self) -> None:
+        run = scenario("claude")
+        run.agents[0].report_tag = "escalation"
+        fixed = metrics.fixed_cost_wtok(metrics.views(run)["worker"])
+        run.agents[0].carried_over = True
+        found, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=[])
+        self.assertEqual(next(f for f in found if f["code"] == "FAILED_ATTEMPT")["waste_wtok"], fixed)
+
+    def test_hook_denials_group_by_agent_and_code(self) -> None:
+        run = scenario("claude")
+        run.signals = [Signal("worker", 10.0 + i, "hook_denial", None, f"Edit: hook error: [{code}] text {i}")
+                       for i, code in enumerate(("W9_CTX", "W9_CTX", "W3_HOLDOUT", "W9_CTX"))]
+        found, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=[])
+        texts = sorted(f["text"] for f in found if f["code"] == "HOOK_DENIAL")
+        self.assertEqual(texts, ["Edit: hook error: [W3_HOLDOUT] text 2", "x3: Edit: hook error: [W9_CTX] text 0"])
+
     def test_only_authorization_escalations_may_skip_level_1(self) -> None:
         budget = "[escalation] census passed, but the tables break the 40,960 B size budget."
         cases = [

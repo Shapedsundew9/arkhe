@@ -45,7 +45,8 @@ ALERT_LINE_RE = re.compile(r"(?m)^\s*(?:[A-Za-z]+(?::[A-Za-z]+)? )?(?:hook error
 HOOK_ERROR_RE = re.compile(r"^\s*(?:[A-Za-z]+(?::[A-Za-z]+)? )?hook error:")
 # A gate prints its verdict at the start of a line; a mid-line mention is quoted documentation or a report.
 FAIL_RE = re.compile(r"(?m)^\s*([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_FAIL)\b")
-TAG_RE = re.compile(r"^\s*\[([a-z0-9][a-z0-9-]*)\]")
+# A tag may carry a qualifier: ``[done: commits 1 and 2; commit 3 NOT started]`` is a ``done`` report.
+TAG_RE = re.compile(r"^\s*\[([a-z0-9][a-z0-9-]*)(?::[^\]\n]*)?\]")
 EXIT_RE = re.compile(r"Exit code (\d+)")
 ATTEMPT_RE = re.compile(r"PREFLIGHT_OK\b.*?\battempt=(\d+)/(\d+)")
 SUBPHASE_RE = re.compile(r"claude_watchdog\.py\s+preflight\b.*?--role\s+(\S+)(?:.*?--subphase\s+(\S+))?")
@@ -58,6 +59,12 @@ SHELL_WRITE_RE = re.compile(
 GUARDED_PATH_RE = re.compile(r"(?:^|[\s/])(?:src|tests)/|golden|holdout|size_budgets\.json")
 REFUSAL_RE = re.compile(r"Refusing to run it|isolated in the worktree")
 COMMIT_RE = re.compile(r"\bcommit[= ]([0-9a-f]{7,40})\b")
+SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$", re.DOTALL | re.MULTILINE)
+GIT_COMMIT_RE = re.compile(r"\bgit\b[^\n;&|]*\b(?:commit|cherry-pick)\b")
+# Commands that build on another branch or commit; reading one (show, diff, checkout --detach) is not reuse.
+GIT_TAKEOVER_RE = re.compile(
+    r"\bgit\b[^\n;&|]*?\s(?:merge|cherry-pick|checkout\s+(?:-\w+\s+)*-q?[bB]|switch\s+(?:-\w+\s+)*-[cC])\s([^\n;&|]*)")
 
 
 # ---------------------------------------------------------------- loading
@@ -194,7 +201,8 @@ def parse_transcript(rows: list[dict[str, Any]]) -> dict[str, Any]:
                         handback = str(inp.get("message") or "")
                     if c.get("name") == "Skill":
                         skills.append(str(inp.get("skill") or ""))
-                    pending[str(c.get("id"))] = {"ts": ts, "name": c.get("name"), "input": inp, "id": c.get("id")}
+                    pending[str(c.get("id"))] = {"ts": ts, "name": c.get("name"), "input": inp, "id": c.get("id"),
+                                                 "msg": mid}
         elif kind == "user":
             msg = row.get("message") or {}
             content = msg.get("content")
@@ -218,11 +226,12 @@ def parse_transcript(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 events.append({
                     **use,
                     "end": ts,
-                    "secs": (ts - use["ts"]) if ts and use["ts"] else None,
+                    "secs": None,  # set by attribute_durations
                     "error": bool(c.get("is_error")),
                     "exit": exit_code,
                     "text": text,
                 })
+    attribute_durations(events)
     return {
         "calls": sorted(calls.values(), key=lambda c: c["ts"] or 0),
         "events": events,
@@ -239,6 +248,54 @@ def parse_transcript(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "first_ts": min(stamps) if stamps else None,
         "last_ts": max(stamps) if stamps else None,
     }
+
+
+def attribute_durations(events: list[dict[str, Any]]) -> None:
+    """Set each event's ``secs`` so that the calls of one response add up to its wall-clock.
+
+    Tool calls of one response share an issue time, and a later one may wait for an earlier one (a ``git diff``
+    behind a 100-minute baseline check). Time counts from the last sibling result that had already arrived.
+    """
+    last_end: dict[str, float] = {}
+    for e in events:  # result order
+        start, end = e["ts"], e["end"]
+        if start is None or end is None:
+            continue
+        e["secs"] = max(0.0, end - max(start, last_end.get(e["msg"], start)))
+        last_end[e["msg"]] = max(end, last_end.get(e["msg"], end))
+
+
+def report_of(parsed: dict[str, Any]) -> str | None:
+    """The hand-back message, or the last text of an agent that ended without one."""
+    if parsed["handback"] is None and parsed["texts"]:
+        return parsed["texts"][-1][1]
+    return parsed["handback"]
+
+
+def carried_over(aid: str, sink: dict[str, Any], end: float | None) -> bool:
+    """True when another agent built on commits this one made: merged, cherry-picked or branched from them.
+
+    Evidence is a later git command naming the agent's own worktree branch, or a commit that its report names
+    and that first appeared after it began committing (so its base commit never counts).
+    """
+    own = sink[aid]["events"]
+    first = next((i for i, e in enumerate(own) if e["name"] == "Bash" and not e["error"]
+                  and GIT_COMMIT_RE.search(HEREDOC_RE.sub("", str(e["input"].get("command") or "")))), None)
+    if first is None or end is None:
+        return False
+    before = "\n".join([f"{e['input']} {e['text']}" for e in own[:first]] + [t for _, t in sink[aid]["prompts"]])
+    shas = {s[:7] for s in SHA_RE.findall(report_of(sink[aid]) or "")} - {s[:7] for s in SHA_RE.findall(before)}
+    own_branch = re.compile(rf"\bworktree-agent-{re.escape(aid)}\b")
+    for other, parsed in sink.items():
+        if other == aid:
+            continue
+        for e in parsed["events"]:
+            if e["name"] != "Bash" or e["error"] or e["ts"] is None or e["ts"] < end:
+                continue
+            for args in GIT_TAKEOVER_RE.findall(HEREDOC_RE.sub("", str(e["input"].get("command") or ""))):
+                if own_branch.search(args) or shas & {s[:7] for s in SHA_RE.findall(args)}:
+                    return True
+    return False
 
 
 # ---------------------------------------------------------------- per-agent summary
@@ -303,9 +360,7 @@ def summarize_agent(key: str, parsed: dict[str, Any], *, role: str | None, label
         files = [f.strip() for f in m.group(1).split(",")] if m else []
         # A formatter rewriting files (cargo fmt) is not a hand edit; a shell writer is.
         e["bash_edit"] = guarded_edits(cmd, files) if SHELL_WRITE_RE.search(cmd) else []
-    report = parsed["handback"]
-    if report is None and parsed["texts"]:
-        report = parsed["texts"][-1][1]
+    report = report_of(parsed)
     tag_m = TAG_RE.match(report or "")
     end = parsed["last_ts"]
     first_call = calls[0]["ts"] if calls else None
@@ -567,7 +622,8 @@ def build_ledger(path: Path, rep: dict[str, Any], sink: dict[str, Any], *, qdir:
             report_tag=a["report_tag"], report_bytes=a["report_bytes"], commit=a["commit"],
             subphase=a.get("subphase"), attempt=a.get("attempt"), name=a["agent_type"] or (AGENT_PREFIX + a["role"] if a["role"] else None),
             model=a["model"], model_ref=agent_roles.model_family(a["model"]) if a["model"] else None,
-            label=a["label"], report_head=a["report_head"]))
+            label=a["label"], report_head=a["report_head"],
+            carried_over=not is_coord and carried_over(aid, sink, a["end"])))
         parsed = sink[aid]
         for c in parsed["calls"]:
             run.calls.append(Call(aid, c["ts"], c["model"], c["effort"], c["in"], c["cw"], c["cw1h"], c["cr"], c["out"]))
