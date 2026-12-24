@@ -188,12 +188,12 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24, code base `9d6123a`. **Phases 0a-4 are closed. Phase 5: [`DR #71`](decision_records.md#dr-71-part-3) is closed; `G6.3a`, `G6.3b` and `G6.4` are locked on named cells. Next is a replay of the `C3` run, comparison only.**
+**Checkpoint:** 2026-12-24, code base `9d6123a`. **Phases 0a-4 are closed. Phase 5: [`DR #71`](decision_records.md#dr-71-part-3) is closed; `G6.3a`, `G6.3b` and `G6.4` are locked on named cells. The `C3` replay passed. Next is the `verify-m6` code (row 6).**
 
 ### 6.1 Status
 
 - **`G6.4`: locked** on `C3` `k1` and `k2` Clean, `k1` 0.025, `k2` 0.01; `k1` 0.01, `k2` 0.025 and all `k4` are characterisation (71.17). Full text: `scratchpad/m6/chief_dr71_ruling_3.md`.
-- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check PASS (`scratchpad/m6/handback_dr71_c3_reverify.md`). Not independently reproduced: the replay below does that.
+- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check PASS (`scratchpad/m6/handback_dr71_c3_reverify.md`). Replay (71.16) PASS: 275,368 fields, 0 differences (`scratchpad/m6/handback_dr71_c3_replay.md`). Comparison only, not an independent reproduction; grants no run. Departures: temp clone in the session scratchpad, build output piped to `tail`, report outside the replay directory, return tag per the dispatch.
 - **Phase 4:** strict baselines passed at `e32fae1` and stand while nothing outside `docs/` changes.
 - **Split (71.11):** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`. `M6b` = `C4`, `G6.5`: own plan and fresh banks, not started.
 - **Row 5 rest:** the `M6_HOLDOUT` registry opening is not done; it goes with the `verify-m6` work and grants no run.
@@ -201,17 +201,16 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.2 Open obligations
 
-- **No confirmation or holdout run is authorized.** The holdout also needs `S3`. No run on `5_200..=5_399` before the replay passes and `verify-m6` has landed.
+- **No confirmation or holdout run is authorized.** The holdout also needs `S3`. No run on `5_200..=5_399` before `verify-m6` has landed; it needs its own brief.
 - **Stop rule:** one failing `C2` or `C3` Clean seed on `5_200..=5_399` stops the work and returns to Level 2 (71.14, 71.18).
 - **Wording (71.19):** `G6.4` is "locked", or "feasible at the observed rates on the four gated cells (exploratory, n/n; does not show 99% power)"; nothing stronger. Never claim H10 under noise. Tune nothing to the census rates; a learner change means a rerun (70.19).
-- **`verify-m6` brief:** cells and labels of 71.8, 71.9, 71.17; prints of 71.17 and limits of 71.15; bounds and missing keys of 71.12; a test that `j` never restarts, with two refutations on one port; no `C4` units.
 - `I` / `X` masking (§4.2) is still unruled. `k = 4`, `q = 0.025` stays non-gating (70.9).
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1); `S4` lists `M6b` as open.
 
 ### 6.3 Next dispatch
 
-1. **Now:** fresh verifier, default effort, no commit, on `scratchpad/m6/brief_dr71_c3_replay.md`. Same seeds, no new ones. Any difference stops the work: Chief Scientist, `s2`.
-2. After its PASS: Senior Scientist completes the held draft `scratchpad/m6/brief_phase6_verify_m6.md`, then requests the worker.
+1. **Now:** Chief Scientist, `s2`: rule on the `closeout` token for commit 1 of the brief below (opens the `M6_Holdout` registry row; grants no run). Preflight fails until it is ruled and authorized.
+2. Then the implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`, after a passing preflight.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
