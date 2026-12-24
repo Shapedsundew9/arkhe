@@ -188,3 +188,20 @@ uncommitted, in `scratchpad/m6/phase2_verify/`. Level-1 rulings A-C, moved verba
   6 after). Scope: 6 of 40 `k1` Noisy units there, 40 of 200 here.
 - **No cost to the target seen:** in the 43 units the true mechanism is recovered in 34 with `I` and 34 with the twin.
 - **The label is wrong, not the count:** `inspect_verify_json.py` prints `false_refutations` for every `C3` port.
+
+## §4.3 status before the `C4` and promotion code (moved 2026-12-24)
+
+Moved verbatim; superseded by the stage 4b verdicts in §4.3.
+
+**Status: open.** Only the `C1`-`C3` path is done: commits 1-3 are on `main`, the last at `1af342e` (verified PASS: 483 tests,
+`golden_traces`, retained baselines `m2a`-`m5`, smoke and census with 0 differences outside timing fields; uncommitted report:
+`scratchpad/m6/verify_phase3c.txt`). The `C4` code of §4 row 3 (`QuerySymbols` path, efference inputs, coverage query; `DR #70.12`)
+does not exist: `run_active_unit` and `run_seed_and_active_unit` refuse query tasks (`src/harness/action_runner.rs:739`, `:769`). So the
+`C4` part of the exit gate is unmet.
+
+- **Promotion is not exercised by any M6 arm.** `admits_promotion` runs only if `consolidation_enabled`, which is `false` by default
+  and in every M6 arm. "0 promotions" there is vacuous, and no test found runs that gate with a stored entry. `DR #70.18` turns
+  consolidation on in the promotion-safety units only (stage 4b), after its conditions (1)-(4) are met.
+- **Memoised refusal (verifier note 1): does not block stage 4a.** A promotion refused only because an entry is pending is not retried
+  until the consolidation key changes (`consolidation_ops.rs:123`, `:421`). It never admits wrongly. The fix is condition (2) of
+  `DR #70.18`.
