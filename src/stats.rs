@@ -890,8 +890,8 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         label: "M6_Holdout",
         start: 60_400,
         end_inclusive: 60_499,
-        allow_with_flag: false,
-        status_note: "M6 single-shot holdout; blocked until DR #71",
+        allow_with_flag: true,
+        status_note: "DR #71: open only for `verify-m6 --holdout`; a run needs a passed confirmation and a Level-2 `S3`",
     },
 ];
 
@@ -1152,7 +1152,9 @@ pub fn check_milestone_seed_range(
     if m4c_exploratory {
         return check_m4c_exploratory_seed_range(suite_id, seed_offset, total_seeds);
     }
-    check_seed_range_holdouts(suite_id, seed_offset, total_seeds, false, HOLDOUT_BANKS)?;
+    // DR #71: the flag reaches the bank table only for the whole M6 holdout under `verify-m6`.
+    let open = allow_holdout && (suite_id, seed_offset, total_seeds) == ("verify-m6", 60_400, 100);
+    check_seed_range_holdouts(suite_id, seed_offset, total_seeds, open, HOLDOUT_BANKS)?;
     if m4a_exploratory {
         check_seed_range_holdouts(
             suite_id,

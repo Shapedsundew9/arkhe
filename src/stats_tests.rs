@@ -59,6 +59,21 @@ fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() 
 }
 
 #[test]
+fn only_the_m6_holdout_is_open_and_only_to_the_whole_verify_m6_range() {
+    let open: Vec<&str> = HOLDOUT_BANKS
+        .iter()
+        .filter(|bank| bank.allow_with_flag)
+        .map(|bank| bank.label)
+        .collect();
+    assert_eq!(open, ["M6_Holdout"]);
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_ok());
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, false).is_err());
+    assert!(check_milestone_seed_range("verify-m5", 60_400, 100, true).is_err());
+    assert!(check_study_seed_range("verify-m6", 60_400, 100, true).is_err());
+    assert!(check_study_seed_range("verify-m6", 60_400, 100, false).is_err());
+}
+
+#[test]
 fn clopper_pearson_exact_boundary_cases() {
     assert_eq!(clopper_pearson_lower_bound(0, 100, 0.99), 0.0);
     let all_pass = clopper_pearson_lower_bound(20, 20, 0.99);

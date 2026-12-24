@@ -32,6 +32,7 @@ pub mod verify_m4a;
 pub mod verify_m4b;
 pub mod verify_m4c;
 pub mod verify_m5;
+pub mod verify_m6;
 
 use std::ffi::OsString;
 use std::fs;

@@ -3,6 +3,7 @@
 use arkhe::stats::{
     HOLDOUT_BANKS, RESERVED_SEED_RANGES, check_milestone_seed_range, check_study_seed_range,
 };
+use arkhe::verify_m6::check_verify_m6_seed_range;
 
 const SUITES: [&str; 12] = [
     "verify-m2a",
@@ -39,14 +40,16 @@ fn m6_reservations_are_registered_with_expected_owners() {
 }
 
 #[test]
-fn m6_holdout_is_registered_and_unconditionally_closed() {
+fn m6_holdout_is_registered_and_open_only_with_flag() {
     let spec = HOLDOUT_BANKS
         .iter()
         .find(|b| b.label == "M6_Holdout")
         .expect("M6_Holdout must be registered");
     assert_eq!((spec.start, spec.end_inclusive), (60_400, 60_499));
-    assert!(!spec.allow_with_flag);
-    assert!(spec.status_note.contains("DR #71"));
+    assert!(spec.allow_with_flag);
+    for needle in ["DR #71", "verify-m6 --holdout", "confirmation", "S3"] {
+        assert!(spec.status_note.contains(needle), "{needle}");
+    }
 }
 
 #[test]
@@ -146,25 +149,108 @@ fn holdout_flag_is_refused_on_every_m6_range_and_the_m6_holdout() {
             }
         }
     }
-    for suite in SUITES
-        .into_iter()
-        .chain(["verify-m6", "explore-m6", "study"])
-    {
+    for suite in SUITES.into_iter().chain(["explore-m6", "study"]) {
         for allow in [false, true] {
-            for seed in [60_400u64, 60_450, 60_499] {
+            for (seed, count) in [
+                (60_400u64, 1),
+                (60_450, 1),
+                (60_499, 1),
+                (60_400, 100),
+                (60_399, 2),
+                (60_499, 2),
+            ] {
                 assert!(
-                    check_milestone_seed_range(suite, seed, 1, allow).is_err(),
-                    "{suite} must refuse M6_Holdout seed {seed} (allow={allow})"
+                    check_milestone_seed_range(suite, seed, count, allow).is_err(),
+                    "{suite} must refuse M6_Holdout {seed}..+{count} (allow={allow})"
                 );
+                assert!(check_study_seed_range(suite, seed, count, allow).is_err());
             }
-            assert!(check_milestone_seed_range(suite, 60_399, 2, allow).is_err());
-            assert!(check_milestone_seed_range(suite, 60_499, 2, allow).is_err());
         }
-        assert!(check_study_seed_range(suite, 60_400, 1, false).is_err());
-        assert!(check_study_seed_range(suite, 60_499, 1, false).is_err());
+    }
+    for allow in [false, true] {
+        assert!(check_study_seed_range("verify-m6", 60_400, 100, allow).is_err());
     }
     for suite in ["verify-m6", "verify-m5", "census-m4b"] {
         assert!(check_milestone_seed_range(suite, 60_500, 1, false).is_ok());
+    }
+}
+
+#[test]
+fn verify_m6_opens_the_holdout_only_whole_and_with_the_flag() {
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_ok());
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, false).is_err());
+    // Partial, shifted and longer ranges.
+    for (offset, count) in [
+        (60_400u64, 0),
+        (60_400, 1),
+        (60_400, 20),
+        (60_400, 99),
+        (60_401, 99),
+        (60_401, 100),
+        (60_399, 100),
+        (60_399, 101),
+        (60_400, 101),
+        (60_400, 200),
+        (60_499, 1),
+    ] {
+        for allow in [false, true] {
+            assert!(
+                check_milestone_seed_range("verify-m6", offset, count, allow).is_err(),
+                "{offset}..+{count} (allow={allow})"
+            );
+        }
+    }
+}
+
+#[test]
+fn verify_m6_guard_accepts_the_holdout_only_as_20_by_5() {
+    assert!(check_verify_m6_seed_range(60_400, 20, 5, true).is_ok());
+    assert!(check_verify_m6_seed_range(60_400, 20, 5, false).is_err());
+    for (seeds, banks) in [
+        (100, 1),
+        (1, 100),
+        (50, 2),
+        (2, 50),
+        (25, 4),
+        (4, 25),
+        (10, 10),
+        (5, 20),
+        (20, 4),
+        (20, 6),
+        (0, 5),
+        (20, 0),
+        (usize::MAX, 2),
+    ] {
+        assert!(
+            check_verify_m6_seed_range(60_400, seeds, banks, true).is_err(),
+            "{seeds} x {banks} must be refused"
+        );
+    }
+    for offset in [60_399u64, 60_401] {
+        assert!(check_verify_m6_seed_range(offset, 20, 5, true).is_err());
+    }
+}
+
+#[test]
+fn verify_m6_holdout_flag_is_refused_outside_the_m6_holdout() {
+    // Development (5_200..=5_399) and confirmation (20_800..=20_899) refuse --holdout.
+    for offset in [5_200u64, 5_300, 5_399, 20_800, 20_899] {
+        assert!(check_verify_m6_seed_range(offset, 1, 1, true).is_err());
+        assert!(check_verify_m6_seed_range(offset, 20, 5, true).is_err());
+    }
+    assert!(check_verify_m6_seed_range(0, 20, 5, true).is_err());
+    assert!(check_verify_m6_seed_range(0, 20, 1, false).is_ok());
+    // Every other holdout bank stays closed.
+    for spec in HOLDOUT_BANKS.iter().filter(|b| b.label != "M6_Holdout") {
+        assert!(!spec.allow_with_flag, "{}", spec.label);
+        for (offset, count) in [(spec.start, 1), (spec.end_inclusive, 1), (spec.start, 100)] {
+            assert!(
+                check_milestone_seed_range("verify-m6", offset, count, true).is_err(),
+                "{} must stay closed",
+                spec.label
+            );
+        }
+        assert!(check_verify_m6_seed_range(spec.start, 20, 5, true).is_err());
     }
 }
 

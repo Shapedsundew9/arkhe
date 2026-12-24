@@ -132,7 +132,7 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
         assert!(check_milestone_seed_range("explore-m4a", start, 1, false).is_err());
         assert!(check_milestone_seed_range("explore-m4a", end, 1, false).is_err());
     }
-    // M6_Holdout (60_400..=60_499) is closed for every suite regardless of --holdout.
+    // M6_Holdout (60_400..=60_499) is closed to these suites regardless of --holdout.
     for suite in suites {
         for allow in [false, true] {
             assert!(check_milestone_seed_range(suite, 60_400, 1, allow).is_err());
@@ -146,8 +146,10 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     assert!(check_milestone_seed_range("census-m4b", 60_499, 1, false).is_err());
     assert!(arkhe::stats::check_study_seed_range("study", 60_400, 1, false).is_err());
     assert!(arkhe::stats::check_study_seed_range("study", 60_499, 1, false).is_err());
+    // verify-m6 opens it only whole and with --holdout (DR #71), never a part of it.
     assert!(check_milestone_seed_range("verify-m6", 60_400, 1, true).is_err());
     assert!(check_milestone_seed_range("verify-m6", 60_499, 1, true).is_err());
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, false).is_err());
     for seed in [20_200, 20_299, 20_399, 20_400, 20_500] {
         assert!(check_milestone_seed_range("explore-m4a", seed, 1, false).is_err());
     }
