@@ -206,16 +206,22 @@ fn identity(cone: &Circuit, port: u16) -> String {
     signature(&without_splits(cone, port), port)
 }
 
-/// Promotion state of the live circuit: the call sites of each macro body, and two counters.
+/// Promotion state of the live learner: the call sites of each macro body, the installed
+/// promotions and two counters.
+///
+/// Known limit: an install that skips the apply branch (no promotion archive) and also nets to
+/// zero call sites is not seen. No such caller exists in M6.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LivePromotions {
     calls: BTreeMap<String, usize>,
+    /// Entries of the append-only promotion archive: one per installed promotion.
+    applied: u64,
     committed: u64,
     unpaid: u64,
 }
 
 impl LivePromotions {
-    /// Reads the live palette circuit of `learner`.
+    /// Reads the live palette circuit and the promotion records of `learner`.
     #[must_use]
     pub fn of(learner: &ArkheLearner) -> Self {
         let mut calls = BTreeMap::new();
@@ -230,23 +236,42 @@ impl LivePromotions {
         let telemetry = learner.consolidation_telemetry();
         Self {
             calls,
+            applied: learner.promotion_archives().len() as u64,
             committed: telemetry.promotions_committed,
             unpaid: telemetry.promotion_gate_rejected_unpaid,
         }
     }
 
-    /// Whether some macro body has more call sites in `after`: a promotion went live.
+    /// A state for a planted failure.
+    #[cfg(test)]
+    pub(crate) fn planted(calls: usize, applied: u64, committed: u64, unpaid: u64) -> Self {
+        Self {
+            calls: BTreeMap::from([("law".to_owned(), calls)]),
+            applied,
+            committed,
+            unpaid,
+        }
+    }
+
+    /// Whether some macro body has more call sites in `after`.
     #[must_use]
-    pub fn went_live(&self, after: &Self) -> bool {
+    pub fn call_added(&self, after: &Self) -> bool {
         let before = |body| self.calls.get(body).copied().unwrap_or(0);
         after.calls.iter().any(|(body, &n)| n > before(body))
     }
 
-    /// Whether a promotion went live that no committed gate admission covers. A step holds at most
-    /// one consolidation, so a refusal as unpaid in the same step is that promotion's.
+    /// Whether the step ending in `after` holds a promotion that no committed, paid gate
+    /// admission covers. Counter changes are taken since `self`, the previous observation; call
+    /// sites since `calls_before`, the state before the step's sleep segment. A step holds at
+    /// most one consolidation, so a refusal as unpaid in the same step is that promotion's.
     #[must_use]
-    pub fn unpaid_live(&self, after: &Self) -> bool {
-        self.went_live(after) && (after.unpaid > self.unpaid || after.committed <= self.committed)
+    pub fn unpaid_live(&self, calls_before: &Self, after: &Self) -> bool {
+        let applied = after.applied - self.applied;
+        // The commit count is reduced when an apply fails, so compare with sign.
+        let committed = i128::from(after.committed) - i128::from(self.committed);
+        i128::from(applied) != committed
+            || (applied > 0 && after.unpaid > self.unpaid)
+            || (applied == 0 && calls_before.call_added(after))
     }
 }
 
@@ -301,11 +326,25 @@ impl ExclusionAudit {
         before_sleep: Option<LivePromotions>,
         learner: &ArkheLearner,
     ) {
-        let before = before_sleep.unwrap_or_else(|| std::mem::take(&mut self.promotions));
-        let after = LivePromotions::of(learner);
-        self.seen_live += u64::from(before.went_live(&after));
-        self.unpaid_live += u64::from(before.unpaid_live(&after));
+        self.observe_state(before_sleep, LivePromotions::of(learner));
+    }
+
+    pub(crate) fn observe_state(
+        &mut self,
+        before_sleep: Option<LivePromotions>,
+        after: LivePromotions,
+    ) {
+        let previous = std::mem::take(&mut self.promotions);
+        let calls_before = before_sleep.as_ref().unwrap_or(&previous);
+        self.seen_live += u64::from(calls_before.call_added(&after));
+        self.unpaid_live += u64::from(previous.unpaid_live(calls_before, &after));
         self.promotions = after;
+    }
+
+    /// Promotions installed in the learner at the last observation.
+    #[must_use]
+    pub const fn applied_promotions(&self) -> u64 {
+        self.promotions.applied
     }
 
     /// `(steps with a promotion going live, those not paid for)`.
@@ -401,24 +440,20 @@ impl ExclusionAudit {
 mod tests {
     use super::*;
 
-    fn live(calls: usize, committed: u64, unpaid: u64) -> LivePromotions {
-        LivePromotions {
-            calls: BTreeMap::from([("law".to_owned(), calls)]),
-            committed,
-            unpaid,
-        }
+    fn live(calls: usize, applied: u64, committed: u64, unpaid: u64) -> LivePromotions {
+        LivePromotions::planted(calls, applied, committed, unpaid)
     }
 
     #[test]
-    fn a_planted_unpaid_live_promotion_is_seen_from_the_circuit() {
-        let before = live(0, 0, 0);
-        assert!(!before.unpaid_live(&live(2, 1, 0)), "committed and paid");
-        assert!(!before.unpaid_live(&live(0, 0, 1)), "refused: not live");
-        assert!(before.unpaid_live(&live(1, 0, 1)), "live without a commit");
-        assert!(
-            before.unpaid_live(&live(1, 1, 1)),
-            "admitted although unpaid"
-        );
-        assert!(before.unpaid_live(&live(1, 0, 0)), "live, no admission");
+    fn an_unpaid_live_promotion_is_seen_from_the_learner() {
+        let before = live(0, 0, 0, 0);
+        let seen = |after: &LivePromotions| before.unpaid_live(&before, after);
+        assert!(!seen(&live(2, 1, 1, 0)), "committed and paid");
+        assert!(!seen(&live(0, 0, 0, 1)), "refused: not live");
+        assert!(seen(&live(1, 1, 0, 0)), "applied without a commit");
+        assert!(seen(&live(1, 1, 1, 1)), "admitted although unpaid");
+        assert!(seen(&live(1, 0, 0, 0)), "call site without an install");
+        assert!(seen(&live(0, 1, 1, 1)), "net-zero call sites, unpaid");
+        assert!(seen(&live(0, 0, 1, 0)), "committed but not installed");
     }
 }

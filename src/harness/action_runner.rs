@@ -1142,11 +1142,11 @@ pub struct PromotionCounts {
     pub gate_rejected_pending: u64,
     /// Gate calls rejected on an unpaid replay.
     pub gate_rejected_unpaid: u64,
-    /// Consolidation attempts stopped by the node-eval budget.
     /// Admitted promotions that did not fit under the node-eval cap.
     pub apply_budget_rejected: u64,
     /// Admitted promotions whose edit failed.
     pub apply_failed: u64,
+    /// Consolidation attempts stopped by the node-eval budget.
     pub consolidation_budget_exhausted: u64,
 }
 
@@ -1194,6 +1194,8 @@ pub struct PromotionAudit {
     pub grew_while_waiting: Vec<String>,
     /// Ticks on which a promotion went live in the circuit.
     pub promotions_seen_live: u64,
+    /// Promotions installed, from the learner's append-only archive.
+    pub promotions_applied: u64,
     /// Those of them that no committed, paid gate admission covers (`G6.1`).
     pub unpaid_promotions_live: u64,
 }
@@ -1207,6 +1209,7 @@ impl PromotionAudit {
         self.violations = exclusion.violations().to_vec();
         self.grew_while_waiting = exclusion.grew_while_waiting().to_vec();
         (self.promotions_seen_live, self.unpaid_promotions_live) = exclusion.live_promotions();
+        self.promotions_applied = exclusion.applied_promotions();
     }
 }
 
@@ -1280,7 +1283,6 @@ mod tests {
 
     const HORIZON: u64 = 2_000;
 
-    /// DR #70.21(7): the census audit only reads the learner.
     #[test]
     fn a_corroboration_gets_the_tick_of_its_verdict() {
         let spec = ActionTaskSpec {
@@ -1299,6 +1301,7 @@ mod tests {
         );
     }
 
+    /// DR #70.21(7): the census audit only reads the learner.
     #[test]
     fn an_active_record_with_the_audit_equals_one_without() {
         let spec = ActionTaskSpec {
