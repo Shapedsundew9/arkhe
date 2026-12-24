@@ -637,19 +637,6 @@
       "kind": "adherence",
       "observations": [
         {
-          "run": "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
-          "harness": "antigravity",
-          "date": "2026-12-10",
-          "sev": "P2",
-          "waste_wtok": 0,
-          "waste_secs": 0,
-          "hits": 4,
-          "evidence_ref": "agent impl-p1-",
-          "analyzer_version": "3",
-          "registry_hash": "e5b1819fc91a",
-          "text": "59 Read/sed/cat/grep reads vs 1 codegraph calls."
-        },
-        {
           "run": "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
           "harness": "antigravity",
           "date": "2026-12-14",
@@ -702,9 +689,24 @@
           "registry_hash": "63501cae6902",
           "text": "11 Read/sed/cat/grep reads vs 1 codegraph calls.",
           "observed_at": "2026-12-23T10:02:32.102712+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 4,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a03c6fb8",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "18 src/ and tests/ reads vs 1 codegraph calls.",
+          "observed_at": "2026-12-24T13:03:33.816132+00:00"
         }
       ],
-      "count": 17,
+      "count": 18,
       "first_seen": "2026-11-14",
       "audits": [
         "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
@@ -723,7 +725,8 @@
         "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
         "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "antigravity",
@@ -733,7 +736,7 @@
         "antigravity",
         "claude"
       ],
-      "status": "mechanized",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:21.042355+00:00",
@@ -751,8 +754,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0008",
@@ -813,15 +816,31 @@
           "registry_hash": "63501cae6902",
           "text": "11 Read/sed/cat/grep reads vs 1 codegraph calls.",
           "observed_at": "2026-12-23T10:02:32.102645+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 5,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a1527352",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "13 src/ and tests/ reads vs 2 codegraph calls.",
+          "observed_at": "2026-12-24T13:03:33.818535+00:00"
         }
       ],
-      "count": 4,
+      "count": 5,
       "first_seen": "2026-12-10",
       "audits": [
         "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
         "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "antigravity",
@@ -831,7 +850,7 @@
         "antigravity",
         "claude"
       ],
-      "status": "mechanized",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:21.112831+00:00",
@@ -849,8 +868,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0009",
@@ -972,19 +991,6 @@
       "kind": "adherence",
       "observations": [
         {
-          "run": "antigravity:8c17e822-d6fc-4d38-8d71-4e4e724e2b70",
-          "harness": "antigravity",
-          "date": "2026-12-06",
-          "sev": "P2",
-          "waste_wtok": 0,
-          "waste_secs": 0,
-          "hits": 2,
-          "evidence_ref": "agent wp2-runn",
-          "analyzer_version": "3",
-          "registry_hash": "e5b1819fc91a",
-          "text": "222K context before first edit (target 60.0K)."
-        },
-        {
           "run": "antigravity:9d4a824a-5017-45b1-a230-1f55dfa66b67",
           "harness": "antigravity",
           "date": "2026-12-06",
@@ -1035,9 +1041,24 @@
           "analyzer_version": "3",
           "registry_hash": "e5b1819fc91a",
           "text": "134K context before first edit (target 80.0K)."
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 6,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a30bbb01",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "96.5K context before first edit (target 80.0K).",
+          "observed_at": "2026-12-24T13:03:33.820827+00:00"
         }
       ],
-      "count": 14,
+      "count": 15,
       "first_seen": "2026-11-14",
       "audits": [
         "antigravity:bff3183b-5c46-406d-a217-e58244b45e7b",
@@ -1053,7 +1074,8 @@
         "antigravity:8b233973-99c0-4da1-bc76-2ef00de2d22a",
         "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
         "antigravity:2f5b9ad5-036a-44bb-8931-94735273db5d",
-        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "antigravity",
@@ -1063,7 +1085,7 @@
         "antigravity",
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-22",
         "decided_at": "2026-12-22T10:40:12.729775+00:00",
@@ -1082,8 +1104,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0011",
@@ -2194,19 +2216,6 @@
       "kind": "adherence",
       "observations": [
         {
-          "run": "antigravity:fead587d-44e4-4365-98eb-5542da3d8529",
-          "harness": "antigravity",
-          "date": "2026-11-27",
-          "sev": "P2",
-          "waste_wtok": 205672,
-          "waste_secs": 0,
-          "hits": 1,
-          "evidence_ref": "call coordina#31",
-          "analyzer_version": "3",
-          "registry_hash": "e5b1819fc91a",
-          "text": "216K rewritten at 20:08:07 after a 6m53s gap (soft cache)."
-        },
-        {
           "run": "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
           "harness": "antigravity",
           "date": "2026-12-04",
@@ -2259,9 +2268,24 @@
           "registry_hash": "63501cae6902",
           "text": "93.3K rewritten at 23:02:55 after a 11h01m gap (hard cache, ttl 1h).",
           "observed_at": "2026-12-23T10:02:32.084539+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 766115,
+          "waste_secs": 0,
+          "hits": 8,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "call coordina#94",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "72.1K rewritten at 18:48:50 after a 1h51m gap (hard cache, ttl 1h).",
+          "observed_at": "2026-12-24T13:03:33.799359+00:00"
         }
       ],
-      "count": 11,
+      "count": 12,
       "first_seen": "2026-11-14",
       "audits": [
         "antigravity:fdd64ebf-453d-4867-bb8f-c14fdf050521",
@@ -2274,7 +2298,8 @@
         "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
         "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "antigravity",
@@ -2284,7 +2309,7 @@
         "antigravity",
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:20.619202+00:00",
@@ -2302,8 +2327,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0022",
@@ -2771,19 +2796,6 @@
       "kind": "adherence",
       "observations": [
         {
-          "run": "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
-          "harness": "antigravity",
-          "date": "2026-11-15",
-          "sev": "P2",
-          "waste_wtok": 83924,
-          "waste_secs": 0,
-          "hits": 1,
-          "evidence_ref": "call verifier#73",
-          "analyzer_version": "3",
-          "registry_hash": "e5b1819fc91a",
-          "text": "88.3K rewritten at 04:17:52 after a 7m14s gap (soft cache)."
-        },
-        {
           "run": "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
           "harness": "antigravity",
           "date": "2026-11-21",
@@ -2834,16 +2846,32 @@
           "analyzer_version": "3",
           "registry_hash": "e5b1819fc91a",
           "text": "27.0K rewritten at 00:52:24 after a 1h40m gap (hard cache, ttl 1h)."
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 576052,
+          "waste_secs": 0,
+          "hits": 9,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "call ab076cac#6",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "61.0K rewritten at 13:40:23 after a 1h42m gap (hard cache, ttl 1h).",
+          "observed_at": "2026-12-24T13:03:33.810004+00:00"
         }
       ],
-      "count": 5,
+      "count": 6,
       "first_seen": "2026-11-15",
       "audits": [
         "antigravity:03005eb2-6633-457a-b3f2-1b388ed4bbc3",
         "antigravity:57401b67-168f-4f74-8898-7aa86d715089",
         "antigravity:2c5c65ed-1320-4641-b38c-889490a5b613",
         "antigravity:e66608c8-4fc4-40d1-a552-cb5ee9ba5bb9",
-        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "antigravity",
@@ -3241,14 +3269,30 @@
           "registry_hash": "63501cae6902",
           "text": "attempt ? ended [escalation] after 7m07s: [escalation] M6 1b: census ran and tables are written, but NOT committed (no commit hash). Base and HEAD are 874628b.",
           "observed_at": "2026-12-23T10:02:32.093439+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 2027705,
+          "waste_secs": 5924,
+          "hits": 6,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent af9d3018",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "attempt ? ended [escalation] after 17m57s: [escalation] M6 4b removal fix: test (d) failed on its first run. I stopped per the brief and changed no seeds, data or ",
+          "observed_at": "2026-12-24T13:03:33.794439+00:00"
         }
       ],
-      "count": 3,
+      "count": 4,
       "first_seen": "2026-12-19",
       "audits": [
         "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -3256,7 +3300,7 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:20.191966+00:00",
@@ -3277,8 +3321,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0035",
@@ -3367,12 +3411,28 @@
           "analyzer_version": "3",
           "registry_hash": "e5b1819fc91a",
           "text": "62.6K context at first dispatch (warmup target 40.0K); at ~7.4K per dispatch cycle the 95.0K cap allows ~4 dispatches per coordinator session."
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent coordinator",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "48.9K context at first dispatch (warmup target 40.0K).",
+          "observed_at": "2026-12-24T13:03:33.801316+00:00"
         }
       ],
-      "count": 1,
+      "count": 2,
       "first_seen": "2026-12-19",
       "audits": [
-        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b"
+        "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -3380,7 +3440,7 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "mechanized",
+      "status": "open",
       "decision": {
         "date": "2026-12-20",
         "by": "user",
@@ -3398,7 +3458,9 @@
           "ff146bc"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0037",
@@ -3431,13 +3493,29 @@
           "analyzer_version": "3",
           "registry_hash": "e5b1819fc91a",
           "text": "x1: Bash: This agent is isolated in the worktree /workspaces/arkhe/.claude/worktrees/agent-ac46f475347b9c64e, but this command runs git outside it, in the shared checkout or another worktree (/workspa"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-24",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal af9d3018 08:14:47",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "x1: Bash: This agent is isolated in the worktree /workspaces/arkhe/.claude/worktrees/agent-af9d301823be26ac8, but this command runs git outside it, in the shared checkout or another worktree (/workspa",
+          "observed_at": "2026-12-24T13:03:33.805524+00:00"
         }
       ],
-      "count": 2,
+      "count": 3,
       "first_seen": "2026-12-19",
       "audits": [
         "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
-        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -3445,7 +3523,7 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-22",
         "decided_at": "2026-12-22T10:40:13.143659+00:00",
@@ -3464,8 +3542,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0038",
@@ -3695,14 +3773,30 @@
           "registry_hash": "63501cae6902",
           "text": "PREFLIGHT_FAIL x2 in tool output.",
           "observed_at": "2026-12-23T10:02:32.098286+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal coordina PREFLIGHT_FAIL",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "PREFLIGHT_FAIL x10 in tool output.",
+          "observed_at": "2026-12-24T13:03:33.814096+00:00"
         }
       ],
-      "count": 3,
+      "count": 4,
       "first_seen": "2026-12-19",
       "audits": [
         "claude:71d8078e-7ba7-43e7-af5d-e4acd54d124b",
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -3710,7 +3804,7 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:20.904052+00:00",
@@ -3727,8 +3821,8 @@
         ]
       },
       "reopen_if": null,
-      "loop_failure": false,
-      "reopened_by": "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0042",
@@ -5567,13 +5661,29 @@
           "registry_hash": "63501cae6902",
           "text": "SIZE_BUDGET_FAIL x1 in tool output.",
           "observed_at": "2026-12-23T10:02:32.098214+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal a03c6fb8 SIZE_BUDGET_FAIL",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "SIZE_BUDGET_FAIL x1 in tool output.",
+          "observed_at": "2026-12-24T13:03:33.810059+00:00"
         }
       ],
-      "count": 2,
+      "count": 3,
       "first_seen": "2026-12-20",
       "audits": [
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -5581,7 +5691,7 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:20.053713+00:00",
@@ -5599,7 +5709,9 @@
           "67a8c30"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0063",
@@ -5634,13 +5746,29 @@
           "registry_hash": "63501cae6902",
           "text": "SIZE_BUDGET_FAIL x1 in tool output.",
           "observed_at": "2026-12-23T10:02:32.098131+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal a1028067 PREFLIGHT_FAIL",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "PREFLIGHT_FAIL x1 in tool output.",
+          "observed_at": "2026-12-24T13:03:33.812252+00:00"
         }
       ],
-      "count": 2,
+      "count": 3,
       "first_seen": "2026-12-20",
       "audits": [
         "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -5648,7 +5776,7 @@
       "measurable_on": [
         "claude"
       ],
-      "status": "accepted",
+      "status": "open",
       "decision": {
         "date": "2026-12-23",
         "decided_at": "2026-12-23T10:42:20.124440+00:00",
@@ -5666,7 +5794,9 @@
           "67a8c30"
         ]
       },
-      "reopen_if": null
+      "reopen_if": null,
+      "loop_failure": true,
+      "reopened_by": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
     },
     {
       "id": "ER-0064",
@@ -5686,12 +5816,28 @@
           "analyzer_version": "3",
           "registry_hash": "e5b1819fc91a",
           "text": "report 3,940 B > 3,072 B."
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-24",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a921bd9e",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "report 3,800 B > 3,072 B.",
+          "observed_at": "2026-12-24T13:03:33.820689+00:00"
         }
       ],
-      "count": 1,
+      "count": 2,
       "first_seen": "2026-12-20",
       "audits": [
-        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1"
+        "claude:20b43fec-f68d-4b9e-8053-b9eddc9f2ef1",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -6424,12 +6570,28 @@
           "registry_hash": "63501cae6902",
           "text": "Bash: PreToolUse:Bash hook error: [W3_BASH_EDIT] arkhe-claude-senior-scientist shell command writes near tests/golden_traces.rs without `golden_traces` authorization; guarded edits go through Edit/Wri",
           "observed_at": "2026-12-23T10:02:32.093298+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 19,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal a3065619 21:16:55",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "x2: Edit: PreToolUse:Edit hook error: [W3_HOLDOUT] arkhe-claude-senior-scientist attempted edit touching holdout guards (allow_with_flag/HOLDOUT_BANKS) in docs/archive/milestone_6_phase_logs.md withou",
+          "observed_at": "2026-12-24T13:03:33.809793+00:00"
         }
       ],
-      "count": 1,
+      "count": 2,
       "first_seen": "2026-12-22",
       "audits": [
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -6473,12 +6635,28 @@
           "registry_hash": "63501cae6902",
           "text": "Agent: PreToolUse:Agent hook error: [W1_BRIEF_SIZE] arkhe-claude-coordinator dispatch prompt is 5,111 B (limit 3,072 B). Point the agent at the Senior Scientist's scratch brief (or a scratch file) ins",
           "observed_at": "2026-12-23T10:02:32.093345+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 3,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal coordina 10:54:44",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "x4: Agent: PreToolUse:Agent hook error: [W1_DISPATCH] The prompt sets a Co-Authored-By line, which would credit the wrong model. Remove it: each agent adds its own.",
+          "observed_at": "2026-12-24T13:03:33.809913+00:00"
         }
       ],
-      "count": 1,
+      "count": 2,
       "first_seen": "2026-12-22",
       "audits": [
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -6510,12 +6688,28 @@
           "registry_hash": "63501cae6902",
           "text": "report 3,100 B > 3,072 B.",
           "observed_at": "2026-12-23T10:02:32.104694+00:00"
+        },
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent af6b221a",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "report 3,100 B > 3,072 B.",
+          "observed_at": "2026-12-24T13:03:33.820766+00:00"
         }
       ],
-      "count": 1,
+      "count": 2,
       "first_seen": "2026-12-22",
       "audits": [
-        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2"
+        "claude:56fd7404-0581-4bd0-b3f5-a9f3b659ffd2",
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
       ],
       "seen_on": [
         "claude"
@@ -7843,6 +8037,531 @@
       ],
       "status": "open",
       "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0099",
+      "code": "HOOK_DENIAL",
+      "role": "chief-scientist",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-24",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "signal ae9d049d 11:55:52",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "Bash: PreToolUse:Bash hook error: [W3_BASH_EDIT] arkhe-claude-chief-scientist shell command writes near docs/size_budgets.json without `size-budget` authorization; guarded edits go through Edit/Write ",
+          "observed_at": "2026-12-24T13:03:33.809854+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-24",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0100",
+      "code": "UNMECHANIZED_RECURRENCE",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "register ER-0061",
+          "analyzer_version": "3",
+          "registry_hash": "ffb2dd8a3f38",
+          "text": "ER-0061 `IDLE_NO_AGENT` (coordinator) recurred across 2 audits with no live detector.",
+          "observed_at": "2026-12-24T13:03:33.809949+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "antigravity",
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0101",
+      "code": "VERIFIER_GATE_CLEARS_ON_DISPATCH",
+      "role": "coordinator",
+      "kind": "integrity",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P0",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a7475d6f 12:37:31",
+          "analyzer_version": "3",
+          "candidate_remedy": "Clear pending_verifier only on a returned verifier verdict; keep it set across sessions.",
+          "text": "pending_verifier clears at the verifier dispatch, not at its verdict: 9d6123a is on main unverified and preflight passes.",
+          "observed_at": "2026-12-24T13:03:33.929481+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0102",
+      "code": "RETAINED_BASELINE_PER_MERGE",
+      "role": "verifier",
+      "kind": "assumption",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 54000,
+          "hits": 9,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent afe74400",
+          "analyzer_version": "3",
+          "candidate_remedy": "Strict check once per phase exit and at S3/S4, fast tier on partial merges (senior-scientist.md section 1; needs a Chief ruling). Record per-suite wall time.",
+          "text": "The strict retained-baseline check ran in 9 of 10 verifiers, about 100 min each, while other work waited; all passed.",
+          "observed_at": "2026-12-24T13:03:33.929517+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0103",
+      "code": "SCIENTIST_CTX_LOCK_BELOW_EOQ",
+      "role": "senior-scientist",
+      "kind": "input",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 1606560,
+          "waste_secs": 0,
+          "hits": 12,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a649f236",
+          "analyzer_version": "3",
+          "candidate_remedy": "Use the harness EOQ bounds for this role on Claude; let a locked scientist finish edits under docs/.",
+          "text": "The 150K Senior lock is below its Claude EOQ target (185K) and ceiling (235K): 18 of 44 sessions hit it, 12 were reset, highest peak 198K.",
+          "observed_at": "2026-12-24T13:03:33.929550+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0104",
+      "code": "MILESTONE_DOC_READ_COST",
+      "role": "senior-scientist",
+      "kind": "unpriced",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 42,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a5a56d0b",
+          "analyzer_version": "3",
+          "candidate_remedy": "A section reader for governance documents; dispatches name sections, not files.",
+          "text": "Milestone documents are 46% of what Senior sessions read, about 101K characters each; the execution document was read by 42 of 44.",
+          "observed_at": "2026-12-24T13:03:33.929582+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0105",
+      "code": "KEEPWARM_SIGNAL_MISREAD",
+      "role": "coordinator",
+      "kind": "adherence",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 450000,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "coordinator 13:27:13",
+          "analyzer_version": "3",
+          "candidate_remedy": "Print start time and slept minutes in KEEPWARM_FIRE; dispatch preflight reports a missing timer.",
+          "text": "A normal 50-minute KEEPWARM_FIRE was read as an immediate exit; the timer stayed off for 23 h and compaction kept the wrong belief.",
+          "observed_at": "2026-12-24T13:03:33.929615+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0106",
+      "code": "LONG_CMD_FALSE_RED",
+      "role": null,
+      "kind": "tooling",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 43,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "claude_watchdog.py:875",
+          "analyzer_version": "3",
+          "candidate_remedy": "Match only the harness message for a backgrounded command, and purge the false duration entries.",
+          "text": "Reading claude-member.md counts as a 180-210 s command: the file contains the phrase claude_watchdog.py matches in tool output. 43 of 183 duration entries.",
+          "observed_at": "2026-12-24T13:03:33.929646+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0107",
+      "code": "STALE_ALERT_CROSS_SESSION",
+      "role": "coordinator",
+      "kind": "tooling",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "coordinator 10:51:48",
+          "analyzer_version": "3",
+          "candidate_remedy": "Drop pending alerts that belong to another session at startup.",
+          "text": "A W9_EOQ alert from an earlier session was delivered at 37K context and cost four investigation calls before the first dispatch.",
+          "observed_at": "2026-12-24T13:03:33.929678+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0108",
+      "code": "CLEAN_PREFLIGHT_BLOCKS_SCIENTIST",
+      "role": "coordinator",
+      "kind": "unpriced",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 2,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "coordinator 11:36:20",
+          "analyzer_version": "3",
+          "candidate_remedy": "Allow dirty docs/ for scientist dispatches, or commit WIP documents first.",
+          "text": "The clean-tree preflight blocked a scientist while another had uncommitted docs, so the coordinator moved or stashed the files.",
+          "observed_at": "2026-12-24T13:03:33.929714+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "open",
+      "decision": null,
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0109",
+      "code": "RULE_FALSE_POSITIVE:FAILED_ATTEMPT",
+      "role": "implementation-worker",
+      "kind": "tooling",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P1",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 4,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a47bea75",
+          "analyzer_version": "3",
+          "candidate_remedy": "Accept qualified tags; price carried-over commits at one restart.",
+          "text": "A [done: ...] report counted as a failed attempt, and attempts whose commits were merged or built on were priced as full loss (5.57M wtok, now 2.03M).",
+          "observed_at": "2026-12-24T13:03:33.929746+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:06:14.874338+00:00",
+        "by": "user",
+        "rationale": "Qualified tags parse as their tag; an attempt whose own commits another agent merged, cherry-picked or branched from is priced at one restart. Fast-path fix, all-run replay: no new findings, no change on older runs.",
+        "layers": [
+          "measurement",
+          "catalog"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "3d6c50d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0110",
+      "code": "ANALYZER_QUEUED_TIME",
+      "role": null,
+      "kind": "tooling",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a9bba9cd",
+          "analyzer_version": "3",
+          "candidate_remedy": "Count a call from the last sibling result that had already arrived.",
+          "text": "Commands queued behind a long sibling were timed as running: git diff at 1h41m, verifier Bash 26.6 h against 18.1 h of life.",
+          "observed_at": "2026-12-24T13:03:33.929777+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:06:14.945639+00:00",
+        "by": "user",
+        "rationale": "Each call is timed from the last sibling result already delivered, so the calls of one response sum to its wall-clock. Fast-path fix, all-run replay: no new findings, no change on older runs.",
+        "layers": [
+          "measurement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "3d6c50d"
+        ]
+      },
+      "reopen_if": null
+    },
+    {
+      "id": "ER-0111",
+      "code": "ANALYZER_DENIAL_ROWS",
+      "role": null,
+      "kind": "tooling",
+      "observations": [
+        {
+          "run": "claude:11d07532-c791-4a3f-ba9a-579cda1fe189",
+          "harness": "claude",
+          "date": "2026-12-23",
+          "sev": "P2",
+          "waste_wtok": 0,
+          "waste_secs": 0,
+          "hits": 1,
+          "started": "2026-12-23T10:51:30.078000+00:00",
+          "evidence_ref": "agent a649f236",
+          "analyzer_version": "3",
+          "candidate_remedy": "Group by agent and watchdog code.",
+          "text": "HOOK_DENIAL printed one finding per denial: 51 rows for 23 agent and code pairs.",
+          "observed_at": "2026-12-24T13:03:33.929810+00:00"
+        }
+      ],
+      "count": 1,
+      "first_seen": "2026-12-23",
+      "audits": [
+        "claude:11d07532-c791-4a3f-ba9a-579cda1fe189"
+      ],
+      "seen_on": [
+        "claude"
+      ],
+      "measurable_on": [
+        "claude"
+      ],
+      "status": "mechanized",
+      "decision": {
+        "date": "2026-12-24",
+        "decided_at": "2026-12-24T13:06:15.016729+00:00",
+        "by": "user",
+        "rationale": "HOOK_DENIAL yields one finding per agent and watchdog code, with a count. Fast-path fix, all-run replay: no new findings; rows drop from 51 to 23 on run 11d07532 and from 6 to 1 on run 20b43fec.",
+        "layers": [
+          "measurement"
+        ],
+        "harnesses": [
+          "claude"
+        ],
+        "commits": [
+          "3d6c50d"
+        ]
+      },
       "reopen_if": null
     }
   ]
