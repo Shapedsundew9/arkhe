@@ -142,18 +142,24 @@ edits bring refuted laws back. Old table: [archive](archive/milestone_6_phase_lo
   an event on `C1`, but 7.16 there is the evidence `Lambda`; the first-test threshold is 7.00. Both bounds together, `ports * 2 * 2^-L_min`, give
   at most 0.063 (`C1`), 0.042 (`C2`, `C3`) and 0.063 (`C4`) per Noisy seed, below 0.15.
 
-### 4.5 Stage 4b step A: `G6.2` failed; ruled by `DR #70.21` (2026-12-24)
+### 4.5 Stage 4b step A: `G6.2` failed; ruled by `DR #70.21` and `70.23` (2026-12-24)
 
 Harness `628c173` (branch `m6-phase4b-harness`), **not merged**, seeds `0..=19`. Removal edits cut an admitted, longer variant down to the refuted
-law in all 19 failing `I` runs. Findings and earlier status: [archive](archive/milestone_6_phase_logs.md).
+law in all 19 failing `I` runs. Findings, removal sites and earlier status: [archive](archive/milestone_6_phase_logs.md).
 
 - **Ruling:** the exclusion rule binds every edit, and an excluded remnant is removed whole; a variant that predicts the same as the refuted law
   on an entry is judged at that law's price. `G6.2` counts returns by any route.
-- **Fix: not written yet.** Brief: `scratchpad/m6/brief_phase4b_removal_fix.md`. It branches from `628c173`, because the `G6.2` checker exists only there.
-- **Removal sites (read, not run):** three starvation sites in wake, the same three in sleep, the zero-sensitivity prune `wake.rs:656` and the periodic
-  excision `wake.rs:739`. The diagnostic saw returns at `wake.rs:369`, `:378` and `:739` only. `wake.rs:656` also commits without asking the gate.
-- **The census arms `I` and `I-Rand` have no `G6.2` audit at `628c173`;** the brief adds it as a hard check (`DR #70.22`).
-- **Checker fix in the same brief:** it can report a returned law twice after a `Split` edit. The 19 are unaffected.
+- **What `G6.2 = 0` means:** no law *excluded by the rule* returned. It does not mean that no false variant was admitted: one whose reads force
+  spacing 2 is excluded only about 3% of the time on an entry with 40 scored ticks (replica figure). This is a loss of power, not of soundness.
+- **Fix: written, not finished or verified.** Branch `m6-phase4b-removal-fix`, `f99b241` and `440e595`. Next brief:
+  `scratchpad/m6/brief_phase4b_removal_fix_2.md`. The census order of `70.22` stands: nothing starts before a verifier PASS.
+- **Failed check on record: `440e595`,** `a_true_law_is_excluded_no_more_often_than_the_bound`. Constants fixed before the run: 10,000 trials, 40 scored
+  ticks, noise 1/10, seeds 7021-7023. Its false-world check passed for laws 0 and 1 and **failed for law 2**. Cause: too little power at 40 ticks
+  with spacing 2 (`Lambda = 3.04` against 8.17); the gate follows `69.4` there. Never amend, squash or drop this commit.
+- **Replacement power check (`70.23`), not run yet:** 3 laws, 200 false worlds each, 240 scored ticks, seeds `7024 + law`, at least 195 excluded per
+  law, one run. The length was chosen after the failure, from a replica, so the check is not blind. A failure returns to Level 2.
+- **Bound part of that test:** 0 of 10,000 exclusions per law, limit 66. This says only "bound not violated". 34.7 is an upper bound, not an expected
+  count. The test would catch the loss of nearly the whole code price, not a smaller error, and it cannot detect wrong do-tick labels or spacing.
 - **Not exercised:** `C2` promotion (0 gate calls) and `C4` refutation (0).
 
 ---

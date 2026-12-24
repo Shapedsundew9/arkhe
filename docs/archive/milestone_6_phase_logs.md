@@ -367,3 +367,19 @@ Parameter inventory (exclusion; test identity, shortened for size only):
 
 - Exclusion (`69.6`, `70.17`): refuted signature or the `69.4` law on a stored entry; signature and `L(H')` bypass `Split`; an unpaid replay excludes
 - Test identity (`70.20`): `H` and `L(H)` are taken with every `Split` bypassed, so a change that leaves this law on the port keeps its counts, `j`, threshold and verdict; any other change opens test `j + 1` with fresh counts. Cones match tests one to one, raw signature first, then `Split`-free identity
+
+## §4.5 before `DR #70.23` (moved 2026-12-24)
+
+Moved verbatim; superseded by the current §4.5.
+
+Harness `628c173` (branch `m6-phase4b-harness`), **not merged**, seeds `0..=19`. Removal edits cut an admitted, longer variant down to the refuted
+law in all 19 failing `I` runs. Findings and earlier status: [archive](milestone_6_phase_logs.md).
+
+- **Ruling:** the exclusion rule binds every edit, and an excluded remnant is removed whole; a variant that predicts the same as the refuted law
+  on an entry is judged at that law's price. `G6.2` counts returns by any route.
+- **Fix: not written yet.** Brief: `scratchpad/m6/brief_phase4b_removal_fix.md`. It branches from `628c173`, because the `G6.2` checker exists only there.
+- **Removal sites (read, not run):** three starvation sites in wake, the same three in sleep, the zero-sensitivity prune `wake.rs:656` and the periodic
+  excision `wake.rs:739`. The diagnostic saw returns at `wake.rs:369`, `:378` and `:739` only. `wake.rs:656` also commits without asking the gate.
+- **The census arms `I` and `I-Rand` have no `G6.2` audit at `628c173`;** the brief adds it as a hard check (`DR #70.22`).
+- **Checker fix in the same brief:** it can report a returned law twice after a `Split` edit. The 19 are unaffected.
+- **Not exercised:** `C2` promotion (0 gate calls) and `C4` refutation (0).
