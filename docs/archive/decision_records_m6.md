@@ -1,4 +1,4 @@
-# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24)
+# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, and of #71, part 1)
 
 Moved verbatim from [`docs/decision_records.md`](../decision_records.md) on 2026-12-24 to keep it within its size budget. The rows stay there. The
 rules of `DR #70.21` remain in force; only their text moved.
@@ -208,3 +208,45 @@ promotion run; that omission is Level 2's. No learner, cap or threshold changes,
 counters, with the attribution above. (iii) Phase 4 result: the exception in item 4, and the table and labels of item 3. (iv) The `verify-m6` brief:
 both clauses of item 4 and the label of item 3, tested in code. These dispositions cover the census; the `verify-m6` counts need their own rows
 before `S4`. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+
+## DR #71, part 1
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-24 at `87056c9`, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_dr71_ruling.md`
+(uncommitted). Not blind: every count was seen first. **It locked no gate; [part 2](../decision_records.md#dr-71-part-2) locks `G6.3a` and `G6.3b`.**
+
+- **71.1 (a) `G6.4`.** *Wrongful* = the 69.4 null was true of the refuted law: replay its stored cone noise-free from one start state, passively and
+  under the causal tape; it is wrongful if its match rate on the same do-ticks is not lower under do(A) (ties are wrongful). Any scored port counts.
+  Clean: 0 wrongful refutations of exact laws; one of an inexact law is reported and returns to Level 2. Noisy: seeds with a wrongful refutation
+  against the 71.4 bound, reported as "violated" or "not violated", never "met". The 46 + 1 off-port-2 refutations are unclassified until signatures are stored.
+  Denominator of `true_invariant_preserved`: eligible seeds in which `I` acted at least once. Preserved = final law sensitive to `A` and exact on
+  clean inputs. Report `n / N`, seeds that never acted and seeds with a completed port-2 judgement; none = "not exercised". KT tests keep all 100
+  seeds. Targets 0.95 and 0.85 do not move.
+- **71.2 (b) Eligibility.** The code changes to the 70.14 tick: the first on which `I` could probe any port, budget refusals included. The twin must
+  already hold the spurious lock then. Re-score every cell; old eligible counts are superseded. `G6.3b` also drops seeds where `I-Rand` acted before
+  the twin's lock, reported with and without them.
+- **71.3 (c) KT noise.** Common roll-out start: after freezing, advance all arms passively and unscored to one tick at least `deepening_max_lag + 1`
+  after the largest wake budget, without jumping the environment. Hard check: environment state and oracle loss are identical across arms at the
+  start and end of each roll-out. Registered `L_eval` metrics stay. If the check fails on `C4`, its paired tests are characterisation, reported as regret.
+  Every field fixed before `finalize` must equal the `3034fbe` run; otherwise stop and escalate.
+- **71.4 (d) `L_min`** `= 4 + log2(inputs * outputs)`, confirmed: 6.00 (`C1`), 7.17 (`C2`, `C3`), 5.00 (`C4`). The 6.16 of 70.21 is withdrawn.
+  Bound per Noisy seed, live plus replay: 1/16, 1/24, 1/16; half if only live refutations count. On `C3` (N = 100, alpha = 0.01) "violated" is at
+  least 10 seeds, or 7 live only. Check in code that `j` never restarts within a unit (else multiply by restarts plus one); unit-test the three values.
+- **71.5 (e) `C1` `k1` Clean.** `G6.3a` rate: characterisation, final. Passive non-inferiority: `pi_max` stays 0.10; the 22 and 17 are provisional, to be
+  recounted after 71.3, and the part is characterisation if it then misses the power rule. Superiority over the twin on causal loss stays a gate
+  candidate, never reported as "`G6.3a` passed". No learner change. Report the passive loss under Rule 11 and cross-tabulate by seed before naming a
+  cause. If no `C1` Clean cell can carry the rate gate, return to Level 2 before the lock.
+- **71.6 (f) `G6.4` calculation:** ordered once 71.1-71.3 are in the code. Until then no text may call `G6.4` met or feasible.
+
+**Order:** (1) one evaluation and telemetry commit, learner unchanged, verifier PASS; (2) rerun `0..=19`, `5_000..=5_099`, `5_100..=5_199`, exploratory, old
+and new side by side; (3) one diagnostic job, then packet 2 to Level 2.
+
+**Needed before the lock:** exact power table (all `C1`-`C4` cells, both ranges); tail bounds (a key without a basis is reported, not enforced);
+`G6.4` as a gate (71.6); dispositions of the other pending counters, plus `action_query_budget_exhausted` (77 of 100 `C2` `k4` 0.01 units never acted).
+
+**Two gaps, found by Level 1, not ruled in part 1 (both ruled in 71.10):** (i) the causal tape of 71.1 overrides `A` on every tick, so a
+refuted law on `A`'s own port (5 of the 46 off-port-2 `C3` refutations) has no scored do-tick and cannot be classified; (ii) `C3` ran only on
+`5_000..=5_099` and `C4` only on `5_100..=5_199`, one range each, while the power rule says "either range". Neither gap blocks the recode worker.
+
+Separate items, not gaps in part 1: the `G6.5` target and `C4` gate-or-split (ruled in 71.11); `I` / `X` masking (execution §4.2, open).
+
+Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
