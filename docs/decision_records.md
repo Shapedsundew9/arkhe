@@ -158,6 +158,8 @@ Level-2 Chief Scientist `s2` ruling of 2026-12-24 at `25e79c0`, condensed by Lev
 **Next:** the 71.16 replay; the `verify-m6` brief; development bank, confirmation, then an `S3` request. Not authorized: golden re-blessing, confirmation or holdout runs, guard
 edits beyond execution row 5 (opening `M6_HOLDOUT` there grants no run), push.
 
+**`closeout` ruling (`s2`, 2026-12-24, `scratchpad/m6/chief_verify_m6_closeout.md`, uncommitted):** the token covers only `verify-m6` commit 1: `M6_Holdout` opens for `verify-m6 --holdout`, offset 60,400, 20 x 5. Telemetry scope accepted with conditions. No run; seals need their own ruling.
+
 ## DR #69 (rows 69.1–69.8)
 
 Level-2 Chief Scientist `s2` ruling of 2026-12-22, recorded verbatim (only Markdown layout changed). The plan and execution edits it orders are applied in those documents. "This directory" below is the Chief Scientist's scratch directory; its scripts are not committed.

@@ -193,10 +193,11 @@ Scientist keeps it current and `<= 3 KB`.
 ### 6.1 Status
 
 - **`G6.4`: locked** on `C3` `k1` and `k2` Clean, `k1` 0.025, `k2` 0.01; `k1` 0.01, `k2` 0.025 and all `k4` are characterisation (71.17). Full text: `scratchpad/m6/chief_dr71_ruling_3.md`.
-- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check PASS (`scratchpad/m6/handback_dr71_c3_reverify.md`). Replay (71.16) PASS: 275,368 fields, 0 differences (`scratchpad/m6/handback_dr71_c3_replay.md`). Comparison only, not an independent reproduction; grants no run. Departures: temp clone in the session scratchpad, build output piped to `tail`, report outside the replay directory, return tag per the dispatch.
-- **Phase 4:** strict baselines passed at `e32fae1` and stand while nothing outside `docs/` changes.
+- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check PASS (`scratchpad/m6/handback_dr71_c3_reverify.md`). Replay (71.16) PASS: 275,368 fields, 0 differences (`scratchpad/m6/handback_dr71_c3_replay.md`, departures named there). Comparison only, not an independent reproduction; grants no run.
+- **Phase 4:** strict baselines passed at `e32fae1` and stand while nothing outside `docs/` changes; the `verify-m6` merge ends that.
 - **Split (71.11):** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`. `M6b` = `C4`, `G6.5`: own plan and fresh banks, not started.
-- **Row 5 rest:** the `M6_HOLDOUT` registry opening is not done; it goes with the `verify-m6` work and grants no run.
+- **`closeout` ruling (`s2`, `scratchpad/m6/chief_verify_m6_closeout.md`):** authorized for `verify-m6` commit 1 only (`M6_Holdout` opens for `verify-m6 --holdout`, offset 60,400, 20 x 5; not done yet). Telemetry scope accepted. Grants no run; bank seals need their own ruling.
+- **Token state:** `closeout` active since 2026-12-24. `authorize --clear` right after the merge, or if the work is abandoned; no other brief may use it.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
@@ -209,8 +210,8 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. **Pending, Level 2 (`s2`):** Chief Scientist, `chief-verify-m6-closeout`, dispatched 19:46Z; no ruling recorded yet. Question: does `DR #71` part 3 cover the `closeout` token for `verify-m6` commit 1 (opens the `M6_Holdout` registry row; grants no run)? Preflight: `PREFLIGHT_FAIL claude auth: brief requires closeout but authorized=none`. No `authorize` has been run; no worker is dispatched.
-2. Then the implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`, only after the ruling and a passing preflight.
+1. Implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`, after a passing preflight. Not dispatched yet.
+2. **Level 2, before any run brief:** the "undecided at 7" rule and the power figures are for 100 seeds; the development bank has 200.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
