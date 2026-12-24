@@ -7,7 +7,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::config::CliffCountersSummary;
-use crate::harness::action_runner::{ActiveRecord, ActiveUnit, ArmRecord, SeedRecord};
+use crate::harness::action_runner::{
+    ActiveRecord, ActiveUnit, ArmRecord, PromotionAudit, PromotionCounts, PromotionRun, SeedRecord,
+};
 use crate::harness::action_tasks::{ActionTaskSpec, M6Regime, XSchedule};
 use crate::harness::m6_explore::{EXPLORE_M6_SUITE_ID, M6ExploreReport};
 use crate::harness::study::{BindingCounters, BindingTraceRecord};
@@ -145,6 +147,17 @@ pub struct PortSummary {
     pub false_refutation_bound: Option<f64>,
 }
 
+/// Refutation tests of one query port by one active arm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortTests {
+    /// Port.
+    pub port: u16,
+    /// Tests that received an index.
+    pub tests: u64,
+    /// Units with at least one.
+    pub units: usize,
+}
+
 /// Latency to the first target refutation over the units where the arm acted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LatencySummary {
@@ -187,6 +200,9 @@ pub struct ActiveArmSummary {
     pub refutation_actuation_failed: u64,
     /// `action_query_budget_exhausted`.
     pub action_query_budget_exhausted: u64,
+    /// Query tasks only: tests that received an index, per port.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query_tests_started: Vec<PortTests>,
     /// Stored counterexamples.
     pub counterexamples_stored: u64,
     /// Rejected candidates.
@@ -269,6 +285,156 @@ pub struct ActiveReport {
     pub cells: Vec<ActiveCellSummary>,
     /// Raw active records, in the order of the report's `records`.
     pub records: Vec<ActiveSeedRecord>,
+    /// Promotion-safety units (DR #70.18), apart from the census arms above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promotion_safety: Option<PromotionSafety>,
+}
+
+/// The consolidating arms of one `(task, k, regime, seed)` unit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PromotionSeedRecord {
+    /// Task id.
+    pub task: String,
+    /// Symbol width $k$.
+    pub width_bits: u8,
+    /// Regime label.
+    pub regime: String,
+    /// Master seed.
+    pub seed: u64,
+    /// `S-A`, then `S-B`.
+    pub runs: Vec<PromotionRun>,
+}
+
+/// One `(task, k, regime, schedule, arm)` of the promotion-safety units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PromotionSummary {
+    /// Task id.
+    pub task: String,
+    /// Symbol width $k$.
+    pub width_bits: u8,
+    /// Regime label.
+    pub regime: String,
+    /// `S-A` or `S-B`.
+    pub schedule: String,
+    /// `P-S` (the twin) or `I`.
+    pub arm: String,
+    /// Units.
+    pub runs: usize,
+    /// Units that recovered the true mechanism.
+    pub true_mechanism_recovered: usize,
+    /// Summed promotion and gate counts.
+    pub counts: PromotionCounts,
+    /// `G6.2` violations.
+    pub violations: usize,
+    /// Ticks at which a waiting port grew.
+    pub grew_while_waiting: usize,
+    /// Refuting tests (`I` only).
+    pub refutations: usize,
+    /// `refutation_actuation_failed` (`I` only).
+    pub refutation_actuation_failed: u64,
+}
+
+/// The promotion-safety section of an active report.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PromotionSafety {
+    /// Per cell, schedule and arm.
+    pub cells: Vec<PromotionSummary>,
+    /// Raw records.
+    pub records: Vec<PromotionSeedRecord>,
+}
+
+fn add_counts(sum: &mut PromotionCounts, c: &PromotionCounts) {
+    sum.promotion_evaluations += c.promotion_evaluations;
+    sum.promotion_evaluations_accepted += c.promotion_evaluations_accepted;
+    sum.promotions_committed += c.promotions_committed;
+    sum.gate_calls += c.gate_calls;
+    sum.gate_calls_with_entry += c.gate_calls_with_entry;
+    sum.gate_rejected_excluded += c.gate_rejected_excluded;
+    sum.gate_rejected_pending += c.gate_rejected_pending;
+    sum.gate_rejected_unpaid += c.gate_rejected_unpaid;
+    sum.consolidation_budget_exhausted += c.consolidation_budget_exhausted;
+}
+
+impl PromotionSafety {
+    /// Appends the units of one cell (same order every seed: `S-A`, `S-B`).
+    pub fn push_cell(&mut self, records: Vec<PromotionSeedRecord>) {
+        let Some(first) = records.first() else {
+            return;
+        };
+        for (at, run) in first.runs.iter().enumerate() {
+            let runs = || records.iter().filter_map(|r| r.runs.get(at));
+            let summary = |arm: &str, units: Vec<(&ArmRecord, &PromotionAudit)>| {
+                let mut counts = PromotionCounts::default();
+                for (_, audit) in &units {
+                    add_counts(&mut counts, &audit.counts);
+                }
+                PromotionSummary {
+                    task: first.task.clone(),
+                    width_bits: first.width_bits,
+                    regime: first.regime.clone(),
+                    schedule: run.schedule.clone(),
+                    arm: arm.to_owned(),
+                    runs: units.len(),
+                    true_mechanism_recovered: units
+                        .iter()
+                        .filter(|u| u.0.true_mechanism_recovered)
+                        .count(),
+                    counts,
+                    violations: units.iter().map(|u| u.1.violations.len()).sum(),
+                    grew_while_waiting: units.iter().map(|u| u.1.grew_while_waiting.len()).sum(),
+                    refutations: 0,
+                    refutation_actuation_failed: 0,
+                }
+            };
+            let twin = summary("P-S", runs().map(|r| (&r.twin, &r.twin_audit)).collect());
+            let mut guided = summary(
+                GUIDED,
+                runs()
+                    .map(|r| (&r.guided.record, &r.guided_audit))
+                    .collect(),
+            );
+            guided.refutations = runs().map(|r| r.guided.refutations.len()).sum();
+            guided.refutation_actuation_failed =
+                runs().map(|r| r.guided.refutation_actuation_failed).sum();
+            self.cells.extend([twin, guided]);
+        }
+        self.records.extend(records);
+    }
+}
+
+/// Failed hard checks of the promotion-safety units of one seed.
+#[must_use]
+pub fn promotion_hard_checks(unit: &PromotionSeedRecord, horizon: u64) -> Vec<String> {
+    let mut failed = Vec::new();
+    for run in &unit.runs {
+        let mut fail = |arm: &str, check: &str| {
+            failed.push(format!(
+                "{}/k{}/{} seed={} arm={arm}({}) consolidating: {check}",
+                unit.task, unit.width_bits, unit.regime, unit.seed, run.schedule
+            ));
+        };
+        if run.twin.sprout_blocked_max_nodes > 0 {
+            fail("P-S", "sprout_blocked_max_nodes");
+        }
+        if run.twin_substrate_ticks != horizon {
+            fail("P-S", "substrate_ticks");
+        }
+        if !run.twin_audit.violations.is_empty() {
+            fail("P-S", "g6.2_violations");
+        }
+        if !run.guided_audit.violations.is_empty() {
+            fail(GUIDED, "g6.2_violations");
+        }
+        for check in active_checks(
+            &run.guided,
+            run.twin_substrate_ticks,
+            Some(run.twin.total_node_evals),
+            horizon,
+        ) {
+            fail(GUIDED, check);
+        }
+    }
+    failed
 }
 
 impl Default for ActiveReport {
@@ -278,6 +444,7 @@ impl Default for ActiveReport {
             hard_check_violations: Vec::new(),
             cells: Vec::new(),
             records: Vec::new(),
+            promotion_safety: None,
         }
     }
 }
@@ -310,36 +477,16 @@ pub fn hard_checks(passive: &SeedRecord, unit: &ActiveSeedRecord, horizon: u64) 
             unit.task, unit.width_bits, unit.regime, unit.seed
         ));
     };
-    for arm in passive.passive_arms.iter().chain(&passive.x_arms) {
+    for arm in passive_records(passive) {
         if arm.sprout_blocked_max_nodes > 0 {
             fail(&arm.arm, "sprout_blocked_max_nodes");
         }
     }
-    let twin = arm_of(passive, TWIN);
+    let twin_evals = arm_of(passive, TWIN).map(|t| t.total_node_evals);
     for arm in [&unit.guided, &unit.random] {
         let label = arm.record.arm.as_str();
-        if arm.record.sprout_blocked_max_nodes > 0 {
-            fail(label, "sprout_blocked_max_nodes");
-        }
-        if arm.pre_action_digest_identical == Some(false) {
-            fail(label, "pre_action_digest_identical");
-        }
-        if arm.substrate_ticks != unit.twin_substrate_ticks || arm.substrate_ticks != horizon {
-            fail(label, "substrate_ticks");
-        }
-        if twin.is_none_or(|t| arm.record.total_node_evals > t.total_node_evals) {
-            fail(label, "node_evals_above_twin");
-        }
-        // A non-finite error fails too.
-        let errors = [
-            arm.flux_mdl_err_bits_per_symbol,
-            arm.energy_flux_err_bits_per_symbol,
-        ];
-        if !errors.iter().all(|&e| e <= CONSERVATION_TOLERANCE) {
-            fail(label, "conservation");
-        }
-        if arm.counterexample_buffer_evictions > 0 {
-            fail(label, "counterexample_buffer_evictions");
+        for check in active_checks(arm, unit.twin_substrate_ticks, twin_evals, horizon) {
+            fail(label, check);
         }
         if unit.task == "C3"
             && unit.regime == M6Regime::Clean.label()
@@ -347,6 +494,49 @@ pub fn hard_checks(passive: &SeedRecord, unit: &ActiveSeedRecord, horizon: u64) 
         {
             fail(label, "clean_c3_refutation");
         }
+    }
+    failed
+}
+
+/// Every passive, `X` and diagnostic record of a unit.
+fn passive_records(unit: &SeedRecord) -> impl Iterator<Item = &ArmRecord> {
+    let arms = unit.passive_arms.iter().chain(&unit.x_arms);
+    arms.chain(&unit.x_db_rotated)
+}
+
+/// Failed checks of one active arm against its twin.
+fn active_checks(
+    arm: &ActiveRecord,
+    twin_substrate_ticks: u64,
+    twin_evals: Option<u64>,
+    horizon: u64,
+) -> Vec<&'static str> {
+    let mut failed = Vec::new();
+    if arm.record.sprout_blocked_max_nodes > 0 {
+        failed.push("sprout_blocked_max_nodes");
+    }
+    if arm.pre_action_digest_identical == Some(false) {
+        failed.push("pre_action_digest_identical");
+    }
+    if arm.substrate_ticks != twin_substrate_ticks || arm.substrate_ticks != horizon {
+        failed.push("substrate_ticks");
+    }
+    if twin_evals.is_none_or(|t| arm.record.total_node_evals > t) {
+        failed.push("node_evals_above_twin");
+    }
+    // A non-finite error fails too.
+    let errors = [
+        arm.flux_mdl_err_bits_per_symbol,
+        arm.energy_flux_err_bits_per_symbol,
+    ];
+    if !errors.iter().all(|&e| e <= CONSERVATION_TOLERANCE) {
+        failed.push("conservation");
+    }
+    if arm.counterexample_buffer_evictions > 0 {
+        failed.push("counterexample_buffer_evictions");
+    }
+    if arm.refutation_cones_lost_split > 0 {
+        failed.push("refutation_cones_lost_split");
     }
     failed
 }
@@ -438,8 +628,21 @@ fn active_summary(
         .collect();
     let sum = |f: fn(&ActiveRecord) -> u64| arms().map(f).sum();
     let max = |f: fn(&ActiveRecord) -> f64| arms().map(f).fold(0.0, f64::max);
+    let started = |a: &ActiveRecord, port: u16| -> u64 {
+        let of_port = a.query_tests_started.iter().filter(|t| t.0 == port);
+        of_port.map(|t| u64::from(t.1)).sum()
+    };
+    let query_tests_started = (0..channels)
+        .filter(|&port| arms().any(|a| a.query_tests_started.iter().any(|t| t.0 == port)))
+        .map(|port| PortTests {
+            port,
+            tests: arms().map(|a| started(a, port)).sum(),
+            units: arms().filter(|a| started(a, port) > 0).count(),
+        })
+        .collect();
     ActiveArmSummary {
         arm: label.to_owned(),
+        query_tests_started,
         target_refuted_units: arms().filter(|a| on(a, target) > 0).count(),
         target_refutations: arms().map(|a| on(a, target)).sum(),
         not_probed_no_lock: idle().filter(|a| !no_budget(a) && !a.port_locked).count(),
@@ -597,35 +800,61 @@ pub fn binding_trace_records(report: &M6ExploreReport) -> Vec<BindingTraceRecord
     };
     let mut lines = Vec::new();
     for (passive, unit) in report.records.iter().zip(&active.records) {
-        let regime = if unit.regime == M6Regime::Clean.label() {
-            GateRegime::Clean
-        } else {
-            GateRegime::Noisy
-        };
-        let arms = passive.passive_arms.iter().chain(&passive.x_arms);
+        let regime = gate_regime(&unit.regime);
+        let arms = passive_records(passive);
         for arm in arms.chain([&unit.guided.record, &unit.random.record]) {
-            let outcome = if arm.sprout_blocked_max_nodes > 0 {
-                "excluded"
-            } else if arm.true_mechanism_recovered {
-                "pass"
-            } else {
-                "fail"
-            };
-            lines.push(BindingTraceRecord {
-                suite: EXPLORE_M6_SUITE_ID,
-                gate: arm.arm.clone(),
-                task: format!("{}/k{}/{}", unit.task, unit.width_bits, unit.regime),
-                regime: Some(regime),
-                seed: Some(unit.seed),
-                arm: Some(arm.arm.clone()),
-                outcome,
-                solved: arm.true_mechanism_recovered,
-                counters: BindingCounters::from_cliff(&arm.cliff, None),
-                arms: Vec::new(),
-            });
+            let task = format!("{}/k{}/{}", unit.task, unit.width_bits, unit.regime);
+            lines.push(trace_line(arm, arm.arm.clone(), task, regime, unit.seed));
+        }
+    }
+    let consolidating = active.promotion_safety.iter().flat_map(|p| &p.records);
+    for unit in consolidating {
+        let regime = gate_regime(&unit.regime);
+        let task = format!("{}/k{}/{}", unit.task, unit.width_bits, unit.regime);
+        for run in &unit.runs {
+            for arm in [&run.twin, &run.guided.record] {
+                let label = format!("{}+consolidation({})", arm.arm, run.schedule);
+                lines.push(trace_line(arm, label, task.clone(), regime, unit.seed));
+            }
         }
     }
     lines
+}
+
+fn gate_regime(label: &str) -> GateRegime {
+    if label == M6Regime::Clean.label() {
+        GateRegime::Clean
+    } else {
+        GateRegime::Noisy
+    }
+}
+
+fn trace_line(
+    arm: &ArmRecord,
+    label: String,
+    task: String,
+    regime: GateRegime,
+    seed: u64,
+) -> BindingTraceRecord {
+    let outcome = if arm.sprout_blocked_max_nodes > 0 {
+        "excluded"
+    } else if arm.true_mechanism_recovered {
+        "pass"
+    } else {
+        "fail"
+    };
+    BindingTraceRecord {
+        suite: EXPLORE_M6_SUITE_ID,
+        gate: label.clone(),
+        task,
+        regime: Some(regime),
+        seed: Some(seed),
+        arm: Some(label),
+        outcome,
+        solved: arm.true_mechanism_recovered,
+        counters: BindingCounters::from_cliff(&arm.cliff, None),
+        arms: Vec::new(),
+    }
 }
 
 /// Writes [`binding_trace_records`] as JSON lines.

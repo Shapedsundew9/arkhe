@@ -214,6 +214,9 @@ pub enum Commands {
         /// Task ids, comma separated; default: all (`feasibility`) or `C1`-`C3` (`active`).
         #[arg(long, value_delimiter = ',')]
         tasks: Vec<String>,
+        /// Add the consolidating promotion-safety units on `C1`/`C2` (`--mode active` only).
+        #[arg(long, default_value_t = false)]
+        promotion_safety: bool,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
         #[arg(long)]
         threads: Option<usize>,
@@ -558,6 +561,7 @@ where
             banks,
             mode,
             tasks,
+            promotion_safety,
             threads,
             dry_run,
             binding_trace,
@@ -574,7 +578,10 @@ where
                 &mode,
                 threads,
                 dry_run,
-                &tasks,
+                harness::m6_explore::M6Selection {
+                    tasks: &tasks,
+                    promotion_safety,
+                },
             )?;
             if let Some(path) = binding_trace {
                 harness::m6_active::write_binding_trace(&report, &path)?;

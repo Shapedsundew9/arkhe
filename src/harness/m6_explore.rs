@@ -3,19 +3,24 @@
 //! Non-gating (Rule 8): the report is data. It runs `P-W`, `P-S(S-A)`, `P-S(S-B)` and the
 //! exogenous-intervention control `X` on the unmodified passive learner; no action machinery.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::CliffCountersSummary;
-use crate::env::interactive_tasks::M6TaskKind;
+use crate::env::interactive_tasks::{M6Generator, M6TaskKind};
 use crate::harness::action_runner::{
-    ActiveUnit, ArmRecord, SeedRecord, run_seed_and_active_unit, run_seed_unit,
+    ActiveUnit, ArmRecord, PromotionRun, SeedRecord, run_seed_and_active_unit, run_seed_unit,
 };
 use crate::harness::action_tasks::{ActionTaskSpec, XSchedule};
 use crate::harness::bank_exec::run_task_seed_banks;
-use crate::harness::m6_active::{ActiveReport, ActiveSeedRecord, summarize_active};
+use crate::harness::m6_active::{
+    ActiveReport, ActiveSeedRecord, PromotionSafety, PromotionSeedRecord, promotion_hard_checks,
+    summarize_active,
+};
 use crate::harness::tasks::DEFAULT_M4A_PL_HORIZON;
+use crate::rng::SeedBank;
 use crate::stats::check_milestone_seed_range;
 
 /// Suite id owning seeds `5_000..=5_199` (`stats::check_milestone_seed_range`).
@@ -119,6 +124,48 @@ pub struct CellSummary {
     pub lock_blocked_by_growth_guard: u64,
     /// Summed per-unit wall-clock seconds of the cell (CPU time of its units).
     pub wall_seconds: f64,
+    /// Query tasks only: `X-dB` and its rotated variant by hidden period (DR #70.1, #70.11).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub x_db_by_period: Vec<XDbByPeriod>,
+}
+
+/// `X-dB` recoveries on the seeds of one hidden period `P` where `X` ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XDbByPeriod {
+    /// Nominal hidden period `P`.
+    pub period: usize,
+    /// Seeds on which `X` ran.
+    pub runs: usize,
+    /// Seeds recovered by `X-dB`.
+    pub recovered: usize,
+    /// Seeds recovered by the rotated and relabelled variant.
+    pub rotated_recovered: usize,
+}
+
+fn x_db_by_period(spec: ActionTaskSpec, records: &[SeedRecord]) -> Vec<XDbByPeriod> {
+    let mut rows = BTreeMap::new();
+    for record in records {
+        let Some(rotated) = &record.x_db_rotated else {
+            continue;
+        };
+        let generator = M6Generator::new(spec.kind, spec.width, SeedBank::new(record.seed));
+        let Some(period) = generator.pattern().map(|p| p.period()) else {
+            continue;
+        };
+        let row = rows.entry(period).or_insert(XDbByPeriod {
+            period,
+            runs: 0,
+            recovered: 0,
+            rotated_recovered: 0,
+        });
+        let plain = record.x_arms.iter();
+        row.runs += 1;
+        row.recovered += plain
+            .filter(|a| a.arm == XSchedule::DeBruijn.label() && a.true_mechanism_recovered)
+            .count();
+        row.rotated_recovered += usize::from(rotated.true_mechanism_recovered);
+    }
+    rows.into_values().collect()
 }
 
 /// Whole-census totals.
@@ -197,6 +244,9 @@ pub fn percentile_nearest_rank(xs: &[f64], p: f64) -> f64 {
 fn arm<'a>(record: &'a SeedRecord, label: &str) -> Option<&'a ArmRecord> {
     record.passive_arms.iter().find(|a| a.arm == label)
 }
+
+/// What one `(cell, seed)` yields: the passive record, the active unit and the promotion runs.
+type UnitResult = (SeedRecord, Option<ActiveUnit>, Vec<PromotionRun>);
 
 /// Summarises the records of one cell into `F1`-`F4`.
 #[must_use]
@@ -277,7 +327,8 @@ pub fn summarize_cell(spec: ActionTaskSpec, records: &[SeedRecord]) -> CellSumma
 
     let mut cliff = CliffCountersSummary::default();
     for r in records {
-        for a in r.passive_arms.iter().chain(&r.x_arms) {
+        let arms = r.passive_arms.iter().chain(&r.x_arms);
+        for a in arms.chain(&r.x_db_rotated) {
             cliff.accumulate(&a.cliff);
         }
     }
@@ -297,6 +348,7 @@ pub fn summarize_cell(spec: ActionTaskSpec, records: &[SeedRecord]) -> CellSumma
         sprout_blocked_max_nodes: cliff.sprout_blocked_max_nodes,
         cliff,
         wall_seconds: records.iter().map(|r| r.wall_seconds).sum(),
+        x_db_by_period: x_db_by_period(spec, records),
     }
 }
 
@@ -325,6 +377,16 @@ pub fn select_cells(active_mode: bool, tasks: &[String]) -> Result<Vec<ActionTas
         .collect())
 }
 
+/// Which units a census runs.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct M6Selection<'a> {
+    /// `--tasks` ids (empty: the mode's default).
+    pub tasks: &'a [String],
+    /// `--promotion-safety`: add the consolidating units of DR #70.18 on the `C1`/`C2` cells
+    /// (`active` mode only).
+    pub promotion_safety: bool,
+}
+
 /// Validates the seed span and runs the Phase 1 feasibility census.
 ///
 /// The first statement is the `explore-m6` owner-scoped seed-range check. With `dry_run` the span
@@ -340,7 +402,7 @@ pub fn run_explore_m6(
     mode: &str,
     threads: Option<usize>,
     dry_run: bool,
-    tasks: &[String],
+    selection: M6Selection<'_>,
 ) -> Result<M6ExploreReport, String> {
     let span = (seeds as u64).saturating_mul(banks as u64);
     check_milestone_seed_range(EXPLORE_M6_SUITE_ID, seed_offset, span, false)?;
@@ -351,8 +413,14 @@ pub fn run_explore_m6(
              {EXPLORE_M6_MODE_ACTIVE}, got {mode}"
         ));
     }
+    let promotion_safety = selection.promotion_safety;
+    if promotion_safety && !active_mode {
+        return Err(format!(
+            "--promotion-safety requires --mode {EXPLORE_M6_MODE_ACTIVE}"
+        ));
+    }
     let total_seeds = usize::try_from(span).map_err(|e| e.to_string())?;
-    let selected = select_cells(active_mode, tasks)?;
+    let selected = select_cells(active_mode, selection.tasks)?;
     let cells = if dry_run { Vec::new() } else { selected };
     let start = Instant::now();
     let exec = run_task_seed_banks(
@@ -361,12 +429,14 @@ pub fn run_explore_m6(
         seed_offset,
         total_seeds,
         threads,
-        |spec, _, seed| -> Result<(SeedRecord, Option<ActiveUnit>), String> {
+        |spec, _, seed| -> Result<UnitResult, String> {
+            let horizon = DEFAULT_M4A_PL_HORIZON;
             if active_mode {
-                let (record, unit) = run_seed_and_active_unit(*spec, seed, DEFAULT_M4A_PL_HORIZON)?;
-                Ok((record, Some(unit)))
+                let (record, unit, promotion) =
+                    run_seed_and_active_unit(*spec, seed, horizon, promotion_safety)?;
+                Ok((record, Some(unit), promotion))
             } else {
-                Ok((run_seed_unit(*spec, seed, DEFAULT_M4A_PL_HORIZON)?, None))
+                Ok((run_seed_unit(*spec, seed, horizon)?, None, Vec::new()))
             }
         },
     );
@@ -375,13 +445,24 @@ pub fn run_explore_m6(
     let mut summaries = Vec::new();
     let mut records = Vec::new();
     let mut active = ActiveReport::default();
+    let mut promotion = PromotionSafety::default();
     let mut totals_cliff = CliffCountersSummary::default();
     let mut cpu_seconds = 0.0;
     for (spec, results) in cells.iter().zip(exec.results_by_task) {
         let mut cell_records = Vec::with_capacity(results.len());
         let mut cell_active = Vec::new();
+        let mut cell_promotion = Vec::new();
         for result in results {
-            let (record, unit) = result?;
+            let (record, unit, runs) = result?;
+            if !runs.is_empty() {
+                cell_promotion.push(PromotionSeedRecord {
+                    task: record.task.clone(),
+                    width_bits: record.width_bits,
+                    regime: record.regime.clone(),
+                    seed: record.seed,
+                    runs,
+                });
+            }
             if let Some(unit) = unit {
                 cell_active.push(ActiveSeedRecord::new(*spec, &record, unit));
             }
@@ -395,12 +476,23 @@ pub fn run_explore_m6(
             }
             active.push_cell(summary, &cell_records, cell_active, DEFAULT_M4A_PL_HORIZON);
         }
+        for unit in &cell_promotion {
+            for run in &unit.runs {
+                totals_cliff.accumulate(&run.twin.cliff);
+                totals_cliff.accumulate(&run.guided.record.cliff);
+            }
+            active
+                .hard_check_violations
+                .extend(promotion_hard_checks(unit, DEFAULT_M4A_PL_HORIZON));
+        }
+        promotion.push_cell(cell_promotion);
         let summary = summarize_cell(*spec, &cell_records);
         totals_cliff.accumulate(&summary.cliff);
         cpu_seconds += summary.wall_seconds;
         summaries.push(summary);
         records.extend(cell_records);
     }
+    active.promotion_safety = promotion_safety.then_some(promotion);
     let projection = if total_seeds == 0 {
         0.0
     } else {

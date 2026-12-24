@@ -26,6 +26,9 @@ pub const EVAL_CAUSAL_STREAM: u32 = 0;
 pub const LOCK_PROBE_STREAM: u32 = 1;
 /// `InterventionSchedule` arm index of the seeded uniform `X-U` / `X-O` tape.
 pub const X_UNIFORM_ARM: u32 = 0;
+/// `InterventionSchedule` arm index of the rotation and relabelling of `X-dB` (DR #70.11). `X`
+/// owns the low ids.
+pub const X_DB_ROTATION_ARM: u32 = 1;
 
 /// Observation-noise regime of a cell (`Clean` or matched per-bit `Noisy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -163,6 +166,9 @@ pub enum XSchedule {
     Oracle,
     /// `C4` de Bruijn query sequence of the derived order [`x_db_order`], repeated.
     DeBruijn,
+    /// Diagnostic: `DeBruijn` under a per-seed cyclic rotation and symbol relabelling (DR #70.11).
+    /// Not in [`Self::for_kind`], so it enters no `X*` or `F3` summary.
+    DeBruijnRotated,
 }
 
 impl XSchedule {
@@ -173,6 +179,7 @@ impl XSchedule {
             Self::Uniform => "X-U",
             Self::Oracle => "X-O",
             Self::DeBruijn => "X-dB",
+            Self::DeBruijnRotated => "X-dB(rot)",
         }
     }
 
@@ -226,6 +233,19 @@ pub fn x_db_order(width: Width, growth: &GrowthConfig) -> usize {
     n
 }
 
+/// `sequence` rotated cyclically and its symbols `0..alphabet` permuted, both drawn from `rng`.
+/// Every cyclic word of any length still occurs as often, under the new names.
+fn rotate_and_relabel(sequence: &[u64], alphabet: u64, rng: &mut ChaCha8Rng) -> Vec<u64> {
+    let shift = uniform_u64_below(rng, sequence.len() as u64) as usize;
+    let mut names: Vec<u64> = (0..alphabet).collect();
+    for i in (1..names.len()).rev() {
+        names.swap(i, uniform_u64_below(rng, i as u64 + 1) as usize);
+    }
+    (0..sequence.len())
+        .map(|i| names[sequence[(i + shift) % sequence.len()] as usize])
+        .collect()
+}
+
 /// Stateful open-loop action tape for an `X` schedule.
 #[derive(Clone, Debug)]
 pub struct XTape {
@@ -241,11 +261,19 @@ impl XTape {
     /// Creates the tape for `schedule` on `kind` at `width`, seeded from `seeds`.
     #[must_use]
     pub fn new(schedule: XSchedule, kind: M6TaskKind, width: Width, seeds: SeedBank) -> Self {
-        let db = if schedule == XSchedule::DeBruijn {
-            let alphabet = 1usize << width.bits();
-            de_bruijn_sequence(alphabet, x_db_order(width, &GrowthConfig::default()))
-        } else {
-            Vec::new()
+        let alphabet = 1u64 << width.bits();
+        let order_law = || {
+            let order = x_db_order(width, &GrowthConfig::default());
+            de_bruijn_sequence(alphabet as usize, order)
+        };
+        let db = match schedule {
+            XSchedule::DeBruijn => order_law(),
+            XSchedule::DeBruijnRotated => {
+                let arm = X_DB_ROTATION_ARM;
+                let mut rng = seeds.stream(StreamDomain::InterventionSchedule { arm });
+                rotate_and_relabel(&order_law(), alphabet, &mut rng)
+            }
+            XSchedule::Uniform | XSchedule::Oracle => Vec::new(),
         };
         Self {
             schedule,
@@ -263,7 +291,7 @@ impl XTape {
         let alphabet = 1u64 << self.width.bits();
         let channel = self.kind.actionable_channel();
         match self.schedule {
-            XSchedule::DeBruijn => {
+            XSchedule::DeBruijn | XSchedule::DeBruijnRotated => {
                 let q = self.db[self.index % self.db.len()];
                 self.index += 1;
                 ActionFrame::QuerySymbols(vec![q])
@@ -532,5 +560,40 @@ impl ConeSignatureTracker {
     #[must_use]
     pub fn distinct(&self) -> usize {
         self.seen.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How often each cyclic word of length `n` occurs.
+    fn words(sequence: &[u64], n: usize) -> Vec<Vec<u64>> {
+        let len = sequence.len();
+        let mut words: Vec<Vec<u64>> = (0..len)
+            .map(|i| (0..n).map(|j| sequence[(i + j) % len]).collect())
+            .collect();
+        words.sort();
+        words
+    }
+
+    #[test]
+    fn the_rotated_x_db_tape_keeps_every_word_once() {
+        for bits in M6_WIDTH_BITS {
+            let width = Width::new(bits).expect("width");
+            let n = x_db_order(width, &GrowthConfig::default());
+            let tape = |schedule, seed| {
+                let kind = M6TaskKind::ActiveQueryTransducer;
+                XTape::new(schedule, kind, width, SeedBank::new(seed)).db
+            };
+            let plain = tape(XSchedule::DeBruijn, 0);
+            let mut moved = 0;
+            for seed in 0..8 {
+                let rotated = tape(XSchedule::DeBruijnRotated, seed);
+                assert_eq!(words(&rotated, n), words(&plain, n), "k={bits} seed={seed}");
+                moved += u32::from(rotated != plain);
+            }
+            assert!(moved > 0, "k={bits}");
+        }
     }
 }

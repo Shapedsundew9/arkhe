@@ -614,6 +614,35 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("I-P-S(S-A) n=20 causal[mean=-0.500 med=-0.400 worst=0.100@5] passive[n/a]", out)
             self.assertIn("I-X-U* n=0 causal[n/a]", out)
 
+    def test_summarizes_c4_tests_x_db_periods_and_promotion_safety(self) -> None:
+        active = self._explore_m6_active()
+        cell = active["cells"][0]
+        cell["task"] = "C4"
+        cell["active_arms"][0]["query_tests_started"] = [{"port": 0, "tests": 25, "units": 7}]
+        active["promotion_safety"] = {
+            "cells": [
+                {"task": "C1", "width_bits": 1, "regime": "clean", "schedule": "S-B", "arm": "I",
+                 "runs": 20, "counts": {"gate_calls": 0, "promotions_committed": 0}, "violations": 0}
+            ],
+            "records": [],
+        }
+        report = {
+            "suite": "explore-m6",
+            "cells": [
+                {"task": "C4", "width_bits": 4, "regime": "clean", "seeds": 2,
+                 "x_db_by_period": [{"period": 3, "runs": 2, "recovered": 0, "rotated_recovered": 1}]}
+            ],
+            "active": active,
+        }
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "explore_m6.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            out = ivj.summarize_artifact(path)
+        self.assertIn("P=3:0|1/2", out)
+        self.assertIn("query_tests_started=25 units=7", out)
+        self.assertIn("PROMO C1/k1/clean S-B I", out)
+        self.assertIn("gate[calls=0 ", out)
+
     @staticmethod
     def _explore_m6_active() -> dict:
         diff = {"mean": -0.5, "median": -0.4, "worst": 0.1, "worst_seed": 5}

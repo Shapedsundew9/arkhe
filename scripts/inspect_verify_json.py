@@ -273,6 +273,13 @@ def _summarize_explore_m6(doc: dict[str, Any], lines: list[str], task_filter: st
             f"F4[mean={_fmt_opt(f4.get('mean_x'), 2)} max={f4.get('max_x')}] "
             f"blocked={cell.get('sprout_blocked_max_nodes')} wall={_fmt_opt(cell.get('wall_seconds'), 1)}s"
         )
+        by_period = cell.get("x_db_by_period") or []
+        if by_period:
+            rows = " ".join(
+                f"P={r.get('period')}:{r.get('recovered')}|{r.get('rotated_recovered')}/{r.get('runs')}"
+                for r in by_period
+            )
+            lines.append(f"    X_DB plain|rotated/runs {rows}")
 
 
 def _fmt_diff(diff: Any) -> str:
@@ -351,6 +358,10 @@ def _summarize_explore_m6_active(
                     f"      port={p.get('port')} {kind}={p.get('refutations')} units={p.get('units')} "
                     f"L_min={_fmt_opt(p.get('min_tested_bits'), 2)} bound={bound_s}"
                 )
+            for t in a.get("query_tests_started") or []:
+                lines.append(
+                    f"      port={t.get('port')} query_tests_started={t.get('tests')} units={t.get('units')}"
+                )
         for name, rows in (("PAIRED", cell.get("paired")), ("VS_X", cell.get("versus_x"))):
             for row in rows or []:
                 star = "*" if row.get("is_x_star") else ""
@@ -358,6 +369,29 @@ def _summarize_explore_m6_active(
                     f"    {name} I-{row.get('comparator')}{star} n={row.get('n')} "
                     f"causal[{_fmt_diff(row.get('causal'))}] passive[{_fmt_diff(row.get('passive'))}]"
                 )
+
+
+def _summarize_promotion_safety(
+    section: dict[str, Any], lines: list[str], task_filter: str | None
+) -> None:
+    """Consolidating units of `--promotion-safety` (DR #70.18), apart from the census arms."""
+    lines.append("PROMOTION_SAFETY: consolidation on; gate_calls=0 means not exercised")
+    for row in section.get("cells") or []:
+        label = f"{row.get('task')}/k{row.get('width_bits')}/{row.get('regime')}"
+        if task_filter and task_filter not in label:
+            continue
+        c = row.get("counts") or {}
+        lines.append(
+            f"  PROMO {label} {row.get('schedule')} {row.get('arm')} n={row.get('runs')} "
+            f"recovered={row.get('true_mechanism_recovered')} committed={c.get('promotions_committed')} "
+            f"accepted={c.get('promotion_evaluations_accepted')} evaluations={c.get('promotion_evaluations')} "
+            f"gate[calls={c.get('gate_calls')} with_entry={c.get('gate_calls_with_entry')} "
+            f"excluded={c.get('gate_rejected_excluded')} pending={c.get('gate_rejected_pending')} "
+            f"unpaid={c.get('gate_rejected_unpaid')}] "
+            f"budget_exhausted={c.get('consolidation_budget_exhausted')} violations={row.get('violations')} "
+            f"grew_while_waiting={row.get('grew_while_waiting')} refutations={row.get('refutations')} "
+            f"actuation_failed={row.get('refutation_actuation_failed')}"
+        )
 
 
 def summarize_artifact(
@@ -388,6 +422,9 @@ def summarize_artifact(
         _summarize_explore_m6(doc, lines, task_filter)
         if isinstance(doc.get("active"), dict):
             _summarize_explore_m6_active(doc["active"], lines, task_filter)
+            section = doc["active"].get("promotion_safety")
+            if isinstance(section, dict):
+                _summarize_promotion_safety(section, lines, task_filter)
         return "\n".join(lines)
 
     # Case 1: retained_baselines_*.json report

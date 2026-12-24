@@ -19,6 +19,7 @@ use crate::harness::action_tasks::{
     ActionTaskSpec, ConeSignatureTracker, EVAL_CAUSAL_STREAM, FrozenView, LOCK_PROBE_STREAM,
     RolloutOutcome, XSchedule, XTape, eval_tape, frozen_rollout, port_is_driven,
 };
+use crate::harness::m6_exclusion::ExclusionAudit;
 use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
 use crate::structural::interventions::EvidenceLock;
@@ -187,10 +188,28 @@ impl EpisodeState {
         total_ticks: u64,
         node_eval_cap: Option<u64>,
     ) -> Result<Self, String> {
+        Self::with_consolidation(spec, seed, schedule, total_ticks, node_eval_cap, false)
+    }
+
+    /// [`Self::new`] with sleep consolidation (default `ExplorerConfig`) on or off: the
+    /// promotion-safety units of DR #70.18.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn with_consolidation(
+        spec: ActionTaskSpec,
+        seed: u64,
+        schedule: SleepSchedule,
+        total_ticks: u64,
+        node_eval_cap: Option<u64>,
+        consolidation: bool,
+    ) -> Result<Self, String> {
         let env = spec.build_env(seed)?;
         let econ = EconomyConfig::default();
         let growth = GrowthConfig {
             sleep_schedule: schedule,
+            consolidation_enabled: consolidation,
             ..GrowthConfig::default()
         };
         let w_diag = effective_diagnostic_window(spec.width, &growth);
@@ -529,7 +548,7 @@ pub const fn true_mechanism_recovered(kind: M6TaskKind, causal: &RolloutOutcome)
 /// Per-arm record of one `(task, k, regime, seed)`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ArmRecord {
-    /// Arm label (`P-W`, `P-S(S-A)`, `P-S(S-B)`, `X-U`, `X-O`, `X-dB`).
+    /// Arm label (`P-W`, `P-S(S-A)`, `P-S(S-B)`, `X-U`, `X-O`, `X-dB`, `X-dB(rot)`, `I`, `I-Rand`).
     pub arm: String,
     /// First tick the target port locked under the clean-target streak rule (census label).
     pub t_lock_b: Option<u64>,
@@ -590,6 +609,9 @@ pub struct SeedRecord {
     pub x_start: Option<u64>,
     /// One record per `X` schedule run from the fork.
     pub x_arms: Vec<ArmRecord>,
+    /// Query tasks only: the rotated and relabelled `X-dB` diagnostic (DR #70.11), same fork.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_db_rotated: Option<ArmRecord>,
     /// Wall-clock seconds of the whole unit.
     pub wall_seconds: f64,
 }
@@ -630,14 +652,19 @@ fn run_passive_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Pas
     sa.run(RunUntil::FirstLock, |_| ActionFrame::Passive);
     let mut sa_seconds = arm_start.elapsed().as_secs_f64();
     let mut x_arms = Vec::new();
+    let mut x_db_rotated = None;
     let x_start = sa.t_lock();
     if x_start.is_some() && !sa.is_finished() {
-        for &schedule in XSchedule::for_kind(spec.kind) {
-            let x_arm_start = Instant::now();
+        let x_arm = |schedule: XSchedule| {
+            let start = Instant::now();
             let mut fork = sa.clone();
             let mut tape = XTape::new(schedule, spec.kind, spec.width, SeedBank::new(seed));
             fork.run(RunUntil::End, |g| tape.next_action(g));
-            x_arms.push(fork.finalize(schedule.label(), x_arm_start.elapsed().as_secs_f64()));
+            fork.finalize(schedule.label(), start.elapsed().as_secs_f64())
+        };
+        x_arms.extend(XSchedule::for_kind(spec.kind).iter().map(|&s| x_arm(s)));
+        if spec.kind.uses_queries() {
+            x_db_rotated = Some(x_arm(XSchedule::DeBruijnRotated));
         }
     }
     let resume = Instant::now();
@@ -668,6 +695,7 @@ fn run_passive_unit(spec: ActionTaskSpec, seed: u64, horizon: u64) -> Result<Pas
             passive_arms: vec![wake_record, sa_record, sb_record],
             x_start,
             x_arms,
+            x_db_rotated,
             wall_seconds: unit_start.elapsed().as_secs_f64(),
         },
         wake_evals,
@@ -770,7 +798,8 @@ pub fn run_seed_and_active_unit(
     spec: ActionTaskSpec,
     seed: u64,
     horizon: u64,
-) -> Result<(SeedRecord, ActiveUnit), String> {
+    promotion_safety: bool,
+) -> Result<(SeedRecord, ActiveUnit, Vec<PromotionRun>), String> {
     let start = Instant::now();
     let PassiveUnit {
         mut record,
@@ -785,6 +814,16 @@ pub fn run_seed_and_active_unit(
         .ok_or("twin record missing")?;
     let evals = twin.total_node_evals;
     let [guided, random] = run_active_arms(spec, seed, horizon, wake_evals, evals)?;
+    // DR #70.18: `C1` and `C2` only.
+    let promotes = matches!(
+        spec.kind,
+        M6TaskKind::SpuriousFork | M6TaskKind::SpuriousComparatorPair
+    );
+    let promotion = if promotion_safety && promotes {
+        run_promotion_unit(spec, seed, horizon, wake_evals)?
+    } else {
+        Vec::new()
+    };
     record.wall_seconds = start.elapsed().as_secs_f64();
     let unit = ActiveUnit {
         twin,
@@ -792,7 +831,7 @@ pub fn run_seed_and_active_unit(
         guided,
         random,
     };
-    Ok((record, unit))
+    Ok((record, unit, promotion))
 }
 
 /// `I` and `I-Rand`, capped at the twin's `twin_evals` node evals.
@@ -805,75 +844,234 @@ fn run_active_arms(
 ) -> Result<[ActiveRecord; 2], String> {
     let schedule = SleepSchedule::ConsistencyOnly;
     let fresh = || EpisodeState::new(spec, seed, schedule, horizon, Some(wake_evals));
-
-    let active = |label: &str, mode, budget: Option<u64>| -> Result<ActiveRecord, String> {
-        let start = Instant::now();
-        let mut arm = fresh()?;
-        arm.set_action_mode(mode);
-        if let Some(budget) = budget {
-            arm.learner.set_action_budget(budget);
-        }
-        arm.action_eval_cap = Some(twin_evals);
-        arm.learner.enable_epistemic_audit();
-        arm.run(RunUntil::End, |_| ActionFrame::Passive);
-        let audit = arm
-            .learner
-            .take_epistemic_audit()
-            .ok_or("epistemic audit missing")?;
-        let conservation =
-            verify_epistemic_mdl_conservation(&audit, &arm.learner, arm.elapsed_ticks());
-        let identical = match arm.first_action_tick {
-            Some(tick) => {
-                let mut again = fresh()?;
-                again.digest_at = Some(tick);
-                again.run(RunUntil::End, |_| ActionFrame::Passive);
-                Some(again.digest == arm.digest)
-            }
-            None => None,
-        };
-        let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
-        let [stored, rejected, evicted] = arm.learner.counterexample_counters();
-        let ports = 0..spec.kind.channels();
-        let port_locked = ports
-            .into_iter()
-            .any(|p| arm.learner.port_lock_tick(p).is_some());
-        Ok(ActiveRecord {
-            record: arm.finalize(label, start.elapsed().as_secs_f64()),
-            substrate_ticks: arm.elapsed_ticks(),
-            first_action_tick: arm.first_action_tick,
-            interventional_ticks: arm.interventional_ticks,
-            pre_action_digest_identical: identical,
-            refutations: arm
-                .learner
-                .refutations()
-                .iter()
-                .map(|r| (r.port, r.tick))
-                .collect(),
-            refutation_span_unbounded: unbounded,
-            refutation_cones_lost: lost,
-            refutation_actuation_failed: failed,
-            action_query_node_evals: arm.learner.compute_ledger().action_query_node_evals,
-            action_query_budget_exhausted: withheld,
-            counterexamples_stored: stored,
-            counterexample_rejections: rejected,
-            counterexample_buffer_evictions: evicted,
-            refutation_cones_lost_split: arm.learner.refutation_cones_lost_split(),
-            min_tested_hypothesis_bits: arm.learner.min_tested_hypothesis_bits(),
-            port_locked,
-            flux_mdl_err_bits_per_symbol: conservation.flux_mdl_err_bits_per_symbol,
-            energy_flux_err_bits_per_symbol: conservation.energy_flux_err_bits_per_symbol,
-            query_tests_started: if spec.kind.uses_queries() {
-                arm.learner.tests_started()
-            } else {
-                Vec::new()
-            },
-        })
-    };
-    let guided = active("I", ActionMode::EpistemicGuided, None)?;
-    let random = active(
+    let guided = run_active_arm(
+        &fresh,
+        "I",
+        ActionMode::EpistemicGuided,
+        None,
+        twin_evals,
+        None,
+    )?;
+    let random = run_active_arm(
+        &fresh,
         "I-Rand",
         ActionMode::RandomExploratory,
         Some(guided.interventional_ticks),
+        twin_evals,
+        None,
     )?;
     Ok([guided, random])
+}
+
+/// Runs to the horizon, showing `audit` the learner after every wake tick.
+fn run_audited(episode: &mut EpisodeState, audit: Option<&mut ExclusionAudit>) {
+    let Some(audit) = audit else {
+        episode.run(RunUntil::End, |_| ActionFrame::Passive);
+        return;
+    };
+    while !episode.is_finished() {
+        let tick = episode.env_steps() + 1;
+        episode.run(RunUntil::Tick(tick), |_| ActionFrame::Passive);
+        audit.observe(&episode.learner, tick);
+    }
+}
+
+/// One active arm of the episodes `fresh` builds, capped at `twin_evals` node evals. `fresh` also
+/// builds the pre-action digest rerun.
+fn run_active_arm(
+    fresh: &impl Fn() -> Result<EpisodeState, String>,
+    label: &str,
+    mode: ActionMode,
+    budget: Option<u64>,
+    twin_evals: u64,
+    audit: Option<&mut PromotionAudit>,
+) -> Result<ActiveRecord, String> {
+    let start = Instant::now();
+    let mut arm = fresh()?;
+    let spec = arm.spec;
+    arm.set_action_mode(mode);
+    if let Some(budget) = budget {
+        arm.learner.set_action_budget(budget);
+    }
+    arm.action_eval_cap = Some(twin_evals);
+    arm.learner.enable_epistemic_audit();
+    match audit {
+        Some(audit) => audit.run(&mut arm),
+        None => run_audited(&mut arm, None),
+    }
+    let audit = arm
+        .learner
+        .take_epistemic_audit()
+        .ok_or("epistemic audit missing")?;
+    let conservation = verify_epistemic_mdl_conservation(&audit, &arm.learner, arm.elapsed_ticks());
+    let identical = match arm.first_action_tick {
+        Some(tick) => {
+            let mut again = fresh()?;
+            again.digest_at = Some(tick);
+            again.run(RunUntil::End, |_| ActionFrame::Passive);
+            Some(again.digest == arm.digest)
+        }
+        None => None,
+    };
+    let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
+    let [stored, rejected, evicted] = arm.learner.counterexample_counters();
+    let ports = 0..spec.kind.channels();
+    let port_locked = ports
+        .into_iter()
+        .any(|p| arm.learner.port_lock_tick(p).is_some());
+    Ok(ActiveRecord {
+        record: arm.finalize(label, start.elapsed().as_secs_f64()),
+        substrate_ticks: arm.elapsed_ticks(),
+        first_action_tick: arm.first_action_tick,
+        interventional_ticks: arm.interventional_ticks,
+        pre_action_digest_identical: identical,
+        refutations: arm
+            .learner
+            .refutations()
+            .iter()
+            .map(|r| (r.port, r.tick))
+            .collect(),
+        refutation_span_unbounded: unbounded,
+        refutation_cones_lost: lost,
+        refutation_actuation_failed: failed,
+        action_query_node_evals: arm.learner.compute_ledger().action_query_node_evals,
+        action_query_budget_exhausted: withheld,
+        counterexamples_stored: stored,
+        counterexample_rejections: rejected,
+        counterexample_buffer_evictions: evicted,
+        refutation_cones_lost_split: arm.learner.refutation_cones_lost_split(),
+        min_tested_hypothesis_bits: arm.learner.min_tested_hypothesis_bits(),
+        port_locked,
+        flux_mdl_err_bits_per_symbol: conservation.flux_mdl_err_bits_per_symbol,
+        energy_flux_err_bits_per_symbol: conservation.energy_flux_err_bits_per_symbol,
+        query_tests_started: if spec.kind.uses_queries() {
+            arm.learner.tests_started()
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+/// Promotion counts of one consolidating arm, with the gate's evaluations and refusals
+/// (DR #70.18).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromotionCounts {
+    /// Calls of the promotion evaluator.
+    pub promotion_evaluations: u64,
+    /// Evaluations with a gate-passing winner.
+    pub promotion_evaluations_accepted: u64,
+    /// Promotions applied.
+    pub promotions_committed: u64,
+    /// Calls of the exclusion gate (`0`: not exercised).
+    pub gate_calls: u64,
+    /// Gate calls with a stored or pending entry on some port.
+    pub gate_calls_with_entry: u64,
+    /// Gate calls rejected on an excluded law.
+    pub gate_rejected_excluded: u64,
+    /// Gate calls rejected on a pending entry.
+    pub gate_rejected_pending: u64,
+    /// Gate calls rejected on an unpaid replay.
+    pub gate_rejected_unpaid: u64,
+    /// Consolidation attempts stopped by the node-eval budget.
+    pub consolidation_budget_exhausted: u64,
+}
+
+impl PromotionCounts {
+    fn of(learner: &ArkheLearner) -> Self {
+        let t = learner.consolidation_telemetry();
+        Self {
+            promotion_evaluations: t.promotion_evaluations,
+            promotion_evaluations_accepted: t.promotion_evaluations_accepted,
+            promotions_committed: t.promotions_committed,
+            gate_calls: t.promotion_gate_calls,
+            gate_calls_with_entry: t.promotion_gate_calls_with_entry,
+            gate_rejected_excluded: t.promotion_gate_rejected_excluded,
+            gate_rejected_pending: t.promotion_gate_rejected_pending,
+            gate_rejected_unpaid: t.promotion_gate_rejected_unpaid,
+            consolidation_budget_exhausted: t.consolidation_budget_exhausted,
+        }
+    }
+}
+
+/// What the audit of one consolidating arm found.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PromotionAudit {
+    /// Promotion and gate counts.
+    pub counts: PromotionCounts,
+    /// `G6.2` violations: excluded laws that came back.
+    pub violations: Vec<String>,
+    /// Ticks at which a port gained structure while an entry waited for its tail.
+    pub grew_while_waiting: Vec<String>,
+}
+
+impl PromotionAudit {
+    fn run(&mut self, episode: &mut EpisodeState) {
+        let mut exclusion = ExclusionAudit::new(&episode.learner);
+        run_audited(episode, Some(&mut exclusion));
+        self.counts = PromotionCounts::of(&episode.learner);
+        self.violations = exclusion.violations().to_vec();
+        self.grew_while_waiting = exclusion.grew_while_waiting().to_vec();
+    }
+}
+
+/// The consolidating `P-S` twin and `I` arm of one sleep schedule.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PromotionRun {
+    /// `S-A` or `S-B`.
+    pub schedule: String,
+    /// The twin.
+    pub twin: ArmRecord,
+    /// Substrate ticks used by the twin; must equal `T`.
+    pub twin_substrate_ticks: u64,
+    /// The twin's audit.
+    pub twin_audit: PromotionAudit,
+    /// `I`.
+    pub guided: ActiveRecord,
+    /// `I`'s audit.
+    pub guided_audit: PromotionAudit,
+}
+
+/// Promotion-safety units of one `(task, k, regime, seed)` (DR #70.18): consolidation on in `I`
+/// and its twin, under `S-A` and `S-B`, capped at `P-W`'s `wake_evals` as the census twin is.
+///
+/// # Errors
+///
+/// Returns a message if an environment or learner cannot be built.
+pub fn run_promotion_unit(
+    spec: ActionTaskSpec,
+    seed: u64,
+    horizon: u64,
+    wake_evals: u64,
+) -> Result<Vec<PromotionRun>, String> {
+    let schedules = [
+        ("S-A", SleepSchedule::ConsistencyOnly, PassiveArm::SleepA),
+        ("S-B", SleepSchedule::ConsistencyReplay, PassiveArm::SleepB),
+    ];
+    let run = |(name, schedule, twin_arm): (&str, SleepSchedule, PassiveArm)| {
+        let cap = Some(wake_evals);
+        let fresh = || EpisodeState::with_consolidation(spec, seed, schedule, horizon, cap, true);
+        let start = Instant::now();
+        let mut twin = fresh()?;
+        let mut twin_audit = PromotionAudit::default();
+        twin_audit.run(&mut twin);
+        let twin_record = twin.finalize(twin_arm.label(), start.elapsed().as_secs_f64());
+        let mut guided_audit = PromotionAudit::default();
+        let guided = run_active_arm(
+            &fresh,
+            "I",
+            ActionMode::EpistemicGuided,
+            None,
+            twin_record.total_node_evals,
+            Some(&mut guided_audit),
+        )?;
+        Ok(PromotionRun {
+            schedule: name.to_owned(),
+            twin: twin_record,
+            twin_substrate_ticks: twin.elapsed_ticks(),
+            twin_audit,
+            guided,
+            guided_audit,
+        })
+    };
+    schedules.into_iter().map(run).collect()
 }

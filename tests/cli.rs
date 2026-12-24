@@ -1246,3 +1246,24 @@ fn cli_verify_m5_refuses_holdout_and_partial_ranges() {
     let _ = std::fs::remove_file(&witness_out);
     let _ = std::fs::remove_file(&trace_out);
 }
+
+#[test]
+fn explore_m6_takes_promotion_safety_in_active_mode_only() {
+    let run = |mode: &str| {
+        Command::new(env!("CARGO_BIN_EXE_arkhe"))
+            .args([
+                "explore-m6",
+                "--dry-run",
+                "--promotion-safety",
+                "--mode",
+                mode,
+            ])
+            .output()
+            .expect("arkhe runs")
+    };
+    assert!(run("active").status.success());
+    let refused = run("feasibility");
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("--promotion-safety requires"), "{stderr}");
+}
