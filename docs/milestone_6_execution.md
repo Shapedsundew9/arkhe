@@ -188,16 +188,16 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24, code base `9d6123a`. **Phases 0a-4 are closed. Phase 5: [`DR #71`](decision_records.md#dr-71-part-3) is closed; `G6.3a`, `G6.3b` and `G6.4` are locked on named cells. The `C3` replay passed. Next is the `verify-m6` code (row 6).**
+**Checkpoint:** 2026-12-24, code base `08c43ae`. **Phases 0a-5 are closed ([`DR #71`](decision_records.md#dr-71-part-3); `G6.3a`, `G6.3b`, `G6.4` locked on named cells). Phase 6: `verify-m6` commit 1 is merged and passed its audit. Next: commits 2 (telemetry) and 3 (the command).**
 
 ### 6.1 Status
 
 - **`G6.4`: locked** on `C3` `k1` and `k2` Clean, `k1` 0.025, `k2` 0.01; `k1` 0.01, `k2` 0.025 and all `k4` are characterisation (71.17). Full text: `scratchpad/m6/chief_dr71_ruling_3.md`.
-- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check PASS (`scratchpad/m6/handback_dr71_c3_reverify.md`). Replay (71.16) PASS: 275,368 fields, 0 differences (`scratchpad/m6/handback_dr71_c3_replay.md`, departures named there). Comparison only, not an independent reproduction; grants no run.
-- **Phase 4:** strict baselines passed at `e32fae1` and stand while nothing outside `docs/` changes; the `verify-m6` merge ends that.
+- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check and replay (71.16) PASS (`scratchpad/m6/handback_dr71_c3_replay.md`). Not an independent reproduction.
+- **Commit 1 (`08c43ae`):** `M6_Holdout` opens for `verify-m6 --holdout` only, 20 x 5 (§4 row 5 still says "to do"). Audit PASS: 537 tests, golden traces, 7/7 fast baselines (`scratchpad/m6/handback_phase6_verify_m6_audit.md`). The worker's hand-back is missing; the audit rests on the diff and its own runs.
+- **Token:** `closeout` cleared, none active; commits 2 and 3 need none. Ruling: `scratchpad/m6/chief_verify_m6_closeout.md`.
+- **Baselines:** the strict pass at `e32fae1` no longer covers `src/`; strict again at the close of Phase 6.
 - **Split (71.11):** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`. `M6b` = `C4`, `G6.5`: own plan and fresh banks, not started.
-- **`closeout` ruling (`s2`, `scratchpad/m6/chief_verify_m6_closeout.md`):** authorized for `verify-m6` commit 1 only (`M6_Holdout` opens for `verify-m6 --holdout`, offset 60,400, 20 x 5; not done yet). Telemetry scope accepted. Grants no run; bank seals need their own ruling.
-- **Token state:** `closeout` active since 2026-12-24. `authorize --clear` right after the merge, or if the work is abandoned; no other brief may use it.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
@@ -210,8 +210,8 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. Implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`. Preflight OK at 19:51Z (Senior's check; logged as attempt 1/3). No worker dispatched yet.
-2. **Level 2, before any run brief:** the "undecided at 7" rule and the power figures are for 100 seeds; the development bank has 200.
+1. Implementation worker, `phase6-verify-m6-c23`, default effort, on `scratchpad/m6/brief_phase6_verify_m6_c23.md`. Smoke seeds `0..=19` only. Then a fresh verifier, with the brief's two extra checks.
+2. **Open at Level 2:** (a) before any development-run brief: the "undecided at 7" rule and the power figures are for 100 seeds, the bank has 200; (b) sealing the confirmation and holdout banks needs its own ruling and token.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
