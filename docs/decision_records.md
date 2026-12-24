@@ -28,8 +28,9 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 70.20 | `Split` in the live test (`s2`, 2026-12-23) | 69.4: any structural change restarts the test; `L(H)` includes `Split` | **Both ignore `Split`; 69.4 amended.** Replaces "the live 69.4 test is unchanged" (70.17). Ruled after seeing `0..=19`. | `Split`-only changes caused 190/265 (`I`) and 191/265 (`I-Rand`) of lost tests. |
 | 70.21 | Removal edits and disguised variants in the exclusion rule (`s2`, 2026-12-24) | 69.6 names only sprouts and promotions; a variant is always priced at its own `L(H')` | **Option C accepted with changes; 69.6 amended. A tightening.** 69.6 binds every edit, removals included, and `G6.2` counts returns by any route. An excluded remnant is removed whole. A variant that predicts the same as the refuted law on an entry is judged there at the refuted law's price. Full text in [DR #70.21-70.22](#dr-7021-7022) below. | Removal edits brought a refuted law back in 60 events on `0..=19`; in 52 the admitted variant predicted the same as the refuted law on every stored tick. |
 | 70.22 | 4a census after 70.21 (`s2`, 2026-12-24) | 70.19: a changed `C1`-`C3` record means a full 4a rerun | **Full rerun; it may reuse `5_000..=5_099`.** The execution §4.4 table is superseded whole. Full text below. | The range is exploratory and gates nothing, and 70.21 was derived without its `G6.2` data. |
+| 70.23 | Test (d) of 70.21(8): failed power check, weak bound check (`s2`, 2026-12-24) | Worker's constants: 40 scored ticks, one false world per law, seeds `7021 + law` | **Failure stays on record; a new power check replaces it, on fresh seeds `7024 + law` (not 7022, which was used). The bound part satisfies (8)(d) as "not violated" only.** Full text in [DR #70.23](#dr-7023) below. | The test lacked power for the law with spacing 2 (about 3% at 40 ticks). The gate agrees with 69.4 there. |
 
-Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
+Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
 ## DR #70.18-70.19
 
@@ -119,6 +120,62 @@ gates nothing. No constant or rule in 70.21 was fitted to it. This is not blind:
 
 Level 1, in the same brief: align plan §2.1(4) and `G6.2`, execution §2 and §4.4-§4.5, and the exclusion line in the parameter inventory with this
 text. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+
+## DR #70.23
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-24 on test (d) in `src/structural/action/gate_removal_tests.rs` at `440e595`. Evidence: the Senior's
+replica (`scratchpad/m6/sim_gate_test_d.py`), and a rerun of it for this ruling with extra read-outs (Python only; no repository code was run).
+
+**1. The change after the result is allowed.** Option 2 is authorized with the changes in item 3. Options 1 and 3 are rejected: 1 drops the
+assertion that failed, 3 does not address it. The reasons, all of which are needed:
+
+- The failed assertion is a power check that the worker added. It is not a milestone gate or a retained assertion, and 70.21(8)(d) does not ask for it.
+- The cause was found without changing the gate. For law 2 (`s = 2`) the false world gives `Lambda = 3.04` against 8.17, as 69.4 prescribes.
+- The new check asks for more than the old one (200 worlds per law, not one), covers all three laws, and uses fresh seeds.
+- It is not blind. Its length was chosen from the replica after the failure, and the record says so.
+
+**2. Record of the failure.** Execution §4.5 states: commit `440e595`; the test name; the constants (10,000 trials, 40 scored ticks, noise 1/10, seeds
+7021-7023, fixed before the run); the result (bound part 0 / 0 / 0 exclusions; false world excluded for laws 0 and 1, **failed for law 2**); the
+cause; and this DR. Call it a failed check, not a passed or a corrected one. Do not amend, squash or drop `440e595`. The test file carries a one-line
+comment that points here where the law-2 check was.
+
+**3. The new power check.** A separate test. For each of the 3 laws: 200 false worlds (`y` misses exactly on overridden ticks, no noise), 240 scored
+ticks, seeds `7024 + law`. Pass: at least 195 of 200 excluded for each law.
+
+- **Seeds.** The packet's 7022 is not fresh: the failed test uses `SEED + law`, so 7022 and 7023 were the streams of laws 1 and 2.
+- **Length.** In 10,000 replica worlds per law, laws 0 / 1 / 2 were excluded 10,000 / 10,000 / 9,995 times at 200 ticks and 10,000 times each at 240.
+- **195.** With a true rate of 0.99 the check passes with probability 0.98; with 0.95, 0.06; with 0.93, 0.004. So it separates a working gate from one that
+  misses more than about 1 false world in 20, and at the replica's rate a false alarm is negligible.
+- **One run decides.** The constants are committed before the first run. Later runs of the same commit only repeat it. Any failure returns to Level 2; no
+  constant, seed, law or world may change first.
+
+The bound part, its constants, and the 40-tick checks of laws 0 and 1 stay as they are.
+
+**4. The bound part satisfies 70.21(8)(d), as a one-sided check.** It is a Noisy synthetic test of the bound with a multi-tap law, and the bound was not
+violated: 0 of 10,000 per law, limit 66. That is weak evidence, and the record must say what it does not show:
+
+- 34.7 is an upper bound, not an expected count. Zero is the normal result and does not confirm the size of the bound.
+- In the replica a true law reached `Lambda >= 1` in 121 / 115 / 27 of 10,000 trials and `>= 2` in 38 / 40 / 9. So the part fails only if the threshold
+  falls from 8.17 to below about 2 bits. It detects the loss of nearly the whole code price, not a smaller error.
+- It cannot detect wrong do-tick labels or wrong spacing. The noise is on the target only and is independent on each tick, so a true law passes
+  with any labels. Those two properties rest on the exact fixtures of (8)(c). The bound itself rests on the derivation in 70.21(5).
+
+No further test is ordered. At real code prices a redesign with nonzero counts would need far more trials and would test the same derivation.
+
+**5. A limit of the gate, not only of the test.** A false variant whose reads force `s = 2` is excluded about 3% of the time on an entry with 40 scored
+ticks. That is a loss of power, not of soundness, and 69.4 and 70.21 do not change. But a `G6.2` count of 0 means only that no law *excluded by
+the rule* returned. It does not mean that no false variant was admitted. State this next to the `G6.2` result.
+
+**6. The brief must contain, and nothing more:**
+
+1. Base `440e595` on `m6-phase4b-removal-fix`; new commits on top, no history edits.
+2. In test (d): remove only the law-2 false-world assertion, add the comment of item 2, and print "upper bound" where it now prints "expected bound".
+3. Add the check of item 3 with exactly those constants. Commit, then run it once. On a failure, stop and return `[request-l2]` with the three counts.
+4. Report the three counts of the new check, the three counts of the bound part, and the result of each (8)(a)-(c) and (e) test by name.
+5. No change to gate code, thresholds, or the fixtures of (8)(a)-(c) and (e).
+
+The Senior writes the texts of items 2, 4 and 5 into execution §4.5. The census order of 70.22 is unchanged: it starts after a verifier PASS on the
+70.21 code. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
 
 ## DR #69 (rows 69.1–69.8)
 
