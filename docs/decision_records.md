@@ -31,6 +31,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 70.23 | Test (d) of 70.21(8): failed power check, weak bound check (`s2`, 2026-12-24) | Worker's constants: 40 scored ticks, one false world per law, seeds `7021 + law` | **Failure stays on record; a new power check replaces it, on fresh seeds `7024 + law` (not 7022, which was used). The bound part satisfies (8)(d) as "not violated" only.** Full text in [DR #70.23](#dr-7023) below. | The test lacked power for the law with spacing 2 (about 3% at 40 ticks). The gate agrees with 69.4 there. |
 | 70.24 | Three counters that bind in the M6 census (`s2`, 2026-12-24) | `G6.1` locks `consolidation_budget_exhausted == 0` and names no scope; 70.18 later turned consolidation on in the promotion units and did not address it | **`lag_horizon_bound` and `gate_rejected_unpaid`: (a), limits retained. `G6.1`: amended after a nonzero count was seen.** The zero clause covers arms with consolidation off; the promotion units did not meet it as written, and there the counter is a Rule-5 binding, (a). "Exercised" now needs a completed judgement. Full text in [DR #70.24](#dr-7024) below. | The counter reports work cut short by the equal-compute cap. Zero has no Rule-9 basis with consolidation on, and raising the cap would break equal compute. |
 | 71 | Gate lock for `G6.3`-`G6.5`, part 1 (`s2`, 2026-12-24) | Execution §4.4 items (a)-(f), left open by the census | **Definitions and rules only. `DR #71` stays open; no comparative gate is locked.** Condensed in [DR #71, part 1](#dr-71-part-1) below. | The lock still needs the power table, tail bounds, `G6.4` computed as a gate and the other counters. Not blind: every count was seen first. |
+| 71, part 2 | Lock of `G6.3a` and `G6.3b`; `M6a` / `M6b` split (`s2`, 2026-12-24) | Part 1; packet 2 (`scratchpad/m6/dr71_packet2.md`) | **`G6.3a` and `G6.3b` locked. `G6.4` not locked: `C3` first runs on `5_100..=5_199`. `G6.5` moves to `M6b`.** Condensed in [DR #71, part 2](#dr-71-part-2) below. | Only cells that meet the 99% power rule in both ranges gate. `DR #71` stays open for `G6.4` only. |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
@@ -48,69 +49,12 @@ Closed. Full text: [archive](archive/decision_records_m6.md#dr-7023).
 
 ## DR #70.24
 
-Level-2 Chief Scientist `s2` ruling of 2026-12-24 on `scratchpad/m6/l2_phase4b_bindings.md`; code read at `cc249ac`. Nothing was run except a
-read-only tabulation of the stored rerun reports (`m6_rerun_s0_19.json`, `m6_rerun_4b_s5100.json`). Not blind: every count below was seen first.
-
-**1. `lag_horizon_bound`: (a), limit retained.** `deepening_max_lag` = 12 and `C4` lags are at most 6, so the true lag is inside the searched range
-and a longer range cannot add it. The counter fires only if nothing sprouted, so its association with low recovery (20 of 186 `I` units against
-248 of 714) is expected and shows no cause. Why `C4` recovery is low stays open; `DR #71` may not cite this counter as the reason.
-
-**2. `gate_rejected_unpaid`: (a), limit retained, no learner change in M6.** An unpaid promotion is refused, so no unjudged law goes live. In both
-reports every gate call is accounted for as committed or rejected (1,440 and 7,200 audits, 0 mismatches).
-
-- On `5_100..=5_199` the 33 unpaid calls come from 14 units; the 32 at `C1` `S-B` `k2` Clean come from 13 seeds, 2 or 3 calls each. Do not
-  report them as 32 independent cases.
-- The cause is not established. Known from the code: the explorer's downstream reserve (`promotion/evaluation.rs`) does not include the price of
-  the exclusion gate's replay. The 14 units ended at 0.968-0.988 of their twin's node evals, which fits a tight cap but does not show that the
-  reserve is what failed.
-- No fix is ordered: no M6 claim needs these promotions to commit. A later milestone that relies on promotion with counterexamples stored must
-  first add the gate's replay price to that reserve (owner: Chief Scientist, M7 pre-registration).
-
-**3. "Exercised" means a completed judgement (70.18 tightened).** Count gate calls with an entry, minus unpaid and pending ones. If that is 0, the
-cell is "not exercised". The label applies well beyond the cell in the packet. For arm `I`, over 36 cells (task, `k`, regime, schedule):
-
-| Seeds | Completed judgements | Exercised cells | Exercised Clean cells | Rejected as excluded |
-| :--- | ---: | ---: | ---: | ---: |
-| `0..=19` | 12 | 8 of 36 | 0 of 12 | 0 |
-| `5_100..=5_199` | 42 | 13 of 36 | 1 of 12 (`C1` `S-B` `k4`, 2 judgements) | 0 |
-
-So the census never showed the gate stopping an excluded promotion. That ability rests on the fixtures of 70.18(1) alone, and on Clean the census
-adds almost nothing to the promotion half. State both next to the `G6.2` result.
-
-**4. `consolidation_budget_exhausted` and `G6.1`: option A with changes.** B and C are rejected.
-
-- **Record first.** `G6.1` names no scope. Read as written, the promotion units did not meet its zero clause on `0..=19` or on `5_100..=5_199`, in
-  `I` and in the twin. The rerun's checker did not test the clause, so "hard checks passed" must carry that exception. These ranges are exploratory
-  and gate nothing (Rule 8).
-- **Amended scope.** The zero clause applies to every arm with consolidation off. Only consolidation code raises the counter, so there the clause
-  checks the configuration and is not evidence of anything else.
-- **Promotion units.** The counter is a Rule-5 binding, (a). Report it per task, `k`, regime, schedule and arm, with units affected, beside the gate
-  counts. Never fold it into a `G6.1` pass. All other `G6.1` clauses stay exact there, `raw_ratio_i <= 1.0` included.
-- **New exact clause for those units.** `gate_calls` = committed + excluded + pending + unpaid + refused or failed at apply. An unpaid promotion that
-  goes live is a `G6.1` failure.
-
-Why zero is not a sound requirement with consolidation on:
-
-- The twin is capped at the evals of `P-W`, and `I`, once it acts, at those of its twin. The sites read raise the counter when work does not fit
-  under that cap. Raising the cap to clear the counter would break equal compute, which the same gate protects.
-- The Rule-9 basis quoted for `G6.1` covers conservation and metering, not this count. The M4b plan calls it "an observable missed opportunity", M4c
-  gave it (a), and `verify-m5` emits it with no effective bound (`f64::MAX`). The 0 in M5 was an observation, not a requirement.
-- It binds without any action: the `C2` `k1` Clean twin has 300 in 100 units, all of them affected, under both schedules.
-
-**This narrows a locked gate after a nonzero count was seen**, and it removes a failure that would otherwise be recorded. 70.21 rejected option D for
-doing that to `G6.2`. The difference: D would have dropped a soundness claim from edits that the claim must cover. This clause is not a soundness
-claim, and when it was locked (`ae13925`, 2026-12-18) the plan named no arm with consolidation on. 70.18 should have settled the scope before the first
-promotion run; that omission is Level 2's. No learner, cap or threshold changes, and the M6 dev, confirmation and holdout banks are not used here.
-
-**5. For Level 1.** No rerun. (i) Plan §4.1 `G6.1` and §4.3: scope, new clause, pointer here. (ii) Execution §2.1: an (a) row for each of the three
-counters, with the attribution above. (iii) Phase 4 result: the exception in item 4, and the table and labels of item 3. (iv) The `verify-m6` brief:
-both clauses of item 4 and the label of item 3, tested in code. These dispositions cover the census; the `verify-m6` counts need their own rows
-before `S4`. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+In force. Full text: [archive](archive/decision_records_m6.md#dr-7024).
 
 ## DR #71, part 1
 
 Level-2 Chief Scientist `s2` ruling of 2026-12-24 at `87056c9`, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_dr71_ruling.md`
-(uncommitted). Not blind: every count was seen first. **`DR #71` stays open; no comparative gate (`G6.3`-`G6.5`) is locked.**
+(uncommitted). Not blind: every count was seen first. **It locked no gate; [part 2](#dr-71-part-2) locks `G6.3a` and `G6.3b`.**
 
 - **71.1 (a) `G6.4`.** *Wrongful* = the 69.4 null was true of the refuted law: replay its stored cone noise-free from one start state, passively and
   under the causal tape; it is wrongful if its match rate on the same do-ticks is not lower under do(A) (ties are wrongful). Any scored port counts.
@@ -141,13 +85,73 @@ and new side by side; (3) one diagnostic job, then packet 2 to Level 2.
 **Needed before the lock:** exact power table (all `C1`-`C4` cells, both ranges); tail bounds (a key without a basis is reported, not enforced);
 `G6.4` as a gate (71.6); dispositions of the other pending counters, plus `action_query_budget_exhausted` (77 of 100 `C2` `k4` 0.01 units never acted).
 
-**Two gaps, found by Level 1; open for the Chief Scientist, not ruled in part 1:** (i) the causal tape of 71.1 overrides `A` on every tick, so a
+**Two gaps, found by Level 1, not ruled in part 1 (both ruled in 71.10):** (i) the causal tape of 71.1 overrides `A` on every tick, so a
 refuted law on `A`'s own port (5 of the 46 off-port-2 `C3` refutations) has no scored do-tick and cannot be classified; (ii) `C3` ran only on
 `5_000..=5_099` and `C4` only on `5_100..=5_199`, one range each, while the power rule says "either range". Neither gap blocks the recode worker.
 
-Separate open items, not gaps in part 1: the `G6.5` target and `C4` gate-or-split (70.12(2)); `I` / `X` masking (execution §4.2).
+Separate items, not gaps in part 1: the `G6.5` target and `C4` gate-or-split (ruled in 71.11); `I` / `X` masking (execution §4.2, open).
 
 Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+
+## DR #71, part 2
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-24 at `435e56d`, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_dr71_ruling_2.md`
+(uncommitted). Not blind: all counts were seen first. **`G6.3a` and `G6.3b` are locked as below. `G6.4` is not locked and may not be called met or
+feasible; `DR #71` stays open for it only.** No target, `pi_max`, limit or learner changes.
+
+- **71.7 `C1` Clean rate: characterisation.** Target 0.95 and the per-seed conjunction stay. The Clean rate claim rests on `C2` alone; every text must say so.
+- **71.8 `G6.3a`.** Superiority keeps all three comparators (twin, `P-W`, `P-S(S-B)`).
+
+  | Part | Gated cells |
+  | :--- | :--- |
+  | Whole gate: rate, superiority, passive non-inferiority | `C2` `k1`, `k2` Clean |
+  | "Causal superiority only" | `C1` `k1`, `k2` Clean; `C2` `k1` 0.01 |
+  | Characterisation | everything else, including every Noisy rate and every Noisy passive non-inferiority |
+
+  A superiority-only pass is never "`G6.3a` passed". Print next to it the failed or ungated parts and the passive losses (seeds of 100, `5_000..=5_099` and
+  `5_100..=5_199`): `C1` `k1` 21 and 15, `C1` `k2` 2 and 5, `C2` `k1` 0.01 15 and 17. Report the Noisy rates; do not call them low for being ungated.
+  M6 has no whole Noisy `G6.3a` gate: no text may claim H10 confirmed under noise.
+- **71.9 `G6.3b`.** Gate `ticks_to_refutation` on `C1` `k1`, `C2` `k1`, `k2` Clean, and `C2` `k1` 0.01, `k1` 0.025, `k2` 0.01; report with and without the
+  seeds where `I-Rand` acted before the twin's lock. Causal loss and action ticks: characterisation.
+- **71.10 `G6.4`: one `C3` run on `5_100..=5_199` approved, before any lock.** All nine cells, all stage 4a arms, code identical to `9d6123a`. This amends 70.19
+  and plan §2.2(2). It stands whatever it shows; ranges are never pooled. Rule, fixed before the run:
+  1. Candidates: `k1`, `k2` Clean; `k1` 0.025 and `k2` 0.01.
+  2. Characterisation whatever it shows: `k1` 0.01 and `k2` 0.025.
+  3. A candidate gates only if its rate test and both non-inferiority tests meet 99% in both ranges, inside the full `k1`, `k2` family of its stratum, and it
+     is "exercised". Otherwise it is characterisation; no other cell replaces it.
+  4. The stratum audit over the remaining cells must also reach 99% in both ranges. If not, return to Level 2; do not shrink the set.
+  5. Clean: a wrongful refutation of an exact law stops the lock and goes to Level 2 (plan §5(3)); one of an inexact law follows 71.1.
+
+  Unscorable refutations are never correct and never wrongful. Also count the seeds with a scored wrongful or an unscorable refutation: 7 or more in a Noisy cell
+  is "undecided" and returns to Level 2 (7 holds for live refutations only). The run alone locks nothing; a short Level-2 lock ruling follows.
+- **71.11 Split (70.12(2)).** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`, on the registered M6 banks. `M6b` = `C4`, `G6.5`: own plan and fresh disjoint banks, approved by
+  Level 2 before any `C4` confirmatory run. Stored `C4` data stay exploratory; `C4` units leave the `M6a` confirmation and holdout. `M6a` may not claim H10 item 4
+  (active queries), and its `S4` must list `M6b` as open. The order of `M6b` and M7 is ruled at that `S4`.
+- **71.12 Tail bounds:** accepted with three changes, table below. Gated keys follow 71.8-71.10. A key with no data is a missing item, not a pass.
+  `verify-m6` must emit the keys absent from the census JSON: `g61_self_intervened_reward_abs_max`, `g61_action_port_scored_max`, `g62_adv_controls_failed`,
+  `g63a_passive_regret_vs_oracle_p95`, `g64_early_corroboration_ticks_p95`, `g64_min_refuted_hypothesis_bits` (the two `g65_*` ones go to `M6b`).
+- **71.13 Counters: all (a), census only** ([execution §2.1](milestone_6_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4)). The two lock-guard
+  counters only withhold a lock: that protects against wrongful probes but can cost power, so do not write "safe" without it. `DR #59` and `#63` are not M6
+  evidence. If a gated cell fails on the development bank, run a paired relaxation of the search and budget limits there before naming a cause.
+- **71.14 n/n: accepted as a measured baseline, risk recorded.** 100/100 in each range meets plan §4.2(3) at the observed rate; it does **not** show 99% power. Planning figure, not a result: with a Jeffreys
+  prior on the 200 `C2` Clean seeds, a new 100-seed bank is 100/100 with chance about 0.82, and confirmation and holdout together about 0.71 (uniform prior: 0.67 and
+  0.50). The conjunction is not relaxed. One failing `C2` Clean seed on `5_200..=5_399` stops the work and returns to Level 2 before the confirmation bank is
+  opened; one on confirmation or holdout is a failure and is reported as one.
+
+| Tail keys (71.12) | Bound |
+| :--- | :--- |
+| `sprout_blocked_max_nodes`; `g61_max_tick_diff`, `g61_self_intervened_reward_abs_max`, `g61_action_port_scored_max`, `g61_pre_action_digest_mismatches`, `g61_observation_first_violations`, `g61_promotion_gate_unaccounted`, `g61_unpaid_promotions_live`; `g62_adv_controls_failed`, `g62_refuted_spurious_resprouts`, `g62_refuted_spurious_promotions`, `g62_counterexample_buffer_evictions` | 0 |
+| `consolidation_budget_exhausted` | 0 with consolidation off; else reported |
+| `g61_max_conservation_err`; `g61_raw_ratio_i_max`, `_p95` | `<= 1e-11`; `<= 1.0` |
+| `g63a_causal_kt_advantage_vs_ps_hl_lcb`, `_vs_pw_hl_lcb` | `> 0` where superiority is gated |
+| `g63b_speedup_refutation_hl_lcb`, `g63b_paired_p_value` | `> 0`; `<=` Holm alpha, on gated cells |
+| `g64_wrongful_refutations_total` | Clean, exact laws: 0. Noisy: below 7 seeds, live only, plus the "undecided" rule of 71.10. The 10-seed form needs stored verdicts for replay exclusions |
+| `g64_passive_regret_diff_p95`, `g64_causal_regret_diff_p95` | `<= delta_NI` (`1e-9` Clean, 0.05 Noisy); part of the non-inferiority test in `verify-m6` too |
+| `g64_min_refuted_hypothesis_bits` | `>=` the computed `4 + log2(inputs * outputs)` (7.169925 on `C3`, not 7.17); "no refutation" if none |
+| every other key of plan §4.3 | reported, not enforced; the audit tests the rates |
+
+**Order:** this record; the `C3` run, power table and a fresh verifier; the `G6.4` lock ruling, which closes `DR #71`; then the `verify-m6` brief, with the open test that
+`j` never restarts. No development, confirmation or holdout run before `DR #71` closes. Not authorized: golden re-blessing, guard edits, push.
 
 ## DR #69 (rows 69.1–69.8)
 

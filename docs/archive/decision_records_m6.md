@@ -1,4 +1,4 @@
-# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.23)
+# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24)
 
 Moved verbatim from [`docs/decision_records.md`](../decision_records.md) on 2026-12-24 to keep it within its size budget. The rows stay there. The
 rules of `DR #70.21` remain in force; only their text moved.
@@ -147,3 +147,64 @@ they measure and gate nothing.
 - `DR #71` waits for 4b, or for a Level-2 `M6a`/`M6b` split.
 
 Not authorized: golden re-blessing, confirmation (`DR #71`), holdout (`DR #71`, then `S3`), guard edits, push.
+
+## DR #70.24
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-24 on `scratchpad/m6/l2_phase4b_bindings.md`; code read at `cc249ac`. Nothing was run except a
+read-only tabulation of the stored rerun reports (`m6_rerun_s0_19.json`, `m6_rerun_4b_s5100.json`). Not blind: every count below was seen first.
+
+**1. `lag_horizon_bound`: (a), limit retained.** `deepening_max_lag` = 12 and `C4` lags are at most 6, so the true lag is inside the searched range
+and a longer range cannot add it. The counter fires only if nothing sprouted, so its association with low recovery (20 of 186 `I` units against
+248 of 714) is expected and shows no cause. Why `C4` recovery is low stays open; `DR #71` may not cite this counter as the reason.
+
+**2. `gate_rejected_unpaid`: (a), limit retained, no learner change in M6.** An unpaid promotion is refused, so no unjudged law goes live. In both
+reports every gate call is accounted for as committed or rejected (1,440 and 7,200 audits, 0 mismatches).
+
+- On `5_100..=5_199` the 33 unpaid calls come from 14 units; the 32 at `C1` `S-B` `k2` Clean come from 13 seeds, 2 or 3 calls each. Do not
+  report them as 32 independent cases.
+- The cause is not established. Known from the code: the explorer's downstream reserve (`promotion/evaluation.rs`) does not include the price of
+  the exclusion gate's replay. The 14 units ended at 0.968-0.988 of their twin's node evals, which fits a tight cap but does not show that the
+  reserve is what failed.
+- No fix is ordered: no M6 claim needs these promotions to commit. A later milestone that relies on promotion with counterexamples stored must
+  first add the gate's replay price to that reserve (owner: Chief Scientist, M7 pre-registration).
+
+**3. "Exercised" means a completed judgement (70.18 tightened).** Count gate calls with an entry, minus unpaid and pending ones. If that is 0, the
+cell is "not exercised". The label applies well beyond the cell in the packet. For arm `I`, over 36 cells (task, `k`, regime, schedule):
+
+| Seeds | Completed judgements | Exercised cells | Exercised Clean cells | Rejected as excluded |
+| :--- | ---: | ---: | ---: | ---: |
+| `0..=19` | 12 | 8 of 36 | 0 of 12 | 0 |
+| `5_100..=5_199` | 42 | 13 of 36 | 1 of 12 (`C1` `S-B` `k4`, 2 judgements) | 0 |
+
+So the census never showed the gate stopping an excluded promotion. That ability rests on the fixtures of 70.18(1) alone, and on Clean the census
+adds almost nothing to the promotion half. State both next to the `G6.2` result.
+
+**4. `consolidation_budget_exhausted` and `G6.1`: option A with changes.** B and C are rejected.
+
+- **Record first.** `G6.1` names no scope. Read as written, the promotion units did not meet its zero clause on `0..=19` or on `5_100..=5_199`, in
+  `I` and in the twin. The rerun's checker did not test the clause, so "hard checks passed" must carry that exception. These ranges are exploratory
+  and gate nothing (Rule 8).
+- **Amended scope.** The zero clause applies to every arm with consolidation off. Only consolidation code raises the counter, so there the clause
+  checks the configuration and is not evidence of anything else.
+- **Promotion units.** The counter is a Rule-5 binding, (a). Report it per task, `k`, regime, schedule and arm, with units affected, beside the gate
+  counts. Never fold it into a `G6.1` pass. All other `G6.1` clauses stay exact there, `raw_ratio_i <= 1.0` included.
+- **New exact clause for those units.** `gate_calls` = committed + excluded + pending + unpaid + refused or failed at apply. An unpaid promotion that
+  goes live is a `G6.1` failure.
+
+Why zero is not a sound requirement with consolidation on:
+
+- The twin is capped at the evals of `P-W`, and `I`, once it acts, at those of its twin. The sites read raise the counter when work does not fit
+  under that cap. Raising the cap to clear the counter would break equal compute, which the same gate protects.
+- The Rule-9 basis quoted for `G6.1` covers conservation and metering, not this count. The M4b plan calls it "an observable missed opportunity", M4c
+  gave it (a), and `verify-m5` emits it with no effective bound (`f64::MAX`). The 0 in M5 was an observation, not a requirement.
+- It binds without any action: the `C2` `k1` Clean twin has 300 in 100 units, all of them affected, under both schedules.
+
+**This narrows a locked gate after a nonzero count was seen**, and it removes a failure that would otherwise be recorded. 70.21 rejected option D for
+doing that to `G6.2`. The difference: D would have dropped a soundness claim from edits that the claim must cover. This clause is not a soundness
+claim, and when it was locked (`ae13925`, 2026-12-18) the plan named no arm with consolidation on. 70.18 should have settled the scope before the first
+promotion run; that omission is Level 2's. No learner, cap or threshold changes, and the M6 dev, confirmation and holdout banks are not used here.
+
+**5. For Level 1.** No rerun. (i) Plan §4.1 `G6.1` and §4.3: scope, new clause, pointer here. (ii) Execution §2.1: an (a) row for each of the three
+counters, with the attribution above. (iii) Phase 4 result: the exception in item 4, and the table and labels of item 3. (iv) The `verify-m6` brief:
+both clauses of item 4 and the label of item 3, tested in code. These dispositions cover the census; the `verify-m6` counts need their own rows
+before `S4`. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.

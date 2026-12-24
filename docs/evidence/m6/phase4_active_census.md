@@ -1,6 +1,6 @@
 # M6 Phase 4 Active Census (Exploratory)
 
-Exploratory and non-gating. Contract: [M6 plan §2.2](../../milestone_6_plan.md). Rulings: `DR #70.18`-`70.24` and `DR #71`, part 1 ([decision records](../../decision_records.md)).
+Exploratory and non-gating. Contract: [M6 plan §2.2](../../milestone_6_plan.md). Rulings: `DR #70.18`-`70.24` and `DR #71`, parts 1 and 2 ([decision records](../../decision_records.md)).
 
 ## Provenance
 
@@ -367,3 +367,16 @@ The 33 unpaid calls on `5_100..=5_199` come from 14 units. The 32 at `C1` `S-B` 
 | `eval_cap_exhausted` | 43771 | 135169 | 185648 |
 | `episode_envelope_exhausted` | 18067 | 80752 | 82424 |
 | `surgery_cap_exhausted` | 91 | 189 | 379 |
+
+Refutation counters, `I` / `I-Rand` only, from the `DR #71` rerun at `9d6123a` (`scratchpad/m6/dr71_packet2_extra.txt`). Passive and `X` arms and `0..=19` are not tabulated:
+
+| Counter | `5_000..=5_099` | `5_100..=5_199` |
+| :--- | ---: | ---: |
+| `action_query_budget_exhausted` | 732606 / 64326 | 457142 / 65148 |
+| `lock_guard_short_buffer` | 365830 / 365414 | 325910 / 327001 |
+| `lock_blocked_by_growth_guard` | 3702 / 4746 | 44440 / 46471 |
+| `refutation_cones_lost` | 482 / 297 | 398 / 307 |
+
+- `lock_blocked_by_growth_guard`, `I`, `5_100..=5_199`: 41,881 of 44,440 come from `C4`, in 29 units (71.13).
+- `refutation_cones_lost`, `I`, `5_000..=5_099`: 100 of 482 are one per seed at `C3` `k1` Clean; `I-Rand` has none there. No cause is known.
+- Dispositions: all (a), for the census only (`DR #71`, 71.13; [execution §2.1](../../milestone_6_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4)).
