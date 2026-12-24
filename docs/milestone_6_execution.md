@@ -210,7 +210,7 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. Implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`, after a passing preflight. Not dispatched yet.
+1. Implementation worker, `phase6-verify-m6`, default effort, on `scratchpad/m6/brief_phase6_verify_m6.md`. Preflight OK at 19:51Z (Senior's check; logged as attempt 1/3). No worker dispatched yet.
 2. **Level 2, before any run brief:** the "undecided at 7" rule and the power figures are for 100 seeds; the development bank has 200.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
