@@ -208,9 +208,12 @@ pub enum Commands {
         /// Number of consecutive seed banks to score.
         #[arg(long, default_value_t = 1)]
         banks: usize,
-        /// Census mode: `feasibility` or `active` (`C1`-`C3`, all plan arms).
+        /// Census mode: `feasibility` or `active` (all plan arms).
         #[arg(long, default_value = "feasibility")]
         mode: String,
+        /// Task ids, comma separated; default: all (`feasibility`) or `C1`-`C3` (`active`).
+        #[arg(long, value_delimiter = ',')]
+        tasks: Vec<String>,
         /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
         #[arg(long)]
         threads: Option<usize>,
@@ -554,6 +557,7 @@ where
             seeds,
             banks,
             mode,
+            tasks,
             threads,
             dry_run,
             binding_trace,
@@ -570,6 +574,7 @@ where
                 &mode,
                 threads,
                 dry_run,
+                &tasks,
             )?;
             if let Some(path) = binding_trace {
                 harness::m6_active::write_binding_trace(&report, &path)?;

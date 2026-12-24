@@ -8,6 +8,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::config::CliffCountersSummary;
+use crate::env::interactive_tasks::M6TaskKind;
 use crate::harness::action_runner::{
     ActiveUnit, ArmRecord, SeedRecord, run_seed_and_active_unit, run_seed_unit,
 };
@@ -299,6 +300,31 @@ pub fn summarize_cell(spec: ActionTaskSpec, records: &[SeedRecord]) -> CellSumma
     }
 }
 
+/// Cells of a census: the task ids in `tasks`, or by default every task in feasibility mode and
+/// `C1`-`C3` in active mode (DR #70.12).
+///
+/// # Errors
+///
+/// Returns a message for an unknown task id.
+pub fn select_cells(active_mode: bool, tasks: &[String]) -> Result<Vec<ActionTaskSpec>, String> {
+    if let Some(bad) = tasks
+        .iter()
+        .find(|t| !M6TaskKind::ALL.iter().any(|k| k.id() == t.as_str()))
+    {
+        return Err(format!("unknown --tasks id {bad}: expected C1..C4"));
+    }
+    Ok(ActionTaskSpec::all_cells()
+        .into_iter()
+        .filter(|c| {
+            if tasks.is_empty() {
+                !(active_mode && c.kind.uses_queries())
+            } else {
+                tasks.iter().any(|t| t == c.kind.id())
+            }
+        })
+        .collect())
+}
+
 /// Validates the seed span and runs the Phase 1 feasibility census.
 ///
 /// The first statement is the `explore-m6` owner-scoped seed-range check. With `dry_run` the span
@@ -314,6 +340,7 @@ pub fn run_explore_m6(
     mode: &str,
     threads: Option<usize>,
     dry_run: bool,
+    tasks: &[String],
 ) -> Result<M6ExploreReport, String> {
     let span = (seeds as u64).saturating_mul(banks as u64);
     check_milestone_seed_range(EXPLORE_M6_SUITE_ID, seed_offset, span, false)?;
@@ -325,14 +352,8 @@ pub fn run_explore_m6(
         ));
     }
     let total_seeds = usize::try_from(span).map_err(|e| e.to_string())?;
-    let cells = if dry_run {
-        Vec::new()
-    } else {
-        ActionTaskSpec::all_cells()
-            .into_iter()
-            .filter(|c| !(active_mode && c.kind.uses_queries()))
-            .collect()
-    };
+    let selected = select_cells(active_mode, tasks)?;
+    let cells = if dry_run { Vec::new() } else { selected };
     let start = Instant::now();
     let exec = run_task_seed_banks(
         &cells,

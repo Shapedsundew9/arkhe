@@ -316,7 +316,9 @@ impl EpisodeState {
             self.note_action_point(&action);
             self.env.step_frame(&action, &mut clean, &mut obs);
             // `X` stays unmasked (plan §2.2(1)); only the learner's own overrides are declared.
-            if let (true, Some(channel)) = (active, action.overridden_channel()) {
+            // A query holds the query input's bit: no port to mask, the `FactBuffer` waits.
+            if active && action.is_active() {
+                let channel = action.overridden_channel().unwrap_or(input);
                 self.learner.mask_intervened_ports(1 << channel);
                 self.interventional_ticks += 1;
             }
@@ -380,17 +382,21 @@ impl EpisodeState {
     /// Plans under the twin's node-eval total, so the first probe is paid out of it. A plan that
     /// neither spends nor acts restores the previous cap.
     fn plan_under_twin_cap(&mut self) -> ActionFrame {
+        // The `C1`-`C3` planner rolls inputs forward as outputs, so query tasks have their own.
+        let plan = if self.spec.kind.uses_queries() {
+            ArkheLearner::plan_query
+        } else {
+            ArkheLearner::plan_action
+        };
         let Some(cap) = self.action_eval_cap else {
-            return self.learner.plan_action();
+            return plan(&mut self.learner);
         };
         let previous = self.learner.max_episode_node_evals();
         let spent = self.learner.compute_ledger().action_query_node_evals;
         let end = Some(self.start_ticks.saturating_add(self.total_ticks));
         self.learner.set_episode_node_eval_envelope(Some(cap), end);
-        let action = self.learner.plan_action();
-        if action.overridden_channel().is_none()
-            && self.learner.compute_ledger().action_query_node_evals == spent
-        {
+        let action = plan(&mut self.learner);
+        if !action.is_active() && self.learner.compute_ledger().action_query_node_evals == spent {
             self.learner.set_episode_node_eval_envelope(previous, end);
         } else {
             self.action_eval_cap = None;
@@ -402,7 +408,7 @@ impl EpisodeState {
     /// Called between `predict` and the environment step of wake tick `env_steps + 1`.
     fn note_action_point(&mut self, action: &ActionFrame) {
         let tick = self.env_steps + 1;
-        let first = self.first_action_tick.is_none() && action.overridden_channel().is_some();
+        let first = self.first_action_tick.is_none() && action.is_active();
         let active = self.learner.action_mode() != ActionMode::Disabled;
         if (first && active) || self.digest_at == Some(tick) {
             self.digest = Some(self.state_digest());
@@ -412,7 +418,7 @@ impl EpisodeState {
         }
     }
 
-    /// Makes this episode an active arm with the given query mode (`C1`-`C3`).
+    /// Makes this episode an active arm with the given query mode.
     pub fn set_action_mode(&mut self, mode: ActionMode) {
         let channel = self.spec.kind.actionable_channel();
         self.learner
@@ -676,9 +682,9 @@ pub struct ActiveRecord {
     pub record: ArmRecord,
     /// Substrate ticks used (wake and sleep); must equal `T`.
     pub substrate_ticks: u64,
-    /// Wake tick of the first override.
+    /// Wake tick of the first override or query.
     pub first_action_tick: Option<u64>,
-    /// Overridden wake ticks.
+    /// Overridden or queried wake ticks.
     pub interventional_ticks: u64,
     /// Frames, circuit and economy equal the twin's at the first override (`G6.1`).
     pub pre_action_digest_identical: Option<bool>,
@@ -710,6 +716,9 @@ pub struct ActiveRecord {
     pub flux_mdl_err_bits_per_symbol: f64,
     /// `I4` error of the energy flux, bits per symbol (`<= 1e-11`).
     pub energy_flux_err_bits_per_symbol: f64,
+    /// Query tasks only: `(port, tests that received an index)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query_tests_started: Vec<(u16, u32)>,
 }
 
 /// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
@@ -729,15 +738,12 @@ pub struct ActiveUnit {
 ///
 /// # Errors
 ///
-/// Returns a message for query tasks, or if an environment or learner cannot be built.
+/// Returns a message if an environment or learner cannot be built.
 pub fn run_active_unit(
     spec: ActionTaskSpec,
     seed: u64,
     horizon: u64,
 ) -> Result<ActiveUnit, String> {
-    if spec.kind.uses_queries() {
-        return Err("active arms do not support query tasks yet".to_owned());
-    }
     let mut wake = EpisodeState::new(spec, seed, SleepSchedule::None, horizon, None)?;
     wake.run(RunUntil::End, |_| ActionFrame::Passive);
     let wake_evals = wake.learner.compute_ledger().total_node_evals();
@@ -755,7 +761,7 @@ pub fn run_active_unit(
     })
 }
 
-/// [`run_seed_unit`] and [`run_active_unit`] of one `C1`-`C3` unit, sharing `P-W` and the twin.
+/// [`run_seed_unit`] and [`run_active_unit`] of one unit, sharing `P-W` and the twin.
 ///
 /// # Errors
 ///
@@ -765,9 +771,6 @@ pub fn run_seed_and_active_unit(
     seed: u64,
     horizon: u64,
 ) -> Result<(SeedRecord, ActiveUnit), String> {
-    if spec.kind.uses_queries() {
-        return Err("active arms do not support query tasks yet".to_owned());
-    }
     let start = Instant::now();
     let PassiveUnit {
         mut record,
@@ -859,6 +862,11 @@ fn run_active_arms(
             port_locked,
             flux_mdl_err_bits_per_symbol: conservation.flux_mdl_err_bits_per_symbol,
             energy_flux_err_bits_per_symbol: conservation.energy_flux_err_bits_per_symbol,
+            query_tests_started: if spec.kind.uses_queries() {
+                arm.learner.tests_started()
+            } else {
+                Vec::new()
+            },
         })
     };
     let guided = active("I", ActionMode::EpistemicGuided, None)?;

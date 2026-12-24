@@ -172,6 +172,11 @@ impl PortLaw {
         }
     }
 
+    /// Tests that received an index.
+    pub(crate) const fn tests_started(&self) -> u32 {
+        self.tests_started
+    }
+
     /// `refutation_span_unbounded`.
     pub(crate) fn span_unbounded(&self) -> u64 {
         self.unbounded.len() as u64
@@ -423,6 +428,8 @@ pub(crate) struct InterventionalState {
     /// `action_query_budget_exhausted`: probes withheld because the paired node-eval cap, less the
     /// reserve for the remaining wake ticks, could not pay for them.
     pub(crate) query_budget_exhausted: u64,
+    /// Queries issued per symbol (`C4`, DR #70.12); empty until the first query.
+    pub(crate) query_counts: Vec<u64>,
 }
 
 impl InterventionalState {
@@ -449,6 +456,7 @@ impl InterventionalState {
             shadow: None,
             actuation_failed: 0,
             query_budget_exhausted: 0,
+            query_counts: Vec::new(),
         }
     }
 

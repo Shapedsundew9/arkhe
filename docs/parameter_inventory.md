@@ -478,6 +478,7 @@ Change a value only with the reasoned governance required by
   - Telemetry: `lock_guard_short_buffer`, `lock_blocked_by_growth_guard`, `refutation_span_unbounded` (a failure), `refutation_cones_lost_split` (a guard, must be 0)
 - **M6 query planner** (`src/structural/learner/action_ops.rs`): probes wait for the last read of the sample; capped by the twin's node evals less the live reserve
   - Class: Derived; stream arms 100/101 are identifiers. Telemetry: `action_query_budget_exhausted`, `refutation_actuation_failed`
+  - `C4` (`query_ops.rs`, `70.12`): a query on each tick while port 0 is locked; least-observed issued symbol (`I-Rand`: uniform, `I`'s count); no constant, no node evals
 - **M6 `CounterexampleBuffer`** (per scored port, `69.5`)
   - Value: capacity `floor(T_wake / W_diag(k))`, `T_wake` = episode horizon (31 / 31 / 15 at 2000); context `W_obs(k)`; tail `deepening_max_lag + 1` (`70.16`)
   - Class: Derived (a refutation resets the lock, which needs `W_diag` scored ticks to return)
