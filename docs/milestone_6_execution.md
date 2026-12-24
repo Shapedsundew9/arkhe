@@ -186,34 +186,33 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24, code base `9d6123a`. **Phases 0a-4 are closed and verified. Phase 5 (the lock) has not run: `DR #71` is open, (a)-(f) are ruled, no comparative gate is locked.**
+**Checkpoint:** 2026-12-24, code base `9d6123a`. **Phases 0a-4 are closed and verified. Phase 5 (the lock) has not run: `DR #71` is open, packet 2 awaits the Chief Scientist, no comparative gate is locked.**
 
 ### 6.1 Status
 
-- **Phase 4: closed.** Fresh verifier PASS at `bd96b62` (documents only, `scratchpad/m6/handback_phase4_close_verifier_pass.md`); strict baselines passed at `e32fae1` and stand
-  while nothing outside `docs/` changes. The PASS locks no gate and authorizes no Phase 5 run. [Census tables](evidence/m6/phase4_active_census.md).
-- **After the PASS, wording only:** the `C3` counts in §4.4 and the census are split by arm and noise level, and the census labels its Noisy totals. The next verifier checks these lines.
-- **`DR #71` parts 1 and 2** (code `9d6123a`, rerun `scratchpad/m6/m6_dr71_*`): done. Do not rerun.
+- **Phase 4: closed.** Verifier PASS at `bd96b62`; strict baselines passed at `e32fae1` and stand while nothing outside `docs/` changes. [Census tables](evidence/m6/phase4_active_census.md).
+- **Power job: done, verifier PASS at `32b4536`** (`scratchpad/m6/handback_dr71_power_verify.md`), later wording of the `C3` counts included. The verifier had overwritten three output files; an
+  isolated rerun reproduces all three byte for byte. No hash of the original `dr71_power_counters.tsv` exists. Do not rerun.
+- **Packet 2: written,** `scratchpad/m6/dr71_packet2.md` and `dr71_packet2_annex.md`. Its subset power figures (annex A) are Level 1 work, not verified.
 - **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before the lock.
 - **Pre-registration (plan §6):** signed for Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
 
-- [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, the remaining counters.
-- **For the Chief, in packet 2:** refutations on `A`'s own port are unscorable (`C3`, unscorable / refuted: `I` 0.01 2 / 22, 0.025 3 / 24; `I-Rand` 0.025 0 / 1; also on `C1` and
-  Noisy `C2`); `C3` and `C4` each ran on one 100-seed range, but the power rule says "either range"; `C1` `k1` Clean passive loss, 21 and 15 seeds (§4.4).
-- Also: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2). `k = 4`, `q = 0.025` stays non-gating (70.9).
-- No text may call `G6.4` met or feasible yet (71.6). Tune nothing to the census rates; a learner change means a rerun (70.19).
+- **Chief Scientist, packet 2:** no `C1` Clean cell can carry the rate gate (71.5 trigger); which `G6.3a` and `G6.3b` parts gate; `C3` on a second range; unscorable refutations; `C4` split
+  (70.12(2)); tail bounds; counter dispositions. §2.1 stays "Pending `DR #71`" until ruled.
+- **Not in packet 2:** `I` / `X` masking (§4.2). `k = 4`, `q = 0.025` stays non-gating (70.9).
+- No text may call `G6.4` met or feasible (71.6). Tune nothing to the census rates; a learner change means a rerun (70.19).
 - **Open, owner Senior Scientist:** a harness test that `j` never restarts, with two refutations on one port, in the `verify-m6` merge. The rerun shows no repeat, which is not proof.
+- After the ruling: add the two lock-guard counters and `refutation_cones_lost` to the census counter table and §2.1.
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1).
 
 ### 6.3 Next dispatch
 
-1. **Now:** implementation worker, default tier, `scratchpad/m6/brief_dr71_power.md` (no new seeds, no commit).
-2. Fresh verifier, default tier, `scratchpad/m6/brief_dr71_power_verify.md`.
-3. On PASS: Senior Scientist proposes tail bounds and counter dispositions and writes packet 2; then the Chief Scientist (`s2`) for the lock.
-4. After the lock: complete the `verify-m6` draft.
+1. **Now:** Chief Scientist, stage `s2`, on `scratchpad/m6/dr71_packet2.md`.
+2. Senior Scientist: record the ruling in `DR #71`, §2.1 and plan §4; brief the `C3` run if approved (then a fresh verifier).
+3. After the lock: complete the `verify-m6` draft.
 
 Every other `brief_*` in `scratchpad/m6/` is spent.
 
