@@ -182,6 +182,27 @@ class CoordinatorSignalTest(CoordTestBase):
             self.assertEqual("PREFLIGHT_FAIL claude clean" in buf.getvalue(), blocked, buf.getvalue())
 
 
+    def test_a_cited_glob_is_missing_only_when_nothing_matches(self) -> None:
+        (self.root / "scratchpad").mkdir()
+        (self.root / "scratchpad" / "run_1.json").write_text("{}", encoding="utf-8")
+        body = "Raw: `scratchpad/run_*` and `scratchpad/gone_*`."
+        lines = claude_resume.resume_checks(self.root, Path("x.md"), body, {})
+        self.assertEqual([ln for ln in lines if ln.startswith("RESUME_MISSING")], ["RESUME_MISSING scratchpad/gone_*"])
+
+    def test_a_rebased_copy_on_main_is_not_unmerged_work(self) -> None:
+        repo = self.make_repo()
+        tree = repo / ".claude" / "worktrees" / "agent-x"
+        git(repo, "worktree", "add", "-q", "-b", "wt", str(tree))
+        (tree / "src" / "new.rs").write_text("fn a() {}\n", encoding="utf-8")
+        git(tree, "add", ".")
+        git(tree, "commit", "-qm", "work")
+        self.assertIn("1 unmerged commit(s)", "".join(claude_resume._worktree_lines(repo, 0.0)))
+        (repo / "README.md").write_text("moved on\n", encoding="utf-8")
+        git(repo, "commit", "-qam", "main moves")
+        git(repo, "cherry-pick", "wt")
+        self.assertEqual(claude_resume._worktree_lines(repo, 0.0), [])
+
+
 class ShellEditTest(unittest.TestCase):
     def test_shell_edits_of_source_count_as_the_first_edit(self) -> None:
         for cmd in ("sed -i 's/a/b/' src/stats.rs", "python3 - <<'E'\np='src/a.rs'\nopen(p,'w').write(s)\nE",

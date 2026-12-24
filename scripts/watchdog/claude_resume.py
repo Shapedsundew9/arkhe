@@ -6,6 +6,7 @@ knows: dispatches and agent worktrees newer than the checkpoint's commit, and ci
 
 from __future__ import annotations
 
+import glob
 import re
 import subprocess
 import time
@@ -15,7 +16,7 @@ from typing import Any
 MAX_LINES_PER_KIND = 5
 AGENT_WORKTREES = ".claude/worktrees/"
 # Absolute paths, and paths in the repository's ignored hand-over directory.
-CITED_PATH_RE = re.compile(r"(?<![\w./:-])(?:/(?:tmp|home|workspaces|var)/|scratchpad/)[\w./+@~-]+")
+CITED_PATH_RE = re.compile(r"(?<![\w./:-])(?:/(?:tmp|home|workspaces|var)/|scratchpad/)[\w./+@~*-]+")
 # "<scratch>/x.md" or "scratch `dir/x.md`": a session's private directory, which a new session cannot resolve.
 SESSION_SCRATCH_RE = re.compile(r"<scratch[\w-]*>/[\w./-]+|\bscratch\s+`[^`\s/][^`\s]*`", re.IGNORECASE)
 
@@ -54,8 +55,8 @@ def _worktree_lines(repo: Path, since: float) -> list[str]:
         notes = []
         if _newest_dirty_mtime(path) > since:
             notes.append("uncommitted changes")
-        # `rev-list main..head` lists the commits that never reached main.
-        ahead = _git(repo, "log", "--format=%ct", f"main..{head}").split() if head else []
+        # Commits that never reached main; --cherry-pick drops those merged as a rebased copy (089cdce -> 9d6123a).
+        ahead = _git(repo, "log", "--format=%ct", "--cherry-pick", "--right-only", f"main...{head}").split() if head else []
         if ahead and max(map(int, ahead)) > since:
             notes.append(f"{len(ahead)} unmerged commit(s) at {head[:10]}")
         if notes:
@@ -81,7 +82,7 @@ def resume_checks(repo: Path, doc: Path, body: str, state: dict[str, Any]) -> li
         stale = [f"dispatch {_utc(float(r['ts']))} {r.get('role')} subphase={r.get('subphase')}" for r in rows]
         lines += _bounded("RESUME_STALE", stale) + _bounded("RESUME_STALE", _worktree_lines(repo, since))
     cited = dict.fromkeys(m.group(0).rstrip(".") for m in CITED_PATH_RE.finditer(body))
-    gone = [p for p in cited if not (repo / p).exists()]
+    gone = [p for p in cited if not (glob.glob(str(repo / p)) if "*" in p else (repo / p).exists())]
     gone += [f"{ref} (names no directory a new session can find)" for ref in dict.fromkeys(SESSION_SCRATCH_RE.findall(body))]
     lines += _bounded("RESUME_MISSING", gone)
     pending = state.get("pending_verifier") or {}
