@@ -26,8 +26,10 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 70.18 | Consolidation in M6 arms (`s2`, 2026-12-23) | Off in every M6 arm; plan §2.2(2), `G6.2` count promotions | **Approved with changes: on only in the promotion-safety units.** Full text in [DR #70.18-70.19](#dr-7018-7019) below. | `admits_promotion` never runs in an M6 arm, so "0 promotions" is vacuous. Enabling alone is not enough: small cones may offer no macro to promote. |
 | 70.19 | Phase 4 before the `C4` code (`s2`, 2026-12-23) | Execution §4: Phase 4 follows all of Phase 3 | **Approved with changes: stage 4a is `C1`-`C3`; stage 4b is `C4` plus promotion safety.** `DR #71` waits for 4b, or for a Level-2 `M6a`/`M6b` split. Full text below. | 70.12(1) already puts `C4` code after `C1`-`C3`, and the seed ranges are disjoint. |
 | 70.20 | `Split` in the live test (`s2`, 2026-12-23) | 69.4: any structural change restarts the test; `L(H)` includes `Split` | **Both ignore `Split`; 69.4 amended.** Replaces "the live 69.4 test is unchanged" (70.17). Ruled after seeing `0..=19`. | `Split`-only changes caused 190/265 (`I`) and 191/265 (`I-Rand`) of lost tests. |
+| 70.21 | Removal edits and disguised variants in the exclusion rule (`s2`, 2026-12-24) | 69.6 names only sprouts and promotions; a variant is always priced at its own `L(H')` | **Option C accepted with changes; 69.6 amended. A tightening.** 69.6 binds every edit, removals included, and `G6.2` counts returns by any route. An excluded remnant is removed whole. A variant that predicts the same as the refuted law on an entry is judged there at the refuted law's price. Full text in [DR #70.21-70.22](#dr-7021-7022) below. | Removal edits brought a refuted law back in 60 events on `0..=19`; in 52 the admitted variant predicted the same as the refuted law on every stored tick. |
+| 70.22 | 4a census after 70.21 (`s2`, 2026-12-24) | 70.19: a changed `C1`-`C3` record means a full 4a rerun | **Full rerun; it may reuse `5_000..=5_099`.** The execution §4.4 table is superseded whole. Full text below. | The range is exploratory and gates nothing, and 70.21 was derived without its `G6.2` data. |
 
-Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
+Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
 ## DR #70.18-70.19
 
@@ -61,6 +63,62 @@ they measure and gate nothing.
 - `DR #71` waits for 4b, or for a Level-2 `M6a`/`M6b` split.
 
 Not authorized: golden re-blessing, confirmation (`DR #71`), holdout (`DR #71`, then `S3`), guard edits, push.
+
+## DR #70.21-70.22
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-24. Evidence: the read-only diagnostic on `628c173`, seeds `0..=19` (execution §4.5). Nothing
+was run for this ruling. The bounds below are derived, not simulated.
+
+**70.21 The exclusion rule binds every edit.** Options A (refuse the removal) and D (leave removals out) are rejected. A keeps code that
+pays no rent or is certified redundant. D would narrow the locked `G6.2` after it failed. B alone lets the same padding return in a cycle.
+
+1. **Scope.** 69.6 applies to every committed edit, in wake and sleep, `S-A` and `S-B`: sprout, promotion, prune, excision. After an edit, each
+   scored port whose law changed (`Split` bypassed) is judged by the full rule, signature and law. A law already live on that port before
+   the edit is not judged again. This includes a second port that shares the edited nodes.
+2. **Excluded remnant.** If a removal would leave an excluded law, the same edit removes that law's cone (or comparator arm) from the port, with the
+   existing refutation actuators. The excluded law is never live, not even for one tick. The stored verdict is used: no new entry, no
+   test index used, no reset of the lock evidence. So the capacity law (69.5) is unchanged. Nodes shared with other ports stay.
+3. **Pending or unpaid.** If the port has a pending entry, or the replay cannot be paid, a removal that would leave a new law is not committed and is
+   tried again on the next tick. No energy is granted meanwhile. The refutation actuator, and removals that leave no new law, never wait. Count the
+   unpaid deferrals (`removal_gate_unpaid`); a nonzero count is a Rule-5 binding and returns to Level 2.
+4. **Price of a disguised variant.** Replay `H'` and the refuted law `H_j` from the context of entry `j`. If they predict the same symbol on every
+   unmasked test and tail tick, the 69.4 law judges `H'` on that entry with `L(H_j)` in place of `L(H')` if that is smaller. `H'` keeps its own reads,
+   do-tick labels and `s(H')`. Compare predicted symbols, not match flags: at `k > 1` two laws can miss with different symbols.
+   Otherwise `H'` keeps its own price. Reason: extra code buys a separate test only if it makes a different prediction.
+5. **Why not exclude on equality alone.** The packet's bound assumes that `H'` and `H_j` have the same do-ticks and the same spacing. A variant with
+   extra reads may not, and the Ville step then fails for the reason given in 69.4 (spacing). With its own labels and spacing it holds: a fixed true law
+   is excluded by entry `j` with probability at most `2^-L(H_j) / (j(j+1))`, so at most `2^-L_min` per port and episode, under the 69.4
+   assumptions. This adds to the live-test bound. A law that matches every replayed tick has `Lambda <= 0` and is never excluded.
+   By derivation, a variant with the same reads and spacing as `H_j` gets the same `Lambda` as `H_j` and is excluded; the 52 variants
+   appear to be of this kind. A variant with extra dead reads may still pass the gate; item 2 then catches it.
+6. **What stays open.** `Add(in0, Eqz(in1))` (8 events) makes a different prediction on 1 tick, so it stays admissible, and item 2 removes its remnant.
+   It may be admitted again. That is not a defect, because it has not been refuted. Report repeats per port and parent; do not add a cap.
+7. **`G6.2`.** A violation is a law that this rule excludes becoming live on a scored port by any route. The target stays exact: 0. The checker
+   recomputes this from the live circuit and the store, not from the gate's answer. It ignores `Split`-only changes. Report the number
+   of removal edits judged and of remnants removed, by site. If no removal was judged, the removal half is "not exercised", not a pass.
+8. **Tests before any census.** (a) Paired fixtures for each removal site, sleep included: without an entry the edit commits as before; with one the
+   excluded remnant's cone goes too. (b) The four parent forms of the diagnostic at the gate: three excluded, `Add(in0, Eqz(in1))` admitted.
+   (c) A variant with an extra read keeps its own labels and spacing. (d) A Noisy synthetic test of the bound in item 5, multi-tap laws
+   included. (e) The checker reports a planted return by removal.
+9. **No effect without an entry.** Golden traces, retained suites and the `P-W`, `P-S` and `X` records must not change. If one does, stop and escalate.
+
+For `DR #71`: the event table implies a first-test threshold of at most 7.16 bits for the one-wire law at `k` = 2, so `L(H) <= 6.16` there, not the
+7.17 of the 69.4 packet. This is inferred, not read from code. Compute `L_min` in code units before `G6.4` cites it. At 6.16 bits, three ports and
+both bounds together give at most about 0.084 per Noisy seed, still below the 0.15 cited in 69.4.
+
+**70.22 The 4a census is rerun in full and may reuse `5_000..=5_099`.** The range is exploratory, plan §2.2(2) assigns it to this census, and it
+gates nothing. No constant or rule in 70.21 was fitted to it. This is not blind: the old table was seen. Confirmation and holdout banks are untouched.
+
+- Order: verifier PASS on the 70.21 code; `0..=19` for 4a and 4b step A; then `5_000..=5_099`; then `5_100..=5_199`. Go to the next step only if every
+  hard check passes. One learner commit serves 4a and 4b; a later change to `C1`-`C3` records means a rerun (70.19).
+- All arms and all `C1`-`C3` cells are rerun. The `G6.2` check is a hard check on `I` and `I-Rand`, in 4a and 4b.
+- The §4.4 table is superseded whole, including its `I` / `I-Rand` contrast. Move it to the archive with that label; do not delete it or mix its rows
+  with new ones. The rerun stands whatever it shows. Report the old and new contrast side by side.
+- A further change to the learner prompted by the rerun's rates, rather than by a failed hard check, returns to Level 2.
+- `t_20 <= 30 min` still applies to 4a plus 4b.
+
+Level 1, in the same brief: align plan §2.1(4) and `G6.2`, execution §2 and §4.4-§4.5, and the exclusion line in the parameter inventory with this
+text. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
 
 ## DR #69 (rows 69.1–69.8)
 
@@ -166,11 +224,13 @@ two-context argument is correct for functions of `A` alone, but it is not needed
   `u-1-tau`), so that every variant up to lag `L` also meets the last overridden input (70.16).
   Keeping only misses would select corrupted symbols and void the bound.
 - No exact-match gate. A candidate `H'` is excluded if and only if the 69.4 law refutes it on one stored entry, with its
-  own passive counts from passive replay, its own `L(H')` and `s(H')`, and `j` = the entry's index. A cone with the same
+  own passive counts from passive replay, its own `L(H')` and `s(H')`, and `j` = the entry's index. If `H'` predicts the same as
+  the refuted law on every unmasked test and tail tick of that entry, the smaller of the two code lengths is used (70.21). A cone with the same
   signature as the refuted one is excluded by the stored verdict. Signature and `L(H')` are both taken on the cone with every
   `Split` bypassed: each reader connects to the `Split`'s source, and hops add up (70.17).
-- A variant with a longer code may survive the gate. It must then lock again and face its own probes. `adv_act_6` counts
-  re-sprouts and promotions of hypotheses that this rule excludes.
+- A variant with a longer code that makes a different prediction may survive the gate. It must then lock again and face its own probes.
+- The rule binds every edit, removals included. A removal that would leave an excluded law removes that law's cone as well.
+  `adv_act_6` and `G6.2` count excluded hypotheses that become live by any route: re-sprout, promotion or removal (70.21).
 - The rule is the same for Clean and Noisy, and for `S-A` and `S-B`.
 - Every tick on which any tap up to `deepening_max_lag` could read an overridden sample is tagged and kept out of the
   passive `FactBuffer` and the S-B statistics, not only the probe tick.
