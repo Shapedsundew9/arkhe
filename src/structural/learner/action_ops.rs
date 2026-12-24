@@ -181,7 +181,7 @@ impl ArkheLearner {
     }
 
     /// Exclusion gate of `port`; `None` without interventional state or counterexamples.
-    fn exclusion_gate(&self, port: u16) -> Option<PortGate> {
+    pub(super) fn exclusion_gate(&self, port: u16) -> Option<PortGate> {
         let split_tax = self.economy_config.split_code_tax;
         self.actions.as_ref()?.gate(port, split_tax)
     }
@@ -554,6 +554,17 @@ impl ArkheLearner {
 
     /// Removes the refuted structure: the losing comparator arm, or the single cone.
     fn actuate_refutation(&mut self, port: u16, signature: &str) -> bool {
+        self.actuate_refutation_with_map(port, signature).is_some()
+    }
+
+    /// [`Self::actuate_refutation`]: `None` when it fails, else the node map and the promoted port
+    /// of the edit, if one was needed.
+    #[allow(clippy::option_option, clippy::type_complexity)]
+    pub(super) fn actuate_refutation_with_map(
+        &mut self,
+        port: u16,
+        signature: &str,
+    ) -> Option<Option<(Vec<Option<NodeId>>, Option<u16>)>> {
         let circuit = self.editable.circuit();
         let arm = self
             .editable
@@ -574,18 +585,16 @@ impl ArkheLearner {
                 })
             });
         if let Some((idx, prune_primary)) = arm {
-            return self.excise_port_comparator(idx, prune_primary);
+            let map = self.excise_port_comparator_with_map(idx, prune_primary)?;
+            return Some(Some((map, prune_primary.then_some(port))));
         }
         if self.driver_signature(port) != signature {
             // The refuted cone is already gone.
-            return true;
+            return Some(None);
         }
         let comparators = self.editable.economy().comparators().to_vec();
         let pre_circuit = self.editable.circuit().clone();
-        let Some((pruned, old_to_new)) = prune_refuted_cone(&pre_circuit, port, &comparators)
-        else {
-            return false;
-        };
+        let (pruned, old_to_new) = prune_refuted_cone(&pre_circuit, port, &comparators)?;
         let pre_energies: Vec<f64> = self
             .editable
             .economy()
@@ -599,7 +608,7 @@ impl ArkheLearner {
             .recompile_preserving_state(pruned, &old_to_new)
             .is_err()
         {
-            return false;
+            return None;
         }
         self.record_structure_energy_delta(&pre_energies, &old_to_new);
         self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
@@ -610,7 +619,7 @@ impl ArkheLearner {
         );
         self.apply_node_remap_to_windows(&old_to_new);
         self.reset_changed_ports(&pre_circuit, &old_to_new);
-        true
+        Some(Some((old_to_new, None)))
     }
 
     /// Whether a tested cone of `port` reads an overridden sample on the current tick.

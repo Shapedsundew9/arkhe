@@ -2,6 +2,8 @@
 
 use std::collections::VecDeque;
 
+use serde::{Deserialize, Serialize};
+
 use crate::baselines::ObservationWindow;
 use crate::structural::economy::{ComparatorSite, EconomyConfig};
 use crate::structural::graph_edit::cone_channel_mask;
@@ -486,6 +488,10 @@ impl PortTests {
 pub struct Counterexample {
     /// Cone signature of the refuted hypothesis, every `Split` bypassed (DR #70.17).
     pub signature: String,
+    /// The refuted law: its cone as a circuit that drives the port, for its price `L(H_j)` (taken
+    /// with every `Split` bypassed) and its predictions (DR #70.21(4)). It keeps its `Split` nodes,
+    /// which a circuit needs to run.
+    pub law: Circuit,
     /// Index of the refuting test on the port.
     pub test_index: u32,
     /// Every tick of the refuting test, matches and misses.
@@ -498,6 +504,21 @@ pub struct Counterexample {
     pub after_last_probe: Vec<Vec<u64>>,
     /// Overridden-channel mask of each frame of `context ++ test_frames ++ after_last_probe`.
     pub masks: Vec<u64>,
+}
+
+/// Removal edits under the exclusion rule at one site (DR #70.21).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemovalSiteCounts {
+    /// Removal site.
+    pub site: String,
+    /// Edits that would leave a new law on a port with a stored or a pending entry.
+    pub judged: u64,
+    /// Excluded cones or comparator arms removed with their edit.
+    pub remnants_removed: u64,
+    /// Edits not committed because an entry of the port waited for its tail.
+    pub deferred_pending: u64,
+    /// `removal_gate_unpaid`: edits not committed because a replay could not be paid.
+    pub removal_gate_unpaid: u64,
 }
 
 /// Counterexamples of one scored port, `floor(T_wake / W_diag(k))` entries (DR #69.5).

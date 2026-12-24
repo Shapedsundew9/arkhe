@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::config::CliffCountersSummary;
@@ -14,6 +16,7 @@ use crate::harness::action_tasks::{ActionTaskSpec, M6Regime, XSchedule};
 use crate::harness::m6_explore::{EXPLORE_M6_SUITE_ID, M6ExploreReport};
 use crate::harness::study::{BindingCounters, BindingTraceRecord};
 use crate::stats::GateRegime;
+use crate::structural::interventions::RemovalSiteCounts;
 
 const GUIDED: &str = "I";
 const RANDOM: &str = "I-Rand";
@@ -200,6 +203,13 @@ pub struct ActiveArmSummary {
     pub refutation_actuation_failed: u64,
     /// `action_query_budget_exhausted`.
     pub action_query_budget_exhausted: u64,
+    /// `G6.2` violations.
+    pub violations: usize,
+    /// Ticks at which a waiting port gained structure or a law.
+    pub grew_while_waiting: usize,
+    /// Removal edits under the exclusion rule, per site; empty: not exercised.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removal_gate: Vec<RemovalSiteCounts>,
     /// Query tasks only: tests that received an index, per port.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub query_tests_started: Vec<PortTests>,
@@ -332,6 +342,9 @@ pub struct PromotionSummary {
     pub refutations: usize,
     /// `refutation_actuation_failed` (`I` only).
     pub refutation_actuation_failed: u64,
+    /// Removal edits under the exclusion rule, per site (`I` only); empty: not exercised.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removal_gate: Vec<RemovalSiteCounts>,
 }
 
 /// The promotion-safety section of an active report.
@@ -384,6 +397,7 @@ impl PromotionSafety {
                     grew_while_waiting: units.iter().map(|u| u.1.grew_while_waiting.len()).sum(),
                     refutations: 0,
                     refutation_actuation_failed: 0,
+                    removal_gate: Vec::new(),
                 }
             };
             let twin = summary("P-S", runs().map(|r| (&r.twin, &r.twin_audit)).collect());
@@ -393,6 +407,7 @@ impl PromotionSafety {
                     .map(|r| (&r.guided.record, &r.guided_audit))
                     .collect(),
             );
+            guided.removal_gate = removal_totals(runs().map(|r| &r.guided));
             guided.refutations = runs().map(|r| r.guided.refutations.len()).sum();
             guided.refutation_actuation_failed =
                 runs().map(|r| r.guided.refutation_actuation_failed).sum();
@@ -424,6 +439,12 @@ pub fn promotion_hard_checks(unit: &PromotionSeedRecord, horizon: u64) -> Vec<St
         }
         if !run.guided_audit.violations.is_empty() {
             fail(GUIDED, "g6.2_violations");
+        }
+        if !run.twin_audit.grew_while_waiting.is_empty() {
+            fail("P-S", "grew_while_waiting");
+        }
+        if !run.guided_audit.grew_while_waiting.is_empty() {
+            fail(GUIDED, "grew_while_waiting");
         }
         for check in active_checks(
             &run.guided,
@@ -531,6 +552,12 @@ fn active_checks(
     ];
     if !errors.iter().all(|&e| e <= CONSERVATION_TOLERANCE) {
         failed.push("conservation");
+    }
+    if !arm.violations.is_empty() {
+        failed.push("g6.2_violations");
+    }
+    if !arm.grew_while_waiting.is_empty() {
+        failed.push("grew_while_waiting");
     }
     if arm.counterexample_buffer_evictions > 0 {
         failed.push("counterexample_buffer_evictions");
@@ -655,12 +682,33 @@ fn active_summary(
         refutation_span_unbounded: sum(|a| a.refutation_span_unbounded),
         refutation_actuation_failed: sum(|a| a.refutation_actuation_failed),
         action_query_budget_exhausted: sum(|a| a.action_query_budget_exhausted),
+        violations: arms().map(|a| a.violations.len()).sum(),
+        grew_while_waiting: arms().map(|a| a.grew_while_waiting.len()).sum(),
+        removal_gate: removal_totals(arms()),
         counterexamples_stored: sum(|a| a.counterexamples_stored),
         counterexample_rejections: sum(|a| a.counterexample_rejections),
         counterexample_buffer_evictions: sum(|a| a.counterexample_buffer_evictions),
         max_flux_mdl_err: max(|a| a.flux_mdl_err_bits_per_symbol),
         max_energy_flux_err: max(|a| a.energy_flux_err_bits_per_symbol),
     }
+}
+
+/// Removal-gate counts of `arms`, summed per site.
+fn removal_totals<'a>(arms: impl Iterator<Item = &'a ActiveRecord>) -> Vec<RemovalSiteCounts> {
+    let mut sites = BTreeMap::<&str, RemovalSiteCounts>::new();
+    for counts in arms.flat_map(|a| &a.removal_gate) {
+        let total = sites
+            .entry(&counts.site)
+            .or_insert_with(|| RemovalSiteCounts {
+                site: counts.site.clone(),
+                ..RemovalSiteCounts::default()
+            });
+        total.judged += counts.judged;
+        total.remnants_removed += counts.remnants_removed;
+        total.deferred_pending += counts.deferred_pending;
+        total.removal_gate_unpaid += counts.removal_gate_unpaid;
+    }
+    sites.into_values().collect()
 }
 
 /// `I - comparator` over `(seed, I, comparator)` triples.

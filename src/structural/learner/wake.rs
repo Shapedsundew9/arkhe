@@ -1,3 +1,4 @@
+use super::removal_gate::RemovalGate;
 use super::*;
 
 impl ArkheLearner {
@@ -353,6 +354,7 @@ impl ArkheLearner {
             let can_verified_starved = self.growth_config.excision_mode
                 == ExcisionMode::VerifiedLocalExcision
                 && wake_surgery_cap.is_none_or(|rem| rem >= worst_case_starv_evals);
+            let snapshot = self.removal_snapshot();
             let prune_res = if let Some((pruned, old_to_new)) =
                 prune_starved_preserving_healthy_split_branches(
                     self.editable.circuit(),
@@ -393,8 +395,16 @@ impl ArkheLearner {
             if surgery_audit.budget_cap_hit {
                 self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
             }
+            let site = if used_split_preserving {
+                "wake_starved_split"
+            } else if excised_starved_passthrough {
+                "wake_starved_passthrough"
+            } else {
+                "wake_starvation_prune"
+            };
             if let Ok(old_to_new) = prune_res
                 && old_to_new.iter().any(Option::is_none)
+                && let RemovalGate::Commit(remnants) = self.gate_removal(snapshot, site, true)
             {
                 self.record_structure_energy_delta(&pre_energies, &old_to_new);
                 self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
@@ -447,6 +457,7 @@ impl ArkheLearner {
                         &starved_set,
                     );
                 }
+                self.remove_remnants(remnants, |_, _| {});
             }
         }
 
@@ -570,6 +581,7 @@ impl ArkheLearner {
         let start_port = (self.tick as usize) % num_ports;
         let mut sprouted_any = false;
         let mut pass1_timers: Vec<Option<u64>> = vec![None; num_ports];
+        let mut removal_deferred = vec![false; num_ports];
         for offset in 0..num_ports {
             let p = (start_port + offset) % num_ports;
             let port_u16 = p as u16;
@@ -651,6 +663,7 @@ impl ArkheLearner {
                     self.editable.circuit().output_width(port_u16),
                     &self.growth_config,
                 );
+                let snapshot = self.removal_snapshot();
                 let prune_res = self
                     .editable
                     .prune_zero_sensitivity_mature_nodes_with_mode_audited(
@@ -683,6 +696,12 @@ impl ArkheLearner {
                 if let Ok(old_to_new) = prune_res {
                     let any_pruned = old_to_new.iter().any(Option::is_none);
                     if any_pruned {
+                        let RemovalGate::Commit(remnants) =
+                            self.gate_removal(snapshot, "wake_idle_prune", true)
+                        else {
+                            self.defer_removal(p, prev_ticks_since_check, &mut removal_deferred);
+                            continue;
+                        };
                         self.record_structure_energy_delta(&pre_energies, &old_to_new);
                         self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
                         self.ledger.on_prune(
@@ -703,6 +722,10 @@ impl ArkheLearner {
                         }
                         self.apply_node_remap_to_windows(&old_to_new);
                         self.idle_prune_events += 1;
+                        if !self.remove_remnants(remnants, |_, _| {}) {
+                            self.defer_removal(p, prev_ticks_since_check, &mut removal_deferred);
+                            continue;
+                        }
                         self.advance_wake_tick_and_sync_axioms();
                         return None;
                     }
@@ -736,6 +759,7 @@ impl ArkheLearner {
                     max_additional_node_evals: self.remaining_candidate_node_eval_budget(),
                     ..SurgeryEvalAudit::default()
                 };
+                let snapshot = self.removal_snapshot();
                 let excise_res = self.editable.excise_verified_passthrough_subgraphs_audited(
                     port_u16,
                     &diag_buf.inputs,
@@ -759,6 +783,12 @@ impl ArkheLearner {
                     self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
                 }
                 if let Ok(Some(old_to_new)) = excise_res {
+                    let RemovalGate::Commit(remnants) =
+                        self.gate_removal(snapshot, "wake_passthrough", true)
+                    else {
+                        self.defer_removal(p, prev_ticks_since_check, &mut removal_deferred);
+                        continue;
+                    };
                     self.record_structure_energy_delta(&pre_energies, &old_to_new);
                     self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
                     self.ledger.on_prune(
@@ -773,6 +803,10 @@ impl ArkheLearner {
                     self.apply_node_remap_to_windows(&old_to_new);
                     self.idle_prune_events += 1;
                     self.local_excision_events += 1;
+                    if !self.remove_remnants(remnants, |_, _| {}) {
+                        self.defer_removal(p, prev_ticks_since_check, &mut removal_deferred);
+                        continue;
+                    }
                     self.advance_wake_tick_and_sync_axioms();
                     return None;
                 }
@@ -1156,6 +1190,9 @@ impl ArkheLearner {
                     .iter()
                     .all(|frame| port_w.normalize(frame[p]) == 0);
                 let ready_for_stage3_only = is_primary_mature && diag_zero_res;
+                if removal_deferred[p] {
+                    continue;
+                }
                 let ran_pass1 = pass1_timers[p].is_some();
                 let is_primed = port_is_primed(self.editable.circuit(), base_ancestry, port_u16);
                 let buf_ready = self.port_states[p].diagnostic_buffer.len()

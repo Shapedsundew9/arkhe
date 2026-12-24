@@ -350,6 +350,11 @@ def _summarize_explore_m6_active(
                 f"evicted={a.get('counterexample_buffer_evictions')}] "
                 f"cons_err[mdl={a.get('max_flux_mdl_err', 0.0):.1e} energy={a.get('max_energy_flux_err', 0.0):.1e}]"
             )
+            if "violations" in a:
+                lines.append(
+                    f"      violations={a.get('violations')} grew_while_waiting={a.get('grew_while_waiting')} "
+                    f"removal[{_fmt_removal(a.get('removal_gate'))}]"
+                )
             for p in a.get("ports") or []:
                 bound = p.get("false_refutation_bound")
                 bound_s = "n/a" if bound is None else f"{bound:.1e}"
@@ -369,6 +374,17 @@ def _summarize_explore_m6_active(
                     f"    {name} I-{row.get('comparator')}{star} n={row.get('n')} "
                     f"causal[{_fmt_diff(row.get('causal'))}] passive[{_fmt_diff(row.get('passive'))}]"
                 )
+
+
+def _fmt_removal(rows: list[dict[str, Any]] | None) -> str:
+    """Removal edits under the exclusion rule per site (DR #70.21); none judged is not a pass."""
+    if not rows:
+        return "not exercised"
+    return "; ".join(
+        f"{r.get('site')}: judged={r.get('judged')} remnants={r.get('remnants_removed')} "
+        f"deferred={r.get('deferred_pending')} unpaid={r.get('removal_gate_unpaid')}"
+        for r in rows
+    )
 
 
 def _summarize_promotion_safety(
@@ -392,6 +408,8 @@ def _summarize_promotion_safety(
             f"grew_while_waiting={row.get('grew_while_waiting')} refutations={row.get('refutations')} "
             f"actuation_failed={row.get('refutation_actuation_failed')}"
         )
+        if row.get("arm") == "I":
+            lines.append(f"    removal[{_fmt_removal(row.get('removal_gate'))}]")
 
 
 def summarize_artifact(

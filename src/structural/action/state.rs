@@ -1,6 +1,6 @@
 //! Optional interventional state of a learner (absent when [`ActionMode::Disabled`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rand_chacha::ChaCha8Rng;
@@ -8,8 +8,8 @@ use rand_chacha::ChaCha8Rng;
 use crate::metrics::circuit_code_bits_with_tax;
 use crate::structural::economy::ComparatorSite;
 use crate::structural::interventions::{
-    Counterexample, CounterexampleBuffer, EvidenceLock, RefutationTest, ScoredTick, Verdict,
-    cone_reads, span_of_reads,
+    Counterexample, CounterexampleBuffer, EvidenceLock, RefutationTest, RemovalSiteCounts,
+    ScoredTick, Verdict, cone_reads, span_of_reads,
 };
 use crate::substrate::{Circuit, NodeId, ScalarState, SignalSink, SignalSource, Width};
 
@@ -78,6 +78,8 @@ pub(crate) struct Hypothesis {
     /// What `H` is: the signature with every `Split` bypassed, under which the exclusion gate also
     /// stores the cone (DR #70.17, #70.20).
     identity: String,
+    /// The cone as a circuit of its own, kept for the entry of a refutation.
+    law: Circuit,
     /// Source and hops of the edges that root the cone.
     roots: Vec<(SignalSource, u16)>,
     reads: Vec<(u16, u32)>,
@@ -133,6 +135,7 @@ pub(crate) fn reads_override(reads: &[(u16, u32)], masks: &[u64], u: usize) -> b
 struct PendingEntry {
     port: u16,
     signature: String,
+    law: Circuit,
     test_index: u32,
     ticks: Vec<ScoredTick>,
     /// `t`: the last overridden tick the refuting test read.
@@ -230,6 +233,7 @@ impl PortLaw {
                             arm,
                             signature: String::new(),
                             identity,
+                            law: cone_circuit(circuit, port, &roots),
                             roots: Vec::new(),
                             reads: Vec::new(),
                             test: RefutationTest::unindexed(bits, span_of_reads(port, &reads)),
@@ -320,6 +324,11 @@ pub(crate) fn cone_code_bits(
     roots: &[(SignalSource, u16)],
     split_code_tax: bool,
 ) -> f64 {
+    circuit_code_bits_with_tax(&cone_circuit(circuit, port, roots), 0, split_code_tax)
+}
+
+/// The circuit that holds only the cone rooted at `roots` and its boundary driver on `port`.
+pub(crate) fn cone_circuit(circuit: &Circuit, port: u16, roots: &[(SignalSource, u16)]) -> Circuit {
     let mut members = BTreeSet::new();
     let mut stack: Vec<SignalSource> = roots.iter().map(|&(src, _)| src).collect();
     while let Some(src) = stack.pop() {
@@ -372,7 +381,7 @@ pub(crate) fn cone_code_bits(
             cone.connect_hops(src, SignalSink::BoundaryOut(port), hops);
         }
     }
-    circuit_code_bits_with_tax(&cone, 0, split_code_tax)
+    cone
 }
 
 /// What the observed tick will be scored against, captured before the learner updates.
@@ -411,6 +420,8 @@ pub(crate) struct InterventionalState {
     pending: Vec<PendingEntry>,
     /// `counterexample_rejections`: candidates the exclusion gate refused.
     pub(crate) rejections: u64,
+    /// Removal edits under the exclusion rule, per site.
+    pub(crate) removals: BTreeMap<&'static str, RemovalSiteCounts>,
     /// Ports on whose current tick a tested cone reads an overridden sample.
     pub(crate) do_ports: u64,
     pub(crate) refutations: Vec<Refutation>,
@@ -455,6 +466,7 @@ impl InterventionalState {
             action_budget: None,
             shadow: None,
             actuation_failed: 0,
+            removals: BTreeMap::new(),
             query_budget_exhausted: 0,
             query_counts: Vec::new(),
         }
@@ -532,6 +544,7 @@ impl InterventionalState {
                     self.pending.push(PendingEntry {
                         port,
                         signature: h.identity.clone(),
+                        law: h.law.clone(),
                         test_index: h.test_index.unwrap_or(0),
                         ticks: h.test.ticks().to_vec(),
                         last_override: h.last_override_read(&self.masks),
@@ -564,6 +577,7 @@ impl InterventionalState {
             let context = start.saturating_sub(law.buffer.context_frames());
             Arc::make_mut(&mut law.buffer).push(Counterexample {
                 signature: entry.signature.clone(),
+                law: entry.law.clone(),
                 test_index: entry.test_index,
                 ticks: entry.ticks.clone(),
                 context: frames[context..start].to_vec(),

@@ -76,6 +76,19 @@ pub(crate) fn exclusion_signature(circuit: &Circuit, roots: &[(SignalSource, u16
     roots_signature(&bypass_splits(circuit), &bypass_roots(circuit, roots))
 }
 
+/// Raw signature, as the actuator matches it, of the cone of `port` whose identity is `identity`.
+pub(crate) fn raw_signature_of_law(
+    circuit: &Circuit,
+    subs: &[NodeId],
+    port: u16,
+    identity: &str,
+) -> Option<String> {
+    port_cones(circuit, subs, port)
+        .iter()
+        .find(|(_, roots)| exclusion_signature(circuit, roots) == identity)
+        .map(|(_, roots)| roots_signature(circuit, roots))
+}
+
 /// `(identity, L(H))` of the cone of `port` rooted at `roots`, both with every `Split` bypassed (DR
 /// #70.17, #70.20). `bypassed` is [`bypass_splits`] of `circuit`.
 fn bare_cone(
@@ -129,6 +142,19 @@ pub(crate) enum Admission {
     Unpaid,
 }
 
+/// What a removal edit leaves on one port (DR #70.21).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RemovalJudgement {
+    /// The edit leaves a law the port did not hold before.
+    pub(crate) new_law: bool,
+    /// Identities of the new laws that are excluded.
+    pub(crate) excluded: Vec<String>,
+    /// An entry waits for its tail, so a new law cannot be judged yet.
+    pub(crate) pending: bool,
+    /// A replay could not be paid.
+    pub(crate) unpaid: bool,
+}
+
 /// One hypothesis of a candidate.
 struct Candidate<'a> {
     compiled: &'a CompiledCircuit,
@@ -138,15 +164,16 @@ struct Candidate<'a> {
 }
 
 impl Candidate<'_> {
-    /// Replays one entry: registers warm on the context, test and tail ticks are scored.
-    /// Returns whether the law refutes, or `None` when a step cannot be paid for.
-    fn replay(
+    /// Replays one entry: registers warm on the context, test and tail ticks are scored. `visit`
+    /// takes each scored tick with the predicted symbol and returns `true` to stop. `None` when a
+    /// step cannot be paid for.
+    fn scan(
         &self,
         circuit: &Circuit,
         entry: &Counterexample,
-        test: &mut RefutationTest,
         reserve: &mut dyn FnMut(u64) -> bool,
-    ) -> Option<bool> {
+        visit: &mut dyn FnMut(ScoredTick, u64) -> bool,
+    ) -> Option<()> {
         let width = circuit.output_width(self.port);
         let mut state = ScalarState::new(self.compiled);
         let mut input = vec![0u64; usize::from(self.compiled.num_inputs())];
@@ -166,22 +193,83 @@ impl Candidate<'_> {
             let masked = entry.masks[i] >> self.port & 1 == 1;
             if i >= entry.context.len() && !masked {
                 let predicted = arm_value(self.compiled, &state, &outputs, self.port, self.arm);
-                let observed = frame[usize::from(self.port)];
-                let verdict = test.observe(ScoredTick {
+                let predicted = width.normalize(predicted);
+                let tick = ScoredTick {
                     tick: i as u64,
                     intervened: reads_override(&self.reads, &entry.masks, i),
                     changes_prediction: false,
-                    matched: width.normalize(predicted) == width.normalize(observed),
-                });
-                if verdict == Some(Verdict::Refuted) {
-                    return Some(true);
+                    matched: predicted == width.normalize(frame[usize::from(self.port)]),
+                };
+                if visit(tick, predicted) {
+                    break;
                 }
             }
             for (slot, &value) in input.iter_mut().zip(frame) {
                 *slot = value;
             }
         }
-        Some(false)
+        Some(())
+    }
+
+    /// Whether the law refutes on one entry, or `None` when a step cannot be paid for.
+    #[cfg(test)]
+    fn replay(
+        &self,
+        circuit: &Circuit,
+        entry: &Counterexample,
+        test: &mut RefutationTest,
+        reserve: &mut dyn FnMut(u64) -> bool,
+    ) -> Option<bool> {
+        let mut refuted = false;
+        self.scan(circuit, entry, reserve, &mut |tick, _| {
+            refuted = test.observe(tick) == Some(Verdict::Refuted);
+            refuted
+        })?;
+        Some(refuted)
+    }
+
+    /// Whether the DR #69.4 law excludes this candidate on `entry`. A candidate that predicts the
+    /// refuted law's symbol on every scored tick is judged at the refuted law's price `refuted.1`
+    /// if that is smaller than its own `bits` (DR #70.21(4)).
+    fn excluded_on(
+        &self,
+        circuit: &Circuit,
+        entry: &Counterexample,
+        bits: f64,
+        refuted: (&Circuit, f64),
+        span: u32,
+        reserve: &mut dyn FnMut(u64) -> bool,
+    ) -> Option<bool> {
+        let (law, law_bits) = refuted;
+        let mut own = RefutationTest::new(bits, entry.test_index, span);
+        let mut cheap =
+            (law_bits < bits).then(|| RefutationTest::new(law_bits, entry.test_index, span));
+        let (mut at_own, mut at_law) = (false, false);
+        let mut symbols = Vec::new();
+        self.scan(circuit, entry, reserve, &mut |tick, symbol| {
+            symbols.push(symbol);
+            if let Some(test) = cheap.as_mut() {
+                at_law |= test.observe(tick) == Some(Verdict::Refuted);
+            }
+            at_own = own.observe(tick) == Some(Verdict::Refuted);
+            at_own
+        })?;
+        if at_own || !at_law {
+            return Some(at_own);
+        }
+        let compiled = law.compile().expect("a refuted cone compiles");
+        let other = Candidate {
+            compiled: &compiled,
+            port: self.port,
+            arm: HypothesisArm::Cone,
+            reads: Vec::new(),
+        };
+        let mut theirs = Vec::with_capacity(symbols.len());
+        other.scan(law, entry, reserve, &mut |_, symbol| {
+            theirs.push(symbol);
+            false
+        })?;
+        Some(symbols == theirs)
     }
 }
 
@@ -224,48 +312,116 @@ impl PortGate {
         for (arm, roots) in port_cones(candidate, subs, self.port) {
             let (signature, bits) =
                 bare_cone(&bypassed, candidate, self.port, &roots, self.split_code_tax);
-            if self
-                .buffer
-                .entries()
-                .iter()
-                .any(|e| e.signature == signature)
-            {
+            if self.holds(&signature) {
                 self.rejections += 1;
                 return Admission::Exclude;
             }
             if live.contains(&signature) {
                 continue;
             }
-            // A cone without finite span has no test; a cone that reads no channel no do-tick.
-            let Some(reads) = cone_reads(candidate, &roots).filter(|r| !r.is_empty()) else {
-                continue;
-            };
-            if compiled.is_none() {
-                let Ok(built) = candidate.compile() else {
-                    return Admission::Exclude;
-                };
-                compiled = Some(built);
-            }
-            let span = span_of_reads(self.port, &reads);
-            let hypothesis = Candidate {
-                compiled: compiled.as_ref().expect("compiled above"),
-                port: self.port,
-                arm,
-                reads,
-            };
-            for entry in self.buffer.entries() {
-                let mut test = RefutationTest::new(bits, entry.test_index, span);
-                match hypothesis.replay(candidate, entry, &mut test, reserve) {
-                    None => return Admission::Unpaid,
-                    Some(true) => {
-                        self.rejections += 1;
-                        return Admission::Exclude;
-                    }
-                    Some(false) => {}
-                }
+            match self.judge_law(candidate, &mut compiled, (arm, &roots), bits, reserve) {
+                Admission::Admit => {}
+                refused => return refused,
             }
         }
         Admission::Admit
+    }
+
+    /// Whether an entry holds the refuted signature `signature`.
+    fn holds(&self, signature: &str) -> bool {
+        self.buffer
+            .entries()
+            .iter()
+            .any(|e| e.signature == signature)
+    }
+
+    /// The DR #69.4 law of one new cone of `candidate` on every stored entry.
+    fn judge_law(
+        &mut self,
+        candidate: &Circuit,
+        compiled: &mut Option<CompiledCircuit>,
+        (arm, roots): (HypothesisArm, &[(SignalSource, u16)]),
+        bits: f64,
+        reserve: &mut dyn FnMut(u64) -> bool,
+    ) -> Admission {
+        // A cone without finite span has no test; a cone that reads no channel no do-tick.
+        let Some(reads) = cone_reads(candidate, roots).filter(|r| !r.is_empty()) else {
+            return Admission::Admit;
+        };
+        if compiled.is_none() {
+            let Ok(built) = candidate.compile() else {
+                return Admission::Exclude;
+            };
+            *compiled = Some(built);
+        }
+        let span = span_of_reads(self.port, &reads);
+        let hypothesis = Candidate {
+            compiled: compiled.as_ref().expect("compiled above"),
+            port: self.port,
+            arm,
+            reads,
+        };
+        for entry in self.buffer.entries() {
+            let law = &entry.law;
+            let law_roots = port_cones(law, &[], self.port).remove(0).1;
+            let (_, law_bits) = bare_cone(
+                &bypass_splits(law),
+                law,
+                self.port,
+                &law_roots,
+                self.split_code_tax,
+            );
+            match hypothesis.excluded_on(candidate, entry, bits, (law, law_bits), span, reserve) {
+                None => return Admission::Unpaid,
+                Some(true) => {
+                    self.rejections += 1;
+                    return Admission::Exclude;
+                }
+                Some(false) => {}
+            }
+        }
+        Admission::Admit
+    }
+
+    /// Judges a removal edit on this port (DR #70.21): only laws that `after` holds and `before`
+    /// did not, the live test first.
+    pub(crate) fn judge_removal(
+        &mut self,
+        before: (&Circuit, &[NodeId]),
+        after: &Circuit,
+        subs: &[NodeId],
+        reserve: &mut dyn FnMut(u64) -> bool,
+    ) -> RemovalJudgement {
+        let live: Vec<String> = port_cones(before.0, before.1, self.port)
+            .iter()
+            .map(|(_, roots)| exclusion_signature(before.0, roots))
+            .collect();
+        let bypassed = bypass_splits(after);
+        let mut compiled = None;
+        let mut judgement = RemovalJudgement::default();
+        for (arm, roots) in port_cones(after, subs, self.port) {
+            let (signature, bits) =
+                bare_cone(&bypassed, after, self.port, &roots, self.split_code_tax);
+            if live.contains(&signature) {
+                continue;
+            }
+            judgement.new_law = true;
+            if self.pending {
+                judgement.pending = true;
+                continue;
+            }
+            let admission = if self.holds(&signature) {
+                Admission::Exclude
+            } else {
+                self.judge_law(after, &mut compiled, (arm, &roots), bits, reserve)
+            };
+            match admission {
+                Admission::Admit => {}
+                Admission::Exclude => judgement.excluded.push(signature),
+                Admission::Unpaid => judgement.unpaid = true,
+            }
+        }
+        judgement
     }
 }
 
@@ -343,6 +499,7 @@ mod tests {
             })
             .collect();
         Counterexample {
+            law: circuit(&[]),
             signature: "refuted".to_owned(),
             test_index: 1,
             ticks: Vec::new(),

@@ -367,6 +367,7 @@ fn counterexample_buffer_has_the_derived_capacity_and_bounded_entries() {
         let frames = |n: u64| (0..n).map(|v| vec![v]).collect::<Vec<_>>();
         let entry = Counterexample {
             signature: "in0".to_owned(),
+            law: Circuit::new(width(k), 1, 1, WireDelayMode::Combinational),
             test_index: 1,
             ticks: vec![scored(1, false, true), scored(2, true, false)],
             context: frames(1000),

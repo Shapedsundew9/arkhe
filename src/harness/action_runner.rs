@@ -23,6 +23,7 @@ use crate::harness::m6_exclusion::ExclusionAudit;
 use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
 use crate::structural::interventions::EvidenceLock;
+use crate::structural::interventions::RemovalSiteCounts;
 use crate::structural::sleep::{
     SleepSchedule, derived_wake_sleep_windows, verify_epistemic_mdl_conservation,
 };
@@ -747,6 +748,15 @@ pub struct ActiveRecord {
     /// Query tasks only: `(port, tests that received an index)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub query_tests_started: Vec<(u16, u32)>,
+    /// `G6.2` violations of a census arm (promotion units keep theirs in their audit).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub violations: Vec<String>,
+    /// Ticks of a census arm at which a port gained structure or a law while an entry waited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grew_while_waiting: Vec<String>,
+    /// Removal edits under the exclusion rule, per site (DR #70.21).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removal_gate: Vec<RemovalSiteCounts>,
 }
 
 /// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
@@ -895,10 +905,9 @@ fn run_active_arm(
     }
     arm.action_eval_cap = Some(twin_evals);
     arm.learner.enable_epistemic_audit();
-    match audit {
-        Some(audit) => audit.run(&mut arm),
-        None => run_audited(&mut arm, None),
-    }
+    // A census arm is audited too (DR #70.21(7)); the audit only reads the learner.
+    let mut census = PromotionAudit::default();
+    audit.unwrap_or(&mut census).run(&mut arm);
     let audit = arm
         .learner
         .take_epistemic_audit()
@@ -915,6 +924,7 @@ fn run_active_arm(
     };
     let [unbounded, lost, failed, withheld] = arm.learner.refutation_counters();
     let [stored, rejected, evicted] = arm.learner.counterexample_counters();
+    let removal_gate = arm.learner.removal_gate_counts();
     let ports = 0..spec.kind.channels();
     let port_locked = ports
         .into_iter()
@@ -949,6 +959,9 @@ fn run_active_arm(
         } else {
             Vec::new()
         },
+        violations: census.violations,
+        grew_while_waiting: census.grew_while_waiting,
+        removal_gate,
     })
 }
 

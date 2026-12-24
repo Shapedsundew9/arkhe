@@ -1,3 +1,4 @@
+use super::removal_gate::RemovalGate;
 use super::*;
 
 impl ArkheLearner {
@@ -582,12 +583,15 @@ impl ArkheLearner {
                 == ExcisionMode::VerifiedLocalExcision
                 && sleep_surgery_cap.is_none_or(|rem| rem >= worst_case_starv_evals)
                 && self.can_afford_extra_node_evals(worst_case_starv_evals);
+            let snapshot = self.removal_snapshot();
+            let mut split_preserving = false;
             let prune_res = if let Some((pruned, old_to_new)) =
                 prune_starved_preserving_healthy_split_branches(
                     self.editable.circuit(),
                     &remaining_starved,
                     &juvenile_set,
                 ) {
+                split_preserving = true;
                 self.editable
                     .recompile_preserving_state(pruned, &old_to_new)
                     .map(|()| old_to_new)
@@ -622,8 +626,17 @@ impl ArkheLearner {
             if surgery_audit.budget_cap_hit {
                 self.record_budget_exhausted(BudgetExhaustionSource::SurgeryCap);
             }
+            let site = if split_preserving {
+                "sleep_starved_split"
+            } else if excised_starved_passthrough {
+                "sleep_starved_passthrough"
+            } else {
+                "sleep_starved_prune"
+            };
+            // A deferral is one attempt per pass: the loop state is left as it was.
             if let Ok(old_to_new) = prune_res
                 && old_to_new.iter().any(Option::is_none)
+                && let RemovalGate::Commit(remnants) = self.gate_removal(snapshot, site, false)
             {
                 self.record_structure_energy_delta(&pre_energies, &old_to_new);
                 self.remap_comp_audit_ids(&pre_sub_nodes, &old_to_new);
@@ -666,6 +679,24 @@ impl ArkheLearner {
                     loop_state.dropped_escrow_ids,
                     loop_state.voided_agreement_flux_bits,
                 );
+                self.remove_remnants(remnants, |learner, step| {
+                    compose_old_to_new(loop_state.composed_old_to_new, &step.old_to_new);
+                    remap_sleep_loop_state_after_edit(
+                        learner.editable.economy().comparators(),
+                        learner.editable.circuit(),
+                        &step.pre_comps,
+                        &step.old_to_new,
+                        loop_state.grounded_channels,
+                        loop_state.schedule,
+                        step.promoted_port,
+                        loop_state.is_suspended,
+                        loop_state.r5a_primary_at_fault,
+                        loop_state.segment_loopback_disagreements,
+                        loop_state.escrowed_by_comp,
+                        loop_state.dropped_escrow_ids,
+                        loop_state.voided_agreement_flux_bits,
+                    );
+                });
             }
         }
     }

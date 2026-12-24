@@ -119,63 +119,100 @@ pub fn signature(cone: &Circuit, port: u16) -> String {
     cone_signature(cone, port, 0).unwrap().0
 }
 
-/// DR #69.6 read independently of the learner's gate: the signature of a `refuted` cone, or the DR
-/// #69.4 law on one stored entry, with signature and `L(H')` blind to `Split` (DR #70.17).
-#[must_use]
-pub fn excluded(cone: &Circuit, port: u16, refuted: &[String], entries: &[Counterexample]) -> bool {
-    let bare = without_splits(cone, port);
-    if refuted.contains(&signature(&bare, port)) {
-        return true;
-    }
-    let roots: Vec<(SignalSource, u16)> = cone
-        .edges()
+/// Price of `cone` with every `Split` bypassed.
+fn price(cone: &Circuit, port: u16) -> f64 {
+    let tax = EconomyConfig::default().split_code_tax;
+    circuit_code_bits_with_tax(&without_splits(cone, port), 0, tax)
+}
+
+fn roots_of(cone: &Circuit, port: u16) -> Vec<(SignalSource, u16)> {
+    cone.edges()
         .iter()
         .filter(|e| e.dst == SignalSink::BoundaryOut(port))
         .map(|e| (e.src, e.hops))
-        .collect();
+        .collect()
+}
+
+/// The symbol `cone` predicts for `port` on every unmasked test and tail tick of `entry`, with the
+/// tick's index.
+fn predictions(cone: &Circuit, port: u16, entry: &Counterexample) -> Vec<(usize, u64)> {
+    let compiled = cone.compile().unwrap();
+    let width = cone.output_width(port);
+    let mut state = ScalarState::new(&compiled);
+    let mut input = vec![0u64; usize::from(compiled.num_inputs())];
+    let mut outputs = vec![0u64; usize::from(compiled.num_outputs())];
+    let frames = entry.context.iter().chain(&entry.test_frames);
+    let mut predicted = Vec::new();
+    for (i, frame) in frames.chain(&entry.after_last_probe).enumerate() {
+        state.step(&compiled, &input, &mut outputs).unwrap();
+        let channels = input.len();
+        input.copy_from_slice(&frame[..channels]);
+        if i >= entry.context.len() && entry.masks[i] >> port & 1 == 0 {
+            predicted.push((i, width.normalize(outputs[usize::from(port)])));
+        }
+    }
+    predicted
+}
+
+/// DR #69.6 read independently of the learner's gate: the signature of a `refuted` cone, or the DR
+/// #69.4 law on one stored entry, with signature and `L(H')` blind to `Split` (DR #70.17). `entries`
+/// pairs each entry with its refuted cone: a `cone` that predicts the same symbols on the entry is
+/// judged at that cone's price if it is smaller (DR #70.21(4)).
+#[must_use]
+pub fn excluded(
+    cone: &Circuit,
+    port: u16,
+    refuted: &[String],
+    entries: &[(Counterexample, Circuit)],
+) -> bool {
+    if refuted.contains(&signature(&without_splits(cone, port), port)) {
+        return true;
+    }
+    let roots = roots_of(cone, port);
     let Some(reads) = cone_reads(cone, &roots).filter(|r| !r.is_empty()) else {
         return false;
     };
-    let bits = circuit_code_bits_with_tax(&bare, 0, EconomyConfig::default().split_code_tax);
-    let compiled = cone.compile().unwrap();
+    let own = price(cone, port);
     let width = cone.output_width(port);
-    entries.iter().any(|entry| {
+    entries.iter().any(|(entry, law)| {
+        let predicted = predictions(cone, port, entry);
+        let theirs = price(law, port);
+        let bits = if theirs < own && predicted == predictions(law, port, entry) {
+            theirs
+        } else {
+            own
+        };
         let mut test = RefutationTest::new(bits, entry.test_index, span_of_reads(port, &reads));
-        let mut state = ScalarState::new(&compiled);
-        let mut input = vec![0u64; usize::from(compiled.num_inputs())];
-        let mut outputs = vec![0u64; usize::from(compiled.num_outputs())];
         let frames = entry.context.iter().chain(&entry.test_frames);
-        let mut verdicts = frames
-            .chain(&entry.after_last_probe)
-            .enumerate()
-            .map(|(i, frame)| {
-                state.step(&compiled, &input, &mut outputs).unwrap();
-                let channels = input.len();
-                input.copy_from_slice(&frame[..channels]);
-                if i < entry.context.len() || entry.masks[i] >> port & 1 == 1 {
-                    return None;
-                }
-                let intervened = reads.iter().any(|&(channel, lag)| {
-                    i.checked_sub(lag as usize)
-                        .is_some_and(|t| entry.masks[t] >> channel & 1 == 1)
-                });
-                test.observe(ScoredTick {
-                    tick: i as u64,
-                    intervened,
-                    changes_prediction: false,
-                    matched: width.normalize(outputs[usize::from(port)])
-                        == width.normalize(frame[usize::from(port)]),
-                })
+        let frames: Vec<_> = frames.chain(&entry.after_last_probe).collect();
+        predicted.iter().any(|&(i, symbol)| {
+            let intervened = reads.iter().any(|&(channel, lag)| {
+                i.checked_sub(lag as usize)
+                    .is_some_and(|t| entry.masks[t] >> channel & 1 == 1)
             });
-        verdicts.any(|v| v == Some(Verdict::Refuted))
+            let verdict = test.observe(ScoredTick {
+                tick: i as u64,
+                intervened,
+                changes_prediction: false,
+                matched: symbol == width.normalize(frames[i][usize::from(port)]),
+            });
+            verdict == Some(Verdict::Refuted)
+        })
     })
+}
+
+/// The `Split`-free identity of a cone.
+fn identity(cone: &Circuit, port: u16) -> String {
+    signature(&without_splits(cone, port), port)
 }
 
 /// Tick-by-tick audit of one episode. Feed it the learner after every wake tick.
 #[derive(Clone, Debug)]
 pub struct ExclusionAudit {
+    /// `Split`-free identities of the live cones.
     live: Vec<BTreeSet<String>>,
-    entries: Vec<Vec<Counterexample>>,
+    /// Each stored entry with its refuted cone.
+    entries: Vec<Vec<(Counterexample, Circuit)>>,
     /// Every raw cone seen while live.
     seen: Vec<BTreeMap<String, Circuit>>,
     /// The refuted cones of each port with `Split` bypassed.
@@ -218,15 +255,25 @@ impl ExclusionAudit {
                 cones.len(),
                 cones.iter().map(Circuit::node_count).sum::<usize>(),
             );
-            // Excision may rewrite a cone while the port waits; nothing may be added to it.
-            if waiting && self.waited[p] && (now.0 > self.size[p].0 || now.1 > self.size[p].1) {
+            // Excision may rewrite a cone while the port waits; nothing may be added to it, and no
+            // new law may appear (DR #70.21(3)).
+            let held = waiting && self.waited[p];
+            if held && (now.0 > self.size[p].0 || now.1 > self.size[p].1) {
                 self.grew_while_waiting
                     .push(format!("port {port} grew while waiting, tick {tick}"));
             }
             (self.size[p], self.waited[p]) = (now, waiting);
+            let identities: BTreeSet<String> =
+                cones.iter().map(|cone| identity(cone, port)).collect();
             for cone in &cones {
-                if self.live[p].contains(&signature(cone, port)) {
+                let law = identity(cone, port);
+                if self.live[p].contains(&law) {
                     continue;
+                }
+                if held {
+                    self.grew_while_waiting.push(format!(
+                        "port {port} gained a law while waiting, tick {tick}: {law}"
+                    ));
                 }
                 if excluded(cone, port, &self.banned[p], &self.entries[p]) {
                     self.violations.push(format!(
@@ -235,11 +282,11 @@ impl ExclusionAudit {
                     ));
                 }
             }
-            self.live[p] = cones.iter().map(|cone| signature(cone, port)).collect();
+            self.live[p] = identities;
             for cone in &cones {
                 self.seen[p].insert(signature(cone, port), cone.clone());
             }
-            self.banned[p] = stored
+            let refuted_cones: Vec<Circuit> = stored
                 .iter()
                 .map(|entry| {
                     let raw = &learner
@@ -248,13 +295,15 @@ impl ExclusionAudit {
                         .find(|r| r.port == port && r.test_index == entry.test_index)
                         .expect("an entry without a refutation")
                         .signature;
-                    let cone = self.seen[p]
-                        .get(raw)
-                        .expect("a refuted cone never seen live");
-                    signature(&without_splits(cone, port), port)
+                    let cone = self.seen[p].get(raw);
+                    cone.expect("a refuted cone never seen live").clone()
                 })
                 .collect();
-            self.entries[p] = stored;
+            self.banned[p] = refuted_cones
+                .iter()
+                .map(|cone| identity(cone, port))
+                .collect();
+            self.entries[p] = stored.into_iter().zip(refuted_cones).collect();
         }
     }
 
@@ -269,7 +318,7 @@ impl ExclusionAudit {
         &self.violations
     }
 
-    /// Ticks at which a port gained structure while an entry still waited.
+    /// Ticks at which a port gained structure or a new law while an entry still waited.
     #[must_use]
     pub fn grew_while_waiting(&self) -> &[String] {
         &self.grew_while_waiting

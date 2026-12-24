@@ -7,7 +7,7 @@ mod signature;
 mod state;
 
 pub(crate) use actuator::prune_refuted_cone;
-pub(crate) use gate::{Admission, PortGate};
+pub(crate) use gate::{Admission, PortGate, RemovalJudgement, raw_signature_of_law};
 pub(crate) use query_planner::{arm_value, roll_forward};
 pub(crate) use signature::source_signature;
 
