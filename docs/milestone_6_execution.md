@@ -111,7 +111,7 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 
 - **Promotion safety `37817cf` and `C4` code `29baf89`, `2549067`: verifier PASS** ([verdicts](archive/milestone_6_phase_logs.md)).
 - **Natural `C4` refutations: rare, but not zero.** 0 on `0..=19`; on `5_100..=5_199`, 5 by `I` and 7 by `I-Rand`, from 464 and 520 tests, all at `k2` on seeds 5113
-  and 5163. This corrects the earlier "about 0 expected". The refuted laws were not inspected, so this is no evidence that `C4` refutation is sound.
+  and 5163. This corrects the earlier "about 0 expected". The refuted laws were not inspected in that run; §4.4 has their later replay.
 - **`C4` unit refutation (Level 1, 2026-12-24): no law change.** The gate's `C4` test plants a wrong-lag cone, `s(t) + q(t-1)`, and tests the mechanism only.
 
 Rule 5 triage before Phase 4 and the closed `Split` loophole (`DR #70.17`): [archive](archive/milestone_6_phase_logs.md).
@@ -193,7 +193,9 @@ Scientist keeps it current and `<= 3 KB`.
 - **`DR #71` part 1 code (71.1-71.4):** `9d6123a`, verifier PASS. Redo nothing.
 - **`DR #71` part 2 rerun (`dr71-rerun`): done, accepted by Level 1** (2026-12-24, no commit). All hard checks passed; decisions in §4.4, nothing escalated.
   Raw files: `scratchpad/m6/m6_dr71_*`. Do not rerun.
-- **Phase 4 census:** the [census tables](evidence/m6/phase4_active_census.md) now hold the rerun, old beside new. **No verifier verdict yet; Phase 4 closes on that PASS.**
+- **Phase 4 census:** the [census tables](evidence/m6/phase4_active_census.md) now hold the rerun, old beside new. Verifier at `e32fae1`: **`[escalation]`, not PASS.** Every check it ran passed, strict
+  baselines included, with 0 mismatches (`scratchpad/m6/handback_phase4_census_verifier.md`). Two read-only items were left: §4.4-§4.5 against the fail list, and the `X`-arm regret.
+  Phase 4 closes only on a PASS that covers them.
 - **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before the `DR #71` lock.
 - **Pre-registration (plan §6):** signed for Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
@@ -210,7 +212,8 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. **Now:** commit the documents, then a fresh verifier, `scratchpad/m6/brief_phase4_census_verify.md`. **Strict** baselines: this merge closes Phase 4.
+1. **Now:** commit the documents, then a fresh verifier, `scratchpad/m6/brief_phase4_close_verify.md`: the two items and the later wording edits. The **strict** run at `e32fae1` stands
+   while nothing outside `docs/` changes; do not rerun it.
 2. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
 3. After the lock: complete the `verify-m6` draft.
 

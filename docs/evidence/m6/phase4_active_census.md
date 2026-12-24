@@ -275,7 +275,7 @@ Refutations are `I` / `I-Rand` over all 100 seeds, and count tests, not seeds. O
 
 ## Stage 4b: `C4`
 
-Pairs are `I` / `I-Rand`. `X-U`, `X-dB` and the rotated `X-dB` diagnostic (`DR #70.11`) are counted over the runs named after "of"; `I`, `I-Rand` and the twin over 100. By `DR #70.1`, an `X-dB` failure is not evidence. The three right-hand columns are about the `lag_horizon_bound` counter: its total over all arms, then the recovery of `I` in units where it fired and where it did not.
+Pairs are `I` / `I-Rand`. `X-U`, `X-dB` and the rotated `X-dB` diagnostic (`DR #70.11`) are counted over the runs named after "of"; `I`, `I-Rand` and the twin over 100. By `DR #70.1`, an `X-dB` failure is not evidence. The three right-hand columns are about the `lag_horizon_bound` counter: its total over all arms, then the recovery of `I` in units where it fired in arm `I`'s own run and where it did not. Firings in other arms do not affect the split.
 
 | Cell | Recovered `I` / `I-Rand` / twin | `X-U` / `X-dB` / rotated | Refutations | Wake | `lag_horizon_bound` | `I` recovered, bound | `I` recovered, not bound |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
