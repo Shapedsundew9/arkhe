@@ -946,23 +946,51 @@ pub fn binding_trace_records(report: &M6ExploreReport) -> Vec<BindingTraceRecord
     let Some(active) = &report.active else {
         return Vec::new();
     };
+    let consolidating = active.promotion_safety.iter().flat_map(|p| &p.records);
+    unit_trace_lines(
+        EXPLORE_M6_SUITE_ID,
+        report.records.iter().zip(&active.records),
+        consolidating,
+    )
+}
+
+/// The binding-trace lines of `suite`: every arm of each unit, then the consolidating arms.
+#[must_use]
+pub fn unit_trace_lines<'a>(
+    suite: &'static str,
+    units: impl IntoIterator<Item = (&'a SeedRecord, &'a ActiveSeedRecord)>,
+    consolidating: impl IntoIterator<Item = &'a PromotionSeedRecord>,
+) -> Vec<BindingTraceRecord> {
     let mut lines = Vec::new();
-    for (passive, unit) in report.records.iter().zip(&active.records) {
+    for (passive, unit) in units {
         let regime = gate_regime(&unit.regime);
         let arms = passive_records(passive);
         for arm in arms.chain([&unit.guided.record, &unit.random.record]) {
             let task = format!("{}/k{}/{}", unit.task, unit.width_bits, unit.regime);
-            lines.push(trace_line(arm, arm.arm.clone(), task, regime, unit.seed));
+            lines.push(trace_line(
+                suite,
+                arm,
+                arm.arm.clone(),
+                task,
+                regime,
+                unit.seed,
+            ));
         }
     }
-    let consolidating = active.promotion_safety.iter().flat_map(|p| &p.records);
     for unit in consolidating {
         let regime = gate_regime(&unit.regime);
         let task = format!("{}/k{}/{}", unit.task, unit.width_bits, unit.regime);
         for run in &unit.runs {
             for arm in [&run.twin, &run.guided.record] {
                 let label = format!("{}+consolidation({})", arm.arm, run.schedule);
-                lines.push(trace_line(arm, label, task.clone(), regime, unit.seed));
+                lines.push(trace_line(
+                    suite,
+                    arm,
+                    label,
+                    task.clone(),
+                    regime,
+                    unit.seed,
+                ));
             }
         }
     }
@@ -978,6 +1006,7 @@ fn gate_regime(label: &str) -> GateRegime {
 }
 
 fn trace_line(
+    suite: &'static str,
     arm: &ArmRecord,
     label: String,
     task: String,
@@ -992,7 +1021,7 @@ fn trace_line(
         "fail"
     };
     BindingTraceRecord {
-        suite: EXPLORE_M6_SUITE_ID,
+        suite,
         gate: label.clone(),
         task,
         regime: Some(regime),
@@ -1011,9 +1040,18 @@ fn trace_line(
 ///
 /// Returns a message if the file cannot be written.
 pub fn write_binding_trace(report: &M6ExploreReport, path: &Path) -> Result<(), String> {
+    write_trace_lines(&binding_trace_records(report), path)
+}
+
+/// Writes binding-trace lines as JSON lines.
+///
+/// # Errors
+///
+/// Returns a message if the file cannot be written.
+pub fn write_trace_lines(lines: &[BindingTraceRecord], path: &Path) -> Result<(), String> {
     let mut buf = String::new();
-    for record in binding_trace_records(report) {
-        let line = serde_json::to_string(&record)
+    for record in lines {
+        let line = serde_json::to_string(record)
             .map_err(|err| format!("binding trace serialize error: {err}"))?;
         buf.push_str(&line);
         buf.push('\n');

@@ -616,6 +616,11 @@ impl EpisodeState {
             a_dependent_cone_signatures: self.signatures.distinct(),
             sprout_blocked_max_nodes: cliff.sprout_blocked_max_nodes,
             cliff,
+            consolidation_budget_exhausted: self
+                .learner
+                .consolidation_telemetry()
+                .consolidation_budget_exhausted,
+            refutation_count: self.learner.refutations().len() as u64,
             wake_ticks: self.env_steps,
             total_node_evals: ledger.total_node_evals(),
             sleep_segments_executed: self.learner.sleep_telemetry().sleep_segments_executed,
@@ -676,6 +681,12 @@ pub struct ArmRecord {
     pub sprout_blocked_max_nodes: u64,
     /// All binding counters of the arm.
     pub cliff: CliffCountersSummary,
+    /// Consolidation attempts stopped by the node-eval budget (not part of `cliff`).
+    #[serde(default)]
+    pub consolidation_budget_exhausted: u64,
+    /// Refutations recorded by the learner; a passive arm should have none.
+    #[serde(default)]
+    pub refutation_count: u64,
     /// Wake (environment) ticks executed.
     pub wake_ticks: u64,
     /// Total raw node evaluations of the episode.

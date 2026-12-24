@@ -171,6 +171,33 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Run Milestone M6 confirmatory verification (`G6.1`-`G6.4`, `DR #71`).
+    VerifyM6 {
+        /// First master seed.
+        #[arg(long)]
+        seed_offset: u64,
+        /// Seeds per bank.
+        #[arg(long, default_value_t = 20)]
+        seeds: usize,
+        /// Number of banks.
+        #[arg(long, default_value_t = 1)]
+        banks: usize,
+        /// Open the single-shot M6 holdout bank.
+        #[arg(long)]
+        holdout: bool,
+        /// Worker threads.
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Write one binding-trace line per unit and arm.
+        #[arg(long)]
+        binding_trace: Option<PathBuf>,
+        /// Export one causal witness (a correct refutation followed by recovery).
+        #[arg(long)]
+        witness_out: Option<PathBuf>,
+        /// Write the JSON report here instead of stdout.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Run Milestone 5 confirmatory variable-width & `TRUNC` verification gates (`G5.1`–`G5.5`, `DR #67`).
     VerifyM5 {
         /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
@@ -556,6 +583,40 @@ where
                 }
             },
         ),
+        Some(Commands::VerifyM6 {
+            seed_offset,
+            seeds,
+            banks,
+            holdout,
+            threads,
+            binding_trace,
+            witness_out,
+            output,
+        }) => {
+            let report = verify_m6::run_verify_m6(seed_offset, seeds, banks, holdout, threads)?;
+            if let Some(path) = binding_trace {
+                verify_m6::write_binding_trace(&report, &path)?;
+            }
+            if let Some(path) = witness_out {
+                verify_m6::witness::export_causal_witness(&report.active_records, &path)?;
+            }
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(out_path, json)?;
+            } else {
+                println!("{json}");
+            }
+            if report.passed {
+                Ok(())
+            } else {
+                Err("Milestone 6 verification did not pass every gate".into())
+            }
+        }
         Some(Commands::ExploreM6 {
             seed_offset,
             seeds,

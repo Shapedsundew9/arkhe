@@ -454,6 +454,49 @@ def _summarize_promotion_safety(
             lines.append(f"    removal[{_fmt_removal(row.get('removal_gate'))}]")
 
 
+def _summarize_verify_m6(
+    doc: dict[str, Any], lines: list[str], task_filter: str | None, max_failures: int
+) -> None:
+    """Gate and cell verdicts, controls, stop rule and bindings of a `verify-m6` report."""
+    lines.append(
+        f"VERIFY_M6: passed={doc.get('passed', MISSING)} seeds={doc.get('seed_offset')}+"
+        f"{doc.get('banks', '?')}x{doc.get('seeds_per_bank', '?')} "
+        f"stop_rule_triggered={doc.get('stop_rule_triggered', MISSING)} "
+        f"failing_clean_seeds={len(doc.get('stop_rule_failures') or [])}"
+    )
+    failed = [str(c.get("id")) for c in doc.get("controls") or [] if not c.get("passed")]
+    lines.append(f"  CONTROLS: {len(doc.get('controls') or [])} run, failed={failed}")
+    for gate in doc.get("gates") or []:
+        cells = gate.get("cells") or []
+        counts: dict[str, int] = {}
+        for cell in cells:
+            verdict = cell.get("verdict") or "characterisation"
+            counts[verdict] = counts.get(verdict, 0) + 1
+        lines.append(f"  GATE {gate.get('hypothesis_id')}: {gate.get('verdict', MISSING)} cells={counts}")
+        shown = [
+            c
+            for c in cells
+            if (task_filter in str(c.get("task")) if task_filter else c.get("verdict") not in (None, "passed"))
+        ]
+        limit = len(shown) if task_filter else max_failures
+        for cell in shown[:limit]:
+            lines.append(
+                f"    {cell.get('task')} [{cell.get('role') or 'exact'}] {cell.get('verdict') or '-'}: "
+                f"fail={cell.get('failures')} missing={cell.get('missing_keys')}"
+            )
+            if task_filter:
+                tails = cell.get("tail_metrics") or {}
+                lines.append("      TAILS " + " ".join(f"{k}={v:.4g}" for k, v in tails.items()))
+                lines.extend(f"      NOTE {note}" for note in cell.get("notes") or [])
+        if len(shown) > limit:
+            lines.append(f"    ... {len(shown) - limit} more cells (use --task)")
+    bindings = doc.get("bindings_requiring_disposition")
+    if isinstance(bindings, dict):
+        lines.append("  BINDINGS: " + (" ".join(f"{k}={v}" for k, v in sorted(bindings.items())) or "none"))
+    else:
+        lines.append(f"  BINDINGS: {MISSING}")
+
+
 def summarize_artifact(
     path: Path,
     *,
@@ -477,6 +520,13 @@ def summarize_artifact(
         lines.append(
             f"PROVENANCE: commit={commit} git_dirty={dirty} src_fnv1a128={src_dig} lock_fnv1a128={lock_dig}"
         )
+
+    if doc.get("suite") == "verify-m6":
+        _summarize_verify_m6(doc, lines, task_filter, max_failures)
+        if show_tails:
+            bad = _check_tails_finite(doc.get("gates"))
+            lines.append(f"  TAILS: non_finite={bad[:max_failures]}")
+        return "\n".join(lines)
 
     if doc.get("suite") == "explore-m6" and isinstance(doc.get("cells"), list):
         _summarize_explore_m6(doc, lines, task_filter)

@@ -710,6 +710,42 @@ class InspectVerifyJsonTests(unittest.TestCase):
             "records": [],
         }
 
+    def test_summarizes_verify_m6_verdicts_stop_rule_and_bindings(self) -> None:
+        doc = {
+            "suite": "verify-m6",
+            "passed": False,
+            "seed_offset": 0,
+            "banks": 1,
+            "seeds_per_bank": 20,
+            "stop_rule_triggered": True,
+            "stop_rule_failures": ["C3/k1/clean seed=4"],
+            "controls": [{"id": "ADV-ACT-1", "passed": False}],
+            "bindings_requiring_disposition": {"lag_horizon_bound": 3},
+            "gates": [
+                {
+                    "hypothesis_id": "G6.4",
+                    "verdict": "no ruled limit",
+                    "cells": [
+                        {"task": "C3/k1/noisy_q0.025", "role": "gated", "verdict": "no ruled limit",
+                         "failures": [], "missing_keys": [], "notes": ["no ruled limit at 20 seeds"],
+                         "tail_metrics": {"g64_invariant_preserved_rate": 1.0}},
+                        {"task": "C3/k4/clean", "role": "characterisation", "verdict": None},
+                    ],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verify_m6.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            out = ivj.summarize_artifact(path)
+            detail = ivj.summarize_artifact(path, task_filter="noisy")
+        self.assertIn("stop_rule_triggered=True failing_clean_seeds=1", out)
+        self.assertIn("failed=['ADV-ACT-1']", out)
+        self.assertIn("GATE G6.4: no ruled limit", out)
+        self.assertIn("'characterisation': 1", out)
+        self.assertIn("lag_horizon_bound=3", out)
+        self.assertIn("NOTE no ruled limit at 20 seeds", detail)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -166,6 +166,18 @@ pub struct RefutedCone {
     pub replay: ConeReplay,
 }
 
+/// Nearest-rank percentile `p in (0, 1]` of `xs` (`0.0` when empty).
+#[must_use]
+pub fn percentile_nearest_rank(xs: &[f64], p: f64) -> f64 {
+    if xs.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = xs.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let rank = ((p * sorted.len() as f64).ceil() as usize).clamp(1, sorted.len());
+    sorted[rank - 1]
+}
+
 /// Per-tick telemetry of an audited episode. It only reads the learner.
 #[derive(Clone, Debug, Default)]
 pub struct TickAudit {

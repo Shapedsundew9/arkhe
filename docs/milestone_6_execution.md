@@ -98,6 +98,10 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 Row 6 allowlist addition (closeout ruling, section 2): the telemetry commit also changes `src/harness/{action_runner,m6_active,m6_eval,m6_exclusion}.rs`,
 `src/structural/{sleep,interventions}.rs`, `src/structural/learner/wake.rs` (audit hook for masked reward only) and tests in `src/structural/action/state.rs`.
 
+Row 6, `verify-m6` command (commit 3): `src/verify_m6/` is wired as `arkhe verify-m6` (`--binding-trace`, `--witness-out`, `--output`). Level 1 choices are printed in the report's
+`configuration`. The unpaid-live check of `G6.1` reads the learner's append-only promotion archive; an install that skips the apply branch and nets to zero call sites is not seen
+(no such caller exists in M6).
+
 ### 4.1 Phase 1a log (harness built; census not run)
 
 Log: [archived phase logs](archive/milestone_6_phase_logs.md).

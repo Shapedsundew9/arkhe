@@ -19,6 +19,7 @@ use crate::harness::m6_active::{
     ActiveReport, ActiveSeedRecord, PromotionSafety, PromotionSeedRecord, promotion_hard_checks,
     summarize_active,
 };
+use crate::harness::m6_eval::percentile_nearest_rank;
 use crate::harness::tasks::DEFAULT_M4A_PL_HORIZON;
 use crate::rng::SeedBank;
 use crate::stats::check_milestone_seed_range;
@@ -227,18 +228,6 @@ fn mean(xs: &[f64]) -> f64 {
     } else {
         xs.iter().sum::<f64>() / xs.len() as f64
     }
-}
-
-/// Nearest-rank percentile `p in (0, 1]` of `xs` (`0.0` when empty).
-#[must_use]
-pub fn percentile_nearest_rank(xs: &[f64], p: f64) -> f64 {
-    if xs.is_empty() {
-        return 0.0;
-    }
-    let mut sorted = xs.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let rank = ((p * sorted.len() as f64).ceil() as usize).clamp(1, sorted.len());
-    sorted[rank - 1]
 }
 
 fn arm<'a>(record: &'a SeedRecord, label: &str) -> Option<&'a ArmRecord> {

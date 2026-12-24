@@ -1269,3 +1269,14 @@ fn explore_m6_takes_promotion_safety_in_active_mode_only() {
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("--promotion-safety requires"), "{stderr}");
 }
+
+#[test]
+fn verify_m6_refuses_an_empty_run_before_any_unit() {
+    let refused = Command::new(env!("CARGO_BIN_EXE_arkhe"))
+        .args(["verify-m6", "--seed-offset", "0", "--seeds", "0"])
+        .output()
+        .expect("arkhe runs");
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("seeds >= 1"), "{stderr}");
+}
