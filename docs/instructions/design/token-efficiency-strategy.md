@@ -227,7 +227,7 @@ check ran `9` times at about `100` min each, serially, and passed every time; it
 the 1-hour cache of both the verifier and the coordinator.
 
 A long check therefore runs where its verdict decides something: the strict tier at a phase-closing merge, `S3` and `S4`, and the
-`--fast` tier (20 of 100 seeds) at every other merge. **Accepted risk (User, 2026-12-24):** a regression that the full tests,
+`--fast` tier (20 of 100 seeds, measured at `22` min) at every other merge. **Accepted risk (User, 2026-12-24):** a regression that the full tests,
 `golden_traces` and the fast seeds all miss surfaces at the phase close and is bisected over that phase's merges. The Charter's
 `S3`/`S4` gate is unchanged. The checker records `wall_secs` per suite, so the next audit can price each one.
 
