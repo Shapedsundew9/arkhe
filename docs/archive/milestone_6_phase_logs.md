@@ -383,3 +383,101 @@ law in all 19 failing `I` runs. Findings and earlier status: [archive](milestone
 - **The census arms `I` and `I-Rand` have no `G6.2` audit at `628c173`;** the brief adds it as a hard check (`DR #70.22`).
 - **Checker fix in the same brief:** it can report a returned law twice after a `Split` edit. The 19 are unaffected.
 - **Not exercised:** `C2` promotion (0 gate calls) and `C4` refutation (0).
+
+## §4.3 `C4` bullets, §4.4, §4.5 and §6 before the census rerun was recorded (moved 2026-12-24)
+
+Moved verbatim; only headings and relative link targets changed. Superseded by the current sections.
+
+- **Natural `C4` refutations on seeds `0..=1`: 0, not exercised, not a pass.** 25 of 36 active arm runs started a test, none refuted.
+- **`C4` unit refutation (Level 1, 2026-12-24): no law change.** The gate's `C4` test plants a wrong-lag cone, `s(t) + q(t-1)`, Clean and
+  Noisy. This tests the mechanism only. A cone born while queries run on every tick has `N_p = 0` and is never refuted, and a query-blind
+  cone gets no 69.4 test (derived, not run). Expect about 0 natural `C4` refutations in 4b: "not exercised", not a pass.
+
+**4.4 Stage 4a: superseded, full rerun ordered (`DR #70.22`)**
+
+**The first `C1`-`C3` census (`1eff613`, `5_000..=5_099`) is superseded whole**, including its `I` / `I-Rand` contrast: its learner let removal
+edits bring refuted laws back. Old table: [archive](milestone_6_phase_logs.md). Do not mix its rows with new ones.
+
+- **Duty for the rerun:** report the old and the new `I` / `I-Rand` contrast side by side. The rerun stands whatever it shows.
+- A learner change prompted by the rerun's rates, not by a failed hard check, returns to Level 2.
+
+**For `DR #71` (not ruled here; seen after the old data, so not blind; recheck the counts on the rerun):**
+
+- `G6.4` must say which ports count as wrongful. Only port 2 carries a true `A`-reading law; "zero Clean on any port" would penalise correct refutations.
+- **`I` acts before the twin's target lock** in 8 old seed-cells, each on `C2` and `C3`, all Noisy: it probes port 0 first. The twin's flag is
+  still free of `I`, but it is read later than 70.14 says.
+- **Raw KT differences are not noise-matched:** arms end wake at different ticks, and in 584 of 2700 old units the oracle's own causal loss
+  differs between `I` and the twin. Read causal regret, not raw paired KT, until this is settled.
+- **Open: `L_min` for `G6.4`.** Level-1 calculation from `src/metrics/mdl/external.rs:33`, for `DR #71` to confirm: one wire costs
+  `4 + log2(inputs * outputs)` at any `k`. That is 6.00 bits for 2 x 2 (`C1`), 7.17 for 3 x 3 (`C2`, `C3`) and 5.00 for 2 x 1 (`C4`). The smallest
+  tested values on `0..=19` agree for `C1` (6.00) and `C4` (5.00); on `C2` and `C3` no one-wire law was tested. The 6.16 of 70.21 was inferred from
+  an event on `C1`, but 7.16 there is the evidence `Lambda`; the first-test threshold is 7.00. Both bounds together, `ports * 2 * 2^-L_min`, give
+  at most 0.063 (`C1`), 0.042 (`C2`, `C3`) and 0.063 (`C4`) per Noisy seed, below 0.15.
+
+**4.5 Stage 4b step A: `G6.2` failed; ruled by `DR #70.21` and `70.23` (2026-12-24)**
+
+Harness `628c173` (branch `m6-phase4b-harness`; merged with the fix as `2bf2836`), seeds `0..=19`. Removal edits cut an admitted, longer variant down to the refuted
+law in all 19 failing `I` runs. Findings, removal sites and earlier status: [archive](milestone_6_phase_logs.md).
+
+- **Ruling:** the exclusion rule binds every edit, and an excluded remnant is removed whole; a variant that predicts the same as the refuted law
+  on an entry is judged at that law's price. `G6.2` counts returns by any route.
+- **What `G6.2 = 0` means:** no law *excluded by the rule* returned. It does not mean that no false variant was admitted: one whose reads force
+  spacing 2 is excluded only about 3% of the time on an entry with 40 scored ticks (replica figure). This is a loss of power, not of soundness.
+- **Fix: on `main`, verifier PASS at `3034fbe`:** 531 passed, 0 failed, 2 ignored; golden traces and retained baselines pass. Evidence (uncommitted):
+  `scratchpad/m6/verify_phase4b_removal_fix_2.log`, `scratchpad/m6/retained_phase4b_removal_fix_2.json`. Not rerun at `3034fbe`: the smoke on `0..=1`
+  and the revert checks. The census order of `70.22` stands.
+- **Hash pointer:** the branch was rebased before the merge, so `440e595`, which `DR #70.23` cites, is not in `main`'s history. Its replay there is
+  `7be3a70`, with the same `src/`, `tests/` and `scripts/`. Keep branch `m6-phase4b-removal-fix`, which holds the original.
+- **Failed check on record: `440e595` (replay `7be3a70`),** `a_true_law_is_excluded_no_more_often_than_the_bound`. Constants fixed before the run: 10,000 trials, 40 scored
+  ticks, noise 1/10, seeds 7021-7023. Its false-world check passed for laws 0 and 1 and **failed for law 2**. Cause: too little power at 40 ticks
+  with spacing 2 (`Lambda = 3.04` against 8.17); the gate follows `69.4` there. Never amend, squash or drop this commit.
+- **Replacement power check (`70.23`), passes at `3034fbe`:** 3 laws, 200 false worlds each, 240 scored ticks, seeds `7024 + law`, at least 195 excluded per
+  law. The length was chosen after the failure, from a replica, so the check is not blind. The verifier log shows the pass, not the three counts.
+- **Bound part of that test:** 0 of 10,000 exclusions per law, limit 66. This says only "bound not violated". 34.7 is an upper bound, not an expected
+  count. The test would catch the loss of nearly the whole code price, not a smaller error, and it cannot detect wrong do-tick labels or spacing.
+- **Not exercised:** `C2` promotion (0 gate calls) and `C4` refutation (0).
+
+### 6. Resume Checkpoint (Coordinator Handoff)
+
+The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
+Scientist keeps it current and `<= 3 KB`.
+
+**Checkpoint:** 2026-12-24, base `3034fbe`. **The removal fix (`DR #70.21`-`70.23`) is verified PASS. Next: one worker for the census rerun (§6.3).**
+Phases 3 and 4 stay open; `DR #71` waits for 4b.
+
+### 6.1 Status
+
+- **Phases 0a-2:** complete ([F1-F4 census](../evidence/m6/phase1_feasibility_census.md); Phase 2 verified PASS at `4e8c428`, §4.2).
+- **Phase 3:** code complete, verified PASS; open until 4b closes (`DR #70.19`).
+- **Removal fix:** on `main`, verifier PASS at `3034fbe` (531 passed, 0 failed, 2 ignored; golden and retained pass; evidence in §4.5).
+- **Failed check on record:** `440e595` (cited by `DR #70.23`) is not in `main`'s history; its replay is `7be3a70`. Keep branch `m6-phase4b-removal-fix`.
+- **Stage 4a:** open. The old census is superseded whole (§4.4); the full rerun has not started.
+- **Stage 4b (`C4`, promotion safety):** open. Code and harness on `main`. The census (step B) has not started.
+- **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
+
+### 6.2 Open obligations
+
+- The fix changes `C1`-`C3` active records by design. The `P-W`, `P-S`, `X` records must not change; if one does, stop and escalate. Tune nothing to 4a results. One learner commit serves 4a and 4b.
+- `t_20 <= 30 min` covers 4a plus 4b.
+- 4b: `X-dB` diagnostic, non-blocking, `k = 4` by `P` (70.1, 70.11).
+- After 4b: the plan §2.2 tables and the §2.1 binding rows for `explore-m6`.
+- `DR #71` waits for 4b or a Level-2 `M6a`/`M6b` split. It must settle the four §4.4 items (`G6.4` ports, early actions of `I`,
+  unmatched KT noise, `L_min`), and that natural `C4` refutations are expected near 0 (§4.3). A `G6.3`-`G6.5` cell with no Rule-9
+  basis is characterisation (plan §4.2(3)); `k = 4`, `q = 0.025` stays non-gating (70.9); `I` and `X` differ by masking.
+
+### 6.3 Next dispatch
+
+**One worker** from `main`: `scratchpad/m6/brief_phase4_rerun.md` (`requires-auth: none`; no code, no commit). It runs the `DR #70.22` order and starts a step
+only if every hard check of the step before passed: `0..=19` (4a and 4b step A); `5_000..=5_099` (4a); `5_100..=5_199` (4b step B, the census). `G6.2` on
+`I` and `I-Rand` is a hard check in every step. The smoke on `0..=1` does not replace `0..=19`. A nonzero `removal_gate_unpaid` returns to Level 2.
+
+Then a fresh Senior Scientist writes the tables and the old and new `I` / `I-Rand` contrast. Older 4a, 4b and removal-fix briefs are spent: do not dispatch them.
+
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.` (The harness weekly-cap band still applies.)
+
+## Plan §5 items 1 and 6: Phase 1 checkpoints closed by `DR #70` (moved 2026-12-24)
+
+Moved verbatim from the [M6 plan](../milestone_6_plan.md) §5; only relative link targets changed. `§` references are to that document.
+
+- **Phase 1 feasibility kill/revisit (`DR #70`, before any substrate investment):** per task family, (a) `F1` low: passive arms do not lock the spurious theory, so the task is not confounded (`adv_act_5`). Tighten the MDL asymmetry (§3.1); never hobble `P-S`. (b) `F2 ≈ 0`: there is no causal headroom; redesign the task. (c) `F3` fails on every `X` schedule: because no single schedule dominates (§2.2), this is not a kill. `DR #70` either revises the true mechanism toward a passively solved motif class, or opens Phase 2 for that family as *exploratory*. In the exploratory case, Phase 4 decides: if `I` passes where every `X` failed, that is a valid targeting finding; if `I` fails too, record the bottleneck as post-refutation re-learning, not interventional epistemology, and escalate. Never compensate by subsidising `I`.
+- **Scope split checkpoint (`DR #70`, end of Phase 1):** The Charter M6 success criterion ("planted spurious correlations are refuted by intervention") is carried by `C1`–`C3`. `C4` ($L^*$ queries) adds efference-copy Mealy machinery. If `C4` fails `F1`/`F2` (or `F3` under §5.1(c)), or its projected `t_20 > 30 min`, while `C1`–`C3` pass, the Chief Scientist authorises **`M6a` (`C1`–`C3`, `G6.1`–`G6.4`) / `M6b` (`C4`, `G6.5`)** at this checkpoint rather than discovering the problem in Phase 4 ([Charter §7.1](../foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights)). **Ruled:** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.

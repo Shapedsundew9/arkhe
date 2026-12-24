@@ -81,7 +81,7 @@ Executed via the exploratory CLI `arkhe explore-m6` ([Execution Plan §4](milest
    `DR #70` reviews `F1`–`F4` per task family *before* Phase 2 opens.
 2. **Phase 4 active census (`5_000..=5_199`):** paired equal-compute Arms `P-W`, `P-S` (`S-A`, `S-B`), `X`, `I`, and `I-Rand` on `C1`–`C3` (`5_000..=5_099`) and on `C4` plus promotion safety (`5_100..=5_199`; `0` excluded laws live again by any route, `adv_act_6`, `DR #70.21`; promotion half per `DR #70.18`; the `G6.2` check is hard on `I` and `I-Rand` in both ranges, `DR #70.22`), at $k \in \{1, 2, 4\}$, `Clean` and matched-per-bit `Noisy` ($q \in \{0.01, 0.025\}$). It records `t_20`, conservation error, compute parity, per-cell refutation rates, refutation latency vs. the `DR #69.4` law, causal KT deltas, `C3` false-refutation rates vs. the `DR #69.4` bound, the gap between `I` and the best `X` schedule (`X*`), and `--binding-trace` attribution.
 
-*(Phase 1: [F1-F4 census](evidence/m6/phase1_feasibility_census.md). Phase 4: here.)*
+*(Phase 1: [F1-F4 census](evidence/m6/phase1_feasibility_census.md). Phase 4: [active census](evidence/m6/phase4_active_census.md).)*
 
 ---
 
@@ -163,12 +163,12 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 > [!IMPORTANT]
 > Per [Charter §7](foundational_research_charter_v3.md#7-milestones) and Rule 11, Milestone M6 is the capstone epistemological test of Charter v3 (`H10`, opening the next charter). Negative, boundary, or trade-off findings are valid scientific results: record triggers in [`blocker_report.md`](templates/blocker_report.md) and escalate to Level-2 Chief Scientist rather than weakening tasks, adding extrinsic action rewards, subsidizing Arm `I`'s compute, or tuning magic thresholds.
 
-1. **Phase 1 feasibility kill/revisit (`DR #70`, before any substrate investment):** per task family, (a) `F1` low: passive arms do not lock the spurious theory, so the task is not confounded (`adv_act_5`). Tighten the MDL asymmetry (§3.1); never hobble `P-S`. (b) `F2 ≈ 0`: there is no causal headroom; redesign the task. (c) `F3` fails on every `X` schedule: because no single schedule dominates (§2.2), this is not a kill. `DR #70` either revises the true mechanism toward a passively solved motif class, or opens Phase 2 for that family as *exploratory*. In the exploratory case, Phase 4 decides: if `I` passes where every `X` failed, that is a valid targeting finding; if `I` fails too, record the bottleneck as post-refutation re-learning, not interventional epistemology, and escalate. Never compensate by subsidising `I`.
+1. **Phase 1 feasibility kill/revisit (closed, `DR #70`; [text](archive/milestone_6_phase_logs.md)):** (a) `F1` low: the task is not confounded; (b) `F2 ≈ 0`: no causal headroom; (c) `F3` fails on every `X` schedule: not a kill; Phase 4 decides. Never subsidise `I`.
 2. **Spurious-refutation failure (`H10` Core revisit):** If Arm `I` fails to beat twin `P-S(S-A)` on Clean `C1`/`C2` in Phase 4, stop before Phase 5. Diagnose using `I` vs. `X*`: if `X*` succeeds where `I` fails, query selection or refutation latency is at fault; if both fail with poor causal loss, post-refutation re-learning is at fault. Then escalate.
 3. **Specificity collapse (`G6.4` kill/revisit):** If probing causes `> 0` wrongful Clean `C3` refutations, or Noisy `C3` false refutations cannot be bounded without breaking Noisy `C1`/`C2` refutation, escalate to the Chief Scientist to re-derive the refutation law under §2.1(4) (Clean wrongful refutations above the $2^{-L(H)}$ Ville bound indicate a calibration or implementation defect, not a threshold to tune).
 4. **Guided-vs-random parity (`G6.3b` honest boundary):** If `G6.3a` passes but guided queries do not beat random ones (e.g. tiny $K=2, k=1$ domains), report it as a characterization finding; do not claim query optimality.
 5. **Soundness/conservation hard stop:** Any non-zero self-intervened reward flux, action-port scoring leak, conservation drift `> 1e-11`, refuted spurious axiom passing promotion Gate 2, compute parity violation (`raw_ratio_i > 1.0`), or `SproutBlockedMaxNodes > 0` blocks acceptance unconditionally.
-6. **Scope split checkpoint (`DR #70`, end of Phase 1):** The Charter M6 success criterion ("planted spurious correlations are refuted by intervention") is carried by `C1`–`C3`. `C4` ($L^*$ queries) adds efference-copy Mealy machinery. If `C4` fails `F1`/`F2` (or `F3` under §5.1(c)), or its projected `t_20 > 30 min`, while `C1`–`C3` pass, the Chief Scientist authorises **`M6a` (`C1`–`C3`, `G6.1`–`G6.4`) / `M6b` (`C4`, `G6.5`)** at this checkpoint rather than discovering the problem in Phase 4 ([Charter §7.1](foundational_research_charter_v3.md#71-milestone-lifecycle-and-decision-rights)). **Ruled:** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.
+6. **Scope split checkpoint (closed, `DR #70`; [text](archive/milestone_6_phase_logs.md)):** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.
 
 ---
 
@@ -178,7 +178,7 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 - **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
 - **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `C1`-`C3` go; `C4` exploratory; no split now; split rule in `DR #70.12`.
 - **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `DR #69` ruled (`bd7f805`); commit `<Pending Phase 2>`
-- **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** `<Pending Phases 3–4>`
+- **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** run at `3034fbe`, hard checks passed; open until Level 2 rules
 - **Phase 5 pre-registration gate lock (`DR #71`, `G6.1`–`G6.5`, exact power table, `60_400..=60_499` opened strictly for `verify-m6 --holdout`):** `<Pending Phase 5>`
 - **Retained-baseline gate (`python3 scripts/check_retained_baselines.py --require-clean`):** `<Pending Phase 6 / Phase 7>`
 - **Dev (`5_200..=5_399`) & 100-seed confirmation (`20_800..=20_899`) summary + immediate confirmation seal commit:** `<Pending Phase 6>`
