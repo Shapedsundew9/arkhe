@@ -1514,6 +1514,8 @@ impl ArkheLearner {
 }
 
 #[cfg(test)]
+mod removal_gate_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_promotion_telemetry;

@@ -756,3 +756,7 @@ mod tests {
         assert_eq!(kept, Admission::Admit);
     }
 }
+
+#[cfg(test)]
+#[path = "gate_removal_tests.rs"]
+mod removal_tests;

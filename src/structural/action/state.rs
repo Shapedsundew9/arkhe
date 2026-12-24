@@ -589,6 +589,20 @@ impl InterventionalState {
         });
     }
 
+    /// Holds an entry of `port` pending (its tail never completes), or drops every pending one.
+    #[cfg(test)]
+    pub(crate) fn set_pending_for_test(&mut self, port: Option<u16>, law: &Circuit) {
+        self.pending.clear();
+        self.pending.extend(port.map(|port| PendingEntry {
+            port,
+            signature: String::new(),
+            law: law.clone(),
+            test_index: 1,
+            ticks: Vec::new(),
+            last_override: 1 << 40,
+        }));
+    }
+
     /// Whether an entry of `port` still waits for its tail.
     pub(crate) fn is_pending(&self, port: u16) -> bool {
         self.pending.iter().any(|e| e.port == port)
