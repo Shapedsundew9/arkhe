@@ -211,7 +211,9 @@ Scientist keeps it current and `<= 3 KB`.
 ### 6.2 Open obligations
 
 - [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, other counters with `action_query_budget_exhausted`.
-  Not ruled, listed by Level 1: `G6.5` target and `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2).
+- **Two gaps, open for the Chief; neither blocks the recode worker:** (1) 5 of the 46 off-port-2 `C3` refutations are on `A`'s own port, which the
+  causal tape overrides every tick: unscorable; (2) `C3` and `C4` each ran on one 100-seed range; the power rule says "either range".
+- Separate: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2).
 - `k = 4`, `q = 0.025` stays non-gating (70.9). `lag_horizon_bound` may not be cited for low `C4` recovery. No text may call `G6.4` met or feasible yet (71.6).
 - **Before `S4`:** the `verify-m6` counts need their own dispositions (§2.1). None exist yet, because `verify-m6` is not written.
 - Tune nothing to the census rates. A learner change means a rerun of 4a and 4b (70.19, 70.22).

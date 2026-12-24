@@ -141,8 +141,11 @@ and new side by side; (3) one diagnostic job, then packet 2 to Level 2.
 **Needed before the lock:** exact power table (all `C1`-`C4` cells, both ranges); tail bounds (a key without a basis is reported, not enforced);
 `G6.4` as a gate (71.6); dispositions of the other pending counters, plus `action_query_budget_exhausted` (77 of 100 `C2` `k4` 0.01 units never acted).
 
-**Open, listed by Level 1; not ruled in part 1 and not on its list:** (i) the absolute target of `G6.5` and the `C4` gate-or-split decision
-(70.12(2)); (ii) how a gate that compares `I` with `X` treats their difference in masking (execution §4.2).
+**Two gaps, found by Level 1; open for the Chief Scientist, not ruled in part 1:** (i) the causal tape of 71.1 overrides `A` on every tick, so a
+refuted law on `A`'s own port (5 of the 46 off-port-2 `C3` refutations) has no scored do-tick and cannot be classified; (ii) `C3` ran only on
+`5_000..=5_099` and `C4` only on `5_100..=5_199`, one range each, while the power rule says "either range". Neither gap blocks the recode worker.
+
+Separate open items, not gaps in part 1: the `G6.5` target and `C4` gate-or-split (70.12(2)); `I` / `X` masking (execution §4.2).
 
 Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
 
