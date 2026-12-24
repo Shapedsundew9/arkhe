@@ -29,8 +29,9 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 70.21 | Removal edits and disguised variants in the exclusion rule (`s2`, 2026-12-24) | 69.6 names only sprouts and promotions; a variant is always priced at its own `L(H')` | **Option C accepted with changes; 69.6 amended. A tightening.** 69.6 binds every edit, removals included, and `G6.2` counts returns by any route. An excluded remnant is removed whole. A variant that predicts the same as the refuted law on an entry is judged there at the refuted law's price. Full text in [DR #70.21-70.22](#dr-7021-7022) below. | Removal edits brought a refuted law back in 60 events on `0..=19`; in 52 the admitted variant predicted the same as the refuted law on every stored tick. |
 | 70.22 | 4a census after 70.21 (`s2`, 2026-12-24) | 70.19: a changed `C1`-`C3` record means a full 4a rerun | **Full rerun; it may reuse `5_000..=5_099`.** The execution §4.4 table is superseded whole. Full text below. | The range is exploratory and gates nothing, and 70.21 was derived without its `G6.2` data. |
 | 70.23 | Test (d) of 70.21(8): failed power check, weak bound check (`s2`, 2026-12-24) | Worker's constants: 40 scored ticks, one false world per law, seeds `7021 + law` | **Failure stays on record; a new power check replaces it, on fresh seeds `7024 + law` (not 7022, which was used). The bound part satisfies (8)(d) as "not violated" only.** Full text in [DR #70.23](#dr-7023) below. | The test lacked power for the law with spacing 2 (about 3% at 40 ticks). The gate agrees with 69.4 there. |
+| 70.24 | Three counters that bind in the M6 census (`s2`, 2026-12-24) | `G6.1` locks `consolidation_budget_exhausted == 0` and names no scope; 70.18 later turned consolidation on in the promotion units and did not address it | **`lag_horizon_bound` and `gate_rejected_unpaid`: (a), limits retained. `G6.1`: amended after a nonzero count was seen.** The zero clause covers arms with consolidation off; the promotion units did not meet it as written, and there the counter is a Rule-5 binding, (a). "Exercised" now needs a completed judgement. Full text in [DR #70.24](#dr-7024) below. | The counter reports work cut short by the equal-compute cap. Zero has no Rule-9 basis with consolidation on, and raising the cap would break equal compute. |
 
-Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
+Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
 ## DR #70.18-70.19
 
@@ -67,115 +68,72 @@ Not authorized: golden re-blessing, confirmation (`DR #71`), holdout (`DR #71`, 
 
 ## DR #70.21-70.22
 
-Level-2 Chief Scientist `s2` ruling of 2026-12-24. Evidence: the read-only diagnostic on `628c173`, seeds `0..=19` (execution §4.5). Nothing
-was run for this ruling. The bounds below are derived, not simulated.
-
-**70.21 The exclusion rule binds every edit.** Options A (refuse the removal) and D (leave removals out) are rejected. A keeps code that
-pays no rent or is certified redundant. D would narrow the locked `G6.2` after it failed. B alone lets the same padding return in a cycle.
-
-1. **Scope.** 69.6 applies to every committed edit, in wake and sleep, `S-A` and `S-B`: sprout, promotion, prune, excision. After an edit, each
-   scored port whose law changed (`Split` bypassed) is judged by the full rule, signature and law. A law already live on that port before
-   the edit is not judged again. This includes a second port that shares the edited nodes.
-2. **Excluded remnant.** If a removal would leave an excluded law, the same edit removes that law's cone (or comparator arm) from the port, with the
-   existing refutation actuators. The excluded law is never live, not even for one tick. The stored verdict is used: no new entry, no
-   test index used, no reset of the lock evidence. So the capacity law (69.5) is unchanged. Nodes shared with other ports stay.
-3. **Pending or unpaid.** If the port has a pending entry, or the replay cannot be paid, a removal that would leave a new law is not committed and is
-   tried again on the next tick. No energy is granted meanwhile. The refutation actuator, and removals that leave no new law, never wait. Count the
-   unpaid deferrals (`removal_gate_unpaid`); a nonzero count is a Rule-5 binding and returns to Level 2.
-4. **Price of a disguised variant.** Replay `H'` and the refuted law `H_j` from the context of entry `j`. If they predict the same symbol on every
-   unmasked test and tail tick, the 69.4 law judges `H'` on that entry with `L(H_j)` in place of `L(H')` if that is smaller. `H'` keeps its own reads,
-   do-tick labels and `s(H')`. Compare predicted symbols, not match flags: at `k > 1` two laws can miss with different symbols.
-   Otherwise `H'` keeps its own price. Reason: extra code buys a separate test only if it makes a different prediction.
-5. **Why not exclude on equality alone.** The packet's bound assumes that `H'` and `H_j` have the same do-ticks and the same spacing. A variant with
-   extra reads may not, and the Ville step then fails for the reason given in 69.4 (spacing). With its own labels and spacing it holds: a fixed true law
-   is excluded by entry `j` with probability at most `2^-L(H_j) / (j(j+1))`, so at most `2^-L_min` per port and episode, under the 69.4
-   assumptions. This adds to the live-test bound. A law that matches every replayed tick has `Lambda <= 0` and is never excluded.
-   By derivation, a variant with the same reads and spacing as `H_j` gets the same `Lambda` as `H_j` and is excluded; the 52 variants
-   appear to be of this kind. A variant with extra dead reads may still pass the gate; item 2 then catches it.
-6. **What stays open.** `Add(in0, Eqz(in1))` (8 events) makes a different prediction on 1 tick, so it stays admissible, and item 2 removes its remnant.
-   It may be admitted again. That is not a defect, because it has not been refuted. Report repeats per port and parent; do not add a cap.
-7. **`G6.2`.** A violation is a law that this rule excludes becoming live on a scored port by any route. The target stays exact: 0. The checker
-   recomputes this from the live circuit and the store, not from the gate's answer. It ignores `Split`-only changes. Report the number
-   of removal edits judged and of remnants removed, by site. If no removal was judged, the removal half is "not exercised", not a pass.
-8. **Tests before any census.** (a) Paired fixtures for each removal site, sleep included: without an entry the edit commits as before; with one the
-   excluded remnant's cone goes too. (b) The four parent forms of the diagnostic at the gate: three excluded, `Add(in0, Eqz(in1))` admitted.
-   (c) A variant with an extra read keeps its own labels and spacing. (d) A Noisy synthetic test of the bound in item 5, multi-tap laws
-   included. (e) The checker reports a planted return by removal.
-9. **No effect without an entry.** Golden traces, retained suites and the `P-W`, `P-S` and `X` records must not change. If one does, stop and escalate.
-
-For `DR #71`: the event table implies a first-test threshold of at most 7.16 bits for the one-wire law at `k` = 2, so `L(H) <= 6.16` there, not the
-7.17 of the 69.4 packet. This is inferred, not read from code. Compute `L_min` in code units before `G6.4` cites it. At 6.16 bits, three ports and
-both bounds together give at most about 0.084 per Noisy seed, still below the 0.15 cited in 69.4.
-
-**70.22 The 4a census is rerun in full and may reuse `5_000..=5_099`.** The range is exploratory, plan §2.2(2) assigns it to this census, and it
-gates nothing. No constant or rule in 70.21 was fitted to it. This is not blind: the old table was seen. Confirmation and holdout banks are untouched.
-
-- Order: verifier PASS on the 70.21 code; `0..=19` for 4a and 4b step A; then `5_000..=5_099`; then `5_100..=5_199`. Go to the next step only if every
-  hard check passes. One learner commit serves 4a and 4b; a later change to `C1`-`C3` records means a rerun (70.19).
-- All arms and all `C1`-`C3` cells are rerun. The `G6.2` check is a hard check on `I` and `I-Rand`, in 4a and 4b.
-- The §4.4 table is superseded whole, including its `I` / `I-Rand` contrast. Move it to the archive with that label; do not delete it or mix its rows
-  with new ones. The rerun stands whatever it shows. Report the old and new contrast side by side.
-- A further change to the learner prompted by the rerun's rates, rather than by a failed hard check, returns to Level 2.
-- `t_20 <= 30 min` still applies to 4a plus 4b.
-
-Level 1, in the same brief: align plan §2.1(4) and `G6.2`, execution §2 and §4.4-§4.5, and the exclusion line in the parameter inventory with this
-text. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+In force. Full text: [archive](archive/decision_records_m6.md#dr-7021-7022).
 
 ## DR #70.23
 
-Level-2 Chief Scientist `s2` ruling of 2026-12-24 on test (d) in `src/structural/action/gate_removal_tests.rs` at `440e595`. Evidence: the Senior's
-replica (`scratchpad/m6/sim_gate_test_d.py`), and a rerun of it for this ruling with extra read-outs (Python only; no repository code was run).
+Closed. Full text: [archive](archive/decision_records_m6.md#dr-7023).
 
-**1. The change after the result is allowed.** Option 2 is authorized with the changes in item 3. Options 1 and 3 are rejected: 1 drops the
-assertion that failed, 3 does not address it. The reasons, all of which are needed:
+## DR #70.24
 
-- The failed assertion is a power check that the worker added. It is not a milestone gate or a retained assertion, and 70.21(8)(d) does not ask for it.
-- The cause was found without changing the gate. For law 2 (`s = 2`) the false world gives `Lambda = 3.04` against 8.17, as 69.4 prescribes.
-- The new check asks for more than the old one (200 worlds per law, not one), covers all three laws, and uses fresh seeds.
-- It is not blind. Its length was chosen from the replica after the failure, and the record says so.
+Level-2 Chief Scientist `s2` ruling of 2026-12-24 on `scratchpad/m6/l2_phase4b_bindings.md`; code read at `cc249ac`. Nothing was run except a
+read-only tabulation of the stored rerun reports (`m6_rerun_s0_19.json`, `m6_rerun_4b_s5100.json`). Not blind: every count below was seen first.
 
-**2. Record of the failure.** Execution §4.5 states: commit `440e595`; the test name; the constants (10,000 trials, 40 scored ticks, noise 1/10, seeds
-7021-7023, fixed before the run); the result (bound part 0 / 0 / 0 exclusions; false world excluded for laws 0 and 1, **failed for law 2**); the
-cause; and this DR. Call it a failed check, not a passed or a corrected one. Do not amend, squash or drop `440e595`. The test file carries a one-line
-comment that points here where the law-2 check was.
+**1. `lag_horizon_bound`: (a), limit retained.** `deepening_max_lag` = 12 and `C4` lags are at most 6, so the true lag is inside the searched range
+and a longer range cannot add it. The counter fires only if nothing sprouted, so its association with low recovery (20 of 186 `I` units against
+248 of 714) is expected and shows no cause. Why `C4` recovery is low stays open; `DR #71` may not cite this counter as the reason.
 
-**3. The new power check.** A separate test. For each of the 3 laws: 200 false worlds (`y` misses exactly on overridden ticks, no noise), 240 scored
-ticks, seeds `7024 + law`. Pass: at least 195 of 200 excluded for each law.
+**2. `gate_rejected_unpaid`: (a), limit retained, no learner change in M6.** An unpaid promotion is refused, so no unjudged law goes live. In both
+reports every gate call is accounted for as committed or rejected (1,440 and 7,200 audits, 0 mismatches).
 
-- **Seeds.** The packet's 7022 is not fresh: the failed test uses `SEED + law`, so 7022 and 7023 were the streams of laws 1 and 2.
-- **Length.** In 10,000 replica worlds per law, laws 0 / 1 / 2 were excluded 10,000 / 10,000 / 9,995 times at 200 ticks and 10,000 times each at 240.
-- **195.** With a true rate of 0.99 the check passes with probability 0.98; with 0.95, 0.06; with 0.93, 0.004. So it separates a working gate from one that
-  misses more than about 1 false world in 20, and at the replica's rate a false alarm is negligible.
-- **One run decides.** The constants are committed before the first run. Later runs of the same commit only repeat it. Any failure returns to Level 2; no
-  constant, seed, law or world may change first.
+- On `5_100..=5_199` the 33 unpaid calls come from 14 units; the 32 at `C1` `S-B` `k2` Clean come from 13 seeds, 2 or 3 calls each. Do not
+  report them as 32 independent cases.
+- The cause is not established. Known from the code: the explorer's downstream reserve (`promotion/evaluation.rs`) does not include the price of
+  the exclusion gate's replay. The 14 units ended at 0.968-0.988 of their twin's node evals, which fits a tight cap but does not show that the
+  reserve is what failed.
+- No fix is ordered: no M6 claim needs these promotions to commit. A later milestone that relies on promotion with counterexamples stored must
+  first add the gate's replay price to that reserve (owner: Chief Scientist, M7 pre-registration).
 
-The bound part, its constants, and the 40-tick checks of laws 0 and 1 stay as they are.
+**3. "Exercised" means a completed judgement (70.18 tightened).** Count gate calls with an entry, minus unpaid and pending ones. If that is 0, the
+cell is "not exercised". The label applies well beyond the cell in the packet. For arm `I`, over 36 cells (task, `k`, regime, schedule):
 
-**4. The bound part satisfies 70.21(8)(d), as a one-sided check.** It is a Noisy synthetic test of the bound with a multi-tap law, and the bound was not
-violated: 0 of 10,000 per law, limit 66. That is weak evidence, and the record must say what it does not show:
+| Seeds | Completed judgements | Exercised cells | Exercised Clean cells | Rejected as excluded |
+| :--- | ---: | ---: | ---: | ---: |
+| `0..=19` | 12 | 8 of 36 | 0 of 12 | 0 |
+| `5_100..=5_199` | 42 | 13 of 36 | 1 of 12 (`C1` `S-B` `k4`, 2 judgements) | 0 |
 
-- 34.7 is an upper bound, not an expected count. Zero is the normal result and does not confirm the size of the bound.
-- In the replica a true law reached `Lambda >= 1` in 121 / 115 / 27 of 10,000 trials and `>= 2` in 38 / 40 / 9. So the part fails only if the threshold
-  falls from 8.17 to below about 2 bits. It detects the loss of nearly the whole code price, not a smaller error.
-- It cannot detect wrong do-tick labels or wrong spacing. The noise is on the target only and is independent on each tick, so a true law passes
-  with any labels. Those two properties rest on the exact fixtures of (8)(c). The bound itself rests on the derivation in 70.21(5).
+So the census never showed the gate stopping an excluded promotion. That ability rests on the fixtures of 70.18(1) alone, and on Clean the census
+adds almost nothing to the promotion half. State both next to the `G6.2` result.
 
-No further test is ordered. At real code prices a redesign with nonzero counts would need far more trials and would test the same derivation.
+**4. `consolidation_budget_exhausted` and `G6.1`: option A with changes.** B and C are rejected.
 
-**5. A limit of the gate, not only of the test.** A false variant whose reads force `s = 2` is excluded about 3% of the time on an entry with 40 scored
-ticks. That is a loss of power, not of soundness, and 69.4 and 70.21 do not change. But a `G6.2` count of 0 means only that no law *excluded by
-the rule* returned. It does not mean that no false variant was admitted. State this next to the `G6.2` result.
+- **Record first.** `G6.1` names no scope. Read as written, the promotion units did not meet its zero clause on `0..=19` or on `5_100..=5_199`, in
+  `I` and in the twin. The rerun's checker did not test the clause, so "hard checks passed" must carry that exception. These ranges are exploratory
+  and gate nothing (Rule 8).
+- **Amended scope.** The zero clause applies to every arm with consolidation off. Only consolidation code raises the counter, so there the clause
+  checks the configuration and is not evidence of anything else.
+- **Promotion units.** The counter is a Rule-5 binding, (a). Report it per task, `k`, regime, schedule and arm, with units affected, beside the gate
+  counts. Never fold it into a `G6.1` pass. All other `G6.1` clauses stay exact there, `raw_ratio_i <= 1.0` included.
+- **New exact clause for those units.** `gate_calls` = committed + excluded + pending + unpaid + refused or failed at apply. An unpaid promotion that
+  goes live is a `G6.1` failure.
 
-**6. The brief must contain, and nothing more:**
+Why zero is not a sound requirement with consolidation on:
 
-1. Base `440e595` on `m6-phase4b-removal-fix`; new commits on top, no history edits.
-2. In test (d): remove only the law-2 false-world assertion, add the comment of item 2, and print "upper bound" where it now prints "expected bound".
-3. Add the check of item 3 with exactly those constants. Commit, then run it once. On a failure, stop and return `[request-l2]` with the three counts.
-4. Report the three counts of the new check, the three counts of the bound part, and the result of each (8)(a)-(c) and (e) test by name.
-5. No change to gate code, thresholds, or the fixtures of (8)(a)-(c) and (e).
+- The twin is capped at the evals of `P-W`, and `I`, once it acts, at those of its twin. The sites read raise the counter when work does not fit
+  under that cap. Raising the cap to clear the counter would break equal compute, which the same gate protects.
+- The Rule-9 basis quoted for `G6.1` covers conservation and metering, not this count. The M4b plan calls it "an observable missed opportunity", M4c
+  gave it (a), and `verify-m5` emits it with no effective bound (`f64::MAX`). The 0 in M5 was an observation, not a requirement.
+- It binds without any action: the `C2` `k1` Clean twin has 300 in 100 units, all of them affected, under both schedules.
 
-The Senior writes the texts of items 2, 4 and 5 into execution §4.5. The census order of 70.22 is unchanged: it starts after a verifier PASS on the
-70.21 code. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+**This narrows a locked gate after a nonzero count was seen**, and it removes a failure that would otherwise be recorded. 70.21 rejected option D for
+doing that to `G6.2`. The difference: D would have dropped a soundness claim from edits that the claim must cover. This clause is not a soundness
+claim, and when it was locked (`ae13925`, 2026-12-18) the plan named no arm with consolidation on. 70.18 should have settled the scope before the first
+promotion run; that omission is Level 2's. No learner, cap or threshold changes, and the M6 dev, confirmation and holdout banks are not used here.
+
+**5. For Level 1.** No rerun. (i) Plan §4.1 `G6.1` and §4.3: scope, new clause, pointer here. (ii) Execution §2.1: an (a) row for each of the three
+counters, with the attribution above. (iii) Phase 4 result: the exception in item 4, and the table and labels of item 3. (iv) The `verify-m6` brief:
+both clauses of item 4 and the label of item 3, tested in code. These dispositions cover the census; the `verify-m6` counts need their own rows
+before `S4`. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
 
 ## DR #69 (rows 69.1–69.8)
 

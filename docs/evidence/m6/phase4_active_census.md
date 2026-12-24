@@ -1,6 +1,6 @@
 # M6 Phase 4 Active Census (Exploratory)
 
-Exploratory and non-gating. Contract: [M6 plan §2.2](../../milestone_6_plan.md). Rulings: `DR #70.18`-`70.23` ([decision records](../../decision_records.md)).
+Exploratory and non-gating. Contract: [M6 plan §2.2](../../milestone_6_plan.md). Rulings: `DR #70.18`-`70.24` ([decision records](../../decision_records.md)).
 
 ## Provenance
 
@@ -14,8 +14,11 @@ Code `3034fbe`, one learner commit for all three steps. The commands are `target
 
 Steps 1 and 3 also ran 360 and 1800 promotion units. The JSON files are not committed; they are `scratchpad/m6/m6_rerun_{s0_19,4a_s5000,4b_s5100}.json`.
 
-- **Hard checks passed in every step,** including `G6.2` on `I` and `I-Rand` (0 violations). This means only that no law excluded by the rule returned, not that no
+- **The hard checks that were run passed in every step, with one exception below,** including `G6.2` on `I` and `I-Rand` (0 violations). This means only that no law excluded by the rule returned, not that no
   false variant was admitted (`DR #70.23`). The largest conservation error was 8.6e-14.
+- **Exception (`DR #70.24`):** read as then written, `G6.1` required `consolidation_budget_exhausted == 0`. The promotion units did not meet it on `0..=19` or on
+  `5_100..=5_199`, in `I` and in the twin, and the checker did not test it. `G6.1` was narrowed after these counts were seen: the clause now covers arms with
+  consolidation off. In promotion units the counter is a Rule-5 binding, (a). These ranges are exploratory and gate nothing.
 - **Unchanged passive records:** steps 1 and 2 match the older `P-W`, `P-S` and `X` records. Step 3 had no older records to compare with.
 - **Not blind:** the old 4a table on the same seeds had been seen before the rerun (`DR #70.22`).
 
@@ -45,7 +48,8 @@ These are counts, without a significance test.
 - **Passive loss:** on `C1` `k1` Clean, `I` ends with a higher passive loss than the twin in 22 of 100 seeds (4a) and 17 of 100 (`5_100..=5_199`).
 - **`C4` refutations:** 5 by `I` and 7 by `I-Rand`, from 464 and 520 tests, all at `k2` on seeds 5113 and 5163. The refuted laws were not inspected.
 - **`X-dB` rotation:** on `C4` `k4` Clean, 38 of 92 runs recover after rotation and 18 of 92 before. The other cells differ by at most 4 runs.
-- **Not exercised:** promotion on `C1`, `I`, `S-B`, `k2` Clean. All its gate calls were unpaid (4 of 4, 32 of 32), so its zero violations say nothing.
+- **Promotion half of `G6.2`:** the census never showed the gate stopping an excluded promotion. That ability rests on the fixtures of `DR #70.18`(1) alone, and on
+  Clean the census adds almost nothing. Most cells are "not exercised" (table under the promotion units).
 
 ## Stage 4a: eligible seeds, new against old learner
 
@@ -183,6 +187,16 @@ Seeds `5_100..=5_199`:
 | `C2` `I` `S-A` | 900 | 496 | 2 (1) | 2 | 0 | 93 | 0 |
 | `C2` twin `S-B` | 900 | 2562 | 6 (0) | 6 | 0 | 420 | 0 |
 | `C2` `I` `S-B` | 900 | 1487 | 1 (0) | 1 | 0 | 61 | 0 |
+
+"Exercised" needs a completed judgement: gate calls with an entry, minus unpaid and pending ones (`DR #70.24`(3)). A cell with none is **not exercised**, not a
+pass. For arm `I`, over 36 cells (task, `k`, regime, schedule):
+
+| Seeds | Completed judgements | Exercised cells | Exercised Clean cells | Rejected as excluded |
+| :--- | ---: | ---: | ---: | ---: |
+| `0..=19` | 12 | 8 of 36 | 0 of 12 | 0 |
+| `5_100..=5_199` | 42 | 13 of 36 | 1 of 12 (`C1` `S-B` `k4`, 2 judgements) | 0 |
+
+The 33 unpaid calls on `5_100..=5_199` come from 14 units. The 32 at `C1` `S-B` `k2` Clean come from 13 seeds, so they are not independent cases.
 
 ## Binding counters, summed over all arms
 
