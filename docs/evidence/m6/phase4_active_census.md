@@ -47,8 +47,8 @@ These are counts, without a significance test.
   `C1` `k1` (60 to 68, 32 to 41, 30 to 43), which narrows the contrast there. On `C2` `k2` Noisy, `I` refutes less (68 to 65, 34 to 29).
 - **`C3`:** no refutation on port 2 in any cell, and none on any port on Clean. No scored refutation on any task was wrongful. The true law was still lost in some `k4` Noisy seeds.
 - **Passive loss:** on `C1` `k1` Clean, `I` ends with a higher passive loss than the twin in 21 of 100 seeds (4a) and 15 of 100 (`5_100..=5_199`), counted from the common start.
-- **`C4` refutations:** 5 by `I` and 7 by `I-Rand`, from 464 and 520 tests, all at `k2` on seeds 5113 and 5163. All 12 were correct
-  (`DR #71` section).
+- **`C4` refutations:** refutations / tests on `5_100..=5_199`, summed over `k` only: `I` Clean 3 / 200, 0.01 2 / 147, 0.025 0 / 117; `I-Rand` Clean 4 / 218,
+  0.01 3 / 169, 0.025 0 / 133. All refutations are at `k2` on seeds 5113 and 5163, and all were correct (`DR #71` section).
 - **`X-dB` rotation:** on `C4` `k4` Clean, 38 of 92 runs recover after rotation and 18 of 92 before. The other cells differ by at most 4 runs.
 - **Promotion half of `G6.2`:** the census never showed the gate stopping an excluded promotion. That ability rests on the fixtures of `DR #70.18`(1) alone, and on
   Clean the census adds almost nothing. Most cells are "not exercised" (table under the promotion units).

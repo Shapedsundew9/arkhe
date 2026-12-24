@@ -110,8 +110,8 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 [archive](archive/milestone_6_phase_logs.md). Uncommitted evidence for both verdicts: `scratchpad/m6/phase4b_verify/`.
 
 - **Promotion safety `37817cf` and `C4` code `29baf89`, `2549067`: verifier PASS** ([verdicts](archive/milestone_6_phase_logs.md)).
-- **Natural `C4` refutations: rare, but not zero.** 0 on `0..=19`; on `5_100..=5_199`, 5 by `I` and 7 by `I-Rand`, from 464 and 520 tests, all at `k2` on seeds 5113
-  and 5163. This corrects the earlier "about 0 expected". The refuted laws were not inspected in that run; §4.4 has their later replay.
+- **Natural `C4` refutations: rare, but not zero.** 0 on `0..=19`; on `5_100..=5_199`, refutations / tests, summed over `k` only: `I` Clean 3 / 200, 0.01 2 / 147, 0.025
+  0 / 117; `I-Rand` Clean 4 / 218, 0.01 3 / 169, 0.025 0 / 133. All refutations are at `k2` on seeds 5113 and 5163. This corrects the earlier "about 0 expected". The refuted laws were not inspected in that run; §4.4 has their later replay.
 - **`C4` unit refutation (Level 1, 2026-12-24): no law change.** The gate's `C4` test plants a wrong-lag cone, `s(t) + q(t-1)`, and tests the mechanism only.
 
 Rule 5 triage before Phase 4 and the closed `Split` loophole (`DR #70.17`): [archive](archive/milestone_6_phase_logs.md).
@@ -193,9 +193,9 @@ Scientist keeps it current and `<= 3 KB`.
 - **`DR #71` part 1 code (71.1-71.4):** `9d6123a`, verifier PASS. Redo nothing.
 - **`DR #71` part 2 rerun (`dr71-rerun`): done, accepted by Level 1** (2026-12-24, no commit). All hard checks passed; decisions in §4.4, nothing escalated.
   Raw files: `scratchpad/m6/m6_dr71_*`. Do not rerun.
-- **Phase 4 census:** the [census tables](evidence/m6/phase4_active_census.md) now hold the rerun, old beside new. Verifier at `e32fae1`: **`[escalation]`, not PASS.** Every check it ran passed, strict
-  baselines included, with 0 mismatches (`scratchpad/m6/handback_phase4_census_verifier.md`). Two read-only items were left: §4.4-§4.5 against the fail list, and the `X`-arm regret.
-  Phase 4 closes only on a PASS that covers them.
+- **Phase 4 stays open** until a fresh verifier returns PASS on the documents-only brief (§6.3). [Census tables](evidence/m6/phase4_active_census.md). At `e32fae1`: `[escalation]`, strict baselines
+  passed (`scratchpad/m6/handback_phase4_census_verifier.md`). At `a11b6fc`: **FAIL**, pooled rates in §4.3, §6.2 and the census, no number mismatch
+  (`scratchpad/m6/handback_phase4_close_verifier.md`). The wording is now split by arm and regime; not yet re-verified.
 - **`verify-m6`:** held draft, `scratchpad/m6/brief_phase6_verify_m6.md`; not before the `DR #71` lock.
 - **Pre-registration (plan §6):** signed for Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
@@ -203,7 +203,7 @@ Scientist keeps it current and `<= 3 KB`.
 ### 6.2 Open obligations
 
 - [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, the remaining counters.
-- **For the Chief, in packet 2:** refutations on `A`'s own port are unscorable (`C3` 5 of 47; also `C1` Clean, `I` 37 and 43); `C3` and `C4` each ran on one
+- **For the Chief, in packet 2:** refutations on `A`'s own port are unscorable (`C3`, unscorable / refuted: `I` 0.01 2 / 22, 0.025 3 / 24; `I-Rand` 0.025 0 / 1; also `C1` Clean, `I` 37 and 43); `C3` and `C4` each ran on one
   100-seed range, but the power rule says "either range"; `C1` `k1` Clean passive loss, 21 and 15 seeds (§4.4).
 - Also: `G6.5` target, `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2). `k = 4`, `q = 0.025` stays non-gating (70.9).
 - No text may call `G6.4` met or feasible yet (71.6). Tune nothing to the census rates; a learner change means a rerun (70.19).
@@ -212,7 +212,7 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-1. **Now:** commit the documents, then a fresh verifier, `scratchpad/m6/brief_phase4_close_verify.md`: the two items and the later wording edits. The **strict** run at `e32fae1` stands
+1. **Now:** commit the documents, then one fresh verifier on the new HEAD, `scratchpad/m6/brief_phase4_close_verify.md`. The **strict** run at `e32fae1` stands
    while nothing outside `docs/` changes; do not rerun it.
 2. On PASS: `scratchpad/m6/brief_dr71_power.md`, its table check, then packet 2 to the Chief Scientist (`s2`) for the lock.
 3. After the lock: complete the `verify-m6` draft.
