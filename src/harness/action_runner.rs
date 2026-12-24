@@ -195,19 +195,18 @@ impl EpisodeState {
         };
         let w_diag = effective_diagnostic_window(spec.width, &growth);
         let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ, &growth);
-        let mut learner = ArkheLearner::new_with_config(
-            spec.width,
-            spec.kind.channels(),
+        // `C4`'s query input has no prediction port (DR #70.12), so its circuit is not square.
+        let mut learner = ArkheLearner::new_heterogeneous_with_config(
+            vec![spec.width; usize::from(spec.kind.channels())],
+            vec![spec.width; usize::from(spec.kind.outputs())],
             WireDelayMode::Combinational,
             econ,
             growth,
             SeedBank::new(seed),
         )
         .map_err(|e| format!("{e:?}"))?;
-        // Every arm of a task declares the same action ports; query ports are not built yet.
-        if !spec.kind.uses_queries() {
-            learner.declare_action_ports(1);
-        }
+        // Every arm of a task declares the same action ports.
+        learner.declare_action_ports(1);
         let start_ticks = learner.compute_ledger().total_substrate_ticks();
         let start_evals = learner.compute_ledger().total_node_evals();
         let cap_evals = node_eval_cap

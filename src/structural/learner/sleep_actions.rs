@@ -12,6 +12,7 @@ impl ArkheLearner {
         let num_out = usize::from(self.editable.compiled().num_outputs());
         let mut curr_input = self.prev_observed_frame.clone();
         curr_input.resize(num_in, 0);
+        self.silence_query_inputs(&mut curr_input);
 
         let start_agree = self.editable.economy().comparator_agreement_ticks();
         let start_disagree = self.editable.economy().comparator_disagreement_ticks();

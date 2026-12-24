@@ -95,6 +95,7 @@ impl ArkheLearner {
         let cur_epoch = self.editable.structure_epoch();
         let mut curr_input = pre_sleep_prev_frame.clone();
         curr_input.resize(num_in, 0);
+        self.silence_query_inputs(&mut curr_input);
 
         let comp_req_masks: Vec<u64> = self
             .editable

@@ -275,6 +275,7 @@ mod growth_bridge;
 mod growth_bridge_comparators;
 mod growth_bridge_rescaling;
 mod masking;
+mod query_ops;
 mod sleep_actions;
 mod sleep_ops;
 mod sleep_ops_phases;

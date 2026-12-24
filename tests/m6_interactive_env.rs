@@ -154,7 +154,7 @@ fn c4_query_conditions_the_output_and_passive_is_zero_query() {
         };
         let s_prev = pat.at(t + pat.period() as u64 - 1);
         assert_eq!(
-            out[1],
+            out[0],
             w.add(s_prev, q_prev),
             "O(t) = s(t-1) + q(t-1) at {t}"
         );
@@ -416,7 +416,7 @@ fn query_blind_law_fits(k: u8, period: usize, queries: &[u64]) -> bool {
         .map(|t| {
             let action = ActionFrame::QuerySymbols(vec![queries[t % queries.len()]]);
             g.next_frame_with_action(&action, &mut out);
-            out[1]
+            out[0]
         })
         .collect();
     // Skip the cold-start `q_(-1) = 0` output.

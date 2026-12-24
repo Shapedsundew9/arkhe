@@ -116,21 +116,31 @@ impl M6TaskKind {
         }
     }
 
+    /// Prediction ports. `C4` scores only `O`; its query echo `Q` is an input without a port.
+    #[must_use]
+    pub const fn outputs(self) -> u16 {
+        match self {
+            Self::ActiveQueryTransducer => 1,
+            _ => self.channels(),
+        }
+    }
+
     /// Scored target channel `B` (`C4`: the output `O`).
     #[must_use]
     pub const fn target_port(self) -> u16 {
         match self {
-            Self::SpuriousFork | Self::ActiveQueryTransducer => 1,
+            Self::ActiveQueryTransducer => 0,
+            Self::SpuriousFork => 1,
             Self::SpuriousComparatorPair | Self::TrueCausalChain => 2,
         }
     }
 
-    /// Actionable channel `A` (`C4`: the query channel `Q`, ordinary observed until Phase 2).
+    /// Actionable channel `A` (`C4`: the query input `Q`, `>= outputs()`, DR #70.12).
     #[must_use]
     pub const fn actionable_channel(self) -> u16 {
         match self {
-            Self::SpuriousFork | Self::ActiveQueryTransducer => 0,
-            Self::SpuriousComparatorPair | Self::TrueCausalChain => 1,
+            Self::SpuriousFork => 0,
+            Self::ActiveQueryTransducer | Self::SpuriousComparatorPair | Self::TrueCausalChain => 1,
         }
     }
 
@@ -341,7 +351,8 @@ impl CausalChainGenerator {
     }
 }
 
-/// `C4`: `Q` echoes the realised query; `O(t) = s(t-1) + q_{t-1}` over hidden periodic `s`.
+/// `C4`: emits `[O, Q]`; `Q` echoes the realised query, `O(t) = s(t-1) + q_{t-1}` over hidden
+/// periodic `s`.
 #[derive(Clone, Debug)]
 pub struct QueryTransducerGenerator {
     width: Width,
@@ -358,10 +369,10 @@ impl QueryTransducerGenerator {
             _ => 0,
         };
         let p = self.pattern.period() as u64;
-        out[0] = q;
-        out[1] = self
+        out[0] = self
             .width
             .add(self.pattern.at(self.tick + p - 1), self.q_prev);
+        out[1] = q;
         self.q_prev = q;
         self.tick += 1;
     }
