@@ -126,6 +126,8 @@ The hard checks that were run passed; they did not test the `G6.1` zero clause (
   recovers more than `I` (78 / 74).
 - A learner change prompted by these rates, not by a failed hard check, returns to Level 2.
 
+**Ruled since in [`DR #71`, part 1](decision_records.md#dr-71-part-1), which stays open; it governs over the items below.**
+
 **For `DR #71` (not ruled here; seen after the old data, so not blind). The text is unchanged; "old" is the first census:**
 
 - `G6.4` must say which ports count as wrongful. Only port 2 carries a true `A`-reading law; "zero Clean on any port" would penalise correct refutations.
@@ -193,7 +195,7 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24, base `767785e`. **Phase 3 is closed; Phase 4 is open (verifier missing). The `DR #71` packet is written, not ruled.**
+**Checkpoint:** 2026-12-24, base `87056c9` plus the `DR #71` part 1 record. **Phase 3 is closed; Phase 4 is open. `DR #71` is open: part 1 ruled items (a)-(f); no comparative gate is locked.**
 
 ### 6.1 Status
 
@@ -201,26 +203,26 @@ Scientist keeps it current and `<= 3 KB`.
 - **Phase 4:** OPEN. Level 1 had closed it, but no fresh verifier run on the census documents (`bf95554`, `767785e`) was found, and §4 and §5 rule 5 need one.
   The three census steps ran at `3034fbe` (§4.4, §4.5); `DR #70.24` ordered no rerun and ruled three counters (a), limits retained (§2.1).
   `G6.1` was narrowed after a nonzero count was seen; the promotion units had not met it as written.
-- **`verify-m6`:** held draft at `scratchpad/m6/brief_phase6_verify_m6.md`; not dispatched until `DR #71` is ruled.
+- **`verify-m6`:** held draft at `scratchpad/m6/brief_phase6_verify_m6.md`; not dispatched until `DR #71` is locked.
 - **Results:** [census tables](evidence/m6/phase4_active_census.md). Raw files, uncommitted: `scratchpad/m6/m6_rerun_*`.
 - **Failed check on record:** `440e595` (cited by `DR #70.23`) is not in `main`'s history; its replay is `7be3a70`. Keep branch `m6-phase4b-removal-fix`.
 - **Pre-registration (plan §6):** signed; covers Phases 2-4. Confirmatory runs need `DR #71`; the holdout needs `S3`.
 
 ### 6.2 Open obligations
 
-- `DR #71` must settle the §4.4 items (`G6.4` ports, early actions of `I`, unmatched KT noise, `L_min`, and the passive-loss item) and the other census
-  counters (§2.1). A `G6.3`-`G6.5` cell with no Rule-9 basis is characterisation (plan §4.2(3)); `k = 4`, `q = 0.025` stays non-gating (70.9); `I` and `X`
-  differ by masking. It may not cite `lag_horizon_bound` as the reason for low `C4` recovery.
+- [`DR #71`](decision_records.md#dr-71-part-1) before the lock: exact power table, tail bounds, `G6.4` as a gate, other counters with `action_query_budget_exhausted`.
+  Not ruled, listed by Level 1: `G6.5` target and `C4` gate-or-split (70.12(2)); `I` / `X` masking (§4.2).
+- `k = 4`, `q = 0.025` stays non-gating (70.9). `lag_horizon_bound` may not be cited for low `C4` recovery. No text may call `G6.4` met or feasible yet (71.6).
 - **Before `S4`:** the `verify-m6` counts need their own dispositions (§2.1). None exist yet, because `verify-m6` is not written.
 - Tune nothing to the census rates. A learner change means a rerun of 4a and 4b (70.19, 70.22).
 
 ### 6.3 Next dispatch
 
-1. A fresh verifier on the Phase 4 census documents (`git diff 3034fbe..HEAD`, §5 rule 5). A PASS lets Level 1 close Phase 4; Phase 5 opens only then.
-2. Chief Scientist (stage `s2`) on `scratchpad/m6/dr71_packet.md`, items (a)-(f). Still missing for the full gate lock: exact power table, tail bounds, `G6.4`
-   computed as a gate, dispositions of the other counters.
-3. After `DR #71`: the Senior Scientist completes the `verify-m6` draft, then requests the spawn.
+1. Senior Scientist: worker brief for one evaluation and telemetry commit (71.1-71.4), learner unchanged; then worker and verifier.
+2. Rerun `0..=19`, `5_000..=5_099`, `5_100..=5_199`. A fresh verifier must pass the census documents, this rerun included, before Phase 4 closes and Phase 5 opens.
+3. One diagnostic job for the §6.2 items, then packet 2 to the Chief Scientist (`s2`) for the lock.
+4. After the lock: complete the `verify-m6` draft, then request the spawn.
 
-The rerun, 4a, 4b and removal-fix briefs are spent: do not dispatch them.
+The old rerun, 4a, 4b and removal-fix briefs are spent: do not dispatch them.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.` (The harness weekly-cap band still applies.)

@@ -1,4 +1,4 @@
-# Archived Decision Records: M6 (full text of DR #70.21-70.23)
+# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.23)
 
 Moved verbatim from [`docs/decision_records.md`](../decision_records.md) on 2026-12-24 to keep it within its size budget. The rows stay there. The
 rules of `DR #70.21` remain in force; only their text moved.
@@ -114,3 +114,36 @@ the rule* returned. It does not mean that no false variant was admitted. State t
 
 The Senior writes the texts of items 2, 4 and 5 into execution §4.5. The census order of 70.22 is unchanged: it starts after a verifier PASS on the
 70.21 code. Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+
+## DR #70.18-70.19
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-23, recorded verbatim (only Markdown layout changed). Code read at `1af342e`; nothing run.
+
+**70.18 Consolidation is on only in the promotion-safety units** (`I` and its twin; `C1`, `C2`; `S-A`, `S-B`; default
+`ExplorerConfig`; `5_100..=5_199`). The default and all other arms stay off. Before these units run:
+
+1. Paired fixture tests, same circuit and facts: with no entry the promotion commits; with a stored entry that excludes one of its
+   cones it is rejected; likewise while an entry is pending.
+2. The consolidation memo key includes the counterexample store and pending state, with a test. Without interventional state the key is
+   unchanged.
+3. New counters: promotion-gate evaluations with a stored or pending entry, and rejections by cause (excluded, pending, unpaid).
+   `counterexample_rejections` mixes growth and promotion.
+4. The `adv_act_6` checker expands macro calls before testing cones.
+
+`G6.2` stays exact (0 violations). Every promotion zero is reported with its number of gate evaluations. If that is 0, the cell is "not
+exercised", not a pass, and the promotion claim rests on (1) alone. Do not tune tasks to raise it.
+
+**70.19 Phase 4 runs in two stages.** 4a: `C1`-`C3`, all plan arms, seeds `0..=19`, then `5_000..=5_099`. 4b: `C4` and the
+promotion-safety units, `5_100..=5_199`, after the `C4` code lands. Phases 3 and 4 stay open until then. Both stages are exploratory:
+they measure and gate nothing.
+
+- Before 4a: verifier PASS on `1af342e`, with its evidence in `scratchpad/m6/`; the 70.6 fix (b) confirmed on `main`; the `Split`-only
+  lost-test counter, conservation error and `--binding-trace` in `explore-m6`; `feasibility` output unchanged.
+- 4a reports wake ticks per arm, `action_query_budget_exhausted`, `n_eligible / N`, refutation and re-learning separately, and unprobed
+  units as "not probed". A nonzero `Split`-only count returns to Level 2.
+- After 4a, `C4` commits must leave `C1`-`C3` records identical except timing, checked on `0..=19`; otherwise rerun 4a in full. No
+  parameter is tuned to 4a results.
+- `t_20 <= 30 min` applies to 4a plus 4b.
+- `DR #71` waits for 4b, or for a Level-2 `M6a`/`M6b` split.
+
+Not authorized: golden re-blessing, confirmation (`DR #71`), holdout (`DR #71`, then `S3`), guard edits, push.
