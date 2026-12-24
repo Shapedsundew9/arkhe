@@ -76,6 +76,7 @@ Files, not committed: `scratchpad/m6/m6_dr71_{s0_19,4a_s5000,4b_s5100}.json`, co
 
 Counts are tests, summed over cells; Clean and Noisy are kept apart. "Correct" means that the law predicts worse under do(A) than passively. No scored law was refuted wrongfully.
 "Unscorable" laws sit on the port that the tape itself sets, so they are neither correct nor wrongful. `0..=19`: also 0 wrongful.
+Each Noisy column adds the two noise levels. These are totals of replayed tests, not rates: quote no rate from them. Counts per cell and noise level are in `m6_dr71_counts.txt`.
 
 | Task, seeds | Clean, `I`: correct / unscorable | Clean, `I-Rand` | Noisy, `I` | Noisy, `I-Rand` |
 | :--- | ---: | ---: | ---: | ---: |
@@ -86,7 +87,7 @@ Counts are tests, summed over cells; Clean and Noisy are kept apart. "Correct" m
 | `C2`, `5_100..=5_199` | 300 / 0 | 274 / 0 | 451 / 7 | 193 / 0 |
 | `C4`, `5_100..=5_199` | 3 / 0 | 4 / 0 | 2 / 0 | 3 / 0 |
 
-- **`C3`:** the 46 + 1 Noisy refutations off port 2 are now classified: 41 + 1 correct, 5 unscorable. Port 2 has no refutation, and arm `I` completed tests on it in every cell.
+- **`C3`:** the 46 + 1 Noisy refutations off port 2 are now classified, correct / unscorable: `I` 20 / 2 at 0.01 and 21 / 3 at 0.025; `I-Rand` 1 / 0, at 0.025. Port 2 has no refutation, and arm `I` completed tests on it in every cell.
 - **`C4`:** all 12 refutations are correct. On seed 5113 the refuted law is `O + eqz(Q)`, on seed 5163 `Q - O`, each first with the current `Q`, then (4 of the 12)
   with `Q` delayed by one tick. Each fits every passive tick, where `Q = 0`, and only 68 to 76 of 254 or 255 ticks under queries. Afterwards `I` recovered the true law on 5163 in both
   regimes and `I-Rand` in neither; on 5113 no arm did, `X-U` and `X-dB` included. Two seeds support no claim about the arms.
