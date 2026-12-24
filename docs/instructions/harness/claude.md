@@ -48,7 +48,8 @@ notifications.
 1. For a milestone, run the coordinator's `git status --short`,
    `python3 scripts/swarm_preflight.py --stage startup`, and
    `codegraph index && python3 scripts/claude_watchdog.py stamp-index` on clean `main`. Stop on
-   failure. Orient only from `python3 scripts/claude_watchdog.py resume`, which prints the latest
+   failure. The startup stage and a `SessionStart` hook also delete idle worktree build output
+   ([`prune_build_artifacts.py`](../../../scripts/prune_build_artifacts.py)); `PRUNE_WARN` is not a failure. Orient only from `python3 scripts/claude_watchdog.py resume`, which prints the latest
    milestone execution document's **Resume Checkpoint** section (`<= 3 KB`; `RESUME_SIZE` asks the
    Senior Scientist to trim it). `RESUME_STALE` lists dispatches and agent worktrees newer than the
    checkpoint, and `RESUME_MISSING` lists cited files a new session can't find: on either, the first

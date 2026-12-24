@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import agent_roles
+import prune_build_artifacts
 from seed_worktree_codegraph import seed_worktree_codegraph
 from swarm_common import (
     DEFAULT_BRAIN_DIR,
@@ -155,6 +156,8 @@ def startup_preflight(*, root: Path, repo_path: Path, runner: Runner) -> int:
     if not probe_ok:
         print(f"PREFLIGHT_FAIL startup repo codegraph: {probe_detail} hint=run codegraph index /workspaces/arkhe")
         return 1
+    for line in prune_build_artifacts.summary(prune_build_artifacts.prune(root)):
+        print(line)  # best effort: PRUNE_WARN never fails the preflight
     print(f"PREFLIGHT_OK startup repo={root} worktree_support=ok")
     return 0
 

@@ -1,0 +1,5 @@
+# Smaller debug and test builds: backtraces keep line numbers, debuggers lose variables.
+# For a debugger session: CARGO_PROFILE_DEV_DEBUG=full cargo build
+# Kept out of Cargo.toml, whose bytes are part of the recorded source_tree_fnv1a128 provenance.
+[profile.dev]
+debug = "line-tables-only"

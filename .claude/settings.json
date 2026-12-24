@@ -8,6 +8,20 @@
   "worktree": {
     "baseRef": "head"
   },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/prune_build_artifacts.py\" --quiet",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  },
   "statusLine": {
     "type": "command",
     "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/claude_watchdog.py\" statusline"

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swarm_preflight as preflight  # noqa: E402
@@ -338,6 +339,16 @@ class SwarmPreflightTests(unittest.TestCase):
             code = preflight.startup_preflight(root=self.repo, repo_path=self.repo, runner=self._runner)
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("PREFLIGHT_OK startup", out.getvalue())
+
+    def test_startup_preflight_prunes_builds_but_never_fails_on_it(self) -> None:
+        report = preflight.prune_build_artifacts.Report()
+        report.warn("disk trouble")
+        with mock.patch.object(preflight.prune_build_artifacts, "prune", return_value=report) as prune:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = preflight.startup_preflight(root=self.repo, repo_path=self.repo, runner=self._runner)
+        prune.assert_called_once_with(self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("PRUNE_WARN disk trouble\nPREFLIGHT_OK startup", out.getvalue())
 
     def test_spawn_preflight_accepts_markdown_only_index_drift_but_not_source_drift(self) -> None:
         def commit(name: str) -> None:
