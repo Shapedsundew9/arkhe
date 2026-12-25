@@ -50,7 +50,7 @@ They change no gate verdict. All values are from the saved JSON files; no verifi
 
 ## 4. Archive files (ruling, section 1.4)
 
-Prepared by `make_holdout_archive.py`, **not committed**. Both are in `scratchpad/m6/`, under their final names.
+Prepared by `make_holdout_archive.py` and committed on branch `m6-holdout-archive`, commit `6e7c252f25619757d85ad04ce760d3760263ba52`, in `docs/evidence/m6/`. They are not on `main`.
 
 | File | Bytes | SHA-256 |
 | :--- | ---: | :--- |
@@ -59,7 +59,7 @@ Prepared by `make_holdout_archive.py`, **not committed**. Both are in `scratchpa
 
 - The first is the full JSON without `records` (2700 entries), `active_records` (2700) and `promotion_records` (1800). Every other field is unchanged in value; only the whitespace differs.
 - The second has one entry per seed for the 11 gated cells and the arms `I`, `I-Rand` and `P-S(S-A)`, with the fields of check E. Its distinct-outcome counts equal all 11 lines of J's check E.
-- The branch commit on `m6-holdout-archive` does not exist yet; its SHA is added here when it does.
+- The commit holds these two files and nothing else. Its parent is `888c68a`. The SHA-256 of both committed files equals the table.
 
 ## 5. Open questions for Level 2
 
@@ -95,7 +95,6 @@ Prepared by `make_holdout_archive.py`, **not committed**. Both are in `scratchpa
 - **Strict baselines and full `cargo test` after the seal.** `b5472c0` changed `src/stats.rs`, `src/stats_tests.rs`, `src/verify_m6/mod.rs` and tests, so the source digest is no longer that of the pass at `283ac86`. The audit ran focused tests on the seal, not this gate.
 - **Strict clippy** on `stable` (`1.101.0`) fails on one lint, at `src/verify_m6/gates.rs:194`, older than the seal. It needs its own commit before the strict pass, and the freeze lifted for it.
 - **Phase 7 closeout** ([execution §4](../../milestone_6_execution.md#4-phase-by-phase-deliverables-runnable-tooling--executable-allowlists), row 7): delete `explore-m6` and retire `5_000..=5_199`; add `m6` to the retained baselines; the closeout baseline JSON; holdout counts in §2.1; the attainment summary; the updates to the plan and the other records.
-- **The archive commit** of section 4.
 
 ## 7. Not claimed
 
