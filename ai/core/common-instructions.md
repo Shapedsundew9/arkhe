@@ -15,6 +15,11 @@
 - Always run `files=$( { git diff HEAD --name-only --diff-filter=AM -- '*.md'; git ls-files -o --exclude-standard -- '*.md'; } | sort -u ) [ -n "$files" ] && printf '%s\n' "$files" | xargs -d '\n' npx markdownlint-cli2 --fix` after markdown changes but do not address issues that cannot be fixed mechanically without explicit permission.
 - Never modify `.markdownlint-cli2.jsonc`. Ask the user first if a change is necessary.
 
+## Requirements
+
+- If something needs to be done more than once, it shall be mechanically automated if viable.
+- If a persistent inefficiency in the development process is identified, it shall be addressed systematically rather than repeatedly worked around.
+
 ## CLI Output Rules
 
 These rules only apply when a mermaid diagram is part of a response. If there is no mermaid diagram you will output to the terminal as normal.
