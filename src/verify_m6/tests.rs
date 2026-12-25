@@ -348,3 +348,30 @@ fn the_trace_names_the_suite_and_the_run_refuses_a_bad_shape_first() {
     assert_eq!((exported.task.as_str(), exported.seed), ("C1", 0));
     assert!(witness::export_causal_witness(&[], &witness).is_err());
 }
+
+#[test]
+fn a_planted_loss_fails_the_superiority_bounds_and_the_rate() {
+    let mut planted = data();
+    let unit = &mut planted.cells[0].active[0];
+    unit.guided.eligible = true;
+    unit.guided.record.l_eval_causal += 10.0;
+    unit.guided.record.true_mechanism_recovered = false;
+    (unit.guided_latency, unit.random_latency) = (None, Some(1));
+    let cell = &gates::evaluate_g63a(&planted).cells[0];
+    for key in [
+        "g63a_causal_kt_advantage_vs_ps_hl_lcb",
+        "g63a_causal_kt_advantage_vs_pw_hl_lcb",
+    ] {
+        assert!(failed(cell, key), "{key}: {cell:?}");
+    }
+    let cell = &gates::evaluate_g63b(&planted).cells[0];
+    assert!(failed(cell, "g63b_speedup_refutation_hl_lcb"), "{cell:?}");
+
+    let mut lost = data();
+    lost.cells[1].active[0]
+        .guided
+        .record
+        .true_mechanism_recovered = false;
+    let cell = &evaluate_g64(&lost).cells[0];
+    assert!(failed(cell, "rate audit of the stratum"), "{cell:?}");
+}
