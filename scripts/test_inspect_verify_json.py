@@ -770,6 +770,68 @@ class InspectVerifyJsonTests(unittest.TestCase):
         self.assertNotIn("C1/k1/clean", detail)
         self.assertIn("C2/k2/noisy", detail)
 
+    def test_verify_m6_tails_judge_only_cell_tail_metrics(self) -> None:
+        def report() -> dict:
+            cells = [
+                {"task": "C1/k1/clean", "role": "gated", "verdict": "passed", "missing_keys": [],
+                 "tail_metrics": {"rate": 1.0, "ticks": 3}},
+                {"task": "C2/k2/noisy", "role": "gated", "verdict": "failed", "missing_keys": ["a", "b"],
+                 "tail_metrics": {"rate": 0.5}},
+            ]
+            return {"suite": "verify-m6", "gates": [{"hypothesis_id": "G6.1", "verdict": "passed", "cells": cells}]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verify_m6.json"
+
+            def run(doc: dict, **kwargs: object) -> str:
+                path.write_text(json.dumps(doc), encoding="utf-8")
+                return ivj.summarize_artifact(path, show_tails=True, **kwargs)
+
+            def tails_line(doc: dict, **kwargs: object) -> str:
+                return next(x for x in run(doc, **kwargs).splitlines() if x.startswith("  TAILS:"))
+
+            self.assertEqual(tails_line(report()), "  TAILS: ALL_FINITE (2 cells, 3 values, missing_keys=2)")
+
+            for invalid in (float("nan"), float("inf"), None, True, "text"):
+                with self.subTest(invalid=invalid):
+                    doc = report()
+                    doc["gates"][0]["cells"][1]["tail_metrics"]["rate"] = invalid
+                    self.assertEqual(
+                        tails_line(doc), f"  TAILS: NON-FINITE/NULL (1): G6.1:C2/k2/noisy.rate={invalid!r}"
+                    )
+
+            for invalid in ("absent", None, {}, [1.0]):
+                with self.subTest(tail_metrics=invalid):
+                    doc = report()
+                    cell = doc["gates"][0]["cells"][1]
+                    if invalid == "absent":
+                        del cell["tail_metrics"]
+                    else:
+                        cell["tail_metrics"] = invalid
+                    self.assertIn(
+                        "NON-FINITE/NULL (1): G6.1:C2/k2/noisy.tail_metrics=", tails_line(doc)
+                    )
+                    run(doc, task_filter="noisy")
+
+            doc = report()
+            first, last = doc["gates"][0]["cells"]
+            first["tail_metrics"] = {f"k{i}": None for i in range(5)}
+            last["tail_metrics"]["rate"] = None
+            line = tails_line(doc)
+            self.assertIn("NON-FINITE/NULL (6):", line)
+            self.assertNotIn("C2/k2/noisy", line)
+
+            for gates in ([], [{"hypothesis_id": "G6.1", "cells": []}]):
+                with self.subTest(gates=gates):
+                    self.assertEqual(tails_line({"suite": "verify-m6", "gates": gates}), "  TAILS: MISSING")
+            self.assertEqual(tails_line({"suite": "verify-m6"}), "  TAILS: MISSING")
+
+            for invalid in (None, "text"):
+                with self.subTest(task_value=invalid):
+                    doc = report()
+                    doc["gates"][0]["cells"][1]["tail_metrics"]["rate"] = invalid
+                    self.assertIn(f"TAILS rate={invalid}", run(doc, task_filter="noisy"))
+
 
 if __name__ == "__main__":
     unittest.main()

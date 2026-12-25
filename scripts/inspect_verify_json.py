@@ -454,6 +454,37 @@ def _summarize_promotion_safety(
             lines.append(f"    removal[{_fmt_removal(row.get('removal_gate'))}]")
 
 
+def _verify_m6_tails_line(gates: Any, max_failures: int) -> str:
+    """Finiteness of ``gates[].cells[].tail_metrics`` only; text fields of a gate are not tail values."""
+    bad: list[str] = []
+    cells = values = missing_keys = 0
+    for gate in gates or []:
+        for cell in gate.get("cells") or []:
+            cells += 1
+            missing_keys += len(cell.get("missing_keys") or [])
+            label = f"{gate.get('hypothesis_id')}:{cell.get('task')}"
+            tails = cell.get("tail_metrics")
+            if not isinstance(tails, dict) or not tails:
+                bad.append(f"{label}.tail_metrics={tails!r}")
+                continue
+            values += len(tails)
+            for key, val in tails.items():
+                if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                    bad.append(f"{label}.{key}={val!r}")
+    # A bad map is named even when no cell has a value; MISSING is for nothing to judge.
+    if bad:
+        return f"  TAILS: NON-FINITE/NULL ({len(bad)}): {', '.join(bad[:max_failures])}"
+    if not values:
+        return "  TAILS: MISSING"
+    return f"  TAILS: ALL_FINITE ({cells} cells, {values} values, missing_keys={missing_keys})"
+
+
+def _fmt_tail_value(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return str(value)
+    return f"{value:.4g}"
+
+
 def _summarize_verify_m6(
     doc: dict[str, Any], lines: list[str], task_filter: str | None, max_failures: int
 ) -> None:
@@ -486,7 +517,12 @@ def _summarize_verify_m6(
             )
             if task_filter:
                 tails = cell.get("tail_metrics") or {}
-                lines.append("      TAILS " + " ".join(f"{k}={v:.4g}" for k, v in tails.items()))
+                shown_tails = (
+                    " ".join(f"{k}={_fmt_tail_value(v)}" for k, v in tails.items())
+                    if isinstance(tails, dict)
+                    else str(tails)
+                )
+                lines.append("      TAILS " + shown_tails)
                 lines.extend(f"      NOTE {note}" for note in cell.get("notes") or [])
         if len(shown) > limit:
             lines.append(f"    ... {len(shown) - limit} more cells (use --task)")
@@ -537,8 +573,7 @@ def summarize_artifact(
     if doc.get("suite") == "verify-m6":
         _summarize_verify_m6(doc, lines, task_filter, max_failures)
         if show_tails:
-            bad = _check_tails_finite(doc.get("gates"))
-            lines.append(f"  TAILS: non_finite={bad[:max_failures]}")
+            lines.append(_verify_m6_tails_line(doc.get("gates"), max_failures))
         return "\n".join(lines)
 
     if doc.get("suite") == "explore-m6" and isinstance(doc.get("cells"), list):
