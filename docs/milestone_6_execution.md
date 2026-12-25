@@ -195,33 +195,30 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-24, code base `40f2d6d`. **Phases 0a-5 are closed ([`DR #71`](decision_records.md#dr-71-part-3); `G6.3a`, `G6.3b`, `G6.4` locked on named cells). Phase 6: `verify-m6` commits 1 and 2 are merged and audited.**
+**Checkpoint:** 2026-12-25, code base `8853fac`. **Phases 0a-5 are closed ([`DR #71`](decision_records.md#dr-71-part-3); `G6.3a`, `G6.3b`, `G6.4` locked on named cells). Phase 6 is open: all three `verify-m6` commits are merged and audited, but the development and confirmation runs, the confirmation seal and the strict baselines are still to do.**
 
 ### 6.1 Status
 
-- **`G6.4`: locked** on `C3` `k1` and `k2` Clean, `k1` 0.025, `k2` 0.01; `k1` 0.01, `k2` 0.025 and all `k4` are characterisation (71.17). Full text: `scratchpad/m6/chief_dr71_ruling_3.md`.
-- **`C3` run on `5_100..=5_199`:** first audit FAIL stays on record; re-check and replay (71.16) PASS (`scratchpad/m6/handback_dr71_c3_replay.md`). Not an independent reproduction.
-- **Commit 1 (`08c43ae`):** audit PASS. `M6_Holdout` opens for `verify-m6 --holdout` only, 20 x 5.
-- **Commit 2 (`40f2d6d`):** audit PASS (`scratchpad/m6/handback_phase6_verify_m6_c2_audit.md`). The masked-reward wiring in `wake.rs` is checked by reading, not by a test: re-read it if that call changes. Commit 3 (the command) has no code yet.
-- **Level 1 rulings:** smoke comparison and unpaid-promotion check (`scratchpad/m6/handback_senior_verify_m6_c23_ruling.md`).
-- **Token:** none active or needed. Strict baselines run again at the close of Phase 6.
+- **`G6.4`: locked** on `C3` `k1`, `k2` Clean, `k1` 0.025, `k2` 0.01 (71.17; `scratchpad/m6/chief_dr71_ruling_3.md`). The `C3` replay (71.16) passed (not an independent reproduction); the first audit FAIL stays on record.
+- **Commits 1 (`08c43ae`), 2 (`40f2d6d`), 3 (`cd64b55`, `b9698e1`, `8853fac`):** audits PASS; the last is `scratchpad/m6/handback_phase6_verify_m6_c3_audit.md`. No test covers the masked-reward wiring in `wake.rs`: re-read it if that call changes.
+- **Smoke `0..=19` at `b9698e1`, not a gate verdict (20 seeds decide no gate):** `G6.1` passed; `G6.2` not exercised (13 of 27 cells); `G6.3a`, `G6.3b`, `G6.4` failed; controls 6/6; stop rule not triggered; 344 s. File: `scratchpad/m6/verify_m6_s0_19.json`.
+- **Token:** none active. Strict baselines (`--require-clean --rebuild`) are due at the close of Phase 6, not now.
 - **Split (71.11):** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`. `M6b` = `C4`, `G6.5`: own plan and fresh banks, not started.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
 
-- **No confirmation or holdout run is authorized.** The holdout also needs `S3`. No run on `5_200..=5_399` before `verify-m6` has landed; it needs its own brief.
+- **No development, confirmation or holdout run is authorized.** The holdout also needs `S3`.
 - **Stop rule:** one failing `C2` or `C3` Clean seed on `5_200..=5_399` stops the work and returns to Level 2 (71.14, 71.18).
-- **Wording (71.19):** `G6.4` is "locked", or "feasible at the observed rates on the four gated cells (exploratory, n/n; does not show 99% power)"; nothing stronger. Never claim H10 under noise. Tune nothing to the census rates; a learner change means a rerun (70.19).
+- **Wording:** follow 71.19 for `G6.4`. Never claim H10 under noise. Tune nothing to the census rates; a learner change means a rerun (70.19).
 - `I` / `X` masking (§4.2) is still unruled. `k = 4`, `q = 0.025` stays non-gating (70.9).
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1); `S4` lists `M6b` as open.
 
 ### 6.3 Next dispatch
 
-1. Implementation worker, `phase6-verify-m6-c23`, `--lifecycle w9`, default effort, on `scratchpad/m6/brief_phase6_verify_m6_c3.md` (preflight recorded). Smoke `0..=19` only.
-2. Then a verifier (that brief's `verifier:` line).
-3. **Open at Level 2:** (a) before any development-run brief: the "undecided at 7" rule and the power figures are for 100 seeds, the bank has 200; (b) sealing the confirmation and holdout banks needs its own ruling and token.
+1. **Chief Scientist, `s2`,** on `scratchpad/m6/request_l2_verify_m6_runs.md`: runtime limit; the "undecided at 7" rule at 200 seeds; whether `G6.2` can pass; bank seals.
+2. After the ruling, the Senior writes the development-run brief. None exists, and none may be written before.
 
-Every other `brief_*` there is spent, except `brief_phase6_verify_m6_c23.md`, the spec for commit 3.
+Every `brief_*` there is spent.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
