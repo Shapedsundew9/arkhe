@@ -22,10 +22,7 @@ const SUITES: [&str; 12] = [
 ];
 
 /// (label, owner, start, end_inclusive)
-const M6_RANGES: [(&str, &str, u64, u64); 2] = [
-    ("M6_Exploratory", "explore-m6", 5_000, 5_199),
-    ("M6_LockedDev", "verify-m6", 5_200, 5_399),
-];
+const M6_RANGES: [(&str, &str, u64, u64); 1] = [("M6_LockedDev", "verify-m6", 5_200, 5_399)];
 
 #[test]
 fn m6_reservations_are_registered_with_expected_owners() {
@@ -53,26 +50,47 @@ fn m6_holdout_is_registered_and_sealed() {
 }
 
 #[test]
-fn owner_isolation_between_explore_m6_and_verify_m6() {
-    // explore-m6 owns 5_000..=5_199 only.
-    for seed in [5_000u64, 5_100, 5_199] {
-        assert!(check_milestone_seed_range("explore-m6", seed, 1, false).is_ok());
-        assert!(check_milestone_seed_range("verify-m6", seed, 1, false).is_err());
-    }
-    for seed in [5_200u64, 5_399, 20_800, 20_899] {
-        assert!(check_milestone_seed_range("explore-m6", seed, 1, false).is_err());
-    }
+fn verify_m6_owns_only_its_locked_bank() {
     // verify-m6 owns 5_200..=5_399 only; the sealed confirmation bank is closed to it.
     for seed in [5_200u64, 5_300, 5_399] {
         assert!(check_milestone_seed_range("verify-m6", seed, 1, false).is_ok());
     }
-    assert!(check_milestone_seed_range("verify-m6", 5_000, 200, false).is_err());
-    assert!(check_milestone_seed_range("explore-m6", 5_000, 200, false).is_ok());
     assert!(check_milestone_seed_range("verify-m6", 5_200, 200, false).is_ok());
     assert!(check_milestone_seed_range("verify-m6", 20_800, 100, false).is_err());
-    // A range straddling the owner boundary is refused for either owner.
-    assert!(check_milestone_seed_range("explore-m6", 5_150, 100, false).is_err());
+    // A range straddling the boundary with the retired bank is refused.
     assert!(check_milestone_seed_range("verify-m6", 5_150, 100, false).is_err());
+}
+
+#[test]
+fn retired_m6_exploratory_bank_is_closed_to_every_suite_and_study() {
+    let spec = HOLDOUT_BANKS
+        .iter()
+        .find(|b| b.label == "M6_Exploratory")
+        .expect("M6_Exploratory must be registered");
+    assert_eq!((spec.start, spec.end_inclusive), (5_000, 5_199));
+    assert!(!spec.allow_with_flag);
+    for suite in SUITES
+        .into_iter()
+        .chain(["explore-m6", "verify-m6", "study"])
+    {
+        for holdout in [false, true] {
+            for (seed, count) in [(5_000u64, 1u64), (5_199, 1), (5_000, 200)] {
+                assert!(
+                    check_milestone_seed_range(suite, seed, count, holdout).is_err(),
+                    "{suite} must refuse {seed}..+{count} (holdout={holdout})"
+                );
+                assert!(check_study_seed_range(suite, seed, count, holdout).is_err());
+            }
+        }
+    }
+    for check in [
+        check_m4b_exploratory_seed_range,
+        check_m4c_exploratory_seed_range,
+    ] {
+        for (seed, count) in [(5_000, 1), (5_199, 1), (5_000, 200)] {
+            assert!(check("custom-explorer", seed, count).is_err());
+        }
+    }
 }
 
 #[test]
@@ -96,14 +114,10 @@ fn m6_ranges_are_closed_to_every_other_suite_and_study_at_every_boundary() {
 
 #[test]
 fn owner_boundaries_start_minus_one_start_end_and_end_plus_one() {
-    // 5_000..=5_199 (explore-m6): 4_999 free, 5_200 is verify-m6's.
-    assert!(check_milestone_seed_range("explore-m6", 4_999, 1, false).is_ok());
-    assert!(check_milestone_seed_range("explore-m6", 4_999, 2, false).is_ok());
-    assert!(check_milestone_seed_range("explore-m6", 5_000, 1, false).is_ok());
-    assert!(check_milestone_seed_range("explore-m6", 5_199, 1, false).is_ok());
-    assert!(check_milestone_seed_range("explore-m6", 5_199, 2, false).is_err());
-    assert!(check_milestone_seed_range("explore-m6", 5_200, 1, false).is_err());
-    // 5_200..=5_399 (verify-m6): 5_199 belongs to explore-m6, 5_400 free.
+    // 5_000..=5_199 (retired): 4_999 free, 5_200 is verify-m6's.
+    assert!(check_milestone_seed_range("verify-m6", 4_999, 1, false).is_ok());
+    assert!(check_milestone_seed_range("verify-m6", 4_999, 2, false).is_err());
+    // 5_200..=5_399 (verify-m6): 5_199 is retired, 5_400 free.
     assert!(check_milestone_seed_range("verify-m6", 5_199, 1, false).is_err());
     assert!(check_milestone_seed_range("verify-m6", 5_199, 2, false).is_err());
     assert!(check_milestone_seed_range("verify-m6", 5_200, 1, false).is_ok());
@@ -136,10 +150,6 @@ fn offsets_near_u64_max_overflow_and_are_refused() {
 
 #[test]
 fn holdout_flag_is_refused_on_every_m6_range_and_the_m6_holdout() {
-    assert!(check_milestone_seed_range("explore-m6", 0, 1, true).is_err());
-    assert!(check_milestone_seed_range("explore-m6", 5_000, 1, true).is_err());
-    let error = check_milestone_seed_range("explore-m6", 5_100, 1, true).unwrap_err();
-    assert!(error.contains("--holdout"), "{error}");
     for (_label, owner, start, end) in M6_RANGES {
         for seed in [start, end] {
             assert!(check_milestone_seed_range(owner, seed, 1, true).is_err());
@@ -330,7 +340,6 @@ fn no_holdout_bank_is_open_and_no_reservation_changed() {
         reserved,
         [
             ("M5_LockedDev", "verify-m5", 4_200, 4_399),
-            ("M6_Exploratory", "explore-m6", 5_000, 5_199),
             ("M6_LockedDev", "verify-m6", 5_200, 5_399),
         ]
     );

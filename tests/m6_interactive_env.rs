@@ -1,4 +1,4 @@
-//! M6 Phase 1a: interactive environment, task families C1-C4, arm loop and `explore-m6` CLI.
+//! M6 Phase 1a: interactive environment, task families C1-C4, arm loop.
 
 use arkhe::env::interactive_tasks::{G_ADD, law_g};
 use arkhe::env::{
@@ -351,32 +351,6 @@ fn passive_arm_loop_reproduces_run_wake_sleep_episode() {
             "{schedule:?}"
         );
     }
-}
-
-#[test]
-fn explore_m6_cli_enforces_owner_scoped_seed_ranges() {
-    let run = |offset: &str, seeds: &str, banks: &str| {
-        arkhe::run_with_args([
-            "arkhe",
-            "explore-m6",
-            "--seed-offset",
-            offset,
-            "--seeds",
-            seeds,
-            "--banks",
-            banks,
-            "--dry-run",
-        ])
-    };
-    assert!(run("0", "20", "1").is_ok(), "0..=19");
-    assert!(run("5000", "20", "5").is_ok(), "5000..=5099");
-    for refused in ["5200", "20800", "60400"] {
-        assert!(run(refused, "1", "1").is_err(), "{refused} must be refused");
-    }
-    assert!(
-        arkhe::run_with_args(["arkhe", "explore-m6", "--holdout"]).is_err(),
-        "no --holdout flag"
-    );
 }
 
 /// Collects the `X-dB` query tape of one `C4` generator over `len` ticks.

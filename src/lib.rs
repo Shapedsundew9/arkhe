@@ -225,39 +225,6 @@ pub enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Run the non-gating Milestone 6 censuses (`F1`-`F4`, active arms; owner-scoped seeds `5_000..=5_199`).
-    ExploreM6 {
-        /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
-        #[arg(long, default_value_t = 0)]
-        seed_offset: u64,
-        /// Number of master seeds evaluated per bank.
-        #[arg(long, default_value_t = 20)]
-        seeds: usize,
-        /// Number of consecutive seed banks to score.
-        #[arg(long, default_value_t = 1)]
-        banks: usize,
-        /// Census mode: `feasibility` or `active` (all plan arms).
-        #[arg(long, default_value = "feasibility")]
-        mode: String,
-        /// Task ids, comma separated; default: all (`feasibility`) or `C1`-`C3` (`active`).
-        #[arg(long, value_delimiter = ',')]
-        tasks: Vec<String>,
-        /// Add the consolidating promotion-safety units on `C1`/`C2` (`--mode active` only).
-        #[arg(long, default_value_t = false)]
-        promotion_safety: bool,
-        /// Optional worker thread count (defaults to `std::thread::available_parallelism()`).
-        #[arg(long)]
-        threads: Option<usize>,
-        /// Validate the seed span and exit without running the census.
-        #[arg(long, default_value_t = false)]
-        dry_run: bool,
-        /// Write one binding-counter JSON line per unit and arm (`--mode active` only).
-        #[arg(long)]
-        binding_trace: Option<PathBuf>,
-        /// Optional path to write the JSON `M6ExploreReport` (prints to stdout when omitted).
-        #[arg(long)]
-        output: Option<PathBuf>,
-    },
     /// Run Milestone 4c Phase 4 confirmatory transfer verification gates (`G4C.1`–`G4C.5`, `DR #62`).
     VerifyM4c {
         /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
@@ -616,50 +583,6 @@ where
             } else {
                 Err("Milestone 6 verification did not pass every gate".into())
             }
-        }
-        Some(Commands::ExploreM6 {
-            seed_offset,
-            seeds,
-            banks,
-            mode,
-            tasks,
-            promotion_safety,
-            threads,
-            dry_run,
-            binding_trace,
-            output,
-        }) => {
-            if binding_trace.is_some() && mode != harness::m6_explore::EXPLORE_M6_MODE_ACTIVE {
-                return Err("--binding-trace requires --mode active".into());
-            }
-            // Non-gating: findings are data, so a completed census always exits 0.
-            let report = harness::m6_explore::run_explore_m6(
-                seed_offset,
-                seeds,
-                banks,
-                &mode,
-                threads,
-                dry_run,
-                harness::m6_explore::M6Selection {
-                    tasks: &tasks,
-                    promotion_safety,
-                },
-            )?;
-            if let Some(path) = binding_trace {
-                harness::m6_active::write_binding_trace(&report, &path)?;
-            }
-            let json = serde_json::to_string_pretty(&report)?;
-            if let Some(out_path) = output {
-                if let Some(parent) = out_path.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(out_path, json)?;
-            } else {
-                println!("{json}");
-            }
-            Ok(())
         }
         Some(Commands::VerifyM4c {
             seed_offset,

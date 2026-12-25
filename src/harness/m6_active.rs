@@ -1,5 +1,5 @@
-//! Phase 4a active census summaries (M6 plan §2.2(2), DR #70.14, #70.18, #70.19): per-cell
-//! tables, hard checks and the binding trace. Exploratory: nothing here gates.
+//! Active-arm summaries (M6 plan §2.2(2), DR #70.14, #70.18, #70.19): per-cell tables, hard
+//! checks and binding-trace lines.
 
 use std::fs;
 use std::path::Path;
@@ -14,7 +14,6 @@ use crate::harness::action_runner::{
     rollout_mismatches,
 };
 use crate::harness::action_tasks::{ActionTaskSpec, M6Regime, XSchedule};
-use crate::harness::m6_explore::{EXPLORE_M6_SUITE_ID, M6ExploreReport};
 use crate::harness::study::{BindingCounters, BindingTraceRecord};
 use crate::stats::GateRegime;
 use crate::structural::interventions::RemovalSiteCounts;
@@ -327,22 +326,6 @@ fn g63b_population(units: &[&ActiveSeedRecord], without_rand_early: bool) -> G63
     }
 }
 
-/// The `active` part of an `explore-m6` report.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ActiveReport {
-    /// Consolidation is off in every arm (DR #70.18).
-    pub promotions: String,
-    /// Failed hard checks, one per unit, arm and check.
-    pub hard_check_violations: Vec<String>,
-    /// Per-cell tables.
-    pub cells: Vec<ActiveCellSummary>,
-    /// Raw active records, in the order of the report's `records`.
-    pub records: Vec<ActiveSeedRecord>,
-    /// Promotion-safety units (DR #70.18), apart from the census arms above.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub promotion_safety: Option<PromotionSafety>,
-}
-
 /// The consolidating arms of one `(task, k, regime, seed)` unit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PromotionSeedRecord {
@@ -390,7 +373,7 @@ pub struct PromotionSummary {
     pub removal_gate: Vec<RemovalSiteCounts>,
 }
 
-/// The promotion-safety section of an active report.
+/// Promotion-safety units (DR #70.18), per cell and raw.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PromotionSafety {
     /// Per cell, schedule and arm.
@@ -504,36 +487,6 @@ pub fn promotion_hard_checks(unit: &PromotionSeedRecord, horizon: u64) -> Vec<St
         }
     }
     failed
-}
-
-impl Default for ActiveReport {
-    fn default() -> Self {
-        Self {
-            promotions: "not exercised".to_owned(),
-            hard_check_violations: Vec::new(),
-            cells: Vec::new(),
-            records: Vec::new(),
-            promotion_safety: None,
-        }
-    }
-}
-
-impl ActiveReport {
-    /// Appends one cell and runs its hard checks against the horizon `T`.
-    pub fn push_cell(
-        &mut self,
-        summary: ActiveCellSummary,
-        passive: &[SeedRecord],
-        active: Vec<ActiveSeedRecord>,
-        horizon: u64,
-    ) {
-        for (record, unit) in passive.iter().zip(&active) {
-            self.hard_check_violations
-                .extend(hard_checks(record, unit, horizon));
-        }
-        self.cells.push(summary);
-        self.records.extend(active);
-    }
 }
 
 /// Failed hard checks of one unit.
@@ -940,20 +893,6 @@ pub fn summarize_active(
     }
 }
 
-/// One binding-trace line per unit and arm, in report order.
-#[must_use]
-pub fn binding_trace_records(report: &M6ExploreReport) -> Vec<BindingTraceRecord> {
-    let Some(active) = &report.active else {
-        return Vec::new();
-    };
-    let consolidating = active.promotion_safety.iter().flat_map(|p| &p.records);
-    unit_trace_lines(
-        EXPLORE_M6_SUITE_ID,
-        report.records.iter().zip(&active.records),
-        consolidating,
-    )
-}
-
 /// The binding-trace lines of `suite`: every arm of each unit, then the consolidating arms.
 #[must_use]
 pub fn unit_trace_lines<'a>(
@@ -1032,15 +971,6 @@ fn trace_line(
         counters: BindingCounters::from_cliff(&arm.cliff, None),
         arms: Vec::new(),
     }
-}
-
-/// Writes [`binding_trace_records`] as JSON lines.
-///
-/// # Errors
-///
-/// Returns a message if the file cannot be written.
-pub fn write_binding_trace(report: &M6ExploreReport, path: &Path) -> Result<(), String> {
-    write_trace_lines(&binding_trace_records(report), path)
 }
 
 /// Writes binding-trace lines as JSON lines.

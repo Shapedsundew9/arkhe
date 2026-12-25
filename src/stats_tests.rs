@@ -35,6 +35,7 @@ fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() 
         "M4b_Conf_v2",
         "M4b_Conf_v3",
         "M4b",
+        "M6_Exploratory",
         "M6_Confirmation",
         "M6_Holdout",
     ] {
@@ -58,6 +59,36 @@ fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() 
         check_milestone_seed_range("verify-test", 10_000, u64::MAX, true).is_err(),
         "a large seed span beginning in a closed bank must not wrap"
     );
+}
+
+#[test]
+fn retired_m6_exploratory_bank_is_refused_to_every_suite_and_study() {
+    for suite in [
+        "verify-m2a",
+        "verify-m2b",
+        "verify-m3",
+        "verify-m4a",
+        "verify-m4b",
+        "verify-m4c",
+        "verify-m5",
+        "verify-m6",
+        "census-m4b",
+        "explore-m4a",
+        "explore-m4c",
+        "explore-m5",
+        "explore-m6",
+        "study",
+    ] {
+        for holdout in [false, true] {
+            for (offset, count) in [(5_000u64, 1u64), (5_199, 1), (5_000, 200)] {
+                assert!(
+                    check_milestone_seed_range(suite, offset, count, holdout).is_err(),
+                    "{suite} must refuse {offset}..+{count} (holdout={holdout})"
+                );
+                assert!(check_study_seed_range(suite, offset, count, holdout).is_err());
+            }
+        }
+    }
 }
 
 #[test]

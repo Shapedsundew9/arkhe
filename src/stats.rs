@@ -211,6 +211,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     M5_CONF,
     M5_HOLDOUT,
     HoldoutRangeSpec {
+        label: "M6_Exploratory",
+        start: 5_000,
+        end_inclusive: 5_199,
+        allow_with_flag: false,
+        status_note: "retired M6 exploratory bank; permanently closed",
+    },
+    HoldoutRangeSpec {
         label: "M6_Confirmation",
         start: 20_800,
         end_inclusive: 20_899,
@@ -308,7 +315,6 @@ pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
         end_inclusive: 4_399,
         status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
     },
-    reserved("M6_Exploratory", "explore-m6", 5_000, 5_199),
     reserved("M6_LockedDev", "verify-m6", 5_200, 5_399),
 ];
 
@@ -463,9 +469,6 @@ pub fn check_milestone_seed_range(
     total_seeds: u64,
     allow_holdout: bool,
 ) -> Result<(), String> {
-    if suite_id == "explore-m6" && allow_holdout {
-        return Err("refusing --holdout under explore-m6".to_owned());
-    }
     check_reserved_seed_ranges(
         suite_id,
         seed_offset,

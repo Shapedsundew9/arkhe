@@ -1,5 +1,5 @@
 //! M6 task cells, open-loop `X` schedules, frozen evaluators and structural cone signatures
-//! (M6 plan §2.2(1), §3.1, §3.3; `explore-m6` Phase 1).
+//! (M6 plan §2.2(1), §3.1, §3.3).
 
 use std::collections::BTreeSet;
 
@@ -64,6 +64,31 @@ impl M6Regime {
             Self::NoisyHigh => Some(M6_NOISY_PER_BIT_Q[1]),
         }
     }
+}
+
+/// Cells of a census: the task ids in `tasks`, or by default every task in feasibility mode and
+/// `C1`-`C3` in active mode (DR #70.12).
+///
+/// # Errors
+///
+/// Returns a message for an unknown task id.
+pub fn select_cells(active_mode: bool, tasks: &[String]) -> Result<Vec<ActionTaskSpec>, String> {
+    if let Some(bad) = tasks
+        .iter()
+        .find(|t| !M6TaskKind::ALL.iter().any(|k| k.id() == t.as_str()))
+    {
+        return Err(format!("unknown --tasks id {bad}: expected C1..C4"));
+    }
+    Ok(ActionTaskSpec::all_cells()
+        .into_iter()
+        .filter(|c| {
+            if tasks.is_empty() {
+                !(active_mode && c.kind.uses_queries())
+            } else {
+                tasks.iter().any(|t| t == c.kind.id())
+            }
+        })
+        .collect())
 }
 
 /// One `(task, k, regime)` cell.

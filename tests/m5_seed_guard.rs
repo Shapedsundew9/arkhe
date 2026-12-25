@@ -118,7 +118,6 @@ fn m5_holdout_is_permanently_unconditionally_closed_across_all_suites() {
 fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
     let expected = [
         ("verify-m5", 4_200u64, 4_399u64),
-        ("explore-m6", 5_000, 5_199),
         ("verify-m6", 5_200, 5_399),
     ];
     assert_eq!(RESERVED_SEED_RANGES.len(), expected.len());
@@ -180,6 +179,36 @@ fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
     // Boundary between retired M5_Exploratory (4000..=4199) and verify-m5 (4200..=4399).
     assert!(check_milestone_seed_range("verify-m5", 4_199, 2, false).is_err());
     assert!(check_milestone_seed_range("verify-m5", 4_400, 1, false).is_ok());
+}
+
+#[test]
+fn retired_m6_exploratory_bank_is_refused_everywhere() {
+    for suite in [
+        "verify-m2a",
+        "verify-m2b",
+        "verify-m3",
+        "verify-m4a",
+        "verify-m4b",
+        "verify-m4c",
+        "verify-m5",
+        "verify-m6",
+        "census-m4b",
+        "explore-m4a",
+        "explore-m4c",
+        "explore-m5",
+        "explore-m6",
+        "study",
+    ] {
+        for holdout in [false, true] {
+            for (offset, count) in [(5_000u64, 1u64), (5_199, 1), (5_000, 200)] {
+                assert!(
+                    check_milestone_seed_range(suite, offset, count, holdout).is_err(),
+                    "{suite} must refuse {offset}..+{count} (holdout={holdout})"
+                );
+                assert!(check_study_seed_range(suite, offset, count, holdout).is_err());
+            }
+        }
+    }
 }
 
 #[test]

@@ -6,7 +6,6 @@ pub mod bank_exec;
 pub mod m6_active;
 pub mod m6_eval;
 pub mod m6_exclusion;
-pub mod m6_explore;
 pub mod oracle;
 pub mod paired_runner;
 pub mod sleep_runner;
