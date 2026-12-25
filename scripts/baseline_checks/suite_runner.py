@@ -12,6 +12,7 @@ from . import (
     _is_real_int,
 )
 from .legacy_m3 import _validate_m3_report
+from .m6 import validate_m6_report
 from .provenance import _validate_provenance
 from .stats_audit import (
     _resolve_required_tail_keys,
@@ -217,7 +218,11 @@ def bindings_requiring_disposition(suites: dict[str, Any]) -> list[dict[str, Any
         totals = summary.get("binding_counter_totals")
         if not isinstance(totals, dict):
             continue
-        for counter in BINDING_COUNTERS:
+        counters = BINDING_COUNTERS
+        if suite_name == "m6":
+            # Every nonzero counter of the M6 report needs a disposition.
+            counters += tuple(sorted(set(totals) - set(BINDING_COUNTERS)))
+        for counter in counters:
             if counter in HARD_FAIL_BINDING_COUNTERS:
                 continue
             total = totals.get(counter)
@@ -237,6 +242,7 @@ def validate_suite_report(
     required_tail_metrics: dict[str, Any] | None = None,
     require_overall_passed: bool = False,
     require_h6_decision: bool = False,
+    locked: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate a retained milestone report against strict gate invariants."""
     reqs: dict[str, Any] = {
@@ -254,6 +260,17 @@ def validate_suite_report(
     errors: list[str] = []
     if not isinstance(report, dict):
         raise ValidationError(f"{suite_name}: report must be a JSON object")
+
+    if suite_name == "m6":
+        return validate_m6_report(
+            report,
+            expected_gates,
+            require_clean,
+            reqs,
+            expected_provenance,
+            required_tail_metrics,
+            locked,
+        )
 
     if reqs["require_all_passed"] and report.get("all_passed") is not True:
         errors.append(

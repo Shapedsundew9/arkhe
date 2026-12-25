@@ -1939,6 +1939,10 @@ def run_self_test() -> int:
 
     run_m5_self_tests(expect_pass, expect_reject, manifest_req_tails, _SELF_TEST_PROV_A)
 
+    from m6_baseline_self_tests import run_m6_self_tests
+
+    run_m6_self_tests(expect_pass, expect_reject, manifest_req_tails, _SELF_TEST_PROV_A)
+
     from toolchain_pin_self_tests import run_toolchain_pin_self_tests
 
     run_toolchain_pin_self_tests(expect_pass, expect_reject, _SELF_TEST_PROV_A)

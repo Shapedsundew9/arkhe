@@ -249,6 +249,64 @@
           "artifact_name": "m5_dev20.json"
         }
       }
+    },
+    "m6": {
+      "subcommand": "verify-m6",
+      "expected_gates": [
+        "G6.1",
+        "G6.2a",
+        "G6.3a",
+        "G6.3b",
+        "G6.4"
+      ],
+      "locked": {
+        "seed_offset": 5200,
+        "banks": 5,
+        "seeds_per_bank": 20,
+        "tasks": ["C1", "C2", "C3"],
+        "widths": [1, 2, 4],
+        "regimes": ["clean", "noisy_q0.01", "noisy_q0.025"],
+        "exact_gates": ["G6.1", "G6.2a"],
+        "rate_audited_gates": ["G6.3a", "G6.4"],
+        "rate_targets": {"clean": 0.95, "noisy": 0.85},
+        "non_inferiority": {"clean": [1e-9, 0.10], "noisy": [0.05, 0.15]},
+        "roles": {
+          "G6.3a": {
+            "C2/k1/clean": "gated",
+            "C2/k2/clean": "gated",
+            "C1/k1/clean": "causal superiority only",
+            "C1/k2/clean": "causal superiority only",
+            "C2/k1/noisy_q0.01": "causal superiority only"
+          },
+          "G6.3b": {
+            "C1/k1/clean": "gated",
+            "C2/k1/clean": "gated",
+            "C2/k2/clean": "gated",
+            "C2/k1/noisy_q0.01": "gated",
+            "C2/k2/noisy_q0.01": "gated",
+            "C2/k1/noisy_q0.025": "gated"
+          },
+          "G6.4": {
+            "C3/k1/clean": "gated",
+            "C3/k2/clean": "gated",
+            "C3/k1/noisy_q0.025": "gated",
+            "C3/k2/noisy_q0.01": "gated"
+          }
+        }
+      },
+      "tiers": {
+        "standard": {
+          "args": [
+            "--banks",
+            "5",
+            "--seed-offset",
+            "5200",
+            "--seeds",
+            "20"
+          ],
+          "artifact_name": "m6_dev100.json"
+        }
+      }
     }
   },
   "requirements": {
@@ -607,6 +665,65 @@
           "g55_trunc_ext_nodes_max",
           "g55_delta_l_struct_het_vs_hom_median",
           "g55_delta_l_data_ext_het_vs_hom_median"
+        ]
+      }
+    },
+    "m6": {
+      "G6.1": {
+        "default": [
+          "consolidation_budget_exhausted",
+          "g61_action_port_scored_max",
+          "g61_max_conservation_err",
+          "g61_max_tick_diff",
+          "g61_observation_first_violations",
+          "g61_pre_action_digest_mismatches",
+          "g61_raw_ratio_i_max",
+          "g61_raw_ratio_i_p95",
+          "g61_self_intervened_reward_abs_max",
+          "sprout_blocked_max_nodes"
+        ]
+      },
+      "G6.2a": {
+        "default": [
+          "g62_adv_controls_failed",
+          "g62_counterexample_buffer_evictions",
+          "g62_passive_sleep_false_refutations",
+          "g62_refuted_spurious_resprouts",
+          "sprout_blocked_max_nodes"
+        ]
+      },
+      "G6.3a": {
+        "default": [
+          "g63a_causal_kt_advantage_vs_ps_hl_lcb",
+          "g63a_causal_kt_advantage_vs_pw_hl_lcb",
+          "g63a_interventional_fraction_max",
+          "g63a_passive_regret_vs_oracle_p95",
+          "g63a_refutation_gap_vs_xstar",
+          "g63a_refutation_rate_i",
+          "g63a_refutation_rate_ps",
+          "g63a_spurious_locked_pre_action_rate",
+          "g63a_ticks_to_refutation_p95",
+          "sprout_blocked_max_nodes"
+        ]
+      },
+      "G6.3b": {
+        "default": [
+          "g63b_action_ticks_saved_median",
+          "g63b_paired_p_value",
+          "g63b_refutation_rate_guided",
+          "g63b_refutation_rate_random",
+          "g63b_speedup_refutation_hl_lcb",
+          "sprout_blocked_max_nodes"
+        ]
+      },
+      "G6.4": {
+        "default": [
+          "g64_causal_regret_diff_p95",
+          "g64_early_corroboration_ticks_p95",
+          "g64_invariant_preserved_rate",
+          "g64_passive_regret_diff_p95",
+          "g64_wrongful_refutations_total",
+          "sprout_blocked_max_nodes"
         ]
       }
     }

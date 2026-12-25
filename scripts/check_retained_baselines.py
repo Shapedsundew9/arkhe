@@ -42,6 +42,24 @@ def validate_cli_args(args: argparse.Namespace) -> None:
         raise ValidationError(f"--jobs must be >= 1, got {args.jobs}")
 
 
+def split_suites_by_tier(
+    manifest: dict[str, Any], suite: str, tier: str
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Split the selection into suites to run and suites without this tier.
+
+    A suite without the tier is recorded as skipped, never passed; naming it is an error.
+    """
+    selected = list(manifest["suites"].keys()) if suite == "all" else [suite]
+    skipped = {
+        name: {"suite": name, "skipped": True, "passed": None, "reason": f"no {tier} tier"}
+        for name in selected
+        if tier not in manifest["suites"][name]["tiers"]
+    }
+    if suite != "all" and skipped:
+        raise ValidationError(f"Suite {suite} has no {tier} tier")
+    return [name for name in selected if name not in skipped], skipped
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run and strictly validate Arkhe retained baseline gates."
@@ -60,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--suite",
-        choices=("all", "m2a", "m2b", "m3", "m4a", "m4b", "m4c", "m5"),
+        choices=("all", "m2a", "m2b", "m3", "m4a", "m4b", "m4c", "m5", "m6"),
         default="all",
         help="Suite(s) to run and validate (default: all)",
     )
@@ -144,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         validate_cli_args(args)
         manifest = load_manifest(args.manifest)
+        selected_suites, skipped_suites = split_suites_by_tier(manifest, args.suite, tier)
         live_prov = collect_live_provenance(REPO_ROOT)
         verdict["live_provenance"] = live_prov
         if args.require_clean and live_prov.get("git_dirty") is not False:
@@ -211,7 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {msg}", file=sys.stderr)
         return 1
 
-    selected_suites = list(manifest["suites"].keys()) if args.suite == "all" else [args.suite]
+    for suite_name, entry in skipped_suites.items():
+        print(f"[SKIP] {suite_name} ({entry['reason']})")
     requirements = manifest.get("requirements", {})
     required_tail_metrics = manifest.get("required_tail_metrics")
     all_suites_ok = True
@@ -266,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
                 required_tail_metrics=required_tail_metrics,
                 require_overall_passed=bool(suite_cfg.get("require_overall_passed", False)),
                 require_h6_decision=bool(suite_cfg.get("require_h6_decision", False)),
+                locked=suite_cfg.get("locked"),
             )
             logs.append(f"[PASS] {suite_name} ({len(suite_summary['gates'])} gates validated)")
             totals_str = " ".join(
@@ -302,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
                 verdict["errors"].append(err_msg)
                 print(f"[FAIL] {suite_name}: {err_msg}", file=sys.stderr)
 
+    verdict["suites"].update(skipped_suites)
     verdict["passed"] = all_suites_ok
     # Informational for the S4 closeout disposition check; never affects the run verdict.
     verdict["bindings_requiring_disposition"] = bindings_requiring_disposition(verdict["suites"])
