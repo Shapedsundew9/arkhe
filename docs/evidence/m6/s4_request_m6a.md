@@ -50,7 +50,7 @@ They change no gate verdict. All values are from the saved JSON files; no verifi
 
 ## 4. Archive files (ruling, section 1.4)
 
-Prepared by `make_holdout_archive.py` and committed on branch `m6-holdout-archive`, commit `6e7c252f25619757d85ad04ce760d3760263ba52`, in `docs/evidence/m6/`. They are not on `main`.
+Prepared by `make_holdout_archive.py` and committed on `main`, commit `c3c93c0ed4ee5221832c2cb8b5230f3d9baf54a7`, in `docs/evidence/m6/`. The same content is on branch `m6-holdout-archive`, commit `6e7c252f25619757d85ad04ce760d3760263ba52`.
 
 | File | Bytes | SHA-256 |
 | :--- | ---: | :--- |
@@ -59,7 +59,7 @@ Prepared by `make_holdout_archive.py` and committed on branch `m6-holdout-archiv
 
 - The first is the full JSON without `records` (2700 entries), `active_records` (2700) and `promotion_records` (1800). Every other field is unchanged in value; only the whitespace differs.
 - The second has one entry per seed for the 11 gated cells and the arms `I`, `I-Rand` and `P-S(S-A)`, with the fields of check E. Its distinct-outcome counts equal all 11 lines of J's check E.
-- The commit holds these two files and nothing else. Its parent is `888c68a`. The SHA-256 of both committed files equals the table.
+- Each commit holds these two files and nothing else. The parent is `b4c31a0` on `main` and `888c68a` on the branch. The SHA-256 of both committed files equals the table.
 
 ## 5. Open questions for Level 2
 

@@ -185,7 +185,7 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, `main` = `dc545bb` plus this docs commit. **Phases 0a-5 are closed; Phase 7 (holdout and closeout) has begun. The one `M6a` holdout run passed; its bank is spent and sealed. This is not `S4`. Next: §6.3.**
+**Checkpoint:** 2026-12-25, `main` = `c3c93c0` plus this docs commit. **Phases 0a-5 are closed; Phase 7 (holdout and closeout) has begun. The one `M6a` holdout run passed; its bank is spent and sealed. This is not `S4`. Next: §6.3.**
 
 ### 6.1 Status
 
@@ -200,9 +200,9 @@ Files are in `scratchpad/m6/`. Governing ruling: `chief_verify_m6_holdout_ruling
   - `.exit` `19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061`
 - **Seal `b5472c0`: merged** (fast-forward).
 - **Judge J: PASS** (`handback_m6-holdout-judge.md`).
-- **Nothing owed by** `m6-63-step1`, `m6-seal-audit`, `m6-holdout-run`, `m6-holdout-judge`, `senior-m6-seal-review`, `senior-m6-s4-request-sha` (`handback_senior-m6-s4-request-sha.md`) or `senior-m6-ckpt-s4` (this commit): these answer any `RESUME_STALE` line. Do not redispatch them.
-- **Archive: committed** on branch `m6-holdout-archive` at `6e7c252` (parent `888c68a`): two files, not on `main`. Its worktree's "1 unmerged commit" is intended and is not steward work: do not merge, remove or edit it.
-- **[`S4` request](evidence/m6/s4_request_m6a.md): drafted**, cites the archive (`dc545bb`). Not yet sent to Level 2.
+- **Nothing owed by** `m6-63-step1`, `m6-seal-audit`, `m6-holdout-run`, `m6-holdout-judge`, `senior-m6-seal-review`, `senior-m6-s4-request-sha` (`handback_senior-m6-s4-request-sha.md`), `senior-m6-ckpt-s4` (`b4c31a0`) or `senior-m6-ckpt-s5` (this commit): these answer any `RESUME_STALE` line. Do not redispatch them.
+- **Archive: on `main`** at `c3c93c0`, two files (User-approved one-time freeze exception); same files on branch `m6-holdout-archive` at `6e7c252`. Its worktree's "1 unmerged commit" is intended and is not steward work: do not merge, remove or edit it.
+- **[`S4` request](evidence/m6/s4_request_m6a.md): drafted**, cites the archive at `c3c93c0`. Not yet sent to Level 2.
 - **`M6b` (`C4`, `G6.5`): not started**; needs its own plan and banks (71.11).
 
 ### 6.2 Standing rules
@@ -215,7 +215,6 @@ Files are in `scratchpad/m6/`. Governing ruling: `chief_verify_m6_holdout_ruling
 ### 6.3 Next dispatch
 
 1. **Coordinator:** send the `S4` request to the Chief Scientist. **Level 2:** rule on the [`S4` request](evidence/m6/s4_request_m6a.md) (six questions, its section 5). `S4` itself waits for the items in its section 6.
-2. **User:** may `main` take the two archive JSON files, as a one-time exception to the freeze?
 
 Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_s4_request.md).
 
