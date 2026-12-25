@@ -1,4 +1,4 @@
-# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, and of #71, parts 1 and 4)
+# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, and of #71, parts 1, 3 and 4)
 
 Moved verbatim from [`docs/decision_records.md`](../decision_records.md) on 2026-12-24 to keep it within its size budget. The rows stay there. The
 rules of `DR #70.21` remain in force; only their text moved.
@@ -250,6 +250,50 @@ refuted law on `A`'s own port (5 of the 46 off-port-2 `C3` refutations) has no s
 Separate items, not gaps in part 1: the `G6.5` target and `C4` gate-or-split (ruled in 71.11); `I` / `X` masking (execution §4.2, open).
 
 Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+
+## DR #71, part 3
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-24 at `25e79c0`, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_dr71_ruling_3.md`
+(uncommitted). Not blind: all counts were seen first; the rule of 71.10 was fixed before the run. **`G6.4` is locked on four `C3` cells: `k1` and `k2` Clean,
+`k1` 0.025, `k2` 0.01. `DR #71` closes.** Locked only: the confirmation and holdout banks decide the gate. No target, `pi_max`, limit or learner changes.
+
+| Gated cell | Range | Eligible and acted = port-2 test completed = preserved |
+| :--- | :--- | ---: |
+| `k1` Clean, `k2` Clean | both | 100 each |
+| `k1` 0.025 | 5000 / 5100 | 69 / 79 |
+| `k2` 0.01 | 5000 / 5100 | 71 / 64 |
+
+- **71.15 "Exercised" by corroborations only: sufficient.** A corroboration is a completed judgement that the law could have failed. State three limits wherever `G6.4` is
+  reported: (1) `C3` does not show that the test would refute a wrong port-2 law; that rests on `G6.3a`, so the claim needs both gates and only their gated cells.
+  (2) "Corroborated" does not mean "true": in the two Noisy cells 9 to 19 of 100 seeds per range, all ineligible, have a corroborated port-2 law but do not end with the
+  true one. (3) The rate covers eligible seeds in which `I` acted: a law already held is kept, not that `C3` is learned under noise.
+- **71.16 Provenance: sufficient for a lock.** The first audit FAIL stays on record; the re-check passed. Before any run on `5_200..=5_399`, a fresh verifier replays the
+  `C3` run from a clean checkout of `25e79c0` and compares every field except wall time, thread count and paths. It adds no data and changes no cell; it amends "once" in
+  71.10 for this only. Any difference stops the work and returns to Level 2.
+- **71.17 Locked** (tail bounds: 71.12, unchanged):
+
+  | Part | Gated cells | Rule |
+  | :--- | :--- | :--- |
+  | Clean rate | `k1`, `k2` | `>= 0.95`, per-seed conjunction, 0 wrongful refutations of exact laws; `M` = 2 |
+  | Noisy rate | `k1` 0.025, `k2` 0.01 | `>= 0.85`; `M` = 2 |
+  | Non-inferiority, passive and causal | the same four | `delta_NI`, `pi_max`: Clean `1e-9`, 0.10; Noisy 0.05, 0.15. Holm 0.01, `M` = 4 per stratum; p95 clause (71.12) |
+  | Characterisation | `k1` 0.01, `k2` 0.025, all `k4` | reported, never gating, no substitution |
+
+  `k1` 0.01 misses in the first range (0.9857; second 0.9998). A gated cell with no completed port-2 judgement is "not exercised", not a pass. "Undecided" (71.10) is not a
+  pass on any bank and returns to Level 2. `verify-m6` prints per gated cell, as reports and not thresholds: eligible, acted, never acted, seeds with a completed port-2
+  judgement, preserved seeds without one, and seeds where the twin keeps the true law and `I` does not.
+- **71.18 Risk.** All rates are n/n: power 1 is by construction and **does not show 99% power**. At the 99% lower bounds the power is about 0.0001 (Clean rate), 0.81 (Noisy
+  rate) and at most 0.08 (non-inferiority). Planning figures, not results: `G6.4` Clean is 100/100 on one new bank with chance about 0.82, on confirmation and holdout together
+  about 0.71; with `G6.3a` `C2` Clean, if independent, about 0.67 and 0.50. The conjunction is not relaxed. **Stop rule: one failing `C3` Clean seed on the development bank
+  (`5_200..=5_399`) stops the work and returns to Level 2** before the confirmation bank is opened; one on confirmation or holdout is a failure, reported as one.
+- **71.19 Wording.** Allowed: "`G6.4` is locked on four cells", and "feasible at the observed rates on the four gated cells (exploratory, n/n; does not show 99% power)"; the ban
+  of 71.6 ends for that sentence only. Not allowed: "met" or "passed" before the registered banks; "holds under noise" without naming the two cells. Counters that bound in the
+  run: (a) as in 71.13, census only; `refutation_cones_lost` recurs (`I`: 171 and 167), cause unknown.
+
+**Next:** the 71.16 replay; the `verify-m6` brief; development bank, confirmation, then an `S3` request. Not authorized: golden re-blessing, confirmation or holdout runs, guard
+edits beyond execution row 5 (opening `M6_HOLDOUT` there grants no run), push.
+
+**`closeout` ruling (`s2`, 2026-12-24, `scratchpad/m6/chief_verify_m6_closeout.md`, uncommitted):** the token covers only `verify-m6` commit 1: `M6_Holdout` opens for `verify-m6 --holdout`, offset 60,400, 20 x 5. Telemetry scope accepted with conditions. No run; seals need their own ruling.
 
 ## DR #71, part 4
 

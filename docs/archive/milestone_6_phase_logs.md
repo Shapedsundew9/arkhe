@@ -690,3 +690,42 @@ Files are in `scratchpad/m6/`.
 4. The seal merges only once that run ends (pass, fail or crash). Then clear the token and repeat the checks. The strict baselines come before `S3`.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
+
+## Execution §6 before the `S3` ruling was recorded (moved 2026-12-25)
+
+Superseded by `DR #71`, part 5. Verbatim, headings one level down.
+
+### Execution §6: Resume Checkpoint (Coordinator Handoff)
+
+The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
+Scientist keeps it current and `<= 3 KB`.
+
+**Checkpoint:** 2026-12-25, code base `a19f713`. **Phases 0a-5 are closed. Phase 6 is open. The confirmation run passed, once, and its seal is merged. The strict retained baselines passed at `a19f713`, but were saved as a log only; `S3` needs the JSON. Next: the evidence rerun, then the `S3` review. The holdout is not authorized.**
+
+#### §6.1 Status
+
+Files are in `scratchpad/m6/`.
+
+- **Gates:** `G6.3a`, `G6.3b`, `G6.4` locked on named cells (71.8, 71.9, 71.17). `G6.2a` gates all cells; `G6.2b` is reported and never gates (71.20).
+- **Development:** `5_200..=5_299` first FAILED `G6.1` (stays on record), then passed after the measurement fix; `5_300..=5_399` passed.
+- **Confirmation, `20_800..=20_899`: PASSED** at `6c06db1`, judged alone (`verify_m6_conf_s20800.json`, `handback_verify_m6_conf_judge.md`). The bank is consumed and sealed at `a19f713`: no rerun, no diagnosis on its seeds.
+- **Strict baselines:** `retained_strict_a19f713.txt`. Record of both, and of a contract breach in the seal: [71.22 results](decision_records_m6.md#dr-71-7122-results).
+- **Token:** `closeout` cleared after the merge.
+- **Milestone split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
+- Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
+
+#### §6.2 Open obligations
+
+- **Code freeze until `S3`:** any code change except the `src/stats.rs` split returns to Level 2 (`chief_verify_m6_confirmation_run.md`, 9).
+- **`src/stats.rs` split:** 1,400 lines, no room left. Moves code only, in its own audited commit, before any change that adds lines there. Level 1 holds it until the `S3` ruling, which is asked about its timing.
+- **Before `S4`:** `verify-m6` counts need dispositions (§2.1). `lag_horizon_bound` = 88 comes from development seeds 5331, 5349 and 5359; triage uses those only. `S4` lists `M6b` as open.
+- **Wording:** 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
+- `I` / `X` masking (§4.2) is still unruled. No test covers the masked-reward wiring in `wake.rs`.
+
+#### §6.3 Next dispatch
+
+1. **Verifier**, `brief_verify_m6_s3_evidence.md`, on clean `main` after this checkpoint is committed: full `cargo test`, then the strict baselines with JSON output.
+2. **After its PASS: Chief Scientist, stage `s3`**, `request_s3_verify_m6.md`. On a FAIL, return to Level 1; do not send the request.
+3. No holdout brief or run before the `S3` ruling.
+
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
