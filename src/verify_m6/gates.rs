@@ -191,7 +191,7 @@ fn p95(values: &[f64]) -> Option<f64> {
 }
 
 fn share(hits: usize, n: usize) -> Option<f64> {
-    (n > 0).then(|| hits as f64 / n as f64)
+    (n > 0).then_some(hits as f64 / n as f64)
 }
 
 /// `I` and `I-Rand` of the census, then `I` of every consolidating run.
