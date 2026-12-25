@@ -175,7 +175,7 @@ Level-2 Chief Scientist `s2` ruling of 2026-12-25. Verbatim, and it governs: [ar
 - **71.23 First development run failed `G6.1`** (`5_200..=5_299`; stays on record). The check read the lock at the episode end, not before each probe. Only the measurement is
   fixed; then the same range is rerun, and `5_300..=5_399` opens only if it passes. The seal waits for the fix. [Record](archive/decision_records_m6.md#dr-71-7123).
 
-Not authorized: confirmation, holdout.
+**Confirmation passed 2026-12-25 and is sealed (`a19f713`):** [71.22 results](archive/decision_records_m6.md#dr-71-7122-results), with a contract breach on record. Not authorized: holdout.
 
 ## DR #69 (rows 69.1–69.8)
 

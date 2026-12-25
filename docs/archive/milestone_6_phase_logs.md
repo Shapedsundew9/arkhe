@@ -626,3 +626,67 @@ The "pending" entries in the §6 rows were already out of date: these phases are
 - **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `C1`-`C3` go; `C4` exploratory; no split then; split rule in `DR #70.12`. Split since by 71.11: `M6a` = `C1`-`C3`, `M6b` = `C4`.
 - **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `DR #69` ruled (`bd7f805`); commit `<Pending Phase 2>`
 - **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** run at `3034fbe`, rerun at `9d6123a` (`DR #71`); the checks run passed, but the promotion units did not meet the `G6.1` zero clause as then written. Bindings ruled in `DR #70.24`, no rerun ordered. Phase 4 closed 2026-12-24: verifier PASS at `bd96b62`, strict baselines at `e32fae1`. This locks no gate
+
+## Execution §4.5 and §6 before the confirmation run was recorded (moved 2026-12-25)
+
+Verbatim; only relative link targets changed. The checkpoint below is superseded: the seal has merged and the confirmation run has ended.
+
+### Execution §4.5: Stage 4b: steps A and B done at `3034fbe`
+
+- **Exact `G6.2` clauses on `I` and `I-Rand`: 0 violations in each of the three steps** (`0..=19`, `5_000..=5_099`, `5_100..=5_199`), `removal_gate_unpaid` 0. The first run of step A
+  had failed; `DR #70.21` and `70.23` ruled the fix. History: [archive](milestone_6_phase_logs.md).
+  The census never showed the gate stopping an excluded promotion: 0 were rejected as excluded. That ability rests on the fixtures of `DR #70.18`(1) alone, and
+  on Clean the census adds almost nothing to the promotion half.
+- **What `G6.2 = 0` means:** no law *excluded by the rule* returned. It does not mean that no false variant was admitted: one whose reads force
+  spacing 2 is excluded only about 3% of the time on an entry with 40 scored ticks (replica figure). This is a loss of power, not of soundness.
+- **`C4`:** `I` recovers less often than `I-Rand` in 6 of 9 cells, as often in 1, more often in 2; the twin never does. No advantage of guided queries shows here.
+- **Promotion half of `G6.2`: exercised in few cells (`DR #70.24`(3)).** "Exercised" needs a completed judgement: gate calls with an entry, minus unpaid and pending.
+  For `I`, 12 judgements in 8 of 36 cells on `0..=19` (Clean 0 of 12), and 42 in 13 of 36 on `5_100..=5_199` (Clean 1 of 12: `C1` `S-B` `k4`, 2 judgements). Every
+  other cell is "not exercised", not a pass.
+- **Exception to "hard checks passed" (`DR #70.24`(4)):** the promotion units did not meet the `G6.1` clause `consolidation_budget_exhausted == 0` as then written, in `I`
+  and in the twin, on `0..=19` (245 / 342) and `5_100..=5_199` (1132 / 1686). The checker did not test it. The clause was narrowed after these counts were seen.
+- **Hash pointer:** the branch was rebased before the merge, so `440e595`, which `DR #70.23` cites, is not in `main`'s history. Its replay there is
+  `7be3a70`, with the same `src/`, `tests/` and `scripts/`. Keep branch `m6-phase4b-removal-fix`, which holds the original.
+- **Failed check on record: `440e595` (replay `7be3a70`),** `a_true_law_is_excluded_no_more_often_than_the_bound`. Constants fixed before the run: 10,000 trials, 40 scored
+  ticks, noise 1/10, seeds 7021-7023. Its false-world check passed for laws 0 and 1 and **failed for law 2**. Cause: too little power at 40 ticks
+  with spacing 2 (`Lambda = 3.04` against 8.17); the gate follows `69.4` there. Never amend, squash or drop this commit.
+- **Replacement power check (`70.23`), passes at `3034fbe`:** 3 laws, 200 false worlds each, 240 scored ticks, seeds `7024 + law`, at least 195 excluded per
+  law. The length was chosen after the failure, from a replica, so the check is not blind. The verifier log shows the pass, not the three counts.
+- **Bound part of that test:** 0 of 10,000 exclusions per law, limit 66. This says only "bound not violated". 34.7 is an upper bound, not an expected
+  count. The test would catch the loss of nearly the whole code price, not a smaller error, and it cannot detect wrong do-tick labels or spacing.
+
+### Execution §6: Resume Checkpoint (Coordinator Handoff)
+
+The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
+Scientist keeps it current and `<= 3 KB`.
+
+**Checkpoint:** 2026-12-25, code base `5beeb21`. **Phases 0a-5 are closed. Phase 6 is open. The `G6.1` fix is merged and audited (PASS), and both development runs passed on it. The confirmation seal is written on its branch, not committed. Next: finish it. Then Level 2 decides on the confirmation run.**
+
+#### §6.1 Status
+
+Files are in `scratchpad/m6/`.
+
+- **Gates:** `G6.3a`, `G6.3b`, `G6.4` locked on named cells (71.8, 71.9, 71.17). `G6.2a` gates all cells; `G6.2b` is reported and never gates (71.20).
+- **Range 1, `5_200..=5_299`: first run FAILED** `G6.1` (`verify_m6_dev_s5200.json`; never overwrite it). **Rerun after the measurement fix: PASSED**, 0 unexpected record differences (`verify_m6_dev_s5200_rerun.json`).
+- **Range 2, `5_300..=5_399`: PASSED**, run once (`verify_m6_dev_s5300.json`).
+- Each run was judged alone at limit 7. Hashes: [71.23 results](decision_records_m6.md#dr-71-7123-results). Report: `handback_verify_m6_dev_runs_rerun.md`.
+- **Confirmation bank:** unopened. **Token:** `closeout`, for the seal only; the Coordinator controls it.
+- **Milestone split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
+- Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
+- **Rule checks:** "Gates sized for the merge" is applied to the seal brief, the only one not yet dispatched. §5 rule 2 already points to the strategy document (`f5979cd`).
+
+#### §6.2 Open obligations
+
+- **Confirmation and holdout runs are not authorized**, and no brief for them may be written.
+- **Wording:** 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
+- `I` / `X` masking (§4.2) is still unruled. No test covers the masked-reward wiring in `wake.rs`.
+- **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1); `S4` lists `M6b` as open.
+
+#### §6.3 Next dispatch
+
+1. **Finish the confirmation seal**, `brief_verify_m6_conf_seal.md` (now with change 4, a comment trim for the `src/stats.rs` budget), default effort. Uncommitted work: `wip_verify_m6_conf_seal.patch`. Ruling: `chief_verify_m6_seal_seed_guard.md`. It needs `closeout`.
+2. **Do not merge the branch** `m6-seal-confirmation`. A fresh verifier audits it there, with the checks in the brief's `verifier:` line. Findings go to Level 1; any file outside the brief's list goes to Level 2.
+3. After that PASS, return to Level 2 with both passing JSONs, the failed one and the audited branch, to ask for the confirmation run.
+4. The seal merges only once that run ends (pass, fail or crash). Then clear the token and repeat the checks. The strict baselines come before `S3`.
+
+**Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`

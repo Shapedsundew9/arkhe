@@ -326,3 +326,30 @@ Recorded by Level 1 on 2026-12-25. Development results only: they confirm no gat
   `gate_rejected_unpaid` 28 / 35; `lag_deepening_steps` 775860 / 749576; `lag_horizon_bound` 0 / 88; `promotion_apply_budget_rejected` 2 / 1; `refutation_cones_lost` 1371 / 1533;
   `reserve_clipped_count` 95527802 / 95476272; `ring_period_bound` 1 / 0; `sprout_budget_exhausted` 278217 / 282781; `surgery_cap_exhausted` 217 / 171.
 - `lag_horizon_bound` was seen only in `C4` in the census. Here it is in `C1` `k4` (Clean 44, 0.01 33, 0.025 11; 55 cases). Cause not established.
+
+## DR #71, 71.22 results
+
+Recorded by Level 1 on 2026-12-25. Ruling, which governs: `scratchpad/m6/chief_verify_m6_confirmation_run.md`. All files named here are in `scratchpad/m6/` (uncommitted).
+A passed confirmation does not authorize the holdout.
+
+- **Confirmation, `20_800..=20_899`, run once at `6c06db1`, judged alone: passed** (`handback_verify_m6_conf_judge.md`: tests A, B and D). Clean tree; source
+  `071aa6eab0aee5846e4c26c525008392`, the same as both development runs of 71.23. `G6.1` and `G6.2a` in 27 of 27 cells; `G6.3a`, `G6.3b` and `G6.4` in every gated cell; no stop
+  rule; 0 blocked sprouts, the only source of exclusions; all 805 tail values finite. In all 9,000 arms no probe lacked a lock.
+- **SHA-256:** `verify_m6_conf_s20800.json` `4156c94cb65242295743e2431f5aca77c0c7b9da72ded109df42c73e3bc0f37e`; `.jsonl`
+  `3a3853ac6608e3ffcf319d5d50a3ab6e9c76f02941c21d20d6f6eb17794eda54`; `.log` is empty.
+- **Exit code:** 0, observed, as reported by the Coordinator. No file records it: the verifier could only infer it, and no handback of the run itself is on file.
+- **`G6.2b`, reported only:** judgements completed in 7 of 18 cells, no exclusions. The other 11 were not exercised.
+- **Nonzero bindings, 13** (dispositions pending, execution §2.1): `action_query_budget_exhausted` 1621635; `candidate_list_truncated` 481106; `candidate_undecidable` 499316;
+  `consolidation_budget_exhausted` 3016; `episode_envelope_exhausted` 88979; `eval_cap_exhausted` 201266; `gate_rejected_unpaid` 35; `lag_deepening_steps` 793505;
+  `promotion_apply_budget_rejected` 2; `refutation_cones_lost` 1415; `reserve_clipped_count` 97700516; `sprout_budget_exhausted` 290441; `surgery_cap_exhausted` 196.
+- **`lag_horizon_bound` is 0 here.** That does not dispose of the 88 seen in `5_300..=5_399` (71.23), which still blocks `S4`. Triage uses development seeds only.
+- **Seal:** merged by fast-forward at `a19f713`, parent `6c06db1`, after the run ended. The bank is closed to all.
+- **Breach in the seal commit (ruling, section 11).** The worker moved the bank with `git apply`; its contract allows only editor tools for the holdout registry. The ruling lets the seal
+  stand, since its content was audited and the code diff read in full. No redo; not a precedent. **Was `closeout` active at the bank move? Not verified.** The token was checked only after the
+  merge, and then only as cleared. The later check says nothing about its state at the move.
+- **No seal audit report is on file.** The ruling asked Level 1 to file it; none was found in `scratchpad/m6/`. The PASS rests on the request to Level 2 and on the ruling's reading of the diff.
+- **Strict retained baselines at `a19f713`** (`--require-clean --rebuild`): `golden_traces` and all 7 suites, `m2a` to `m5`, passed; exit 0 as reported by the Coordinator.
+  Log: `retained_strict_a19f713.txt`, SHA-256 `62e835e8c9da1053e8ba6ca1a545eb2677cc662e46a87f7fe0516737761260c7`. Every counter it prints equals the Phase 4 closing run at `e32fae1`
+  (`retained_phase4_close.json`).
+- **Gap:** that run saved no JSON, and the log shows neither commit nor tree state. The sign-off rules for `S3` require the JSON, so Level 1 asks for one rerun with `--json-out` before the
+  request goes out. The full `cargo test` that the seal brief orders after the merge has no record on file either; the same verifier runs it.
