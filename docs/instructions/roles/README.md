@@ -40,6 +40,7 @@ and watchdogs that every role below runs inside, and holds no scientific authori
 | Chief Scientist | **Level 2** — Charter §§2–3, parameters, gates, holdouts, milestone structure | all | [chief-scientist.md](chief-scientist.md) |
 | Operational Watchdog | Sidecar; no scientific decisions | Antigravity only | [watchdog.md](watchdog.md) |
 | Swarm Auditor | Post-run efficiency audit (user-invoked workflow) | Antigravity, Claude Code | [swarm-audit.md](swarm-audit.md) |
+| Process Pragmatism Reviewer | Whether the process was worth running (user-invoked, read-only) | Claude Code only | [process-review.md](process-review.md) |
 
 The User (Principal Investigator) sits above Level 2 and decides only Charter-Core Invariant questions
 and unresolvable Charter risk ([scientific-integrity.md](../scientific-integrity.md#architectural-integrity--parameter-discipline), Rule 7).

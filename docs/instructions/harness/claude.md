@@ -30,6 +30,7 @@ agents; its `Agent(...)` allowlist applies when it runs as the main agent, not a
 | `/arkhe-claude-instructions` | Follow the [authoring guide](../README.md). Also available automatically for instruction work. |
 | `/arkhe-claude-swarm-audit [session]` | Audit a finished coordinator run ([swarm audit](#swarm-audit)). Also available automatically when asked to review a run. |
 | `/arkhe-claude-efficiency-steward` | User-invoked system-level steward ([efficiency steward](#efficiency-steward)); manual only, fresh session. |
+| `/arkhe-claude-process-review` | Whether checks and rules were worth their time ([process review](../roles/process-review.md)); fresh session. |
 
 The three role commands require manual invocation. The scientist skills use Claude's
 [named skill subagents](https://code.claude.com/docs/en/skills#run-skills-in-a-subagent):

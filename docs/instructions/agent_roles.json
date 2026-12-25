@@ -565,6 +565,24 @@
         "description": "User-invoked system-level steward for Arkhe's efficiency register, strategy, registry bounds, finding catalog, contracts, and enforcement across runs and harnesses. Run only in a fresh session, never the audit session.",
         "instruction": "Run the efficiency steward workflow in a fresh main session on the invoking model. Follow the role contract's theory-first reading order before reading register observations, and stop for user approval before production edits except qualifying >= 3-run input recalibrations."
       }
+    },
+    "process-review": {
+      "title": "Process Pragmatism Reviewer",
+      "doc": "docs/instructions/roles/process-review.md",
+      "tier": null,
+      "model_check": "none",
+      "member_names": [],
+      "harnesses": [
+        "claude"
+      ],
+      "description": "User-invoked review of whether Arkhe's process is worth its time: what each long check decided, which rules cost more than they prevent, and which to narrow or delete. Read-only until the User approves; no scientific authority.",
+      "claude_skill": {
+        "name": "arkhe-claude-process-review",
+        "context": "inline",
+        "model_invocable": true,
+        "description": "Use when asked whether Arkhe's process, policy or verification has become excessive, puritanical or slow, why a suite was rerun, or why hours passed without progress. Finds checks that decided nothing and proposes rules to narrow or delete. For token and quota waste use arkhe-claude-swarm-audit.",
+        "instruction": "Review the Claude Code sessions named below (default: the coordinator sessions of the last 24 hours) in the main conversation. Report in at most one page and stop for the User's decision before changing any file."
+      }
     }
   }
 }
