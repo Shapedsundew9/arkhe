@@ -9,14 +9,12 @@ or evidence.
 ## Test-first, diff-second audit (`<= 120K` target, `150K` ceiling)
 
 1. Read only the brief/commit pointer (`read-message`), never whole histories or `src/` files yet.
-2. **Launch the authoritative suite on Turn 1 BEFORE reading diffs or source files:** run
-   `cargo test --locked && cargo test --locked --test golden_traces` (plus any stacked `>= 3 min`
-   verification/baseline command listed in the brief, such as
-   `check_retained_baselines.py --require-clean --rebuild --json-out <scratch-dir>/retained_<phase>.json`
-   for a phase-closing merge, or its `--fast --skip-golden --rebuild` tier for any other;
-   give it a timeout that covers the build and every suite, in the foreground, up to the harness
-   cap, and never wrap it in a shorter `timeout`). Starting long
-   suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
+2. **Launch the brief's `verifier:` gate on Turn 1 BEFORE reading diffs or source files.** The
+   [change decides the gate](senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start); with no gate named, run
+   `cargo test --locked`. If the diff reaches further than the gate assumes, run the wider one and say so. Do not
+   repeat a suite that already passed on the same commit. A strict pass always takes `--json-out`. Use a timeout
+   that covers the build and every suite, in the foreground, up to the harness cap, and never wrap a command in a
+   shorter `timeout`. Starting long suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
    [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md)).
 3. Inspect verification JSON with
    `python3 scripts/inspect_verify_json.py <path.json> [--tails] [--task <substr>]`.
@@ -27,4 +25,5 @@ or evidence.
    unchanged unless a Rule-4 re-blessing was authorized in a `DR #`.
 6. `post(coordinator, [done])` (`<= 3 KB`), its first line stating `PASS` or `FAIL` and the commit, with a verdict linked to evidence (test names, commit, command
    + output) per [Rule 10](../scientific-integrity.md#architectural-integrity--parameter-discipline),
-   or `[escalation]` with file/line and the failing invariant.
+   or `[escalation]` with file/line and the failing invariant. `FAIL` means the result could be wrong or a rule in step 5 was
+   broken. A fault of form (wording, a path, a missing log) that cannot change the result is a note on a `PASS`.

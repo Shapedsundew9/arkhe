@@ -57,11 +57,19 @@ At the start of each phase (when spawned fresh by the Coordinator):
    - **Gates sized for the worker:** only the fast gates of the
      [worker contract](implementation-worker.md#worker-contract) §4. The long gates belong to the
      post-merge [Verifier](verifier.md); list them in the brief's `verifier:` line, never as worker gates.
-   - **Gates sized for the merge:** every merge gets the full `cargo test` and `golden_traces`. A merge that
-     does not close a phase adds `check_retained_baselines.py --fast --skip-golden --rebuild`. The merge that
-     closes a phase, and any `S3` or `S4` request, gets `check_retained_baselines.py --require-clean --rebuild`
-     instead; say in the `verifier:` line which case it is. If that strict check fails, bisect it over the
-     phase's merges before anything else ([why](../design/token-efficiency-strategy.md#44-wall-clock-time)).
+   - **Gates sized for the change** ([why](../design/token-efficiency-strategy.md#44-wall-clock-time)). Batch related small
+     commits into one merge, and put its gate in the `verifier:` line with a one-line reason:
+
+     | Widest change in the merge | Gate |
+     | :--- | :--- |
+     | `docs/` only | Link and size checks; no verifier |
+     | `scripts/`, build or lint configuration | Their own tests, plus clippy if the toolchain moved |
+     | `tests/`, or `src/` code no retained suite can reach | Full `cargo test` (it includes `golden_traces`) |
+     | Learner, substrate or shared harness, or reach unclear | The same, plus `check_retained_baselines.py --fast --skip-golden --rebuild` |
+
+     A phase close, `S3` and `S4` each need a strict pass (`--require-clean --rebuild --json-out`) for the current code. A saved
+     passing one counts while its `source_tree_fnv1a128` equals the tree's and the golden fixtures, baseline manifest, checker and
+     compiler pin are unchanged. If a strict pass fails, bisect it over the merges since the last one.
    - Hand-over of partial WIP as a scratch patch or committed WIP branch, never another agent's
      workspace path.
 3. `post(coordinator, [request-spawn])` with a `<= 5`-line pointer naming the worker role, effort,

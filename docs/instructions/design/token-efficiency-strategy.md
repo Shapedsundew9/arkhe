@@ -226,10 +226,12 @@ wall-clock time is lost research capacity whenever quota would otherwise be left
 check ran `9` times at about `100` min each, serially, and passed every time; it was `~60%` of the run's `25.8 h`. Each pass also outlasted
 the 1-hour cache of both the verifier and the coordinator.
 
-A long check therefore runs where its verdict decides something: the strict tier at a phase-closing merge, `S3` and `S4`, and the
-`--fast` tier (20 of 100 seeds, measured at `22` min) at every other merge. **Accepted risk (User, 2026-12-24):** a regression that the full tests,
-`golden_traces` and the fast seeds all miss surfaces at the phase close and is bisected over that phase's merges. The Charter's
-`S3`/`S4` gate is unchanged. The checker records `wall_secs` per suite, so the next audit can price each one.
+A long check therefore runs where its verdict decides something: the strict tier once per source state at a phase close, `S3` and `S4`,
+and the `--fast` tier (20 of 100 seeds, measured at `22` min) where a merge can reach the retained suites
+([gate rule](../roles/senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start)). On 2026-12-25, `9.5 h` of suites ran after
+the last learner change, on merges that mostly could not affect them. **Accepted risk (User, 2026-12-24 and 2026-12-25):** a regression
+that these checks miss, or a wrong judgement that a change cannot reach a suite, surfaces at the next strict pass and is bisected over
+the merges since the last one. The Charter's `S3`/`S4` gate is unchanged. The checker records `wall_secs` per suite, so the next audit can price each one.
 
 ## 5. Per-Model & Effort Cost Table and Recommended Session Sizes
 

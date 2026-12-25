@@ -40,6 +40,12 @@ applies; mechanical orchestration, monitoring, and infrastructure tasks do not r
 - Follow standard code style and public APIs (`cargo fmt`, `cargo clippy`).
 - Never hard-code, print, or commit credentials, API keys, tokens, or other secrets.
 
+## User instructions
+
+A direct instruction from the User overrides operational limits such as quota floors, dispatch steps and record-keeping. Apply
+it, say which limit it replaced, and do not ask again. If a tool blocks it, name the exact setting the User must change. This
+does not relax the Charter-Core Invariants in [scientific rules](scientific-integrity.md), Rule 7, or `.githooks`.
+
 ## Validation
 
 - Run Rust tests with `cargo test`.
