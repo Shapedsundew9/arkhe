@@ -167,6 +167,8 @@ fn active_unit(kind: M6TaskKind, bits: u8, regime: M6Regime, seed: u64) -> Activ
         assert_eq!(arm.refutation_actuation_failed, 0, "{label}");
         assert_eq!(arm.counterexample_buffer_evictions, 0, "{label}");
         assert_eq!(arm.record.sprout_blocked_max_nodes, 0, "{label}");
+        assert_eq!(arm.probes_lock_checked, arm.interventional_ticks, "{label}");
+        assert_eq!(arm.probes_without_lock, [], "{label}");
         let first = arm.first_action_tick;
         assert!(
             first > unit.twin.t_lock_trigger || first.is_none(),

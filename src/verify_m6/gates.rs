@@ -308,14 +308,14 @@ fn g61_cell(cell: &M6Cell, horizon: u64) -> CellReport {
         "g61_pre_action_digest_mismatches",
         Some(digests.count() as f64),
     );
-    // An action before the first observation, or without any evidence lock.
-    let early = active_arms(cell).filter(|a| {
-        a.first_action_tick
-            .is_some_and(|t| t == 0 || !a.port_locked)
-    });
+    // A probe without its port's lock, or an action before the first observation. An arm with an
+    // unmeasured probe leaves the key missing.
+    let measured = active_arms(cell).all(|a| a.probes_lock_checked == a.interventional_ticks);
+    let early = active_arms(cell)
+        .map(|a| a.probes_without_lock.len() + usize::from(a.first_action_tick == Some(0)));
     r.zero(
         "g61_observation_first_violations",
-        Some(early.count() as f64),
+        measured.then(|| early.sum::<usize>() as f64),
     );
     if cell.promotes() {
         let has = !cell.promotion.is_empty();

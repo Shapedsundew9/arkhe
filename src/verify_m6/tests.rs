@@ -4,12 +4,15 @@ use std::sync::OnceLock;
 
 use super::gates::{CellReport, Verdict, evaluate_g61, evaluate_g62, evaluate_g64, report_g62b};
 use super::*;
+use crate::env::interactive::ActionFrame;
 use crate::env::interactive_tasks::M6TaskKind;
-use crate::harness::action_runner::PromotionAudit;
+use crate::harness::action_runner::{EpisodeState, PromotionAudit, RunUntil};
 use crate::harness::action_tasks::{ActionTaskSpec, M6Regime};
 use crate::harness::m6_eval::{ConeReplay, RefutedCone};
 use crate::harness::m6_exclusion::{ExclusionAudit, LivePromotions};
+use crate::structural::ActionMode;
 use crate::structural::interventions::RemovalSiteCounts;
+use crate::structural::sleep::SleepSchedule;
 use crate::substrate::Width;
 
 fn spec(kind: M6TaskKind, regime: M6Regime) -> ActionTaskSpec {
@@ -44,7 +47,7 @@ fn every_exact_g61_bound_fails_when_planted() {
         assert_eq!(cell.verdict, Some(Verdict::Passed), "{cell:?}");
     }
     type Plant = fn(&mut M6Cell);
-    let plants: [(&str, Plant); 11] = [
+    let plants: [(&str, Plant); 12] = [
         ("sprout_blocked_max_nodes", |c| {
             c.passive[0].passive_arms[0].sprout_blocked_max_nodes = 1;
         }),
@@ -72,6 +75,10 @@ fn every_exact_g61_bound_fails_when_planted() {
         ("g61_observation_first_violations", |c| {
             c.active[0].guided.first_action_tick = Some(0);
         }),
+        ("g61_observation_first_violations", |c| {
+            let arm = &mut c.active[0].guided;
+            arm.probes_without_lock.push((1, arm.record.wake_ticks - 1));
+        }),
         ("g61_promotion_gate_unaccounted", |c| {
             c.promotion[0].runs[0].twin_audit.counts.gate_calls += 1;
         }),
@@ -86,6 +93,107 @@ fn every_exact_g61_bound_fails_when_planted() {
         assert!(failed(&gate.cells[0], key), "{key}: {:?}", gate.cells[0]);
         assert_eq!(gate.verdict, Verdict::Failed, "{key}");
     }
+}
+
+/// A `C1` `k1` Clean `I` episode, stopped after its first refutation that leaves no port locked,
+/// with the refuted port.
+fn unlocked_after_refutation() -> (EpisodeState, u16) {
+    let spec = spec(M6TaskKind::SpuriousFork, M6Regime::Clean);
+    let schedule = SleepSchedule::ConsistencyOnly;
+    let mut episode = EpisodeState::new(spec, 0, schedule, 2_000, None).unwrap();
+    episode.set_action_mode(ActionMode::EpistemicGuided);
+    let mut seen = 0;
+    while !episode.is_finished() {
+        let tick = episode.env_steps() + 1;
+        episode.run(RunUntil::Tick(tick), |_| ActionFrame::Passive);
+        let refutations = episode.learner.refutations();
+        if refutations.len() > seen && !episode.port_locks().contains(&true) {
+            let port = refutations[seen].port;
+            return (episode, port);
+        }
+        seen = refutations.len();
+    }
+    panic!("no refutation left every port unlocked");
+}
+
+/// `G6.1` of the `C1` cell, whose `I` arm carries the lock record of `episode`.
+fn g61_of(episode: &EpisodeState) -> CellReport {
+    let mut planted = data();
+    let arm = &mut planted.cells[0].active[0].guided;
+    arm.first_action_tick = episode.first_action_tick;
+    arm.interventional_ticks = episode.interventional_ticks;
+    arm.probes_lock_checked = episode.probes_lock_checked;
+    arm.probes_without_lock = episode.probes_without_lock.clone();
+    arm.port_locked = episode.port_locks().contains(&true);
+    evaluate_g61(&planted).cells.swap_remove(0)
+}
+
+#[test]
+fn lock_act_refute_without_a_new_lock_is_no_violation() {
+    let (episode, _) = unlocked_after_refutation();
+    assert!(episode.probes_lock_checked > 0);
+    assert_eq!(episode.probes_lock_checked, episode.interventional_ticks);
+    assert_eq!(episode.probes_without_lock, []);
+    let cell = g61_of(&episode);
+    assert_eq!(cell.verdict, Some(Verdict::Passed), "{cell:?}");
+}
+
+#[test]
+fn a_later_probe_without_a_lock_is_a_violation() {
+    let (mut episode, port) = unlocked_after_refutation();
+    assert_eq!(episode.probes_without_lock, []);
+    let planted = (port, episode.env_steps() + 1);
+    let locked = episode.port_locks();
+    episode.note_probe_lock(&locked, port);
+    episode.interventional_ticks += 1;
+    while !episode.port_locks()[usize::from(port)] {
+        assert!(!episode.is_finished(), "port {port} never locks again");
+        let tick = episode.env_steps() + 1;
+        episode.run(RunUntil::Tick(tick), |_| ActionFrame::Passive);
+    }
+    assert_eq!(episode.probes_without_lock, [planted]);
+    assert!(episode.first_action_tick.is_some_and(|t| t > 0));
+    let cell = g61_of(&episode);
+    assert!(
+        failed(&cell, "g61_observation_first_violations"),
+        "{cell:?}"
+    );
+}
+
+#[test]
+fn a_lock_on_another_port_does_not_count() {
+    let spec = spec(M6TaskKind::SpuriousFork, M6Regime::Clean);
+    let mut episode = EpisodeState::new(spec, 0, SleepSchedule::None, 2_000, None).unwrap();
+    episode.note_probe_lock(&[false, true], 0);
+    episode.interventional_ticks += 1;
+    assert_eq!(episode.probes_without_lock, [(0, 1)]);
+    let mut planted = data();
+    let arm = &mut planted.cells[0].active[0].guided;
+    arm.first_action_tick = Some(1);
+    arm.interventional_ticks = episode.interventional_ticks;
+    arm.probes_lock_checked = episode.probes_lock_checked;
+    arm.probes_without_lock = episode.probes_without_lock;
+    arm.port_locked = true;
+    let cell = &evaluate_g61(&planted).cells[0];
+    assert!(failed(cell, "g61_observation_first_violations"), "{cell:?}");
+}
+
+#[test]
+fn an_unmeasured_probe_is_not_a_pass() {
+    let mut planted = data();
+    let arm = &mut planted.cells[0].active[0].guided;
+    assert!(arm.interventional_ticks > 0);
+    arm.probes_lock_checked = arm.interventional_ticks - 1;
+    let gate = evaluate_g61(&planted);
+    let cell = &gate.cells[0];
+    assert!(
+        cell.missing_keys
+            .iter()
+            .any(|k| k == "g61_observation_first_violations"),
+        "{cell:?}"
+    );
+    assert_ne!(cell.verdict, Some(Verdict::Passed));
+    assert!(!gate.passed);
 }
 
 /// The exact unpaid-live check, from the planted learner state to `G6.1`.

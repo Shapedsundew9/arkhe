@@ -467,6 +467,8 @@ pub(crate) struct InterventionalState {
     pub(crate) actions_taken: u64,
     pub(crate) action_budget: Option<u64>,
     pub(crate) shadow: Option<Shadow>,
+    /// Port tested by the probe of the latest `plan_action`, if it issued one. Telemetry only.
+    pub(crate) last_probe_port: Option<u16>,
     /// `refutation_actuation_failed`: refuted structures no actuator could remove.
     pub(crate) actuation_failed: u64,
     /// `action_query_budget_exhausted`: probes withheld because the paired node-eval cap, less the
@@ -498,6 +500,7 @@ impl InterventionalState {
             actions_taken: 0,
             action_budget: None,
             shadow: None,
+            last_probe_port: None,
             actuation_failed: 0,
             removals: BTreeMap::new(),
             query_budget_exhausted: 0,

@@ -81,7 +81,7 @@ const LEVEL_1_CHOICES: &[&str] = &[
     "An exact law in Clean is one whose replay has passive matches equal to its do-ticks.",
     "ADV-ACT-5 (F1) holds if every Clean C1/C2 cell has a passive twin with the spurious lock.",
     "G6.2a gates every exact clause on every cell; G6.2b reports promotion judgements and exclusions per cell and never gates.",
-    "g61_observation_first_violations counts active arms that acted on tick 0 or without any evidence lock.",
+    "g61_observation_first_violations counts probes whose tested port held no evidence lock before planning, plus active arms that acted on tick 0.",
     "No C4 units and no g65_* keys: G6.5 is in M6b (71.11).",
 ];
 

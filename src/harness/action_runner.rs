@@ -165,8 +165,12 @@ pub struct EpisodeState {
     /// Running hash of every clean and observed frame.
     frames: DefaultHasher,
     /// Wake tick of the first override chosen by the learner's planner.
-    first_action_tick: Option<u64>,
-    interventional_ticks: u64,
+    pub(crate) first_action_tick: Option<u64>,
+    pub(crate) interventional_ticks: u64,
+    /// Probes whose tested port and lock state were both read ([`Self::note_probe_lock`]).
+    pub(crate) probes_lock_checked: u64,
+    /// `(port, wake tick)` of each probe whose port held no lock before planning.
+    pub(crate) probes_without_lock: Vec<(u16, u64)>,
     /// Wake tick at which to take [`Self::state_digest`] besides the first action.
     digest_at: Option<u64>,
     digest: Option<u64>,
@@ -269,6 +273,8 @@ impl EpisodeState {
             frames: DefaultHasher::new(),
             first_action_tick: None,
             interventional_ticks: 0,
+            probes_lock_checked: 0,
+            probes_without_lock: Vec::new(),
             digest_at: None,
             digest: None,
             action_eval_cap: None,
@@ -344,7 +350,14 @@ impl EpisodeState {
             let active = self.learner.action_mode() != ActionMode::Disabled;
             let action = if active {
                 let refused = self.learner.refutation_counters()[3];
+                // `G6.1`: the locks as they stand before the planner runs.
+                let locked = self.port_locks();
                 let action = self.plan_under_twin_cap();
+                if action.is_active()
+                    && let Some(port) = self.learner.last_probe_port()
+                {
+                    self.note_probe_lock(&locked, port);
+                }
                 let probed = action.is_active() || self.learner.refutation_counters()[3] > refused;
                 if probed && self.first_probe_tick.is_none() {
                     self.first_probe_tick = Some(self.env_steps + 1);
@@ -418,6 +431,25 @@ impl EpisodeState {
             {
                 return;
             }
+        }
+    }
+
+    /// Whether each port holds an evidence lock now.
+    pub(crate) fn port_locks(&self) -> Vec<bool> {
+        (0..self.spec.kind.channels())
+            .map(|p| self.learner.port_lock_tick(p).is_some())
+            .collect()
+    }
+
+    /// Records the probe of `port` on the next wake tick against `locked`, the
+    /// [`Self::port_locks`] taken before it was planned.
+    pub(crate) fn note_probe_lock(&mut self, locked: &[bool], port: u16) {
+        let Some(&held) = locked.get(usize::from(port)) else {
+            return;
+        };
+        self.probes_lock_checked += 1;
+        if !held {
+            self.probes_without_lock.push((port, self.env_steps + 1));
         }
     }
 
@@ -868,7 +900,7 @@ pub struct ActiveRecord {
     pub refutation_cones_lost_split: u64,
     /// `(port, smallest L(H))` over the tests that received an index (DR #69.4).
     pub min_tested_hypothesis_bits: Vec<(u16, f64)>,
-    /// Whether any port held the evidence lock.
+    /// Whether any port held the evidence lock at the end of the episode.
     pub port_locked: bool,
     /// `I4` error of the MDL flux, bits per symbol (`<= 1e-11`).
     pub flux_mdl_err_bits_per_symbol: f64,
@@ -902,6 +934,14 @@ pub struct ActiveRecord {
     pub judgements: Vec<(u16, u64, u64)>,
     /// Every refuted cone, in refutation order.
     pub refuted_cones: Vec<RefutedCone>,
+    /// Probes whose tested port and lock state were both read (`G6.1`). Query tasks (`C4`) issue
+    /// no port probe, so nothing is recorded for them.
+    #[serde(default)]
+    pub probes_lock_checked: u64,
+    /// `(port, 1-based wake tick)` of each probe whose port held no lock before planning
+    /// (`G6.1`); never recorded for query tasks (`C4`).
+    #[serde(default)]
+    pub probes_without_lock: Vec<(u16, u64)>,
 }
 
 /// The `P-S(S-A)` twin with its `I` and `I-Rand` arms.
@@ -1130,6 +1170,8 @@ fn run_active_arm(
         violations: census.violations,
         grew_while_waiting: census.grew_while_waiting,
         removal_gate,
+        probes_lock_checked: arm.probes_lock_checked,
+        probes_without_lock: std::mem::take(&mut arm.probes_without_lock),
     })
 }
 
@@ -1287,100 +1329,4 @@ pub fn run_promotion_unit(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::harness::action_tasks::M6Regime;
-    use crate::substrate::Width;
-
-    const HORIZON: u64 = 2_000;
-
-    #[test]
-    fn a_corroboration_gets_the_tick_of_its_verdict() {
-        let spec = ActionTaskSpec {
-            kind: M6TaskKind::TrueCausalChain,
-            width: Width::new(1).unwrap(),
-            regime: M6Regime::Clean,
-        };
-        let arm = run_active_unit(spec, 0, HORIZON).unwrap().guided;
-        assert!(!arm.corroborations.is_empty());
-        let total: u64 = arm.judgements.iter().map(|j| j.2).sum();
-        assert_eq!(arm.corroborations.len() as u64, total);
-        assert!(
-            arm.corroborations
-                .iter()
-                .all(|c| c.1 < arm.record.wake_ticks)
-        );
-    }
-
-    /// DR #70.21(7): the census audit only reads the learner.
-    #[test]
-    fn an_active_record_with_the_audit_equals_one_without() {
-        let spec = ActionTaskSpec {
-            kind: M6TaskKind::SpuriousFork,
-            width: Width::new(1).unwrap(),
-            regime: M6Regime::Clean,
-        };
-        let unit = run_active_unit(spec, 0, HORIZON).unwrap();
-        let mut wake = EpisodeState::new(spec, 0, SleepSchedule::None, HORIZON, None).unwrap();
-        wake.run(RunUntil::End, |_| ActionFrame::Passive);
-        let cap = Some(wake.learner.compute_ledger().total_node_evals());
-        let arms = [
-            (&unit.guided, ActionMode::EpistemicGuided, None),
-            (
-                &unit.random,
-                ActionMode::RandomExploratory,
-                Some(unit.guided.interventional_ticks),
-            ),
-        ];
-        for arm in [&unit.guided, &unit.random] {
-            assert_eq!(arm.self_intervened_reward_abs_max, 0.0);
-            assert_eq!(arm.action_port_scored_max, 0);
-            for &(port, _, corroborated) in &arm.judgements {
-                let ticks = arm.corroborations.iter().filter(|c| c.0 == port);
-                assert_eq!(ticks.count() as u64, corroborated);
-            }
-            for cone in &arm.refuted_cones {
-                let tested = arm.min_tested_hypothesis_bits.iter();
-                let (_, least) = tested.clone().find(|b| b.0 == cone.port).unwrap();
-                assert!(cone.hypothesis_bits >= *least);
-            }
-        }
-        for (audited, mode, budget) in arms {
-            let schedule = SleepSchedule::ConsistencyOnly;
-            let mut arm = EpisodeState::new(spec, 0, schedule, HORIZON, cap).unwrap();
-            arm.set_action_mode(mode);
-            if let Some(budget) = budget {
-                arm.learner.set_action_budget(budget);
-            }
-            arm.action_eval_cap = Some(unit.twin.total_node_evals);
-            arm.learner.enable_epistemic_audit();
-            run_audited(&mut arm, None);
-
-            let label = audited.record.arm.as_str();
-            assert!(!audited.refutations.is_empty(), "{label}");
-            let mut record = audited.record.clone();
-            record.wall_seconds = 0.0;
-            assert_eq!(record, arm.finalize(label, 0.0));
-            let refutations: Vec<_> = arm
-                .learner
-                .refutations()
-                .iter()
-                .map(|r| (r.port, r.tick))
-                .collect();
-            assert_eq!(audited.refutations, refutations, "{label}");
-            assert_eq!(audited.substrate_ticks, arm.elapsed_ticks(), "{label}");
-            assert_eq!(audited.first_action_tick, arm.first_action_tick, "{label}");
-            assert_eq!(audited.interventional_ticks, arm.interventional_ticks);
-            assert_eq!(
-                [
-                    audited.counterexamples_stored,
-                    audited.counterexample_rejections,
-                    audited.counterexample_buffer_evictions,
-                ],
-                arm.learner.counterexample_counters(),
-                "{label}"
-            );
-            assert_eq!(audited.removal_gate, arm.learner.removal_gate_counts());
-        }
-    }
-}
+mod tests;

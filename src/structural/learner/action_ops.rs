@@ -130,6 +130,13 @@ impl ArkheLearner {
         state.ports.get(usize::from(port))?.lock.t_lock()
     }
 
+    /// Port tested by the probe that the latest [`Self::plan_action`] issued. Harness telemetry:
+    /// the learner never reads it.
+    #[must_use]
+    pub fn last_probe_port(&self) -> Option<u16> {
+        self.actions.as_ref()?.last_probe_port
+    }
+
     /// `[refutation_span_unbounded, cones lost before a verdict, refutation_actuation_failed,
     /// action_query_budget_exhausted]`.
     #[must_use]
@@ -301,10 +308,12 @@ impl ArkheLearner {
         let Some(mut state) = self.actions.take() else {
             return ActionFrame::Passive;
         };
+        state.last_probe_port = None;
         let probe = self.choose_probe(&mut state);
         let action = probe.map_or(ActionFrame::Passive, |probe| {
             let tick = state.ticks();
             state.actions_taken += 1;
+            state.last_probe_port = Some(probe.port);
             // The next probe waits until the last tick that reads this sample has passed.
             state.next_probe = tick + u64::from(probe.reach) + 1;
             state.shadow = probe.natural.map(|natural| Shadow {
