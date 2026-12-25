@@ -59,10 +59,10 @@ Populate from `bindings_requiring_disposition` in `check_retained_baselines.py -
 | same | `action_query_budget_exhausted` | 796932 / 522290 | `I` and `I-Rand`; not `C4` | **(a), 71.13** | The limit is the equal-compute cap. Planner cost: open question for M7 (Chief Scientist). |
 | same | `lock_guard_short_buffer`; `lock_blocked_by_growth_guard`; `refutation_cones_lost` | [census](evidence/m6/phase4_active_census.md#binding-counters-summed-over-all-arms) | `I` and `I-Rand` only; other arms not tabulated | **(a), 71.13** | The guards only withhold a lock: this protects against wrongful probes but can cost power. A lost cone gives no verdict (70.20). |
 | same | every other counter that binds, [listed](evidence/m6/phase4_active_census.md#binding-counters-summed-over-all-arms) | - | All arms | **(a), 71.13** | Derived reserve cap, search bounds, equal-compute caps, or plain observations. No paired relaxation was run in M6. |
-| `verify-m6` (`dev` + `conf` + `holdout`) | `lag_horizon_bound` | not run | By `binding_attribution.py` | Pending; blocks `S4` | Needs its own row and ruling. The census (a) does not carry over (`DR #70.24`(5)). |
-| same, promotion units | `gate_rejected_unpaid` | not run | Also units and seeds affected | Pending; blocks `S4` | As above. |
-| same, promotion units | `consolidation_budget_exhausted` | not run | Per task, `k`, regime, schedule and arm, with units affected | Pending; blocks `S4` | As above. With consolidation off, any nonzero count fails `G6.1`. |
-| same | every other counter that binds | not run | By `binding_attribution.py` | Pending `DR #72` | Before `S4`. |
+| `verify-m6` (`dev` + `conf` + `holdout`) | `lag_horizon_bound` | dev runs 0 / 88 | `C1` `k4` only, all regimes, 55 cases | Pending; blocks `S4` | Needs its own row and ruling. The census (a) does not carry over (`DR #70.24`(5)). |
+| same, promotion units | `gate_rejected_unpaid` | dev runs 28 / 35 | Also units and seeds affected | Pending; blocks `S4` | As above. |
+| same, promotion units | `consolidation_budget_exhausted` | dev runs 3089 / 2972 | Per task, `k`, regime, schedule and arm, with units affected | Pending; blocks `S4` | As above. With consolidation off, any nonzero count fails `G6.1`. |
+| same | every other counter that binds | [dev runs](archive/decision_records_m6.md#dr-71-7123-results) | By `binding_attribution.py` | Pending `DR #72` | Before `S4`. |
 
 ---
 
@@ -195,34 +195,33 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `ef8a443`. **Phases 0a-5 are closed. Phase 6 is open: `verify-m6`, with the `G6.2a`/`G6.2b` split ([`DR #71`, part 4](decision_records.md#dr-71-part-4)), is merged. The first development run failed `G6.1` (71.23). Next: fix that check. Then both development runs, the confirmation run and its seal, the strict baselines.**
+**Checkpoint:** 2026-12-25, code base `5beeb21`. **Phases 0a-5 are closed. Phase 6 is open. The `G6.1` fix is merged and audited (PASS), and both development runs passed on it. Next dispatch: the confirmation seal, on a branch. Then Level 2 decides on the confirmation run.**
 
 ### 6.1 Status
 
+Files are in `scratchpad/m6/`.
+
 - **Gates:** `G6.3a`, `G6.3b`, `G6.4` locked on named cells (71.8, 71.9, 71.17). `G6.2a` gates all cells; `G6.2b` is reported and never gates (71.20).
-- **Range 1, `5_200..=5_299`: FAILED** on `G6.1` (3 of 27 cells); the other gates passed. Keep `scratchpad/m6/verify_m6_dev_s5200.json`; never overwrite it.
-- **Cause:** the check read the lock at the episode end, not before each probe ([71.23](archive/decision_records_m6.md#dr-71-7123)). Observation-first compliance is untested so far, smokes included.
-- **Range 2, `5_300..=5_399`: unopened.** Confirmation bank: unopened.
-- **Audited code:** `ef8a443`. 100 seeds take about 29 min; the 30 min limit is on 20 seeds.
-- **Token:** none active.
+- **Range 1, `5_200..=5_299`: first run FAILED** `G6.1` (`verify_m6_dev_s5200.json`; never overwrite it). **Rerun after the measurement fix: PASSED**, 0 unexpected record differences (`verify_m6_dev_s5200_rerun.json`).
+- **Range 2, `5_300..=5_399`: PASSED**, run once (`verify_m6_dev_s5300.json`).
+- Each run was judged alone at limit 7. Hashes: [71.23 results](archive/decision_records_m6.md#dr-71-7123-results). Report: `handback_verify_m6_dev_runs_rerun.md`.
+- **Confirmation bank:** unopened. **Token:** none active.
 - **Milestone split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
+- **Rule checks:** "Gates sized for the merge" is applied to the seal brief, the only one not yet dispatched. §5 rule 2 already points to the strategy document (`f5979cd`).
 
 ### 6.2 Open obligations
 
 - **Confirmation and holdout runs are not authorized**, and no brief for them may be written.
-- **Return to Level 2:** any probe without a lock, record difference or gate failure in either run, or one failing `C2` or `C3` Clean seed. Never pool the runs.
-- **Wording:** 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Tune nothing to seen rates.
+- **Wording:** 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
 - `I` / `X` masking (§4.2) is still unruled. No test covers the masked-reward wiring in `wake.rs`.
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1); `S4` lists `M6b` as open.
 
 ### 6.3 Next dispatch
 
-Files are in `scratchpad/m6/`; every other `brief_*` there is spent.
-
-1. **Next worker: `G6.1` fix**, `brief_verify_m6_g61_fix.md`, no token. Merge, then a fresh verifier: audit and smoke `0..=19`. At most 2 attempts.
-2. **After that audit, runs:** Level 1 writes the rerun brief (`brief_verify_m6_dev_runs.md` is spent). Rerun `5_200..=5_299`: it must pass, with records equal to the failed run's (`compare_verify_m6.py`). Only then `5_300..=5_399`.
-3. **After that audit, seal:** `brief_verify_m6_conf_seal.md`. The Coordinator authorizes `closeout` just before dispatch, not earlier. May overlap the runs; stays on its branch until the confirmation run ends. If a run fails, clear the token.
-4. Then return to Level 2 with both JSONs and the audited seal branch.
+1. **Next worker: confirmation seal**, `brief_verify_m6_conf_seal.md`, default effort. Ruling: `chief_verify_m6_seal_seed_guard.md`. The Coordinator authorizes `closeout` just before this dispatch, not earlier.
+2. **Do not merge the branch** `m6-seal-confirmation`. A fresh verifier audits it there, with the checks in the brief's `verifier:` line. Findings go to Level 1; any file outside the brief's list goes to Level 2.
+3. After that PASS, return to Level 2 with both passing JSONs, the failed one and the audited branch, to ask for the confirmation run.
+4. The seal merges only once that run ends (pass, fail or crash). Then clear the token and repeat the checks. The strict baselines come before `S3`.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`

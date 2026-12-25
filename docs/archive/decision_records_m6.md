@@ -307,3 +307,19 @@ Level 1 checks ordered by the ruling:
 - **Bindings:** the failed run has 14 nonzero counters. All fall under the pending `verify-m6` rows of execution §2.1; none has a disposition yet. That blocks `S4`, not these runs.
 
 Not authorized: confirmation, holdout.
+
+## DR #71, 71.23 results
+
+Recorded by Level 1 on 2026-12-25. Development results only: they confirm no gate and authorize no confirmation run. Report and JSONs are in `scratchpad/m6/` (uncommitted).
+
+- **Code:** both runs at `5beeb21`, one release build, clean tree. The fix was merged there after a verifier PASS (recorded in `brief_verify_m6_dev_runs_rerun.md`).
+- **`5_200..=5_299`, rerun after the measurement fix: passed.** `G6.1` and `G6.2a` in 27 of 27 cells; `G6.3a`, `G6.3b` and `G6.4` in every gated cell. Compared with the failed run: 0 unexpected
+  differences. `verify_m6_dev_s5200_rerun.json`, SHA-256 `c4ff316b0c3605d440101449eb750c98321ac88b1cc77c561cb54e28106b6c6e`. The failed run stays on record (hash above).
+- **`5_300..=5_399`, run once, judged alone: passed**, with the same gate counts. `verify_m6_dev_s5300.json`, SHA-256 `7f5d6ffc586a230d56664e37cef6d8c47eeda0666ebffec62683db13564fd19d`.
+- **Observation-first compliance is now tested on these two ranges:** in all 9,000 arms of each run, every probe was checked, none lacked a lock and no arm acted on tick 0.
+- **`G6.2b`, reported only:** promotion judgements were completed in 8 of 18 cells of run 1 and 6 of 18 of run 2, with no exclusions. The other cells were not exercised.
+- **Nonzero bindings, run 1 / run 2** (dispositions pending, execution §2.1): `action_query_budget_exhausted` 1624319 / 1498478; `candidate_list_truncated` 483197 / 481089;
+  `candidate_undecidable` 494624 / 487099; `consolidation_budget_exhausted` 3089 / 2972; `episode_envelope_exhausted` 87555 / 93185; `eval_cap_exhausted` 190445 / 189425;
+  `gate_rejected_unpaid` 28 / 35; `lag_deepening_steps` 775860 / 749576; `lag_horizon_bound` 0 / 88; `promotion_apply_budget_rejected` 2 / 1; `refutation_cones_lost` 1371 / 1533;
+  `reserve_clipped_count` 95527802 / 95476272; `ring_period_bound` 1 / 0; `sprout_budget_exhausted` 278217 / 282781; `surgery_cap_exhausted` 217 / 171.
+- `lag_horizon_bound` was seen only in `C4` in the census. Here it is in `C1` `k4` (Clean 44, 0.01 33, 0.025 11; 55 cases). Cause not established.
