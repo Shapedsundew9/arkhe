@@ -60,9 +60,10 @@ Populate from `bindings_requiring_disposition` in `check_retained_baselines.py -
 | same | `lock_guard_short_buffer`; `lock_blocked_by_growth_guard`; `refutation_cones_lost` | [census](evidence/m6/phase4_active_census.md#binding-counters-summed-over-all-arms) | `I` and `I-Rand` only; other arms not tabulated | **(a), 71.13** | The guards only withhold a lock: this protects against wrongful probes but can cost power. A lost cone gives no verdict (70.20). |
 | same | every other counter that binds, [listed](evidence/m6/phase4_active_census.md#binding-counters-summed-over-all-arms) | - | All arms | **(a), 71.13** | Derived reserve cap, search bounds, equal-compute caps, or plain observations. No paired relaxation was run in M6. |
 | `verify-m6` (`dev` + `conf` + `holdout`) | `lag_horizon_bound` | dev runs 0 / 88; conf 0 | `C1` `k4` only, all regimes, 55 cases | **(a) proposed by Level 1**; Level 2 confirms. Blocks a holdout request and `S4` | 8 events, each repeated in 11 arms, on seeds 5331, 5349, 5359. `C1` has no true law beyond lag 12; limit 12 kept, no learner change. Trigger not established (`scratchpad/m6/triage_lag_horizon.md`, uncommitted). |
-| same, promotion units | `gate_rejected_unpaid` | dev runs 28 / 35; conf 35 | Also units and seeds affected | Pending; blocks `S4` | As above. |
-| same, promotion units | `consolidation_budget_exhausted` | dev runs 3089 / 2972; conf 3016 | Per task, `k`, regime, schedule and arm, with units affected | Pending; blocks `S4` | As above. With consolidation off, any nonzero count fails `G6.1`. |
-| same | every other counter that binds | [dev runs](archive/decision_records_m6.md#dr-71-7123-results); [conf](archive/decision_records_m6.md#dr-71-7122-results) | By `binding_attribution.py` | Pending `DR #72` | Before `S4`. |
+| same, promotion units | `gate_rejected_unpaid` | dev runs 28 / 35; conf 35 | `I` only, all in solved units; conf: 34 of 35 at `C1` `k2` Clean, `S-B` | **(a) proposed by Level 1**; Level 2 confirms. Blocks `S4` | An unpaid promotion is refused; no learner or limit change. Cause not established. Precedent `DR #70.24`(2); replay price is M7. |
+| same, promotion units | `consolidation_budget_exhausted` | dev runs 3089 / 2972; conf 3016 | conf, units where it binds / all units: twin 180/919 solved, 566/2681 unsolved; `I` 562/3132, 8/468 | **(a) proposed by Level 1**; Level 2 confirms. Blocks `S4` | Equal-compute cap; no learner or limit change. Precedent `DR #70.24`(4). With consolidation off, any nonzero count fails `G6.1`. |
+| same | the other 11 counters nonzero in the confirmation | [dev runs](archive/decision_records_m6.md#dr-71-7123-results); [conf](archive/decision_records_m6.md#dr-71-7122-results) | Per counter: `scratchpad/m6/handover_71_24_senior.md` (uncommitted) | **(a) proposed by Level 1**; Level 2 confirms. Blocks `S4` | Caps, search bounds or observations; no learner or limit change. Counts seen first; no paired relaxation run in M6. Two cautions: `action_query_budget_exhausted` goes with not recovering, also in gated cells (conf `I`: nonzero in 425 of 2315 solved and 283 of 385 unsolved units); the cause of `refutation_cones_lost` in `C3` `k1` Clean `I` is unknown (100 in every run). |
+| same | `ring_period_bound` | dev runs 1 / 0; conf 0 | One event, not attributed | **(b) proposed by Level 1**; Level 2 confirms. Blocks `S4` | Precedent `DR #69.7`; owner Chief Scientist, M7. |
 
 ---
 
@@ -182,31 +183,37 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `9c1b37f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: conditions 3 and 4 of 71.24.**
+**Checkpoint:** 2026-12-25, code base `9c1b37f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: audit and merge condition 3 of 71.24, then condition 4.**
 
 ### 6.1 Status
 
 Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_s3_review.md`.
 
-- **Confirmation, `20_800..=20_899`: passed** at `6c06db1`; bank consumed and sealed. No rerun, no diagnosis on its seeds.
-- **Strict baselines** passed at `229178f` (`retained_strict_s3.json`, `handback_verify_m6_s3_evidence.md`).
-- **`lag_horizon_bound` = 88:** triaged, `triage_lag_horizon.md`. Level 1 proposes (a), no change; Level 2 has not confirmed it.
-- **`M6b` (`C4`, `G6.5`): not started and not next.** It needs its own plan and banks, approved by Level 2 (71.11); the freeze bars its code. Open for `S4`.
-- **Split: merged** as `9c1b37f` (branch audit PASS, `a0be6f9d153dcec3b`). On `main`, PASS (`abc0febffea8f717f`): `cargo test` 564 passed, 2 ignored; `golden_traces`; lint, format, budgets, links; **fast** baselines, 7 suites, 0 excluded (`retained_fast_9c1b37f.json`, SHA-256 `4e66672c...`).
+- **Confirmation, `20_800..=20_899`: passed** at `6c06db1`; sealed. No rerun, no diagnosis on its seeds.
+- **`M6b` (`C4`, `G6.5`): not started and not next.** It needs its own plan and banks from Level 2 (71.11). Open for `S4`.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
+
+**Conditions before a holdout request (71.24):**
+
+1. Split merged (`9c1b37f`); full `cargo test` and fast baselines passed. **Strict baselines still owed.**
+2. Dispositions proposed in §2.1, none confirmed (`triage_lag_horizon.md`, `handover_71_24_senior.md`).
+3. Test written: `9d71eb2`, branch `worktree-agent-a74c34504d0606ef7`. Level 1 accepted its option A. **Not audited or merged.**
+4. `brief_inspect_tails_verify_m6.md` is ready; work not started.
+5. Answered: no gated comparison uses an `X` arm. `X` arms do enter exact integrity checks (`G6.1`, `G6.2a`) and one unbounded `G6.3a` key that must be present.
+6. Drafted: `brief_verify_m6_holdout_DRAFT.md`. It authorizes nothing.
 
 ### 6.2 Open obligations
 
-- **Freeze:** only conditions 3 and 4 below may still change code or scripts. Anything else returns to Level 2.
-- **Before a holdout request (71.24):** (1) split merged (done), **strict baselines still owed**; (2) dispositions: `lag_horizon_bound`, and a proposed one for each of the 13 counters nonzero in the confirmation; (3) a test for the masked-reward wiring in `wake.rs`; (4) `inspect_verify_json.py --tails` reads `verify-m6`; (5) state whether a gated verdict uses an `X` arm; (6) the draft holdout brief.
-- **Strict baselines:** not run at the split merge, which closes no phase. Due once, with JSON, on the final commit before the holdout request; the fast pass does not replace it. This timing is Level 1's reading of 71.24 for Level 2 to confirm.
+- **Freeze:** only conditions 3 and 4 may still change code or scripts. Anything else returns to Level 2.
+- **Strict baselines:** once, with JSON, on the final commit before the holdout request. This timing is Level 1's reading of 71.24, for Level 2 to confirm.
 - **Before `S4`:** every `verify-m6` row of §2.1 needs a confirmed disposition.
 - **Wording:** the limits of 71.24 with every result; 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
 
 ### 6.3 Next dispatch
 
-1. **Fresh Senior Scientist:** brief conditions 3 (test-only commit) and 4 (script); propose the 13 dispositions; answer 5; draft the holdout brief (6).
-2. **Implementation worker, then verifier,** on those briefs. After the last merge: strict baselines on clean `main`.
-3. **Level 2:** `lag_horizon_bound`, the dispositions, the strict-pass timing, then the holdout request. No holdout run before its ruling.
+1. **Verifier** on `9d71eb2` (`brief_wake_masked_reward_test.md`); merge; post-merge checks.
+2. **Implementation worker** on condition 4; verifier; merge.
+3. **Verifier:** strict baselines on clean `main`.
+4. **Level 2:** dispositions, strict-pass timing, the draft's questions, then the holdout request. No holdout run before its ruling.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
