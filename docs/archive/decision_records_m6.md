@@ -1,4 +1,4 @@
-# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, and of #71, part 1)
+# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, and of #71, parts 1 and 4)
 
 Moved verbatim from [`docs/decision_records.md`](../decision_records.md) on 2026-12-24 to keep it within its size budget. The rows stay there. The
 rules of `DR #70.21` remain in force; only their text moved.
@@ -250,3 +250,24 @@ refuted law on `A`'s own port (5 of the 46 off-port-2 `C3` refutations) has no s
 Separate items, not gaps in part 1: the `G6.5` target and `C4` gate-or-split (ruled in 71.11); `I` / `X` masking (execution §4.2, open).
 
 Not authorized: golden re-blessing, confirmation, holdout, guard edits, push.
+
+## DR #71, part 4
+
+Verbatim from `scratchpad/m6/chief_verify_m6_l2_runs.md` (uncommitted), whose title is "[ruling] s2: `verify-m6` runs (2026-12-25)".
+Added here directly, not moved.
+
+**1. `G6.2`: A, allowed as an amendment.** Needing a promotion judgement in every cell has no Rule-9 basis. Plan text:
+
+> **Amended 2026-12-25 after counts were seen (promotion cells exercised: 5 of 18 on `0..=19`, 8 of 18 on `5_100..=5_199`).** `G6.2a` gates all cells: every exact clause, including 0 excluded laws live by re-sprout, promotion or removal. A violation in any cell fails it, exercised or not. `G6.2b` is reported, never gates: completed promotion judgements and exclusions per cell. A cell with no judgement is "not exercised". Never write "`G6.2` passed" or "`G6.2b` passed". That the gate stops an excluded promotion rests on the `DR #70.18`(1) fixtures unless a run shows it.
+
+`S3`/`S4` need `G6.2a`. The growth/removal half keeps its "exercised" rule; the smoke label stands. Audited verdict-only commit, no token. Tests: a planted violation in an unexercised cell fails; an unexercised promotion cell alone does not block.
+
+**2. Runs: A, approved after item 1.** Amends the 10 x 20 layout before any seed there ran. `5_200..=5_299`, then `5_300..=5_399`, on one clean commit where the fixtures pass. Each is judged alone at limit 7; both must pass; never pool. If the first does not pass, stop and return to Level 2. 57 min accepted, no exception needed: the limit I found is `t_20 <= 30 min` (20 seeds; smoke 344 s). If the seed guard refuses, stop.
+
+**3. Seal: `closeout` token needed**, for one commit: `20_800..=20_899` in `HOLDOUT_BANKS`, `allow_with_flag: false`, replacing its reservation.
+- Files: `src/{stats,stats_tests}.rs`, `tests/{m6_seed_guard,cli}.rs`, `docs/{parameter_inventory,milestone_6_plan,milestone_6_execution}.md`. Others return to Level 2.
+- Tests: refused with or without `--holdout`; other ranges unchanged.
+- Audit on a branch before the run; merge once it ends (pass, fail or crash); clear the token. Any start consumes the bank.
+- Holdout seal: ruled with `S3`.
+
+Not authorized: confirmation (return with both JSONs), holdout.
