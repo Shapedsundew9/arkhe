@@ -610,3 +610,19 @@ Superseded: ruled in `DR #71`, part 1, and recounted in the [census tables](../e
   *Rerun:* smallest tested values unchanged, 6.00 (`C1`) and 5.00 (`C4`).
 - **New: passive loss.** On `C1` `k1` Clean, `I` ends with a higher passive loss than the twin in 22 of 100 seeds (4a) and 17 of 100 (`5_100..=5_199`), above the
   provisional `pi_max` of 0.10 (plan §4.2(2)).
+
+## Plan §2.2 item 2 and §6 rows for Phases 0 to 4 (moved 2026-12-25)
+
+Moved verbatim from the [M6 plan](../milestone_6_plan.md); only relative link targets changed. `§` references are to that document.
+The "pending" entries in the §6 rows were already out of date: these phases are closed.
+
+### Plan §2.2, item 2
+
+2. **Phase 4 active census (`5_000..=5_199`):** paired equal-compute Arms `P-W`, `P-S` (`S-A`, `S-B`), `X`, `I`, and `I-Rand` on `C1`–`C3` (`5_000..=5_099`), on `C4` plus promotion safety (`5_100..=5_199`), and, before the `G6.4` lock, once on `C3` alone (`5_100..=5_199`, `DR #71`, 71.10) (`0` excluded laws live again by any route, `adv_act_6`, `DR #70.21`; promotion half per `DR #70.18`; the `G6.2` check is hard on `I` and `I-Rand` in both ranges, `DR #70.22`), at $k \in \{1, 2, 4\}$, `Clean` and matched-per-bit `Noisy` ($q \in \{0.01, 0.025\}$). It records `t_20`, conservation error, compute parity, per-cell refutation rates, refutation latency vs. the `DR #69.4` law, causal KT deltas, `C3` false-refutation rates vs. the `DR #69.4` bound, the gap between `I` and the best `X` schedule (`X*`), and `--binding-trace` attribution.
+
+### Plan §6
+
+- **Phase 0a/0b doc hygiene & global M6 seed guards (`5_000..=5_199`, `5_200..=5_399`, `20_800..=20_899`, blocked `60_400..=60_499`):** 0a done; 0b merged `4738392`, verifier pending.
+- **Phase 1 fail-early feasibility census (`F1`–`F4`, `5_000..=5_099`) & `DR #70` (go / revisit / `M6a`–`M6b` split):** `C1`-`C3` go; `C4` exploratory; no split then; split rule in `DR #70.12`. Split since by 71.11: `M6a` = `C1`-`C3`, `M6b` = `C4`.
+- **Phase 2 Chief Scientist `DR #69` (refutation law, masking, counterexample capacity + `ring_period_bound` disposition) & substrate/conservation commit:** `DR #69` ruled (`bd7f805`); commit `<Pending Phase 2>`
+- **Phase 4 active census (`5_000..=5_199`, `I` vs `I-Rand` vs `X`):** run at `3034fbe`, rerun at `9d6123a` (`DR #71`); the checks run passed, but the promotion units did not meet the `G6.1` zero clause as then written. Bindings ruled in `DR #70.24`, no rerun ordered. Phase 4 closed 2026-12-24: verifier PASS at `bd96b62`, strict baselines at `e32fae1`. This locks no gate

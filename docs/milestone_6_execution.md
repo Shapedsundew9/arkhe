@@ -195,15 +195,16 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `8853fac`. **Phases 0a-5 are closed. Phase 6 is open: `verify-m6` is merged and audited; Level 2 ruled on its runs ([`DR #71`, part 4](decision_records.md#dr-71-part-4)). Still to do: the `G6.2a`/`G6.2b` commit, two development runs, the confirmation run and its seal, the strict baselines.**
+**Checkpoint:** 2026-12-25, code base `ef8a443`. **Phases 0a-5 are closed. Phase 6 is open: `verify-m6`, with the `G6.2a`/`G6.2b` split ([`DR #71`, part 4](decision_records.md#dr-71-part-4)), is merged and audited. Still to do: two development runs, the confirmation run and its seal, the strict baselines.**
 
 ### 6.1 Status
 
-- **Gates:** `G6.3a`, `G6.3b`, `G6.4` locked on named cells (71.8, 71.9, 71.17). `G6.2a` gates all cells; `G6.2b` is reported and never gates (71.20). The code still has the old single `G6.2`.
-- **Smoke `0..=19` at `b9698e1`, not a gate verdict:** `scratchpad/m6/verify_m6_s0_19.json`; 344 s. The 30 min limit is on 20 seeds (`t_20`), not on 100.
-- **Seed guard:** by reading, it accepts both development ranges for `verify-m6`; nothing was run.
+- **Gates:** `G6.3a`, `G6.3b`, `G6.4` locked on named cells (71.8, 71.9, 71.17). `G6.2a` gates all cells; `G6.2b` is reported and never gates (71.20).
+- **Split merged and audited at `ef8a443`:** verifier PASS: `cargo test` 558 passed, golden 1/0, fast baselines `m2a`-`m5` PASS. Smoke `0..=19` differs from `b9698e1` only in the `G6.2a`/`G6.2b` fields. A smoke is not a gate verdict.
+- **Runtime:** 20 seeds took 344 s at `b9698e1` (`scratchpad/m6/verify_m6_s0_19.json`). The 30 min limit is on 20 seeds (`t_20`), not on 100.
+- **Seed guard:** by reading, it accepts both development ranges for `verify-m6`; no seed there was run.
 - **Token:** none active.
-- **Split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
+- **Milestone split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
@@ -216,11 +217,11 @@ Scientist keeps it current and `<= 3 KB`.
 
 ### 6.3 Next dispatch
 
-Briefs are in `scratchpad/m6/`; every other `brief_*` there is spent.
+Files are in `scratchpad/m6/`; every other `brief_*` there is spent.
 
-1. **(a) Worker, now:** `brief_verify_m6_g62_split.md`; then merge and a fresh verifier.
-2. **(b) Seal worker, on hold:** `brief_verify_m6_conf_seal.md`. First `[request-l2]`: the seal breaks `tests/m5_seed_guard.rs:117`, which is outside the ruled files. Then `closeout`, just before dispatch.
-3. **(c) Development runs, only after the audit of (a) passes:** `brief_verify_m6_dev_runs.md`.
+1. **(a) `G6.2` split: done**, `ef8a443`.
+2. **(b) Seal, on hold:** first send `request_l2_verify_m6_seal_seed_guard.md` to the Chief Scientist (`s2`). No `closeout` token and no seal worker (`brief_verify_m6_conf_seal.md`) before a ruling that names `tests/m5_seed_guard.rs`.
+3. **(c) Development runs, next worker:** `brief_verify_m6_dev_runs.md`, fresh worker, after its preflight passes. Does not wait for (b).
 4. Then return to Level 2 with both JSONs and the audited seal branch.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
