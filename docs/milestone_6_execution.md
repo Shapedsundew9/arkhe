@@ -183,7 +183,7 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `229178f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: the `src/stats.rs` split.**
+**Checkpoint:** 2026-12-25, code base `229178f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: the `src/stats.rs` split, second dispatch.**
 
 ### 6.1 Status
 
@@ -193,6 +193,7 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_s3_review
 - **Strict baselines** passed at `229178f` (`retained_strict_s3.json`, `handback_verify_m6_s3_evidence.md`).
 - **`lag_horizon_bound` = 88:** triaged, `triage_lag_horizon.md`. Level 1 proposes (a), no change; Level 2 has not confirmed it.
 - **`M6b` (`C4`, `G6.5`): not started**, still open for `S4`.
+- **Split, first dispatch (`a0b4fae4689356c9e`): nothing committed.** `W4_GUARDRAIL` refused moving `classify_case_outcome`. Level 1 amended the brief: that block stays in `src/stats.rs`; no token, no hook change. The uncommitted worktree `agent-a0b4fae4689356c9e` is superseded; its diff is `wip_stats_split.patch`, not to be applied.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
@@ -204,7 +205,7 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_s3_review
 
 ### 6.3 Next dispatch
 
-1. **Implementation worker**, default effort, `brief_stats_split.md`, `requires-auth: none`, once this checkpoint is committed.
+1. **Fresh implementation worker**, default effort, amended `brief_stats_split.md`, `requires-auth: none`, branch `m6-stats-split-2` from `main`, new worktree.
 2. **Verifier on the branch:** the brief's audit. Merge on PASS; a FAIL returns to Level 1.
 3. **Verifier on clean `main`:** the brief's `verifier:` line (full `cargo test`, strict baselines with JSON).
 4. **After its PASS, Level 1:** brief conditions 3 and 4, propose the 13 dispositions, answer condition 5, draft the holdout brief. Then Level 2. No holdout run before its ruling.
