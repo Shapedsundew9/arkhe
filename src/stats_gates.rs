@@ -1,0 +1,874 @@
+//! Gate statistics: exact binomial bounds, homogeneity tests and stratified gate audits (§2.8).
+
+use rand_chacha::ChaCha8Rng;
+use rand_core::SeedableRng;
+use serde::{Deserialize, Serialize};
+
+use crate::env::noise::uniform_u64_below;
+
+/// Minimum expected cell count per bank required for Pearson's asymptotic $\chi^2$
+/// approximation (Cochran's criterion); below this, exact conditional permutation is used.
+const COCHRAN_MIN_EXPECTED_CELL_COUNT: f64 = 5.0;
+
+/// Replicates for the deterministic conditional permutation test, used if `min_expected < 5.0`.
+const CONDITIONAL_PERMUTATION_REPLICATES: usize = 100_000;
+
+/// Natural logarithm of the Gamma function $\ln \Gamma(z)$ via Lanczos approximation.
+pub fn ln_gamma(z: f64) -> f64 {
+    const P: [f64; 9] = [
+        0.999_999_999_999_809_9,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
+        12.507_343_278_686_905,
+        -0.138_571_095_836_524,
+        9.984_369_578_019_572e-6,
+        1.505_632_735_149_311_6e-7,
+    ];
+    if z < 0.5 {
+        std::f64::consts::PI.ln() - (std::f64::consts::PI * z).sin().ln() - ln_gamma(1.0 - z)
+    } else {
+        let zm1 = z - 1.0;
+        let mut x = P[0];
+        for (i, &val) in P.iter().skip(1).enumerate() {
+            x += val / (zm1 + (i as f64) + 1.0);
+        }
+        let t = zm1 + 7.5;
+        0.5 * (2.0 * std::f64::consts::PI).ln() + (zm1 + 0.5) * t.ln() - t + x.ln()
+    }
+}
+
+/// Continued fraction for regularized incomplete beta function $I_x(a, b)$.
+fn betacf(a: f64, b: f64, x: f64) -> f64 {
+    const MAXIT: usize = 100;
+    const EPS: f64 = 3.0e-12;
+    const FPMIN: f64 = 1.0e-30;
+
+    let qab = a + b;
+    let qap = a + 1.0;
+    let qam = a - 1.0;
+    let mut c = 1.0;
+    let mut d = 1.0 - qab * x / qap;
+    if d.abs() < FPMIN {
+        d = FPMIN;
+    }
+    d = 1.0 / d;
+    let mut h = d;
+
+    for m in 1..=MAXIT {
+        let m_f = m as f64;
+        let m2 = 2.0 * m_f;
+        // Even step
+        let aa = m_f * (b - m_f) * x / ((qam + m2) * (a + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < FPMIN {
+            d = FPMIN;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < FPMIN {
+            c = FPMIN;
+        }
+        d = 1.0 / d;
+        h *= d * c;
+
+        // Odd step
+        let aa = -(a + m_f) * (qab + m_f) * x / ((a + m2) * (qap + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < FPMIN {
+            d = FPMIN;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < FPMIN {
+            c = FPMIN;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+        if (del - 1.0).abs() < EPS {
+            break;
+        }
+    }
+    h
+}
+
+/// Regularized incomplete beta function $I_x(a, b)$.
+pub fn inc_beta(a: f64, b: f64, x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let bt = (ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln()).exp();
+    if x < (a + 1.0) / (a + b + 2.0) {
+        bt * betacf(a, b, x) / a
+    } else {
+        1.0 - bt * betacf(b, a, 1.0 - x) / b
+    }
+}
+
+/// Exact one-sided Clopper–Pearson lower confidence bound for binomial successes.
+///
+/// Returns $p_L$ such that $P(\text{Bin}(n, p_L) \ge k) = 1 - \text{confidence}$.
+#[must_use]
+pub fn clopper_pearson_lower_bound(k: usize, n: usize, confidence: f64) -> f64 {
+    if n == 0 || k == 0 {
+        return 0.0;
+    }
+    let alpha = (1.0 - confidence).clamp(0.0, 1.0);
+    if k >= n {
+        return alpha.powf(1.0 / (n as f64));
+    }
+    let a = k as f64;
+    let b = (n - k + 1) as f64;
+    let mut low = 0.0;
+    let mut high = 1.0;
+    for _ in 0..64 {
+        let mid = 0.5 * (low + high);
+        if inc_beta(a, b, mid) < alpha {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    0.5 * (low + high)
+}
+
+/// Series expansion for regularized lower incomplete gamma $P(a, x) = \gamma(a, x) / \Gamma(a)$.
+fn gamma_ser(a: f64, x: f64) -> f64 {
+    const MAXIT: usize = 100;
+    const EPS: f64 = 3.0e-12;
+
+    let gln = ln_gamma(a);
+    let mut sum = 1.0 / a;
+    let mut ap = a;
+    let mut del = sum;
+    for _ in 1..=MAXIT {
+        ap += 1.0;
+        del *= x / ap;
+        sum += del;
+        if del.abs() < sum.abs() * EPS {
+            break;
+        }
+    }
+    (-x + a * x.ln() - gln).exp() * sum
+}
+
+/// Continued fraction for regularized upper incomplete gamma $Q(a, x) = \Gamma(a, x) / \Gamma(a)$.
+fn gamma_cf(a: f64, x: f64) -> f64 {
+    const MAXIT: usize = 100;
+    const EPS: f64 = 3.0e-12;
+    const FPMIN: f64 = 1.0e-30;
+
+    let mut b = x + 1.0 - a;
+    let mut c = 1.0 / FPMIN;
+    let mut d = 1.0 / b;
+    let mut h = d;
+    for i in 1..=MAXIT {
+        let an = -(i as f64) * ((i as f64) - a);
+        b += 2.0;
+        d = an * d + b;
+        if d.abs() < FPMIN {
+            d = FPMIN;
+        }
+        c = b + an / c;
+        if c.abs() < FPMIN {
+            c = FPMIN;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+        if (del - 1.0).abs() < EPS {
+            break;
+        }
+    }
+    let gln = ln_gamma(a);
+    (-x + a * x.ln() - gln).exp() * h
+}
+
+/// Computes the $p$-value for a Pearson's $\chi^2$ statistic with `df` degrees of freedom.
+#[must_use]
+pub fn chi_squared_p_value(df: usize, chi2: f64) -> f64 {
+    if df == 0 || chi2 <= 0.0 {
+        return 1.0;
+    }
+    let a = 0.5 * (df as f64);
+    let x = 0.5 * chi2;
+    if x < a + 1.0 {
+        (1.0 - gamma_ser(a, x)).clamp(0.0, 1.0)
+    } else {
+        gamma_cf(a, x).clamp(0.0, 1.0)
+    }
+}
+
+/// Counts of successes and trials for one bank of seeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankSample {
+    /// Number of successful runs in this bank.
+    pub successes: usize,
+    /// Total number of runs evaluated in this bank.
+    pub trials: usize,
+}
+
+impl BankSample {
+    /// Creates a new bank sample count.
+    #[must_use]
+    pub const fn new(successes: usize, trials: usize) -> Self {
+        Self { successes, trials }
+    }
+
+    /// Empirical success rate for this bank.
+    #[must_use]
+    pub fn rate(self) -> f64 {
+        if self.trials == 0 {
+            0.0
+        } else {
+            (self.successes as f64) / (self.trials as f64)
+        }
+    }
+}
+
+/// Result of pooled Clopper–Pearson confidence bound evaluation (§2.8).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PooledSuccessResult {
+    /// Total trials pooled across all banks ($N$).
+    pub total_trials: usize,
+    /// Total successes pooled across all banks ($K$).
+    pub total_successes: usize,
+    /// Empirical pooled success rate $\bar{p} = K / N$.
+    pub pooled_rate: f64,
+    /// One-sided 99% Clopper–Pearson lower bound.
+    pub lower_bound_99: f64,
+    /// Target success rate required by the gate ($P_{\text{target}}$).
+    pub target_rate: f64,
+    /// Whether `lower_bound_99 >= target_rate`.
+    pub passes_pooled: bool,
+}
+
+/// Summary of bank success rate distribution and homogeneity test (§2.8).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BankDistributionSummary {
+    /// Number of banks evaluated ($B$).
+    pub bank_count: usize,
+    /// Unweighted mean of bank success rates.
+    pub mean: f64,
+    /// Sample standard deviation across bank success rates.
+    pub std_dev: f64,
+    /// 5th percentile of bank success rates.
+    pub percentile_5th: f64,
+    /// Pearson's $\chi^2$ statistic across banks.
+    pub chi_squared: f64,
+    /// Degrees of freedom ($B - 1$).
+    pub df: usize,
+    /// $p$-value for equal success rates across banks.
+    pub p_value: f64,
+    /// Whether homogeneity holds at the 1% significance level ($p \ge 0.01$).
+    pub passes_homogeneity: bool,
+}
+
+/// Outcome of the multi-bank statistical acceptance gate (§2.8).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MultiBankGateResult {
+    /// Pooled confidence bound evaluation.
+    pub pooled: PooledSuccessResult,
+    /// Distributional stability and homogeneity evaluation.
+    pub distribution: BankDistributionSummary,
+    /// Overall pass: requires both pooled confidence and homogeneity.
+    pub passed: bool,
+}
+
+/// Computes the exact lower-tail binomial probability $\Pr[\mathrm{Bin}(n, p) \le k]$.
+///
+/// Uses $I_{1-p}(n - k, k + 1)$, not $1 - I_p(\cdot)$, to keep tiny $p$-values precise (FWER).
+#[must_use]
+pub fn binomial_lower_tail_p_value(k: usize, n: usize, p: f64) -> f64 {
+    if n == 0 || k >= n || p <= 0.0 {
+        return 1.0;
+    }
+    if p >= 1.0 {
+        return 0.0;
+    }
+    inc_beta((n - k) as f64, (k + 1) as f64, 1.0 - p).clamp(0.0, 1.0)
+}
+
+/// Computes linear-rank-interpolated quantile $q \in [0, 1]$ over an already sorted slice.
+#[must_use]
+pub fn percentile_sorted(sorted: &[f64], q: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let q_clamped = q.clamp(0.0, 1.0);
+    let rank = q_clamped * ((sorted.len() - 1) as f64);
+    let idx = rank.floor() as usize;
+    let frac = rank - (idx as f64);
+    if idx + 1 < sorted.len() {
+        (1.0 - frac) * sorted[idx] + frac * sorted[idx + 1]
+    } else {
+        sorted[idx]
+    }
+}
+
+/// Statistical regime stratum (`Clean` exact $\varepsilon = 0$ vs `Noisy` $\varepsilon > 0$).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateRegime {
+    Clean,
+    Noisy,
+}
+
+/// Per-task bank-level inputs for [`evaluate_stratified_gate_audit`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TaskBankInput {
+    pub task_label: String,
+    pub regime: GateRegime,
+    pub banks: Vec<BankSample>,
+    #[serde(default)]
+    pub tail_metrics: std::collections::BTreeMap<String, f64>,
+}
+
+/// FWER-adjusted per-task statistical evaluation within a regime stratum.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PerTaskGateResult {
+    pub task_label: String,
+    pub regime: GateRegime,
+    pub total_successes: usize,
+    pub total_trials: usize,
+    pub empirical_rate: f64,
+    pub lower_bound_99: f64,
+    pub binomial_lower_tail_p: f64,
+    pub fwer_alpha: f64,
+    pub passes_fwer_binomial: bool,
+    pub distribution: BankDistributionSummary,
+    pub passed: bool,
+    #[serde(default)]
+    pub tail_metrics: std::collections::BTreeMap<String, f64>,
+}
+
+/// Regime-stratified multi-bank and FWER per-task gate evaluation (`Clean` or `Noisy`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegimeStratumResult {
+    pub regime: GateRegime,
+    pub task_count: usize,
+    pub target_rate: f64,
+    pub fwer_alpha: f64,
+    pub pooled_multi_bank: MultiBankGateResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed_conjunction_multi_bank: Option<MultiBankGateResult>,
+    pub tasks: Vec<PerTaskGateResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worst_task_label: Option<String>,
+    pub worst_task_rate: f64,
+    pub passed: bool,
+}
+
+/// Option A + D audit; `Clean` ($\varepsilon = 0$) and `Noisy` ($\varepsilon > 0$) never pooled.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StratifiedGateAudit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clean: Option<RegimeStratumResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noisy: Option<RegimeStratumResult>,
+    pub passed: bool,
+}
+
+/// Evaluates across-bank homogeneity at significance level `alpha` (§2.8, Option A).
+#[must_use]
+pub fn evaluate_bank_homogeneity_with_alpha(
+    banks: &[BankSample],
+    alpha: f64,
+) -> BankDistributionSummary {
+    let bank_count = banks.len();
+    if bank_count <= 1 {
+        let rate = if bank_count == 1 {
+            banks[0].rate()
+        } else {
+            0.0
+        };
+        return BankDistributionSummary {
+            bank_count,
+            mean: rate,
+            std_dev: 0.0,
+            percentile_5th: rate,
+            chi_squared: 0.0,
+            df: 0,
+            p_value: 1.0,
+            passes_homogeneity: true,
+        };
+    }
+
+    let total_trials: usize = banks.iter().map(|b| b.trials).sum();
+    let total_successes: usize = banks.iter().map(|b| b.successes).sum();
+    let pooled_rate = if total_trials == 0 {
+        0.0
+    } else {
+        (total_successes as f64) / (total_trials as f64)
+    };
+
+    let mut rates: Vec<f64> = banks.iter().map(|b| b.rate()).collect();
+    rates.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mean: f64 = rates.iter().sum::<f64>() / (bank_count as f64);
+    let variance: f64 =
+        rates.iter().map(|&r| (r - mean) * (r - mean)).sum::<f64>() / ((bank_count - 1) as f64);
+    let std_dev = variance.sqrt();
+    let percentile_5th = percentile_sorted(&rates, 0.05);
+
+    // Chi-squared homogeneity test (with exact conditional permutation fallback when Cochran's
+    // cell-expectation criterion `E >= 5` fails, e.g. rare failures across 20-seed banks).
+    let df = bank_count - 1;
+    let (chi_squared, p_value, passes_homogeneity) = if pooled_rate <= 0.0 || pooled_rate >= 1.0 {
+        // All 0% or all 100%: perfect homogeneity
+        (0.0, 1.0, true)
+    } else {
+        let var_denom = pooled_rate * (1.0 - pooled_rate);
+        let chi2: f64 = banks
+            .iter()
+            .filter(|b| b.trials > 0)
+            .map(|b| {
+                let n = b.trials as f64;
+                let k = b.successes as f64;
+                let expected_k = n * pooled_rate;
+                let diff = k - expected_k;
+                (diff * diff) / (n * var_denom)
+            })
+            .sum();
+        let min_expected = banks
+            .iter()
+            .filter(|b| b.trials > 0)
+            .map(|b| {
+                let n = b.trials as f64;
+                (n * pooled_rate).min(n * (1.0 - pooled_rate))
+            })
+            .fold(f64::INFINITY, f64::min);
+        let p = if min_expected >= COCHRAN_MIN_EXPECTED_CELL_COUNT {
+            chi_squared_p_value(df, chi2)
+        } else {
+            conditional_permutation_chi2_p_value(
+                banks,
+                total_trials,
+                total_successes,
+                pooled_rate,
+                var_denom,
+                chi2,
+            )
+        };
+        let passes = p >= alpha;
+        (chi2, p, passes)
+    };
+
+    BankDistributionSummary {
+        bank_count,
+        mean,
+        std_dev,
+        percentile_5th,
+        chi_squared,
+        df,
+        p_value,
+        passes_homogeneity,
+    }
+}
+
+/// Evaluates multi-bank results against a target success rate (§2.8).
+///
+/// 1. Computes the one-sided 99% Clopper–Pearson lower bound on pooled success rate.
+/// 2. Performs a $\chi^2$ homogeneity test across banks at $\alpha = 0.01$.
+/// 3. Computes the bank mean, standard deviation, and 5th percentile.
+/// 4. Rejects if the pooled lower bound is below `target_rate` or homogeneity is rejected.
+#[must_use]
+pub fn evaluate_multi_bank_gate(banks: &[BankSample], target_rate: f64) -> MultiBankGateResult {
+    let total_trials: usize = banks.iter().map(|b| b.trials).sum();
+    let total_successes: usize = banks.iter().map(|b| b.successes).sum();
+
+    let pooled_rate = if total_trials == 0 {
+        0.0
+    } else {
+        (total_successes as f64) / (total_trials as f64)
+    };
+
+    let lower_bound_99 = clopper_pearson_lower_bound(total_successes, total_trials, 0.99);
+    let passes_pooled = lower_bound_99 >= target_rate;
+
+    let pooled = PooledSuccessResult {
+        total_trials,
+        total_successes,
+        pooled_rate,
+        lower_bound_99,
+        target_rate,
+        passes_pooled,
+    };
+
+    let distribution = evaluate_bank_homogeneity_with_alpha(banks, 0.01);
+    let passed = passes_pooled && distribution.passes_homogeneity;
+    MultiBankGateResult {
+        pooled,
+        distribution,
+        passed,
+    }
+}
+
+fn evaluate_regime_stratum(
+    regime: GateRegime,
+    inputs: &[&TaskBankInput],
+    seed_conjunction_banks: Option<&[BankSample]>,
+    target_rate: f64,
+    enforce_pooled_cp: bool,
+) -> Option<RegimeStratumResult> {
+    if inputs.is_empty() {
+        return None;
+    }
+    let task_count = inputs.len();
+    let fwer_alpha = 0.01 / (task_count as f64);
+    let exact_mode = target_rate >= 1.0;
+
+    let num_banks = inputs.iter().map(|t| t.banks.len()).max().unwrap_or(0);
+    let mut pooled_banks = vec![BankSample::new(0, 0); num_banks];
+    for t in inputs {
+        for (bi, b) in t.banks.iter().enumerate() {
+            pooled_banks[bi].successes += b.successes;
+            pooled_banks[bi].trials += b.trials;
+        }
+    }
+    let pooled_multi_bank = evaluate_multi_bank_gate(&pooled_banks, target_rate);
+    let seed_conjunction_multi_bank =
+        seed_conjunction_banks.map(|cb| evaluate_multi_bank_gate(cb, target_rate));
+
+    let mut tasks = Vec::with_capacity(task_count);
+    let mut worst_task_label: Option<String> = None;
+    let mut worst_task_rate = f64::INFINITY;
+    for t in inputs {
+        let total_trials: usize = t.banks.iter().map(|b| b.trials).sum();
+        let total_successes: usize = t.banks.iter().map(|b| b.successes).sum();
+        let empirical_rate = if total_trials == 0 {
+            0.0
+        } else {
+            (total_successes as f64) / (total_trials as f64)
+        };
+        let lower_bound_99 = clopper_pearson_lower_bound(total_successes, total_trials, 0.99);
+        let binomial_lower_tail_p =
+            binomial_lower_tail_p_value(total_successes, total_trials, target_rate);
+        let passes_fwer_binomial = if exact_mode {
+            total_trials > 0 && total_successes == total_trials
+        } else {
+            total_trials > 0 && binomial_lower_tail_p >= fwer_alpha
+        };
+        let distribution = evaluate_bank_homogeneity_with_alpha(&t.banks, fwer_alpha);
+        let passed = passes_fwer_binomial && distribution.passes_homogeneity;
+
+        let better_worst = match &worst_task_label {
+            None => true,
+            Some(prev_label) => {
+                empirical_rate < worst_task_rate
+                    || ((empirical_rate - worst_task_rate).abs() <= f64::EPSILON
+                        && t.task_label < *prev_label)
+            }
+        };
+        if better_worst {
+            worst_task_rate = empirical_rate;
+            worst_task_label = Some(t.task_label.clone());
+        }
+
+        tasks.push(PerTaskGateResult {
+            task_label: t.task_label.clone(),
+            regime,
+            total_successes,
+            total_trials,
+            empirical_rate,
+            lower_bound_99,
+            binomial_lower_tail_p,
+            fwer_alpha,
+            passes_fwer_binomial,
+            distribution,
+            passed,
+            tail_metrics: t.tail_metrics.clone(),
+        });
+    }
+    if worst_task_label.is_none() {
+        worst_task_rate = 0.0;
+    }
+
+    let all_tasks_passed = tasks.iter().all(|t| t.passed);
+    let passed = if exact_mode {
+        let pooled_exact = pooled_multi_bank.pooled.total_trials > 0
+            && pooled_multi_bank.pooled.total_successes == pooled_multi_bank.pooled.total_trials;
+        let conj_exact = seed_conjunction_multi_bank.as_ref().is_none_or(|c| {
+            c.pooled.total_trials > 0 && c.pooled.total_successes == c.pooled.total_trials
+        });
+        pooled_exact && conj_exact && all_tasks_passed
+    } else {
+        let pooled_ok = if enforce_pooled_cp {
+            pooled_multi_bank.passed
+        } else {
+            pooled_multi_bank.pooled.total_trials > 0
+                && pooled_multi_bank.pooled.pooled_rate >= target_rate
+        };
+        let conj_ok = if regime == GateRegime::Clean
+            && let Some(conj) = &seed_conjunction_multi_bank
+        {
+            if enforce_pooled_cp {
+                conj.passed
+            } else {
+                conj.pooled.total_trials > 0 && conj.pooled.pooled_rate >= target_rate
+            }
+        } else {
+            true
+        };
+        pooled_ok && conj_ok && all_tasks_passed
+    };
+
+    Some(RegimeStratumResult {
+        regime,
+        task_count,
+        target_rate,
+        fwer_alpha,
+        pooled_multi_bank,
+        seed_conjunction_multi_bank,
+        tasks,
+        worst_task_label,
+        worst_task_rate,
+        passed,
+    })
+}
+
+/// Evaluates Statistical Policy Option A + D over regime-stratified per-task bank samples.
+#[must_use]
+pub fn evaluate_stratified_gate_audit(
+    tasks: &[TaskBankInput],
+    clean_seed_conjunction_banks: Option<&[BankSample]>,
+    clean_target_rate: f64,
+    noisy_target_rate: f64,
+    enforce_pooled_cp: bool,
+) -> StratifiedGateAudit {
+    let mut clean_inputs: Vec<&TaskBankInput> = tasks
+        .iter()
+        .filter(|t| t.regime == GateRegime::Clean)
+        .collect();
+    let mut noisy_inputs: Vec<&TaskBankInput> = tasks
+        .iter()
+        .filter(|t| t.regime == GateRegime::Noisy)
+        .collect();
+    clean_inputs.sort_by(|a, b| a.task_label.cmp(&b.task_label));
+    noisy_inputs.sort_by(|a, b| a.task_label.cmp(&b.task_label));
+
+    let clean = evaluate_regime_stratum(
+        GateRegime::Clean,
+        &clean_inputs,
+        clean_seed_conjunction_banks,
+        clean_target_rate,
+        enforce_pooled_cp,
+    );
+    let noisy = evaluate_regime_stratum(
+        GateRegime::Noisy,
+        &noisy_inputs,
+        None,
+        noisy_target_rate,
+        enforce_pooled_cp,
+    );
+    let passed = (clean.is_some() || noisy.is_some())
+        && clean.as_ref().is_none_or(|s| s.passed)
+        && noisy.as_ref().is_none_or(|s| s.passed);
+
+    StratifiedGateAudit {
+        clean,
+        noisy,
+        passed,
+    }
+}
+
+/// Strips trailing `:seed=<N>` from a per-case verification label to yield its task identifier.
+#[must_use]
+pub fn strip_seed_suffix(case_label: &str) -> &str {
+    case_label
+        .rsplit_once(":seed=")
+        .map_or(case_label, |(prefix, _)| prefix)
+}
+
+/// Updates `metrics[key]` with the maximum of existing and `value` when `value.is_finite()`.
+pub fn update_max_finite(
+    metrics: &mut std::collections::BTreeMap<String, f64>,
+    key: &str,
+    value: f64,
+) {
+    if !value.is_finite() {
+        return;
+    }
+    if let Some(prev) = metrics.get_mut(key) {
+        if value > *prev {
+            *prev = value;
+        }
+    } else {
+        metrics.insert(key.to_owned(), value);
+    }
+}
+
+/// Updates `metrics[key]` with the minimum of existing and `value` when `value.is_finite()`.
+pub fn update_min_finite(
+    metrics: &mut std::collections::BTreeMap<String, f64>,
+    key: &str,
+    value: f64,
+) {
+    if !value.is_finite() {
+        return;
+    }
+    if let Some(prev) = metrics.get_mut(key) {
+        if value < *prev {
+            *prev = value;
+        }
+    } else {
+        metrics.insert(key.to_owned(), value);
+    }
+}
+
+/// Merges `src` finite metrics into `dst` using min for `min_*` keys and max otherwise.
+pub fn merge_tail_metric_map(
+    dst: &mut std::collections::BTreeMap<String, f64>,
+    src: &std::collections::BTreeMap<String, f64>,
+) {
+    for (k, &v) in src {
+        if k.starts_with("min_") {
+            update_min_finite(dst, k, v);
+        } else {
+            update_max_finite(dst, k, v);
+        }
+    }
+}
+
+/// Per-bank task outcome count map: `(task_label, regime) -> (successes, trials)`.
+pub type BankTaskCountMap = std::collections::BTreeMap<(String, GateRegime), (usize, usize)>;
+
+/// Per-bank tail metric map: `task_label -> (metric_name -> finite_value)`.
+pub type BankTailMetricMap =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>>;
+
+/// Pivots per-bank `(task_label, regime) -> (successes, trials)` and tail metrics into [`StratifiedGateAudit`].
+#[must_use]
+pub fn evaluate_stratified_from_bank_maps(
+    bank_counts: &[&BankTaskCountMap],
+    bank_tails: &[&BankTailMetricMap],
+    pooled_tail_overrides: Option<&BankTailMetricMap>,
+    clean_seed_conjunction_banks: Option<&[BankSample]>,
+    clean_target_rate: f64,
+    noisy_target_rate: f64,
+    enforce_pooled_cp: bool,
+) -> StratifiedGateAudit {
+    let mut keys = std::collections::BTreeSet::new();
+    for map in bank_counts {
+        for k in map.keys() {
+            keys.insert(k.clone());
+        }
+    }
+
+    let mut inputs = Vec::with_capacity(keys.len());
+    for (task_label, regime) in keys {
+        let mut banks = Vec::with_capacity(bank_counts.len());
+        for map in bank_counts {
+            let (succ, trials) = map
+                .get(&(task_label.clone(), regime))
+                .copied()
+                .unwrap_or((0, 0));
+            banks.push(BankSample::new(succ, trials));
+        }
+        let mut tail_metrics = std::collections::BTreeMap::new();
+        for tmap in bank_tails {
+            if let Some(m) = tmap.get(&task_label) {
+                merge_tail_metric_map(&mut tail_metrics, m);
+            }
+        }
+        if let Some(ov) = pooled_tail_overrides
+            && let Some(m) = ov.get(&task_label)
+        {
+            for (k, &v) in m {
+                if v.is_finite() {
+                    tail_metrics.insert(k.clone(), v);
+                }
+            }
+        }
+        inputs.push(TaskBankInput {
+            task_label,
+            regime,
+            banks,
+            tail_metrics,
+        });
+    }
+
+    evaluate_stratified_gate_audit(
+        &inputs,
+        clean_seed_conjunction_banks,
+        clean_target_rate,
+        noisy_target_rate,
+        enforce_pooled_cp,
+    )
+}
+
+/// Evaluates the exact conditional permutation upper-tail $p$-value for Pearson's $\chi^2$
+/// fixing bank trial counts `[b.trials]` and total successes `total_successes`.
+fn conditional_permutation_chi2_p_value(
+    banks: &[BankSample],
+    total_trials: usize,
+    total_successes: usize,
+    pooled_rate: f64,
+    var_denom: f64,
+    observed_chi2: f64,
+) -> f64 {
+    let total_failures = total_trials.saturating_sub(total_successes);
+    let count_failures = total_failures <= total_successes;
+    let minority_count = if count_failures {
+        total_failures
+    } else {
+        total_successes
+    };
+    if total_trials == 0 || minority_count == 0 {
+        return 1.0;
+    }
+
+    let mut bank_n = Vec::with_capacity(banks.len());
+    let mut bank_expected_k = Vec::with_capacity(banks.len());
+    let mut bank_denom = Vec::with_capacity(banks.len());
+    let mut slot_bank = Vec::with_capacity(total_trials);
+
+    for b in banks {
+        if b.trials == 0 {
+            continue;
+        }
+        let active_idx = bank_n.len();
+        let n_f = b.trials as f64;
+        bank_n.push(n_f);
+        bank_expected_k.push(n_f * pooled_rate);
+        bank_denom.push(n_f * var_denom);
+        slot_bank.resize(slot_bank.len() + b.trials, active_idx);
+    }
+
+    let num_active = bank_n.len();
+    if num_active <= 1 {
+        return 1.0;
+    }
+
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    let mut minority_counts = vec![0usize; num_active];
+    let mut ge_count = 0usize;
+
+    for _ in 0..CONDITIONAL_PERMUTATION_REPLICATES {
+        minority_counts.fill(0);
+        // Partial Fisher-Yates draws an exact uniform subset of size `minority_count`
+        // without replacement from the current multiset permutation in `slot_bank`.
+        for i in 0..minority_count {
+            let j = i + (uniform_u64_below(&mut rng, (total_trials - i) as u64) as usize);
+            slot_bank.swap(i, j);
+            minority_counts[slot_bank[i]] += 1;
+        }
+
+        let mut perm_chi2 = 0.0f64;
+        for b_idx in 0..num_active {
+            let m = minority_counts[b_idx] as f64;
+            let k = if count_failures { bank_n[b_idx] - m } else { m };
+            let diff = k - bank_expected_k[b_idx];
+            perm_chi2 += (diff * diff) / bank_denom[b_idx];
+        }
+
+        if perm_chi2 + 1e-12 >= observed_chi2 {
+            ge_count += 1;
+        }
+    }
+
+    (ge_count as f64) / (CONDITIONAL_PERMUTATION_REPLICATES as f64)
+}
