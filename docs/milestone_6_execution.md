@@ -195,14 +195,15 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `ef8a443`. **Phases 0a-5 are closed. Phase 6 is open: `verify-m6`, with the `G6.2a`/`G6.2b` split ([`DR #71`, part 4](decision_records.md#dr-71-part-4)), is merged and audited. Still to do: two development runs, the confirmation run and its seal, the strict baselines.**
+**Checkpoint:** 2026-12-25, code base `ef8a443`. **Phases 0a-5 are closed. Phase 6 is open: `verify-m6`, with the `G6.2a`/`G6.2b` split ([`DR #71`, part 4](decision_records.md#dr-71-part-4)), is merged. The first development run failed `G6.1` (71.23). Next: fix that check. Then both development runs, the confirmation run and its seal, the strict baselines.**
 
 ### 6.1 Status
 
 - **Gates:** `G6.3a`, `G6.3b`, `G6.4` locked on named cells (71.8, 71.9, 71.17). `G6.2a` gates all cells; `G6.2b` is reported and never gates (71.20).
-- **Split merged and audited at `ef8a443`:** verifier PASS: `cargo test` 558 passed, golden 1/0, fast baselines `m2a`-`m5` PASS. Smoke `0..=19` differs from `b9698e1` only in the `G6.2a`/`G6.2b` fields. A smoke is not a gate verdict.
-- **Runtime:** 20 seeds took 344 s at `b9698e1` (`scratchpad/m6/verify_m6_s0_19.json`). The 30 min limit is on 20 seeds (`t_20`), not on 100.
-- **Seed guard:** by reading, it accepts both development ranges for `verify-m6`; no seed there was run.
+- **Range 1, `5_200..=5_299`: FAILED** on `G6.1` (3 of 27 cells); the other gates passed. Keep `scratchpad/m6/verify_m6_dev_s5200.json`; never overwrite it.
+- **Cause:** the check read the lock at the episode end, not before each probe ([71.23](archive/decision_records_m6.md#dr-71-7123)). Observation-first compliance is untested so far, smokes included.
+- **Range 2, `5_300..=5_399`: unopened.** Confirmation bank: unopened.
+- **Audited code:** `ef8a443`. 100 seeds take about 29 min; the 30 min limit is on 20 seeds.
 - **Token:** none active.
 - **Milestone split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
@@ -210,7 +211,7 @@ Scientist keeps it current and `<= 3 KB`.
 ### 6.2 Open obligations
 
 - **Confirmation and holdout runs are not authorized**, and no brief for them may be written.
-- **Stop rule:** one failing `C2` or `C3` Clean seed on `5_200..=5_399`, or a first run that does not pass, returns to Level 2.
+- **Return to Level 2:** any probe without a lock, record difference or gate failure in either run, or one failing `C2` or `C3` Clean seed. Never pool the runs.
 - **Wording:** 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Tune nothing to seen rates.
 - `I` / `X` masking (§4.2) is still unruled. No test covers the masked-reward wiring in `wake.rs`.
 - **Before `S4`:** `verify-m6` counts need their own dispositions (§2.1); `S4` lists `M6b` as open.
@@ -219,9 +220,9 @@ Scientist keeps it current and `<= 3 KB`.
 
 Files are in `scratchpad/m6/`; every other `brief_*` there is spent.
 
-1. **(a) `G6.2` split: done**, `ef8a443`.
-2. **(b) Seal, on hold:** first send `request_l2_verify_m6_seal_seed_guard.md` to the Chief Scientist (`s2`). No `closeout` token and no seal worker (`brief_verify_m6_conf_seal.md`) before a ruling that names `tests/m5_seed_guard.rs`.
-3. **(c) Development runs, next worker:** `brief_verify_m6_dev_runs.md`, fresh worker, after its preflight passes. Does not wait for (b).
+1. **Next worker: `G6.1` fix**, `brief_verify_m6_g61_fix.md`, no token. Merge, then a fresh verifier: audit and smoke `0..=19`. At most 2 attempts.
+2. **After that audit, runs:** Level 1 writes the rerun brief (`brief_verify_m6_dev_runs.md` is spent). Rerun `5_200..=5_299`: it must pass, with records equal to the failed run's (`compare_verify_m6.py`). Only then `5_300..=5_399`.
+3. **After that audit, seal:** `brief_verify_m6_conf_seal.md`. The Coordinator authorizes `closeout` just before dispatch, not earlier. May overlap the runs; stays on its branch until the confirmation run ends. If a run fails, clear the token.
 4. Then return to Level 2 with both JSONs and the audited seal branch.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`

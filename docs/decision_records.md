@@ -171,7 +171,9 @@ Level-2 Chief Scientist `s2` ruling of 2026-12-25. Verbatim, and it governs: [ar
   Level 1 check of "30 min": the limit is on `t_20`, the time for 20 seeds (smoke: 344 s), not on 100 seeds. The ruling does not mention that `verify-m6` also prints
   an inherited 200-seed projection (3,439 s, `within_30_min_gate: false`); it is no part of `passed`.
 - **71.22 Confirmation seal:** one `closeout` commit for `20_800..=20_899`, audited on a branch before the run, merged once it ends (pass, fail or crash). Any start
-  consumes the bank. The holdout seal is ruled with `S3`.
+  consumes the bank. The holdout seal is ruled with `S3`. [Amended](archive/decision_records_m6.md#dr-71-7122-amendment) for `tests/m5_seed_guard.rs`.
+- **71.23 First development run failed `G6.1`** (`5_200..=5_299`; stays on record). The check read the lock at the episode end, not before each probe. Only the measurement is
+  fixed; then the same range is rerun, and `5_300..=5_399` opens only if it passes. The seal waits for the fix. [Record](archive/decision_records_m6.md#dr-71-7123).
 
 Not authorized: confirmation, holdout.
 

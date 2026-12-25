@@ -271,3 +271,39 @@ Added here directly, not moved.
 - Holdout seal: ruled with `S3`.
 
 Not authorized: confirmation (return with both JSONs), holdout.
+
+## DR #71, 71.22 amendment
+
+Level-2 ruling of 2026-12-25, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_verify_m6_seal_seed_guard.md` (uncommitted).
+
+- The seal commit may also change `tests/m5_seed_guard.rs`, by one deletion only: line 123 at `627f1e3`, the row for `20_800..=20_899`. The other three rows, the
+  count check and every assertion stay. Any other change there, or any other file, returns to Level 2. It is the same single `closeout` commit; no second token.
+- `m6_confirmation_is_refused_with_and_without_the_holdout_flag` must also call `check_m4b_exploratory_seed_range` and `check_m4c_exploratory_seed_range` and expect
+  refusal at 20,800, at 20,899 and for the two-seed range from 20,799, because the deleted row carried that coverage.
+- The audit also checks that the diff of `tests/m5_seed_guard.rs` is exactly one deleted line.
+
+## DR #71, 71.23
+
+Level-2 ruling of 2026-12-25, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_verify_m6_dev_run_fail.md` (uncommitted).
+
+- **Failed run, on record:** `verify-m6` on `5_200..=5_299` at `627f1e3`. `G6.1` failed on `g61_observation_first_violations` in 3 of 27 cells, 5 arms: `C1` `k1` Clean (seed 5292),
+  0.01 (5257), 0.025 (5270, three arms). `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed on this range. JSON: `scratchpad/m6/verify_m6_dev_s5200.json` (uncommitted), SHA-256
+  `156b831e7d99f9d0c8bc30c4e9a5da375ec41d9e6351075c36f919ed63a4cd17`. The stop rule for a first run that does not pass applied; `5_300..=5_399` was not opened.
+- **Cause, from code and the saved JSON:** the plan requires the lock before firing; the check read whether any port was locked at the end of the episode. A refutation
+  resets the lock, so a lawful arm can be flagged. An unlocked probe can also be missed, so the 24 passing cells do not show compliance either.
+- **Expected, not shown:** 0 real violations, because the planner considers only locked ports.
+- **Fix, made after a failed run:** at every probe, record whether the tested port held its lock before planning. A violation is any probe without it, or a first action
+  on tick 0. Gate text, limit 0 and learner behaviour do not change, so this is no gate amendment. At most 2 attempts.
+- **Runs after the audit, on one clean commit:** first `5_200..=5_299` again, reported as a rerun after a measurement fix, beside the failed run. It must pass, and every record must
+  equal the failed run's except timing, provenance and the new fields. Only then `5_300..=5_399`, once, judged alone at limit 7. Never pool. Any violation, record
+  difference or gate failure returns to Level 2.
+- **Seal:** dispatched only after the fix is merged and audited, on that base. It may overlap the runs and merges only after the confirmation run.
+
+Level 1 checks ordered by the ruling:
+
+- **Earlier evidence:** I found no committed evidence file that cites observation-first compliance from the end-of-episode flag. The `verify-m6` smokes on `0..=19` passed `G6.1` with
+  the old check, so that clause is **untested** there. The census counts units that never acted for lack of a lock from the same flag. That use is sound: the lock is lost only by a
+  refutation, and no idle arm has one in the two saved `verify-m6` reports (the census files were not rechecked).
+- **Bindings:** the failed run has 14 nonzero counters. All fall under the pending `verify-m6` rows of execution §2.1; none has a disposition yet. That blocks `S4`, not these runs.
+
+Not authorized: confirmation, holdout.
