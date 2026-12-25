@@ -162,6 +162,14 @@ ruling cites the record; it ran no test and no seed.
 - **New limit, state with every result:** in `C2` and `C3` Clean, `k1` and `k2`, arm `I` gave one outcome in all 200 development seeds (11 fields compared, not verifier-checked, cause
   not established). n/n there repeats one outcome, and the planning figures of 71.14 and 71.18 do not apply to it.
 
+**71.24, holdout ruling of 2026-12-25 (Level 2, `S3`): one `verify-m6 --holdout` run on `60_400..=60_499` is allowed, `M6a` only.** Full text, which governs:
+`scratchpad/m6/chief_verify_m6_holdout_ruling.md` (uncommitted).
+
+- **Condition 1 met.** The step 1 pass on `283ac86` stands; two devcontainer files changed after it are accepted by name. `m6-final-commit-verify` is closed.
+- **Compiler:** a container rebuild moved `stable` from `rustc 1.100.1` to `1.101.0`. Every pass and the confirmation used `1.100.1`, so the holdout is built with `1.100.1`.
+- **Roles:** three different fresh verifiers run, judge and audit. The run needs no token; `closeout` covers only the seal commit and its merge.
+- **Outcome counts:** the table in `docs/evidence/m6/holdout_request.md`, section 4, replaces the counts of the readiness ruling.
+
 ## DR #69 (rows 69.1–69.8)
 
 Level-2 Chief Scientist `s2` ruling of 2026-12-22, recorded verbatim (only Markdown layout changed). The plan and execution edits it orders are applied in those documents. "This directory" below is the Chief Scientist's scratch directory; its scripts are not committed.

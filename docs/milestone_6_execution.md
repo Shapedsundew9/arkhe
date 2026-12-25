@@ -185,30 +185,35 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `21e4e3b`, `F` = `283ac86`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is NOT authorized: no seal, token, seed range or `verify-m6` run. Next: Level 2 rules on the [holdout request](evidence/m6/holdout_request.md).**
+**Checkpoint:** 2026-12-25, code base `21e4e3b`, `F` = `283ac86`. **Phases 0a-5 are closed. Phase 6 is open. Level 2 allowed one `M6a` holdout run ([DR #71, part 5](decision_records.md#dr-71-part-5)), only after the release items in section 5 of the run brief are on file. Next: §6.3.**
 
 ### 6.1 Status
 
-Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_readiness.md`.
+Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_ruling.md`. Run brief: `brief_verify_m6_holdout_FINAL.md`.
 
-- **Step 1: PASS on `283ac86`** (verifier `m6-63-step1-283ac86`): 565 passed, 0 failed, 2 ignored; strict baselines passed, 0 excluded. Report `handback_m6-63-step1.md`; JSON `retained_strict_283ac86.json`, SHA-256 `e12b7a4f1caf562557a83bb392340cafbc98929057345d49b69e0027f27df077`. This resolves its `RESUME_STALE` line and the `RESUME_ACTION` line.
-- **Condition 1: Level 2 decides whether that pass stands.** Since `283ac86`, `main` also changed `.devcontainer/devcontainer.json` and `.shared/devcontainer/docker-compose.shared.yml`, which §6.2 does not allow. No `src/` or `tests/` change; same source digest.
-- **OWED: verifier `m6-final-commit-verify`** (dispatched 2026-12-25 11:50Z, killed, no verdict or JSON). Step 1 appears to cover it; its scope is not confirmed, so Level 2 decides. Do not redispatch it before that.
-- **Conditions 2-6: met.** Dispositions confirmed (§2.1).
-- **Confirmation, `20_800..=20_899`: passed** at `6c06db1`; sealed. No rerun, no diagnosis on its seeds.
-- **`M6b` (`C4`, `G6.5`): not started and not next.** It needs its own plan and banks from Level 2 (71.11). Open for `S4`.
-- Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
+- **Condition 1: met.** The step 1 pass on `283ac86` stands (`handback_m6-63-step1.md`, `retained_strict_283ac86.json`); two devcontainer files are accepted by name. Conditions 2-6: met.
+- **`m6-final-commit-verify`: closed, nothing owed.** Do not redispatch.
+- **Compiler: `1.100.1`.** The container's `stable` is now `1.101.0`, which no pass covers. If `1.100.1` fails: Level 2, never `stable`.
+- **Outcome counts:** the table in the [holdout request](evidence/m6/holdout_request.md), section 4, supersedes the readiness ruling's section 8 counts (182, 165, 173 and range 5 to 28). Its `P-S(S-A)` column is a Level 1 count.
+- **Confirmation, `20_800..=20_899`: passed**; sealed. No rerun, no diagnosis on its seeds.
+- **`M6b` (`C4`, `G6.5`): not started**; needs its own plan and banks (71.11). Open for `S4`.
+- Keep branch `m6-phase4b-removal-fix` (§4.5). Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_holdout_ruling.md).
 
 ### 6.2 Standing rules
 
-- **After `F`:** only Markdown under `docs/` may change on `main`; any other path voids the pass. Once the seal branch is cut, no commit to `main` until the seal merges.
-- **New limit, with every result:** in `C2` and `C3` Clean, `k1` and `k2`, arm `I` gave one outcome in all 200 development seeds, so 100/100 there is not 100 independent cases.
-- **Wording:** also the limits of 71.24; 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
+- **On `main`:** only Markdown under `docs/` may change; once the seal branch is cut, nothing until the seal merges.
+- **State with every result:** in `C2` and `C3` Clean, `k1` and `k2`, 100/100 is not 100 independent cases (one outcome in all 200 development seeds).
+- **Wording:** also the limits of 71.24 and 71.19; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
 
 ### 6.3 Next dispatch
 
-1. Done: step 1 (§6.1).
-2. Done: the request, with the distinct-outcome table, and the draft brief `brief_verify_m6_holdout_DRAFT.md`. A fresh verifier runs it in the main checkout; a different fresh verifier judges.
-3. **Next, Level 2:** rule on the request (five decisions, its section 1). No seal, token or holdout run before that ruling.
+1. Commit the docs edits.
+2. Coordinator installs `1.100.1` (command: run brief, section 5). No container rebuild until the run ends.
+3. Seal commit by a worker on `m6-seal-holdout`, `closeout` active for it only. **Its brief is not written yet: Level 1.**
+4. A audits the seal diff, the run brief and the environment.
+5. R runs once, `closeout` inactive. Any start spends the bank.
+6. Seal merge (`closeout`), before J.
+7. J judges the saved files.
+8. Level 2, for `S4`. A pass is not `S4`.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
