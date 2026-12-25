@@ -197,6 +197,7 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_r
 - **Outcome counts:** the table in the [holdout request](evidence/m6/holdout_request.md), section 4, supersedes the readiness ruling's section 8 counts (182, 165, 173 and range 5 to 28). Its `P-S(S-A)` column is a Level 1 count.
 - **Confirmation, `20_800..=20_899`: passed**; sealed. No rerun, no diagnosis on its seeds.
 - **`M6b` (`C4`, `G6.5`): not started**; needs its own plan and banks (71.11). Open for `S4`.
+- **Archive** (`handback_s3-m6-archive-ruling.md`): after J, commit both JSON files on `m6-holdout-archive`, cut from `main` after the seal merge. `main`: Markdown only; JSON needs the user's OK after J.
 - Keep branch `m6-phase4b-removal-fix` (§4.5). Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_holdout_ruling.md).
 
 ### 6.2 Standing rules
@@ -209,7 +210,7 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_r
 
 1. Commit the docs edits.
 2. Coordinator installs `1.100.1` (command: run brief, section 5). No container rebuild until the run ends.
-3. Seal commit by a worker on `m6-seal-holdout`, `closeout` active for it only. **Its brief is not written yet: Level 1.**
+3. Briefs written: `brief_m6_seal_worker.md` (sha256 `e7a29d92bc425e28d98728f4921560f1af4456d1a37f096f782754ced20742af`), `brief_verify_m6_seal_audit.md` (`2178b96b200f5fc2505b166a4c2fa18a0978e571124f0be8e3170ac1b221af1a`). Order: seal commit on `m6-seal-holdout` (`closeout`, then clear); A audits; R once; seal merge (`closeout`, then clear); J; Level 2 `S4`.
 4. A audits the seal diff, the run brief and the environment.
 5. R runs once, `closeout` inactive. Any start spends the bank.
 6. Seal merge (`closeout`), before J.
