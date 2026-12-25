@@ -144,7 +144,8 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     assert!(check_milestone_seed_range("census-m4b", 60_499, 1, false).is_err());
     assert!(arkhe::stats::check_study_seed_range("study", 60_400, 1, false).is_err());
     assert!(arkhe::stats::check_study_seed_range("study", 60_499, 1, false).is_err());
-    // verify-m6 opens it only whole and with --holdout (DR #71), never a part of it.
+    // The bank is sealed (DR #71): verify-m6 gets neither a part nor the whole of it.
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_err());
     assert!(check_milestone_seed_range("verify-m6", 60_400, 1, true).is_err());
     assert!(check_milestone_seed_range("verify-m6", 60_499, 1, true).is_err());
     assert!(check_milestone_seed_range("verify-m6", 60_400, 100, false).is_err());

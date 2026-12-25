@@ -40,14 +40,14 @@ fn m6_reservations_are_registered_with_expected_owners() {
 }
 
 #[test]
-fn m6_holdout_is_registered_and_open_only_with_flag() {
+fn m6_holdout_is_registered_and_sealed() {
     let spec = HOLDOUT_BANKS
         .iter()
         .find(|b| b.label == "M6_Holdout")
         .expect("M6_Holdout must be registered");
     assert_eq!((spec.start, spec.end_inclusive), (60_400, 60_499));
-    assert!(spec.allow_with_flag);
-    for needle in ["DR #71", "verify-m6 --holdout", "confirmation", "S3"] {
+    assert!(!spec.allow_with_flag);
+    for needle in ["DR #71", "closed"] {
         assert!(spec.status_note.contains(needle), "{needle}");
     }
 }
@@ -176,8 +176,8 @@ fn holdout_flag_is_refused_on_every_m6_range_and_the_m6_holdout() {
 }
 
 #[test]
-fn verify_m6_opens_the_holdout_only_whole_and_with_the_flag() {
-    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_ok());
+fn verify_m6_refuses_the_sealed_holdout_whole_and_in_part() {
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_err());
     assert!(check_milestone_seed_range("verify-m6", 60_400, 100, false).is_err());
     // Partial, shifted and longer ranges.
     for (offset, count) in [
@@ -203,8 +203,8 @@ fn verify_m6_opens_the_holdout_only_whole_and_with_the_flag() {
 }
 
 #[test]
-fn verify_m6_guard_accepts_the_holdout_only_as_20_by_5() {
-    assert!(check_verify_m6_seed_range(60_400, 20, 5, true).is_ok());
+fn verify_m6_guard_refuses_the_sealed_holdout_in_every_shape() {
+    assert!(check_verify_m6_seed_range(60_400, 20, 5, true).is_err());
     assert!(check_verify_m6_seed_range(60_400, 20, 5, false).is_err());
     for (seeds, banks) in [
         (100, 1),
@@ -232,7 +232,7 @@ fn verify_m6_guard_accepts_the_holdout_only_as_20_by_5() {
 }
 
 #[test]
-fn verify_m6_holdout_flag_is_refused_outside_the_m6_holdout() {
+fn verify_m6_holdout_flag_is_refused_on_every_bank() {
     // Development (5_200..=5_399) and the sealed bank (20_800..=20_899) refuse --holdout.
     for offset in [5_200u64, 5_300, 5_399, 20_800, 20_899] {
         assert!(check_verify_m6_seed_range(offset, 1, 1, true).is_err());
@@ -240,8 +240,8 @@ fn verify_m6_holdout_flag_is_refused_outside_the_m6_holdout() {
     }
     assert!(check_verify_m6_seed_range(0, 20, 5, true).is_err());
     assert!(check_verify_m6_seed_range(0, 20, 1, false).is_ok());
-    // Every other holdout bank stays closed.
-    for spec in HOLDOUT_BANKS.iter().filter(|b| b.label != "M6_Holdout") {
+    // Every holdout bank stays closed.
+    for spec in HOLDOUT_BANKS {
         assert!(!spec.allow_with_flag, "{}", spec.label);
         for (offset, count) in [(spec.start, 1), (spec.end_inclusive, 1), (spec.start, 100)] {
             assert!(
@@ -291,7 +291,37 @@ fn m6_confirmation_is_refused_with_and_without_the_holdout_flag() {
 }
 
 #[test]
-fn the_confirmation_seal_changes_no_other_range() {
+fn m6_holdout_is_refused_with_and_without_the_holdout_flag() {
+    let bank = [(60_400u64, 1u64), (60_450, 1), (60_499, 1), (60_400, 100)];
+    for suite in SUITES.into_iter().chain(["verify-m6", "explore-m6"]) {
+        for allow in [false, true] {
+            for (offset, count) in bank {
+                assert!(
+                    check_milestone_seed_range(suite, offset, count, allow).is_err(),
+                    "{suite} must refuse {offset}..+{count} (allow={allow})"
+                );
+                assert!(check_study_seed_range(suite, offset, count, allow).is_err());
+            }
+        }
+        assert!(check_milestone_seed_range(suite, 60_500, 1, false).is_ok());
+        assert!(check_study_seed_range(suite, 60_500, 1, false).is_ok());
+    }
+    for check in [
+        check_m4b_exploratory_seed_range,
+        check_m4c_exploratory_seed_range,
+    ] {
+        for (offset, count) in [(60_400, 1), (60_499, 1), (60_399, 2)] {
+            assert!(
+                check("custom-explorer", offset, count).is_err(),
+                "exploratory guard must refuse {offset}..+{count}"
+            );
+        }
+        assert!(check("custom-explorer", 60_500, 1).is_ok());
+    }
+}
+
+#[test]
+fn no_holdout_bank_is_open_and_no_reservation_changed() {
     let reserved: Vec<_> = RESERVED_SEED_RANGES
         .iter()
         .map(|r| (r.label, r.owner, r.start, r.end_inclusive))
@@ -318,5 +348,5 @@ fn the_confirmation_seal_changes_no_other_range() {
         .filter(|b| b.allow_with_flag)
         .map(|b| b.label)
         .collect();
-    assert_eq!(open, ["M6_Holdout"]);
+    assert!(open.is_empty(), "{open:?}");
 }

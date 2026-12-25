@@ -36,6 +36,7 @@ fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() 
         "M4b_Conf_v3",
         "M4b",
         "M6_Confirmation",
+        "M6_Holdout",
     ] {
         let bank = HOLDOUT_BANKS
             .iter()
@@ -60,14 +61,14 @@ fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() 
 }
 
 #[test]
-fn only_the_m6_holdout_is_open_and_only_to_the_whole_verify_m6_range() {
+fn no_holdout_bank_is_open() {
     let open: Vec<&str> = HOLDOUT_BANKS
         .iter()
         .filter(|bank| bank.allow_with_flag)
         .map(|bank| bank.label)
         .collect();
-    assert_eq!(open, ["M6_Holdout"]);
-    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_ok());
+    assert!(open.is_empty(), "{open:?}");
+    assert!(check_milestone_seed_range("verify-m6", 60_400, 100, true).is_err());
     assert!(check_milestone_seed_range("verify-m6", 60_400, 100, false).is_err());
     assert!(check_milestone_seed_range("verify-m5", 60_400, 100, true).is_err());
     assert!(check_study_seed_range("verify-m6", 60_400, 100, true).is_err());

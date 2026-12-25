@@ -1,8 +1,8 @@
 //! Milestone M6 confirmatory verification (`arkhe verify-m6`, `DR #71`).
 //!
 //! Evaluates `G6.1`-`G6.4` (`M6a`: `C1`, `C2`, `C3`) as locked, and holds the holdout shape of
-//! the suite and its seed guard: `M6_Holdout` (`60_400..=60_499`) opens only as 5 banks of 20
-//! seeds with `--holdout`.
+//! the suite and its seed guard: `M6_Holdout` (`60_400..=60_499`) is sealed (`DR #71`), and
+//! every `--holdout` request is refused.
 
 pub mod controls;
 pub mod eval;
@@ -41,7 +41,7 @@ pub const M6_HOLDOUT_BANKS_COUNT: usize = 5;
 
 /// Validates seed range and bank parameters for `verify-m6`.
 ///
-/// `--holdout` is accepted only for the exact single-shot M6 holdout shape.
+/// The M6 holdout is sealed (`DR #71`): every `--holdout` request is refused.
 ///
 /// # Errors
 ///
