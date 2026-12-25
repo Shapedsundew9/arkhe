@@ -157,6 +157,9 @@ apply to whatever is dispatched on Opus, including an opted-in worker:
 | `QUOTA_WEEKLY_CAP` | 7-day `<= 10%` (or a 429 while 7-day is exhausted) with reset `> 6h`. | Checkpoint, stop all agents and notify the User. |
 | `QUOTA_UNKNOWN` | No reading: non-interactive session, API billing or no response yet. | Run serially. Stop at the first rate limit. |
 
+**User floor for one session:** launched with `ARKHE_QUOTA_FLOOR_PCT=<n>`, the pause line and the Opus freeze are `n%`, and a role may
+start at `n%` plus its projection. The weekly cap does not move. Only the User sets it.
+
 The weekly cap is the registry's Claude-only `weekly_cap_pct` (`10%`, User decision 2026-12-24). Spawn minimums are
 5-hour points, and a weekly point is worth `3.4` of them, so 7-day remaining converts as `22% + 3.4 × (7d - 10%)`: a
 `25%` minimum is reached at `10.9%` weekly, `30%` at `12.4%` and `parallel=yes` at `13.8%`.

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_watchdog as cw  # noqa: E402
@@ -30,10 +31,13 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.msg = 0
         # .claude/settings.json exports BASH_MAX_TIMEOUT_MS into Claude Code sessions; isolate tests from it.
         self._saved_max = os.environ.pop("BASH_MAX_TIMEOUT_MS", None)
+        self._saved_floor = os.environ.pop("ARKHE_QUOTA_FLOOR_PCT", None)
 
     def tearDown(self) -> None:
         if self._saved_max is not None:
             os.environ["BASH_MAX_TIMEOUT_MS"] = self._saved_max
+        if self._saved_floor is not None:
+            os.environ["ARKHE_QUOTA_FLOOR_PCT"] = self._saved_floor
         self.tmp.cleanup()
 
     def row(self, path: Path, cw_tok: int, cr: int = 0, ttl: str = "5m", model: str = "claude-sonnet-4-6") -> None:
@@ -241,6 +245,23 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertEqual(verdict(10, seven=89.5), "QUOTA_SPAWN_FREEZE")
         self.assertEqual(verdict(10, seven=88, role="senior-scientist"), "QUOTA_SPAWN_FREEZE")
         self.assertEqual(verdict(78, seven=80), "QUOTA_PAUSE")  # the 5-hour line has not moved
+
+    def test_user_quota_floor_moves_every_five_hour_line_and_not_the_weekly_cap(self) -> None:
+        def verdict(five: float, role: str, seven: float = 20.0) -> str:
+            state = cw._init_state({"quota": {
+                "ts": NOW, "five_hour": {"used": five, "resets_at": NOW + 3600},
+                "seven_day": {"used": seven, "resets_at": NOW + 3 * 86400}}})
+            return cw.quota_status(state, NOW, role)["verdict"]
+
+        self.assertEqual(verdict(79, "verifier"), "QUOTA_PAUSE")
+        with mock.patch.dict(os.environ, {"ARKHE_QUOTA_FLOOR_PCT": "10"}):
+            for role in ("verifier", "implementation-worker", "senior-scientist", "chief-scientist"):
+                self.assertEqual(verdict(70, role), "QUOTA_OK", role)
+            self.assertEqual(verdict(91, "verifier"), "QUOTA_PAUSE")
+            self.assertEqual(verdict(10, "verifier", seven=90), "QUOTA_WEEKLY_CAP")
+        for bad in ("", "0", "100", "ten", "-5"):
+            with mock.patch.dict(os.environ, {"ARKHE_QUOTA_FLOOR_PCT": bad}):
+                self.assertEqual(verdict(79, "verifier"), "QUOTA_PAUSE", bad)
 
     def test_rate_limit_pauses_until_the_next_reset_and_detects_weekly_cap(self) -> None:
         state = cw._init_state({"quota": {"ts": NOW, "five_hour": {"used": 40, "resets_at": NOW + 600}}})

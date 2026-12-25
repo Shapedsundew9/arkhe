@@ -218,6 +218,12 @@ def weekly_cap_pct() -> float:
     return float(agent_roles.load_registry()["harnesses"][CLAUDE]["weekly_cap_pct"])
 
 
+def user_quota_floor() -> int | None:
+    """The User's 5-hour floor for this session (``ARKHE_QUOTA_FLOOR_PCT`` at launch); None keeps the defaults."""
+    raw = os.environ.get("ARKHE_QUOTA_FLOOR_PCT", "")
+    return int(raw) if raw.isdecimal() and 1 <= int(raw) <= 99 else None
+
+
 def _five_hour_equivalent(seven_left: float, cfg: WatchdogConfig) -> float:
     """Weekly remaining on the 5-hour scale, so one spawn margin fits both windows: the cap maps to the pause line."""
     return round(min(100.0, cfg.quota_pause_pct + (seven_left - weekly_cap_pct()) * cfg.weekly_cap_window_ratio), 1)
@@ -260,7 +266,8 @@ def quota_status(
     if model and agent_roles.model_family(model) == "opus":
         min_pct = max(cfg.carbon_freeze_pct, cfg.quota_pause_pct + (proj or 0))
     else:
-        min_pct = max(DEFAULT_MIN_QUOTA_PCT, cfg.quota_pause_pct + (proj or 0))
+        default_min = DEFAULT_MIN_QUOTA_PCT if user_quota_floor() is None else cfg.quota_pause_pct
+        min_pct = max(default_min, cfg.quota_pause_pct + (proj or 0))
     effective = [five.get("est_remaining", five["remaining"])] if five else []
     if seven:
         effective.append(_five_hour_equivalent(seven.get("est_remaining", seven["remaining"]), cfg))
@@ -443,7 +450,11 @@ def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
 
 def _base_config(repo: Path | None = None) -> WatchdogConfig:
     root = repo or DEFAULT_REPO_DIR
-    return WatchdogConfig(brain_dir=root, repo_dir=root, swarm_id=CLAUDE, state_file=state_dir() / "state.json")
+    cfg = WatchdogConfig(brain_dir=root, repo_dir=root, swarm_id=CLAUDE, state_file=state_dir() / "state.json")
+    floor = user_quota_floor()
+    if floor is not None:
+        cfg.quota_pause_pct = cfg.carbon_freeze_pct = floor
+    return cfg
 
 
 def instance_model(inst: dict[str, Any]) -> str:
