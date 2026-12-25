@@ -125,19 +125,8 @@ stop rule. The `closeout` ruling for `verify-m6` commit 1 is with it. Text: [arc
 
 ## DR #71, part 4
 
-Level-2 Chief Scientist `s2` ruling of 2026-12-25. Verbatim, and it governs: [archive](archive/decision_records_m6.md#dr-71-part-4). It amends a locked gate after counts were seen.
-
-- **71.20 `G6.2` split.** Text: [plan §4.1](milestone_6_plan.md#41-provisional-gate-matrix--feasibility-dr-71-locks-final-margins-in-phase-5). `S3` and `S4` need `G6.2a`. The growth/removal half keeps its "exercised" rule. Never write that `G6.2` or `G6.2b` passed.
-- **71.21 Development runs:** `5_200..=5_299`, then `5_300..=5_399`, on one clean commit, after the audit of 71.20. Each is judged alone at the limit of 7, both must
-  pass, never pooled. If the first does not pass, stop and return to Level 2. The 57 min total is accepted.
-  Level 1 check of "30 min": the limit is on `t_20`, the time for 20 seeds (smoke: 344 s), not on 100 seeds. The ruling does not mention that `verify-m6` also prints
-  an inherited 200-seed projection (3,439 s, `within_30_min_gate: false`); it is no part of `passed`.
-- **71.22 Confirmation seal:** one `closeout` commit for `20_800..=20_899`, audited on a branch before the run, merged once it ends (pass, fail or crash). Any start
-  consumes the bank. The holdout seal is ruled with `S3`. [Amended](archive/decision_records_m6.md#dr-71-7122-amendment) for `tests/m5_seed_guard.rs`.
-- **71.23 First development run failed `G6.1`** (`5_200..=5_299`; stays on record). The check read the lock at the episode end, not before each probe. Only the measurement is
-  fixed; then the same range is rerun, and `5_300..=5_399` opens only if it passes. The seal waits for the fix. [Record](archive/decision_records_m6.md#dr-71-7123).
-
-**Confirmation passed 2026-12-25 and is sealed (`a19f713`):** [71.22 results](archive/decision_records_m6.md#dr-71-7122-results), with a contract breach on record. Not authorized: holdout.
+In force: 71.20 (`G6.2` split; `S3` and `S4` need `G6.2a`; never write that `G6.2` or `G6.2b` passed), 71.21 (development runs), 71.22 (confirmation seal, `a19f713`) and
+71.23 (first development run failed `G6.1`; stays on record). Text: [ruling](archive/decision_records_m6.md#dr-71-part-4), [condensed](archive/decision_records_m6.md#dr-71-part-4-condensed).
 
 ## DR #71, part 5
 
@@ -153,8 +142,6 @@ ruling cites the record; it ran no test and no seed.
   interventions: in `C2` `k1` Clean, guided used more action ticks than random in 84 of 100 seeds. `G6.2b`: 11 of 18 cells not exercised.
 - **Before a holdout request, all six:**
   1. The `src/stats.rs` split is merged and its checks pass: full `cargo test`, strict baselines with `--json-out`. The registry and seed guards stay there, unedited.
-     Level 1 note, 2026-12-25: merged as `9c1b37f`; full `cargo test` and the fast baselines passed. The strict pass is still owed: once, on the final commit before the holdout request.
-     This timing is a Level 1 reading of "after the merge", for Level 2 to confirm.
   2. `lag_horizon_bound` has a disposition, and each of the 13 counters nonzero in the confirmation has a proposed one that says whether it changes the learner or a
      limit. If any does: back to Level 2, and a fresh confirmation bank is needed.
   3. A test catches wrong masked-reward wiring in `wake.rs` (test-only commit). Today that `G6.1` input rests on code reading.
@@ -164,6 +151,16 @@ ruling cites the record; it ran no test and no seed.
   5. The request says whether any gated verdict uses an `X` arm, since `I` and `X` also differ by masking (execution §4.2).
   6. The draft holdout brief saves the exit code to a file, keeps check D, and has the holdout seal audited on a branch first.
 - **Freeze:** only the split and items 3 and 4 may change code or scripts. Anything else returns to Level 2.
+
+**71.24, readiness ruling of 2026-12-25 (Level 2, `s3`). The holdout is still not authorized; `closeout` is not active.** Full text, which governs:
+`scratchpad/m6/chief_verify_m6_holdout_readiness.md` (uncommitted).
+
+- **Conditions:** 2-6 met. 1 unmet: full `cargo test` and strict baselines are owed once, on the final commit, before the holdout request. After that commit only Markdown under
+  `docs/` may change on `main`; once the seal branch is cut, nothing.
+- **Dispositions:** `lag_horizon_bound` and the 13 counters (a), limits kept; `ring_period_bound` (b), M7.
+- **Holdout run:** without `--witness-out`; the `S4` witness comes from development seeds and is labelled so. The run needs no token; `closeout` covers only the seal commit and its merge.
+- **New limit, state with every result:** in `C2` and `C3` Clean, `k1` and `k2`, arm `I` gave one outcome in all 200 development seeds (11 fields compared, not verifier-checked, cause
+  not established). n/n there repeats one outcome, and the planning figures of 71.14 and 71.18 do not apply to it.
 
 ## DR #69 (rows 69.1–69.8)
 

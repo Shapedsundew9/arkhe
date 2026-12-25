@@ -397,3 +397,21 @@ A passed confirmation does not authorize the holdout.
   (`retained_phase4_close.json`).
 - **Gap:** that run saved no JSON, and the log shows neither commit nor tree state. The sign-off rules for `S3` require the JSON, so Level 1 asks for one rerun with `--json-out` before the
   request goes out. The full `cargo test` that the seal brief orders after the merge has no record on file either; the same verifier runs it.
+
+## DR #71, part 4, condensed
+
+Moved from `docs/decision_records.md` on 2026-12-25; only link paths changed. The ruling itself is in [part 4](#dr-71-part-4).
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-25. Verbatim, and it governs: [archive](#dr-71-part-4). It amends a locked gate after counts were seen.
+
+- **71.20 `G6.2` split.** Text: [plan §4.1](../milestone_6_plan.md#41-provisional-gate-matrix--feasibility-dr-71-locks-final-margins-in-phase-5). `S3` and `S4` need `G6.2a`. The growth/removal half keeps its "exercised" rule. Never write that `G6.2` or `G6.2b` passed.
+- **71.21 Development runs:** `5_200..=5_299`, then `5_300..=5_399`, on one clean commit, after the audit of 71.20. Each is judged alone at the limit of 7, both must
+  pass, never pooled. If the first does not pass, stop and return to Level 2. The 57 min total is accepted.
+  Level 1 check of "30 min": the limit is on `t_20`, the time for 20 seeds (smoke: 344 s), not on 100 seeds. The ruling does not mention that `verify-m6` also prints
+  an inherited 200-seed projection (3,439 s, `within_30_min_gate: false`); it is no part of `passed`.
+- **71.22 Confirmation seal:** one `closeout` commit for `20_800..=20_899`, audited on a branch before the run, merged once it ends (pass, fail or crash). Any start
+  consumes the bank. The holdout seal is ruled with `S3`. [Amended](#dr-71-7122-amendment) for `tests/m5_seed_guard.rs`.
+- **71.23 First development run failed `G6.1`** (`5_200..=5_299`; stays on record). The check read the lock at the episode end, not before each probe. Only the measurement is
+  fixed; then the same range is rerun, and `5_300..=5_399` opens only if it passes. The seal waits for the fix. [Record](#dr-71-7123).
+
+**Confirmation passed 2026-12-25 and is sealed (`a19f713`):** [71.22 results](#dr-71-7122-results), with a contract breach on record. Not authorized: holdout.
