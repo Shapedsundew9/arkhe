@@ -195,7 +195,7 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
 Scientist keeps it current and `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `5beeb21`. **Phases 0a-5 are closed. Phase 6 is open. The `G6.1` fix is merged and audited (PASS), and both development runs passed on it. Next dispatch: the confirmation seal, on a branch. Then Level 2 decides on the confirmation run.**
+**Checkpoint:** 2026-12-25, code base `5beeb21`. **Phases 0a-5 are closed. Phase 6 is open. The `G6.1` fix is merged and audited (PASS), and both development runs passed on it. The confirmation seal is written on its branch, not committed. Next: finish it. Then Level 2 decides on the confirmation run.**
 
 ### 6.1 Status
 
@@ -205,7 +205,7 @@ Files are in `scratchpad/m6/`.
 - **Range 1, `5_200..=5_299`: first run FAILED** `G6.1` (`verify_m6_dev_s5200.json`; never overwrite it). **Rerun after the measurement fix: PASSED**, 0 unexpected record differences (`verify_m6_dev_s5200_rerun.json`).
 - **Range 2, `5_300..=5_399`: PASSED**, run once (`verify_m6_dev_s5300.json`).
 - Each run was judged alone at limit 7. Hashes: [71.23 results](archive/decision_records_m6.md#dr-71-7123-results). Report: `handback_verify_m6_dev_runs_rerun.md`.
-- **Confirmation bank:** unopened. **Token:** none active.
+- **Confirmation bank:** unopened. **Token:** `closeout`, for the seal only; the Coordinator controls it.
 - **Milestone split (71.11):** `M6a` = `C1`-`C3`; `M6b` = `C4`, `G6.5`, not started.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 - **Rule checks:** "Gates sized for the merge" is applied to the seal brief, the only one not yet dispatched. §5 rule 2 already points to the strategy document (`f5979cd`).
@@ -219,7 +219,7 @@ Files are in `scratchpad/m6/`.
 
 ### 6.3 Next dispatch
 
-1. **Next worker: confirmation seal**, `brief_verify_m6_conf_seal.md`, default effort. Ruling: `chief_verify_m6_seal_seed_guard.md`. The Coordinator authorizes `closeout` just before this dispatch, not earlier.
+1. **Finish the confirmation seal**, `brief_verify_m6_conf_seal.md` (now with change 4, a comment trim for the `src/stats.rs` budget), default effort. Uncommitted work: `wip_verify_m6_conf_seal.patch`. Ruling: `chief_verify_m6_seal_seed_guard.md`. It needs `closeout`.
 2. **Do not merge the branch** `m6-seal-confirmation`. A fresh verifier audits it there, with the checks in the brief's `verifier:` line. Findings go to Level 1; any file outside the brief's list goes to Level 2.
 3. After that PASS, return to Level 2 with both passing JSONs, the failed one and the audited branch, to ask for the confirmation run.
 4. The seal merges only once that run ends (pass, fail or crash). Then clear the token and repeat the checks. The strict baselines come before `S3`.

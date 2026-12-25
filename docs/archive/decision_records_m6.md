@@ -281,6 +281,9 @@ Level-2 ruling of 2026-12-25, condensed by Level 1. Full text, which governs: `s
 - `m6_confirmation_is_refused_with_and_without_the_holdout_flag` must also call `check_m4b_exploratory_seed_range` and `check_m4c_exploratory_seed_range` and expect
   refusal at 20,800, at 20,899 and for the two-seed range from 20,799, because the deleted row carried that coverage.
 - The audit also checks that the diff of `tests/m5_seed_guard.rs` is exactly one deleted line.
+- **Level 1 decision, 2026-12-25 (not part of the ruling):** the seal takes `src/stats.rs` to 1,404 lines, 4 over its budget. The same commit also shortens four `///`
+  comments there by one line each, to exactly 1,400. The file is on the ruling's list, and no code, guard, range or budget changes. The audit checks the four
+  replacements against the brief. The file then has no room left: split it before the next change that adds lines, in its own commit after the seal merges.
 
 ## DR #71, 71.23
 
