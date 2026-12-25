@@ -517,3 +517,164 @@ fn joint_mdl_selects_lower_mdl_autonomous_ring_and_preserves_lower_mdl_reactive_
         0
     ));
 }
+
+/// Two ports, each copying the other channel through a delay, with a comparator on port 1
+/// (as in `tests/m6_substrate_conservation.rs`, which cannot read the audit events), except that
+/// the alternative is `in1`, not a constant 0: a constant forecast is never paid.
+fn comparator_learner() -> ArkheLearner {
+    let input = SignalSource::BoundaryIn;
+    let output = |node| SignalSource::NodeOut { node, port: 0 };
+    let width = Width::new(2).unwrap();
+    let mut c = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+    let d0 = c.add_node(Primitive::delay_zero());
+    let d1 = c.add_node(Primitive::delay_zero());
+    c.connect(input(1), SignalSink::NodeIn { node: d0, port: 0 });
+    c.connect(output(d0), SignalSink::BoundaryOut(0));
+    c.connect(input(0), SignalSink::NodeIn { node: d1, port: 0 });
+    c.connect(output(d1), SignalSink::BoundaryOut(1));
+    let spliced = crate::structural::splice_comparator_onto_port(&mut c, 1, input(1)).unwrap();
+    let econ = EconomyConfig {
+        juvenile_ticks: 0,
+        ..EconomyConfig::default()
+    };
+    let mut editable = EditableCircuit::new(c, econ).unwrap();
+    editable
+        .register_comparator(spliced.sub_node, spliced.eqz_node, 1, 1, 0)
+        .unwrap();
+    ArkheLearner::from_editable(editable, GrowthConfig::default(), SeedBank::new(0)).unwrap()
+}
+
+/// One wake tick with `masked` ports declared overridden; returns the prediction and the fact.
+fn tick(learner: &mut ArkheLearner, t: u64, masked: u64) -> (Vec<u64>, [u64; 2]) {
+    let mut budget = TickBudget::new(u64::MAX);
+    let prediction = learner.predict(&mut budget);
+    learner.mask_intervened_ports(masked);
+    let frame = [t % 3, (t / 2) % 4];
+    let _ = learner.observe(&frame, &mut budget);
+    (prediction, frame)
+}
+
+#[test]
+fn the_wake_audit_holds_the_rewards_and_mask_the_economy_used() {
+    const TICKS: u64 = 40;
+    let mut learner = comparator_learner();
+    learner.enable_epistemic_audit();
+    let mode = learner.economy_config.reward_mode;
+    let mut port_paid = [false; 2];
+    let mut port_masked = [false; 2];
+    let mut comp_paid = false;
+    let mut comp_masked = false;
+
+    for t in 0..TICKS {
+        let mask = [0u64, 0b10, 0, 0b01, 0b11][(t % 5) as usize];
+        let economy = learner.editable().economy();
+        let mut port_scorers = economy.scorers().to_vec();
+        let mut comp_scorers: Vec<PointForecastScorer> = economy
+            .comparators()
+            .iter()
+            .map(|c| c.scorer.clone())
+            .collect();
+        let flux = learner.cumulative_net_flux();
+        let seen = learner.epistemic_audit.as_ref().unwrap().events.len();
+
+        let (prediction, frame) = tick(&mut learner, t, mask);
+        let events = &learner.epistemic_audit.as_ref().unwrap().events[seen..];
+
+        // 1. Mask.
+        let wake: Vec<usize> = (0..events.len())
+            .filter(|&i| matches!(events[i], EpistemicAuditEvent::WakeTick { .. }))
+            .collect();
+        assert_eq!(wake.len(), 1, "tick {t}: one WakeTick");
+        let interventions: Vec<(usize, u64)> = events
+            .iter()
+            .enumerate()
+            .filter_map(|(i, event)| match event {
+                EpistemicAuditEvent::InterventionalTick { masked_ports } => {
+                    Some((i, *masked_ports))
+                }
+                _ => None,
+            })
+            .collect();
+        if mask == 0 {
+            assert!(interventions.is_empty(), "tick {t}: no mask");
+        } else {
+            assert_eq!(
+                interventions,
+                [(wake[0].wrapping_sub(1), mask)],
+                "tick {t}: mask"
+            );
+        }
+        let EpistemicAuditEvent::WakeTick {
+            preds,
+            facts,
+            port_scored,
+            comp_evals,
+            rewards: (port_rewards, comp_rewards),
+        } = &events[wake[0]]
+        else {
+            unreachable!()
+        };
+        assert_eq!(preds, &prediction, "tick {t}: predictions");
+        assert_eq!(facts.as_slice(), &frame[..], "tick {t}: facts");
+
+        // 2. Port rewards.
+        assert_eq!(port_rewards.len(), port_scorers.len(), "tick {t}");
+        for (p, (scorer, reward)) in port_scorers.iter_mut().zip(port_rewards).enumerate() {
+            let masked = mask >> p & 1 == 1;
+            let expected = if masked || !port_scored[p] {
+                0.0
+            } else {
+                let width = scorer.width();
+                score_with_reward_mode(scorer, mode, width, prediction[p], frame[p])
+            };
+            assert_eq!(
+                reward.to_bits(),
+                expected.to_bits(),
+                "tick {t}: port {p} reward"
+            );
+            port_masked[p] |= masked;
+            port_paid[p] |= !masked && *reward != 0.0;
+        }
+
+        // 3. Comparator rewards.
+        assert_eq!(comp_evals.len(), comp_scorers.len(), "tick {t}");
+        assert_eq!(
+            comp_rewards.len(),
+            comp_evals.len(),
+            "tick {t}: one reward per comparator"
+        );
+        for ((eval, scorer), reward) in comp_evals.iter().zip(&mut comp_scorers).zip(comp_rewards) {
+            let target = usize::from(eval.target_port);
+            let masked = mask >> target & 1 == 1;
+            let expected = if masked {
+                0.0
+            } else {
+                let width = scorer.width();
+                score_with_reward_mode(scorer, mode, width, eval.alt_val, frame[target])
+            };
+            assert_eq!(
+                reward.to_bits(),
+                expected.to_bits(),
+                "tick {t}: comparator reward"
+            );
+            comp_masked |= masked;
+            comp_paid |= !masked && *reward != 0.0;
+        }
+
+        // 4. Flux.
+        let audited: f64 = port_rewards.iter().chain(comp_rewards).sum();
+        let change = learner.cumulative_net_flux() - flux;
+        assert!(
+            (audited - change).abs() <= 1e-11,
+            "tick {t}: audited {audited} != flux change {change}"
+        );
+    }
+
+    assert_eq!(port_paid, [true; 2], "each port was paid");
+    assert_eq!(port_masked, [true; 2], "each port was masked");
+    assert!(comp_paid && comp_masked, "comparator paid and masked");
+    assert_eq!(learner.editable().economy().comparators().len(), 1);
+    let audit = learner.take_epistemic_audit().unwrap();
+    let report = verify_epistemic_mdl_conservation(&audit, &learner, TICKS);
+    assert_eq!(report.masked_reward_abs_max, 0.0);
+}
