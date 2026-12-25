@@ -185,36 +185,38 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `21e4e3b`, `F` = `283ac86`. **Phases 0a-5 are closed. Phase 6 is open. Level 2 allowed one `M6a` holdout run ([DR #71, part 5](decision_records.md#dr-71-part-5)), only after the release items in section 5 of the run brief are on file. Next: §6.3.**
+**Checkpoint:** 2026-12-25, `main` = `b5472c0` plus this docs commit. **Phases 0a-5 are closed; Phase 7 (holdout and closeout) has begun. The one `M6a` holdout run passed; its bank is spent and sealed. This is not `S4`. Next: §6.3.**
 
 ### 6.1 Status
 
-Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_ruling.md`. Run brief: `brief_verify_m6_holdout_FINAL.md`.
+Files are in `scratchpad/m6/`. Governing ruling: `chief_verify_m6_holdout_ruling.md`.
 
-- **Condition 1: met.** The step 1 pass on `283ac86` stands (`handback_m6-63-step1.md`, `retained_strict_283ac86.json`); two devcontainer files are accepted by name. Conditions 2-6: met.
-- **`m6-final-commit-verify`: closed, nothing owed.** Do not redispatch.
-- **Compiler: `1.100.1`.** The container's `stable` is now `1.101.0`, which no pass covers. If `1.100.1` fails: Level 2, never `stable`.
-- **Outcome counts:** the table in the [holdout request](evidence/m6/holdout_request.md), section 4, supersedes the readiness ruling's section 8 counts (182, 165, 173 and range 5 to 28). Its `P-S(S-A)` column is a Level 1 count.
-- **Confirmation, `20_800..=20_899`: passed**; sealed. No rerun, no diagnosis on its seeds.
-- **`M6b` (`C4`, `G6.5`): not started**; needs its own plan and banks (71.11). Open for `S4`.
-- **Archive** (`handback_s3-m6-archive-ruling.md`): after J, commit both JSON files on `m6-holdout-archive`, cut from `main` after the seal merge. `main`: Markdown only; JSON needs the user's OK after J.
-- Keep branch `m6-phase4b-removal-fix` (§4.5). Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_holdout_ruling.md).
+- **Step 1: PASS on `283ac86`** (`handback_m6-63-step1.md`). It predates the seal, which changed `src/`.
+- **Audit A: PASS at `b5472c0`** (`handback_m6-holdout-seal-audit.md`). Level 1 seal review: `handback_senior-m6-seal-review.md`.
+- **Run R: once, exit 0**, at `3f31dac` (`handback_m6-holdout-run.md`). Files `verify_m6_holdout_s60400.*`, SHA-256:
+  - `.json` `285ca3b9a9bd3adffac3d6241c31ae327503d59eedd22590534bd89350d2fd45`
+  - `.jsonl` `b3e42aef81fdc21c58e187e168405a60b089d31f3bab870f0178931b7356da8c`
+  - `.log` `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
+  - `.exit` `19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061`
+- **Seal `b5472c0`: merged** (fast-forward).
+- **Judge J: PASS** (`handback_m6-holdout-judge.md`).
+- **Nothing owed by** `m6-63-step1`, `m6-seal-audit`, `m6-holdout-run`, `m6-holdout-judge` or `senior-m6-seal-review`: their reports above answer any `RESUME_STALE` line. Do not redispatch them.
+- **Archive files: prepared, not committed.** Names, sizes and hashes: [`S4` request](evidence/m6/s4_request_m6a.md), section 4.
+- **`M6b` (`C4`, `G6.5`): not started**; needs its own plan and banks (71.11).
 
 ### 6.2 Standing rules
 
-- **On `main`:** only Markdown under `docs/` may change; once the seal branch is cut, nothing until the seal merges.
-- **State with every result:** in `C2` and `C3` Clean, `k1` and `k2`, 100/100 is not 100 independent cases (one outcome in all 200 development seeds).
-- **Wording:** also the limits of 71.24 and 71.19; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
+- **Never rerun the holdout or diagnose on its seeds.** Never delete the full JSON.
+- **On `main`:** only Markdown under `docs/` may change until Level 2 lifts the freeze.
+- **Every result carries the limits** in the `S4` request, section 2, with the corrections in section 3. Never say that `G6.2` or `G6.2b` passed, or claim H10 under noise. Never pool the runs.
+- Keep branches `m6-phase4b-removal-fix` (§4.5) and `m6-holdout-archive`, once cut.
 
 ### 6.3 Next dispatch
 
-1. Commit the docs edits.
-2. Coordinator installs `1.100.1` (command: run brief, section 5). No container rebuild until the run ends.
-3. Briefs written: `brief_m6_seal_worker.md` (sha256 `e7a29d92bc425e28d98728f4921560f1af4456d1a37f096f782754ced20742af`), `brief_verify_m6_seal_audit.md` (`2178b96b200f5fc2505b166a4c2fa18a0978e571124f0be8e3170ac1b221af1a`). Order: seal commit on `m6-seal-holdout` (`closeout`, then clear); A audits; R once; seal merge (`closeout`, then clear); J; Level 2 `S4`.
-4. A audits the seal diff, the run brief and the environment.
-5. R runs once, `closeout` inactive. Any start spends the bank.
-6. Seal merge (`closeout`), before J.
-7. J judges the saved files.
-8. Level 2, for `S4`. A pass is not `S4`.
+1. Commit the two archive files, and nothing else, on a new branch `m6-holdout-archive`, cut from `main` in a separate worktree (`handback_s3-m6-archive-ruling.md`). Level 1 adds the commit SHA to the request.
+2. **Level 2:** rule on the [`S4` request](evidence/m6/s4_request_m6a.md) (six questions, its section 5). `S4` itself waits for the items in its section 6.
+3. **User:** may `main` take the two archive JSON files, as a one-time exception to the freeze?
+
+Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_s4_request.md).
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
