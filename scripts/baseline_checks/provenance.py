@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -60,8 +62,20 @@ def cargo_lock_fnv1a128(repo_root: Path = REPO_ROOT) -> str:
     return fnv1a_128_hex(lock_path.read_bytes())
 
 
+def pinned_rustc_channel(repo_root: Path = REPO_ROOT) -> str:
+    """Read the exact `X.Y.Z` compiler pin from `rust-toolchain.toml`."""
+    path = repo_root / "rust-toolchain.toml"
+    try:
+        channel = tomllib.loads(path.read_text(encoding="utf-8"))["toolchain"]["channel"]
+    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+        raise ValidationError(f"Failed to read toolchain.channel from {path}: {exc!r}") from exc
+    if not isinstance(channel, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", channel):
+        raise ValidationError(f"toolchain.channel in {path} must be an exact X.Y.Z pin, got {channel!r}")
+    return channel
+
+
 def collect_live_provenance(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
-    """Capture live git revision, worktree cleanliness, and source/lock digests."""
+    """Capture live git revision, worktree cleanliness, source/lock digests and compiler pin."""
     sha_proc = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=repo_root,
@@ -89,6 +103,7 @@ def collect_live_provenance(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         "git_dirty": bool(status_proc.stdout.strip()),
         "source_tree_fnv1a128": source_tree_fnv1a128(repo_root),
         "cargo_lock_fnv1a128": cargo_lock_fnv1a128(repo_root),
+        "rustc_pin": pinned_rustc_channel(repo_root),
     }
 
 
@@ -149,3 +164,15 @@ def _validate_provenance(
                     f"(report={actual_val!r}, live={expected_val!r}; "
                     f"rerun with --rebuild or run 'cargo build --release --locked')"
                 )
+        pin = expected_provenance.get("rustc_pin")
+        version = provenance.get("rustc_version")
+        if not isinstance(pin, str) or not pin:
+            errors.append(
+                f"{suite_name}: expected_provenance['rustc_pin'] must be a non-empty str "
+                f"(report rustc_version={version!r}, pin={pin!r})"
+            )
+        elif not isinstance(version, str) or version.split()[:2] != ["rustc", pin]:
+            errors.append(
+                f"{suite_name}: compiler mismatch for provenance.rustc_version "
+                f"(report={version!r}, pinned=rustc {pin}; rerun with --rebuild)"
+            )

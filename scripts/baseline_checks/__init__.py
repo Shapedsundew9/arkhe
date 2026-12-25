@@ -72,6 +72,7 @@ from .provenance import (
     cargo_lock_fnv1a128,
     collect_live_provenance,
     fnv1a_128_hex,
+    pinned_rustc_channel,
     source_tree_fnv1a128,
 )
 from .stats_audit import (
@@ -152,6 +153,7 @@ __all__ = [
     "collect_live_provenance",
     "fnv1a_128_hex",
     "parse_json_strict",
+    "pinned_rustc_channel",
     "source_tree_fnv1a128",
     "validate_suite_report",
 ]

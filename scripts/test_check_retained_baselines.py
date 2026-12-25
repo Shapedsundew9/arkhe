@@ -158,6 +158,7 @@ _SELF_TEST_PROV_A = {
     "git_dirty": False,
     "source_tree_fnv1a128": "0123456789abcdef0123456789abcdef",
     "cargo_lock_fnv1a128": "fedcba9876543210fedcba9876543210",
+    "rustc_pin": "1.99.1",
 }
 
 _SELF_TEST_PROV_B = {
@@ -165,6 +166,7 @@ _SELF_TEST_PROV_B = {
     "git_dirty": False,
     "source_tree_fnv1a128": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "cargo_lock_fnv1a128": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "rustc_pin": "1.99.1",
 }
 
 
@@ -244,7 +246,7 @@ def _make_valid_m2a_report(git_dirty: bool = False) -> dict[str, Any]:
             "source_tree_fnv1a128": _SELF_TEST_PROV_A["source_tree_fnv1a128"],
             "cargo_lock_fnv1a128": _SELF_TEST_PROV_A["cargo_lock_fnv1a128"],
             "package_version": "0.1.0",
-            "rustc_version": "rustc 1.85.0",
+            "rustc_version": "rustc 1.99.1",
             "target_triple": "x86_64-unknown-linux-gnu",
         },
         "all_passed": True,
@@ -379,7 +381,7 @@ def _make_valid_m2b_report(git_dirty: bool = False) -> dict[str, Any]:
             "source_tree_fnv1a128": _SELF_TEST_PROV_B["source_tree_fnv1a128"],
             "cargo_lock_fnv1a128": _SELF_TEST_PROV_B["cargo_lock_fnv1a128"],
             "package_version": "0.1.0",
-            "rustc_version": "rustc 1.85.0",
+            "rustc_version": "rustc 1.99.1",
             "target_triple": "x86_64-unknown-linux-gnu",
         },
         "all_passed": True,
@@ -1936,6 +1938,10 @@ def run_self_test() -> int:
     from m5_baseline_self_tests import run_m5_self_tests
 
     run_m5_self_tests(expect_pass, expect_reject, manifest_req_tails, _SELF_TEST_PROV_A)
+
+    from toolchain_pin_self_tests import run_toolchain_pin_self_tests
+
+    run_toolchain_pin_self_tests(expect_pass, expect_reject, _SELF_TEST_PROV_A)
 
     passed_count = sum(1 for _, ok, _ in checks if ok)
     total_count = len(checks)

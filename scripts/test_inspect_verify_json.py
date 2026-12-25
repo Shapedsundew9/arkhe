@@ -25,6 +25,7 @@ class InspectVerifyJsonTests(unittest.TestCase):
                             "git_dirty": False,
                             "source_tree_fnv1a128": "deadbeef",
                             "cargo_lock_fnv1a128": "cafebabe",
+                            "rustc_version": "rustc 1.99.1",
                         },
                         "overall_passed": True,
                         "seed_offset": 60100,
@@ -107,6 +108,7 @@ class InspectVerifyJsonTests(unittest.TestCase):
                             "m4b": {
                                 "passed": True,
                                 "excluded_cases": 0,
+                                "provenance": {"rustc_version": "rustc 1.100.1"},
                                 "cliff_counters": {"sprout_blocked_max_nodes": 0, "sprout_budget_exhausted": 10},
                                 "gates": [{"gate": "G4B.1", "passed": True}],
                                 "tail_metrics": {"max_ratio": 1.0},
@@ -119,6 +121,8 @@ class InspectVerifyJsonTests(unittest.TestCase):
             out = ivj.summarize_artifact(rbpath)
             self.assertIn("BASELINES: passed=True tier=standard require_clean=True golden_traces=PASS", out)
             self.assertIn("SUITE m4b: passed=True excl=0 blocked_max_nodes=0 budget_exhausted=10 gates=1/1", out)
+            self.assertIn("rustc=1.100.1", next(ln for ln in out.splitlines() if "SUITE m4b:" in ln))
+            self.assertIn("rustc=?", next(ln for ln in out.splitlines() if ln.startswith("PROVENANCE:")))
             self.assertIn("TAIL_METRICS: ALL_FINITE", out)
 
     def test_missing_counters_reported_as_missing_not_zero(self) -> None:

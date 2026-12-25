@@ -546,6 +546,11 @@ def _summarize_verify_m6(
         lines.append(f"  BINDINGS: {MISSING}")
 
 
+def _fmt_rustc(prov: Any) -> str:
+    version = prov.get("rustc_version") if isinstance(prov, dict) else None
+    return f"rustc={str(version).removeprefix('rustc ') if version else '?'}"
+
+
 def summarize_artifact(
     path: Path,
     *,
@@ -567,7 +572,7 @@ def summarize_artifact(
         src_dig = prov.get("source_tree_fnv1a128") or "?"
         lock_dig = prov.get("cargo_lock_fnv1a128") or "?"
         lines.append(
-            f"PROVENANCE: commit={commit} git_dirty={dirty} src_fnv1a128={src_dig} lock_fnv1a128={lock_dig}"
+            f"PROVENANCE: commit={commit} git_dirty={dirty} src_fnv1a128={src_dig} lock_fnv1a128={lock_dig} {_fmt_rustc(prov)}"
         )
 
     if doc.get("suite") == "verify-m6":
@@ -608,7 +613,7 @@ def summarize_artifact(
             lines.append(
                 f"  SUITE {sname}: passed={sdoc.get('passed')} excl={_counter(sdoc, 'excluded_cases')} "
                 f"blocked_max_nodes={blk} budget_exhausted={bex} gates={g_pass}/{len(gates)} "
-                f"{_fmt_bound_counters(cc)}"
+                f"{_fmt_bound_counters(cc)} {_fmt_rustc(sdoc.get('provenance'))}"
             )
             if failed_gates:
                 for g in gates:
