@@ -746,6 +746,30 @@ class InspectVerifyJsonTests(unittest.TestCase):
         self.assertIn("lag_horizon_bound=3", out)
         self.assertIn("NOTE no ruled limit at 20 seeds", detail)
 
+    def test_prints_verify_m6_g62b_rows_without_a_verdict(self) -> None:
+        doc = {
+            "suite": "verify-m6",
+            "gates": [{"hypothesis_id": "G6.2a", "verdict": "passed", "cells": []}],
+            "g62b": [
+                {"task": "C1/k1/clean", "completed_judgements": 4, "excluded_twin": 1,
+                 "excluded_i": 2, "exercise": "exercised"},
+                {"task": "C2/k2/noisy", "completed_judgements": 0, "excluded_twin": 0,
+                 "excluded_i": 0, "exercise": "not exercised"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verify_m6.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            out = ivj.summarize_artifact(path)
+            detail = ivj.summarize_artifact(path, task_filter="C2")
+        self.assertIn("GATE G6.2a: passed", out)
+        self.assertIn("G6.2b (reported, never gates):", out)
+        self.assertIn("C1/k1/clean: exercised completed_judgements=4 excluded_twin=1 excluded_i=2", out)
+        self.assertIn("C2/k2/noisy: not exercised completed_judgements=0", out)
+        self.assertNotIn("G6.2b: passed", out)
+        self.assertNotIn("C1/k1/clean", detail)
+        self.assertIn("C2/k2/noisy", detail)
+
 
 if __name__ == "__main__":
     unittest.main()

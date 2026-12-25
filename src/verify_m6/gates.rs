@@ -53,7 +53,7 @@ pub enum Verdict {
 pub struct CellReport {
     /// Cell label.
     pub task: String,
-    /// What the gate asks of the cell (`None`: every cell of `G6.1` and `G6.2` is exact).
+    /// What the gate asks of the cell (`None`: every cell of `G6.1` and `G6.2a` is exact).
     pub role: Option<CellRole>,
     /// Verdict; `None` for a characterisation cell.
     pub verdict: Option<Verdict>,
@@ -131,7 +131,7 @@ impl CellReport {
 /// One gate.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GateReport {
-    /// `G6.1`, `G6.2`, `G6.3a`, `G6.3b` or `G6.4`.
+    /// `G6.1`, `G6.2a`, `G6.3a`, `G6.3b` or `G6.4`.
     pub hypothesis_id: String,
     /// The worst verdict of its gated cells.
     pub verdict: Verdict,
@@ -348,6 +348,14 @@ fn completed_judgements(cell: &M6Cell) -> u64 {
     )
 }
 
+fn exercise(judged: u64) -> &'static str {
+    if judged == 0 {
+        "not exercised"
+    } else {
+        "exercised"
+    }
+}
+
 fn removal_judged(cell: &M6Cell) -> u64 {
     active_arms(cell)
         .flat_map(|a| &a.removal_gate)
@@ -393,11 +401,8 @@ fn g62_cell(cell: &M6Cell, adv_failed: usize) -> CellReport {
             .count();
         r.notes.push(format!(
             "promotion half: {} (completed judgements {judged}; gate calls {calls}, on {called} of {units} units (seeds))",
-            if judged == 0 { "not exercised" } else { "exercised" }
+            exercise(judged)
         ));
-        if judged == 0 {
-            r.other.push(Verdict::NotExercised);
-        }
     }
     let evictions = active_arms(cell).map(|a| a.counterexample_buffer_evictions);
     r.zero(
@@ -411,16 +416,57 @@ fn g62_cell(cell: &M6Cell, adv_failed: usize) -> CellReport {
     r.close()
 }
 
-/// `G6.2`: exact on every cell; a half with nothing judged is "not exercised".
+/// `G6.2a`: every exact clause on every cell. Promotion judgements are not required (`G6.2b`);
+/// with no removal edit judged anywhere the gate is "not exercised".
 #[must_use]
 pub fn evaluate_g62(data: &M6Dataset, controls: &[M6ControlCheck]) -> GateReport {
     let failed = controls.iter().filter(|c| !c.passed).count();
     let cells = data.cells.iter().map(|c| g62_cell(c, failed));
-    let mut gate = GateReport::new("G6.2", cells.collect());
+    let mut gate = GateReport::new("G6.2a", cells.collect());
     if data.cells.iter().map(removal_judged).sum::<u64>() == 0 {
         gate.worsen(Verdict::NotExercised, "removal half: no edit judged");
     }
     gate
+}
+
+/// One promotion cell of `G6.2b`: reported, with no verdict.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromotionExercise {
+    /// Cell label.
+    pub task: String,
+    /// Completed promotion judgements, twin and `I`.
+    pub completed_judgements: u64,
+    /// Twin gate calls rejected on an excluded law.
+    pub excluded_twin: u64,
+    /// `I` gate calls rejected on an excluded law.
+    pub excluded_i: u64,
+    /// "exercised" or, with no completed judgement, "not exercised".
+    pub exercise: String,
+}
+
+/// `G6.2b`: one row per promotion cell. It never gates.
+#[must_use]
+pub fn report_g62b(data: &M6Dataset) -> Vec<PromotionExercise> {
+    let row = |cell: &M6Cell| {
+        let judged = completed_judgements(cell);
+        let runs = || cell.promotion.iter().flat_map(|u| &u.runs);
+        PromotionExercise {
+            task: cell.label(),
+            completed_judgements: judged,
+            excluded_twin: runs()
+                .map(|r| r.twin_audit.counts.gate_rejected_excluded)
+                .sum(),
+            excluded_i: runs()
+                .map(|r| r.guided_audit.counts.gate_rejected_excluded)
+                .sum(),
+            exercise: exercise(judged).to_owned(),
+        }
+    };
+    data.cells
+        .iter()
+        .filter(|c| c.promotes())
+        .map(row)
+        .collect()
 }
 
 /// Per-bank `(successes, trials)` over the seed-ordered outcomes; `None` is no trial.

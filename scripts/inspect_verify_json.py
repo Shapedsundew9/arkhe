@@ -490,6 +490,19 @@ def _summarize_verify_m6(
                 lines.extend(f"      NOTE {note}" for note in cell.get("notes") or [])
         if len(shown) > limit:
             lines.append(f"    ... {len(shown) - limit} more cells (use --task)")
+    rows = doc.get("g62b")
+    if rows is None:
+        lines.append(f"  G6.2b: {MISSING}")
+    else:
+        lines.append("  G6.2b (reported, never gates):")
+        for row in rows:
+            if task_filter and task_filter not in str(row.get("task")):
+                continue
+            lines.append(
+                f"    {row.get('task')}: {row.get('exercise', MISSING)} "
+                f"completed_judgements={row.get('completed_judgements', MISSING)} "
+                f"excluded_twin={row.get('excluded_twin', MISSING)} excluded_i={row.get('excluded_i', MISSING)}"
+            )
     bindings = doc.get("bindings_requiring_disposition")
     if isinstance(bindings, dict):
         lines.append("  BINDINGS: " + (" ".join(f"{k}={v}" for k, v in sorted(bindings.items())) or "none"))

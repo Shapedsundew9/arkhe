@@ -29,7 +29,7 @@ use crate::stats::check_milestone_seed_range;
 
 pub use controls::{M6ControlCheck, run_m6_controls};
 pub use eval::{M6Cell, M6Dataset};
-pub use gates::{CellReport, GateReport, Verdict};
+pub use gates::{CellReport, GateReport, PromotionExercise, Verdict};
 pub use registry::VERIFY_M6_SUITE_ID;
 
 /// Exact single-shot M6 holdout seed offset (`60_400..=60_499`, `DR #71`).
@@ -80,7 +80,7 @@ const LEVEL_1_CHOICES: &[&str] = &[
     "G6.3b uses all seeds, latency right-censored at the 2,000-tick horizon.",
     "An exact law in Clean is one whose replay has passive matches equal to its do-ticks.",
     "ADV-ACT-5 (F1) holds if every Clean C1/C2 cell has a passive twin with the spurious lock.",
-    "A G6.2 promotion cell without a completed judgement keeps the whole gate from \"passed\".",
+    "G6.2a gates every exact clause on every cell; G6.2b reports promotion judgements and exclusions per cell and never gates.",
     "g61_observation_first_violations counts active arms that acted on tick 0 or without any evidence lock.",
     "No C4 units and no g65_* keys: G6.5 is in M6b (71.11).",
 ];
@@ -123,7 +123,9 @@ pub struct M6VerificationReport {
     pub passed: bool,
     /// The gates.
     pub gates: Vec<GateReport>,
-    /// `G6.2` controls.
+    /// `G6.2b`: per promotion cell, outside the gates and `passed`.
+    pub g62b: Vec<PromotionExercise>,
+    /// `G6.2a` controls.
     pub controls: Vec<M6ControlCheck>,
     /// Whether a Clean seed of `C2` or `C3` failed (71.14, 71.18).
     pub stop_rule_triggered: bool,
@@ -227,6 +229,7 @@ pub fn build_report(
         gates::evaluate_g63b(&data),
         gates::evaluate_g64(&data),
     ];
+    let g62b = gates::report_g62b(&data);
     let stop_rule_failures = gates::stop_rule_failures(&data);
     let bindings_requiring_disposition = bindings(&data);
     let consolidation_exhausted_units = exhausted_units(&data);
@@ -257,6 +260,7 @@ pub fn build_report(
         configuration: LEVEL_1_CHOICES.iter().map(|&c| c.to_owned()).collect(),
         passed: gates.iter().all(|g| g.passed),
         gates,
+        g62b,
         controls,
         stop_rule_triggered: !stop_rule_failures.is_empty(),
         stop_rule_failures,

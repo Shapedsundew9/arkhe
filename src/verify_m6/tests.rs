@@ -2,13 +2,14 @@
 
 use std::sync::OnceLock;
 
-use super::gates::{CellReport, Verdict, evaluate_g61, evaluate_g62, evaluate_g64};
+use super::gates::{CellReport, Verdict, evaluate_g61, evaluate_g62, evaluate_g64, report_g62b};
 use super::*;
 use crate::env::interactive_tasks::M6TaskKind;
 use crate::harness::action_runner::PromotionAudit;
 use crate::harness::action_tasks::{ActionTaskSpec, M6Regime};
 use crate::harness::m6_eval::{ConeReplay, RefutedCone};
 use crate::harness::m6_exclusion::{ExclusionAudit, LivePromotions};
+use crate::structural::interventions::RemovalSiteCounts;
 use crate::substrate::Width;
 
 fn spec(kind: M6TaskKind, regime: M6Regime) -> ActionTaskSpec {
@@ -147,21 +148,20 @@ fn promotion_budget_exhaustion_is_reported_and_leaves_g61_unchanged() {
     );
 }
 
-fn promotion_note(data: &M6Dataset) -> (Option<Verdict>, String) {
-    let cell = evaluate_g62(data, &[]).cells.remove(0);
-    let mut notes = cell.notes.into_iter();
-    let note = notes.find(|n| n.starts_with("promotion half")).unwrap();
-    (cell.verdict, note)
-}
-
-/// `DR #70.24`(5).
-#[test]
-fn a_promotion_cell_without_a_completed_judgement_is_not_exercised() {
+/// `data()` with no gate call in any consolidating arm.
+fn unjudged() -> M6Dataset {
     let mut base = data();
     for run in &mut base.cells[0].promotion[0].runs {
         run.twin_audit = PromotionAudit::default();
         run.guided_audit = PromotionAudit::default();
     }
+    base
+}
+
+/// `DR #70.24`(5).
+#[test]
+fn a_promotion_cell_without_a_completed_judgement_is_not_exercised() {
+    let base = unjudged();
     // `(calls, with entry, unpaid, pending)`.
     for (counts, exercised) in [
         ((3, 3, 3, 0), false),
@@ -175,15 +175,67 @@ fn a_promotion_cell_without_a_completed_judgement_is_not_exercised() {
         c.gate_calls_with_entry = counts.1;
         c.gate_rejected_unpaid = counts.2;
         c.gate_rejected_pending = counts.3;
-        let (verdict, note) = promotion_note(&planted);
+        c.gate_rejected_excluded = u64::from(exercised);
+        let cell = evaluate_g62(&planted, &[]).cells.remove(0);
+        let mut notes = cell.notes.iter();
+        let note = notes.find(|n| n.starts_with("promotion half")).unwrap();
         assert!(note.contains("on 1 of 1 units (seeds)"), "{note}");
+        let rows = report_g62b(&planted);
+        assert_eq!(rows.len(), 1, "{rows:?}");
         let expected = if exercised {
-            Verdict::Passed
+            "exercised"
         } else {
-            Verdict::NotExercised
+            "not exercised"
         };
-        assert_eq!(verdict, Some(expected), "{counts:?}: {note}");
+        assert_eq!(rows[0].exercise, expected, "{counts:?}: {rows:?}");
+        assert_eq!(rows[0].completed_judgements > 0, exercised, "{rows:?}");
+        assert_eq!(rows[0].excluded_twin, u64::from(exercised), "{rows:?}");
+        assert_eq!(rows[0].excluded_i, 0, "{rows:?}");
     }
+}
+
+#[test]
+fn a_planted_violation_in_an_unexercised_promotion_cell_fails_g62a() {
+    type Plant = fn(&mut M6Cell);
+    let plants: [(&str, Plant); 2] = [
+        ("g62_refuted_spurious_promotions", |c| {
+            let audit = &mut c.promotion[0].runs[0].twin_audit;
+            audit.violations.push("planted".to_owned());
+        }),
+        ("g62_refuted_spurious_resprouts", |c| {
+            c.active[0].guided.violations.push("planted".to_owned());
+        }),
+    ];
+    for (key, plant) in plants {
+        let mut planted = unjudged();
+        plant(&mut planted.cells[0]);
+        let report = build_report(planted, 0, 1, 0.0);
+        assert_eq!(report.g62b[0].exercise, "not exercised");
+        let gate = &report.gates[1];
+        assert!(failed(&gate.cells[0], key), "{key}: {:?}", gate.cells[0]);
+        assert_eq!(gate.verdict, Verdict::Failed, "{key}");
+        assert!(!gate.passed && !report.passed, "{key}");
+    }
+}
+
+#[test]
+fn an_unexercised_promotion_cell_alone_does_not_block_g62a() {
+    let mut planted = unjudged();
+    // The short run judges no removal edit, which alone is "not exercised".
+    let removal = RemovalSiteCounts {
+        judged: 1,
+        ..RemovalSiteCounts::default()
+    };
+    planted.cells[0].active[0].guided.removal_gate.push(removal);
+    let report = build_report(planted, 0, 1, 0.0);
+    let gate = &report.gates[1];
+    assert_eq!(gate.hypothesis_id, "G6.2a");
+    assert_eq!(gate.verdict, Verdict::Passed, "{gate:?}");
+    assert!(gate.passed);
+    let row = &report.g62b[0];
+    assert_eq!((row.excluded_twin, row.excluded_i), (0, 0));
+    assert_eq!(row.completed_judgements, 0);
+    assert_eq!(row.exercise, "not exercised");
 }
 
 #[test]
