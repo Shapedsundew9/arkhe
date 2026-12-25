@@ -180,10 +180,9 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 ## 6. Resume Checkpoint (Coordinator Handoff)
 
-The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); the Senior
-Scientist keeps it current and `<= 3 KB`.
+The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `229178f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: the `src/stats.rs` split, second dispatch.**
+**Checkpoint:** 2026-12-25, code base `9c1b37f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: conditions 3 and 4 of 71.24.**
 
 ### 6.1 Status
 
@@ -192,22 +191,22 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_s3_review
 - **Confirmation, `20_800..=20_899`: passed** at `6c06db1`; bank consumed and sealed. No rerun, no diagnosis on its seeds.
 - **Strict baselines** passed at `229178f` (`retained_strict_s3.json`, `handback_verify_m6_s3_evidence.md`).
 - **`lag_horizon_bound` = 88:** triaged, `triage_lag_horizon.md`. Level 1 proposes (a), no change; Level 2 has not confirmed it.
-- **`M6b` (`C4`, `G6.5`): not started**, still open for `S4`.
-- **Split, first dispatch (`a0b4fae4689356c9e`): nothing committed.** `W4_GUARDRAIL` refused moving `classify_case_outcome`. Level 1 amended the brief: that block stays in `src/stats.rs`; no token, no hook change. The uncommitted worktree `agent-a0b4fae4689356c9e` is superseded; its diff is `wip_stats_split.patch`, not to be applied.
+- **`M6b` (`C4`, `G6.5`): not started and not next.** It needs its own plan and banks, approved by Level 2 (71.11); the freeze bars its code. Open for `S4`.
+- **Split: merged** as `9c1b37f` (branch audit PASS, `a0be6f9d153dcec3b`). On `main`, PASS (`abc0febffea8f717f`): `cargo test` 564 passed, 2 ignored; `golden_traces`; lint, format, budgets, links; **fast** baselines, 7 suites, 0 excluded (`retained_fast_9c1b37f.json`, SHA-256 `4e66672c...`).
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
 ### 6.2 Open obligations
 
-- **Freeze:** only the split and conditions 3 and 4 below may change code or scripts. Anything else returns to Level 2.
-- **Before a holdout request (71.24):** (1) split merged, checks passed; (2) dispositions: `lag_horizon_bound`, and a proposed one for each of the 13 counters nonzero in the confirmation; (3) a test for the masked-reward wiring in `wake.rs`; (4) `inspect_verify_json.py --tails` reads `verify-m6`; (5) state whether a gated verdict uses an `X` arm; (6) the draft holdout brief.
+- **Freeze:** only conditions 3 and 4 below may still change code or scripts. Anything else returns to Level 2.
+- **Before a holdout request (71.24):** (1) split merged (done), **strict baselines still owed**; (2) dispositions: `lag_horizon_bound`, and a proposed one for each of the 13 counters nonzero in the confirmation; (3) a test for the masked-reward wiring in `wake.rs`; (4) `inspect_verify_json.py --tails` reads `verify-m6`; (5) state whether a gated verdict uses an `X` arm; (6) the draft holdout brief.
+- **Strict baselines:** not run at the split merge, which closes no phase. Due once, with JSON, on the final commit before the holdout request; the fast pass does not replace it. This timing is Level 1's reading of 71.24 for Level 2 to confirm.
 - **Before `S4`:** every `verify-m6` row of §2.1 needs a confirmed disposition.
 - **Wording:** the limits of 71.24 with every result; 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
 
 ### 6.3 Next dispatch
 
-1. **Fresh implementation worker**, default effort, amended `brief_stats_split.md`, `requires-auth: none`, branch `m6-stats-split-2` from `main`, new worktree.
-2. **Verifier on the branch:** the brief's audit. Merge on PASS; a FAIL returns to Level 1.
-3. **Verifier on clean `main`:** the brief's `verifier:` line (full `cargo test`, strict baselines with JSON).
-4. **After its PASS, Level 1:** brief conditions 3 and 4, propose the 13 dispositions, answer condition 5, draft the holdout brief. Then Level 2. No holdout run before its ruling.
+1. **Fresh Senior Scientist:** brief conditions 3 (test-only commit) and 4 (script); propose the 13 dispositions; answer 5; draft the holdout brief (6).
+2. **Implementation worker, then verifier,** on those briefs. After the last merge: strict baselines on clean `main`.
+3. **Level 2:** `lag_horizon_bound`, the dispositions, the strict-pass timing, then the holdout request. No holdout run before its ruling.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`

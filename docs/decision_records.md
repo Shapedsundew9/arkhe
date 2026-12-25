@@ -153,6 +153,8 @@ ruling cites the record; it ran no test and no seed.
   interventions: in `C2` `k1` Clean, guided used more action ticks than random in 84 of 100 seeds. `G6.2b`: 11 of 18 cells not exercised.
 - **Before a holdout request, all six:**
   1. The `src/stats.rs` split is merged and its checks pass: full `cargo test`, strict baselines with `--json-out`. The registry and seed guards stay there, unedited.
+     Level 1 note, 2026-12-25: merged as `9c1b37f`; full `cargo test` and the fast baselines passed. The strict pass is still owed: once, on the final commit before the holdout request.
+     This timing is a Level 1 reading of "after the merge", for Level 2 to confirm.
   2. `lag_horizon_bound` has a disposition, and each of the 13 counters nonzero in the confirmation has a proposed one that says whether it changes the learner or a
      limit. If any does: back to Level 2, and a fresh confirmation bank is needed.
   3. A test catches wrong masked-reward wiring in `wake.rs` (test-only commit). Today that `G6.1` input rests on code reading.
