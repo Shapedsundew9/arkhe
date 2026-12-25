@@ -35,6 +35,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 71, part 3 | Lock of `G6.4`; `DR #71` closes (`s2`, 2026-12-24) | Part 2, 71.10; the `C3` run on `5_100..=5_199` | **`G6.4` locked on `C3` `k1`, `k2` Clean, `k1` 0.025, `k2` 0.01.** See [DR #71, part 3](#dr-71-part-3) below. | These four meet the 71.10 rule in both ranges. Observed rates are n/n, which does not show 99% power. |
 | 71, part 4 | `G6.2` split, development runs, confirmation seal (`s2`, 2026-12-25) | `G6.2` one gate; development 10 x 20 | **`G6.2a` gates every cell; `G6.2b` is reported and never gates. Two runs of 5 x 20.** See [DR #71, part 4](#dr-71-part-4) below. | A required promotion judgement in every cell has no Rule-9 basis. |
 | 71, part 5 | `S3` review of the `M6a` confirmation evidence (`s3`, 2026-12-25) | `request_s3_verify_m6.md`; strict baselines rerun at `229178f` | **Evidence accepted for `S3`, `M6a` (`C1`-`C3`) only. Holdout not authorized; no seed range or `verify-m6` run is.** See [DR #71, part 5](#dr-71-part-5) below. | The evidence suffices for `M6a`; six conditions come before a holdout request. |
+| 72 | First `S4` request for `M6a` (`s4`, 2026-12-25) | `docs/evidence/m6/s4_request_m6a.md` | **`S4` refused on this request; holdout evidence accepted, `M6a` only.** Eight items gate a second request. See [DR #72](#dr-72) below. | Sign-off evidence is incomplete: no strict pass covers the code after the seal. |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
@@ -60,63 +61,7 @@ In force: definitions 71.1-71.6, as amended by parts 2 and 3. It locked no gate.
 
 ## DR #71, part 2
 
-Level-2 Chief Scientist `s2` ruling of 2026-12-24 at `435e56d`, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_dr71_ruling_2.md`
-(uncommitted). Not blind: all counts were seen first. **`G6.3a` and `G6.3b` are locked as below. `G6.4` was not locked
-here; [part 3](#dr-71-part-3) locks it and closes `DR #71`.** No target, `pi_max`, limit or learner changes.
-
-- **71.7 `C1` Clean rate: characterisation.** Target 0.95 and the per-seed conjunction stay. The Clean rate claim rests on `C2` alone; every text must say so.
-- **71.8 `G6.3a`.** Superiority keeps all three comparators (twin, `P-W`, `P-S(S-B)`).
-
-  | Part | Gated cells |
-  | :--- | :--- |
-  | Whole gate: rate, superiority, passive non-inferiority | `C2` `k1`, `k2` Clean |
-  | "Causal superiority only" | `C1` `k1`, `k2` Clean; `C2` `k1` 0.01 |
-  | Characterisation | everything else, including every Noisy rate and every Noisy passive non-inferiority |
-
-  A superiority-only pass is never "`G6.3a` passed". Print next to it the failed or ungated parts and the passive losses (seeds of 100, `5_000..=5_099` and
-  `5_100..=5_199`): `C1` `k1` 21 and 15, `C1` `k2` 2 and 5, `C2` `k1` 0.01 15 and 17. Report the Noisy rates; do not call them low for being ungated.
-  M6 has no whole Noisy `G6.3a` gate: no text may claim H10 confirmed under noise.
-- **71.9 `G6.3b`.** Gate `ticks_to_refutation` on `C1` `k1`, `C2` `k1`, `k2` Clean, and `C2` `k1` 0.01, `k1` 0.025, `k2` 0.01; report with and without the
-  seeds where `I-Rand` acted before the twin's lock. Causal loss and action ticks: characterisation.
-- **71.10 `G6.4`: one `C3` run on `5_100..=5_199` approved, before any lock.** All nine cells, all stage 4a arms, code identical to `9d6123a`. This amends 70.19
-  and plan §2.2(2). It stands whatever it shows; ranges are never pooled. Rule, fixed before the run:
-  1. Candidates: `k1`, `k2` Clean; `k1` 0.025 and `k2` 0.01.
-  2. Characterisation whatever it shows: `k1` 0.01 and `k2` 0.025.
-  3. A candidate gates only if its rate test and both non-inferiority tests meet 99% in both ranges, inside the full `k1`, `k2` family of its stratum, and it
-     is "exercised". Otherwise it is characterisation; no other cell replaces it.
-  4. The stratum audit over the remaining cells must also reach 99% in both ranges. If not, return to Level 2; do not shrink the set.
-  5. Clean: a wrongful refutation of an exact law stops the lock and goes to Level 2 (plan §5(3)); one of an inexact law follows 71.1.
-
-  Unscorable refutations are never correct and never wrongful. Also count the seeds with a scored wrongful or an unscorable refutation: 7 or more in a Noisy cell
-  is "undecided" and returns to Level 2 (7 holds for live refutations only). The run alone locks nothing; a short Level-2 lock ruling follows.
-- **71.11 Split (70.12(2)).** `M6a` = `C1`-`C3`, `G6.1`-`G6.4`, on the registered M6 banks. `M6b` = `C4`, `G6.5`: own plan and fresh disjoint banks, approved by
-  Level 2 before any `C4` confirmatory run. Stored `C4` data stay exploratory; `C4` units leave the `M6a` confirmation and holdout. `M6a` may not claim H10 item 4
-  (active queries), and its `S4` must list `M6b` as open. The order of `M6b` and M7 is ruled at that `S4`.
-- **71.12 Tail bounds:** accepted with three changes, table below. Gated keys follow 71.8-71.10. A key with no data is a missing item, not a pass.
-  `verify-m6` must emit the keys absent from the census JSON: `g61_self_intervened_reward_abs_max`, `g61_action_port_scored_max`, `g62_adv_controls_failed`,
-  `g63a_passive_regret_vs_oracle_p95`, `g64_early_corroboration_ticks_p95`, `g64_min_refuted_hypothesis_bits` (the two `g65_*` ones go to `M6b`).
-- **71.13 Counters: all (a), census only** ([execution §2.1](milestone_6_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4)). The two lock-guard
-  counters only withhold a lock: that protects against wrongful probes but can cost power, so do not write "safe" without it. `DR #59` and `#63` are not M6
-  evidence. If a gated cell fails on the development bank, run a paired relaxation of the search and budget limits there before naming a cause.
-- **71.14 n/n: accepted as a measured baseline, risk recorded.** 100/100 in each range meets plan §4.2(3) at the observed rate; it does **not** show 99% power. Planning figure, not a result: with a Jeffreys
-  prior on the 200 `C2` Clean seeds, a new 100-seed bank is 100/100 with chance about 0.82, and confirmation and holdout together about 0.71 (uniform prior: 0.67 and
-  0.50). The conjunction is not relaxed. One failing `C2` Clean seed on `5_200..=5_399` stops the work and returns to Level 2 before the confirmation bank is
-  opened; one on confirmation or holdout is a failure and is reported as one.
-
-| Tail keys (71.12) | Bound |
-| :--- | :--- |
-| `sprout_blocked_max_nodes`; `g61_max_tick_diff`, `g61_self_intervened_reward_abs_max`, `g61_action_port_scored_max`, `g61_pre_action_digest_mismatches`, `g61_observation_first_violations`, `g61_promotion_gate_unaccounted`, `g61_unpaid_promotions_live`; `g62_adv_controls_failed`, `g62_refuted_spurious_resprouts`, `g62_refuted_spurious_promotions`, `g62_counterexample_buffer_evictions` | 0 |
-| `consolidation_budget_exhausted` | 0 with consolidation off; else reported |
-| `g61_max_conservation_err`; `g61_raw_ratio_i_max`, `_p95` | `<= 1e-11`; `<= 1.0` |
-| `g63a_causal_kt_advantage_vs_ps_hl_lcb`, `_vs_pw_hl_lcb` | `> 0` where superiority is gated |
-| `g63b_speedup_refutation_hl_lcb`, `g63b_paired_p_value` | `> 0`; `<=` Holm alpha, on gated cells |
-| `g64_wrongful_refutations_total` | Clean, exact laws: 0. Noisy: below 7 seeds, live only, plus the "undecided" rule of 71.10. The 10-seed form needs stored verdicts for replay exclusions |
-| `g64_passive_regret_diff_p95`, `g64_causal_regret_diff_p95` | `<= delta_NI` (`1e-9` Clean, 0.05 Noisy); part of the non-inferiority test in `verify-m6` too |
-| `g64_min_refuted_hypothesis_bits` | `>=` the computed `4 + log2(inputs * outputs)` (7.169925 on `C3`, not 7.17); "no refutation" if none |
-| every other key of plan §4.3 | reported, not enforced; the audit tests the rates |
-
-**Order:** this record; the `C3` run, power table and a fresh verifier; the `G6.4` lock ruling, which closes `DR #71`; then the `verify-m6` brief, with the open test that
-`j` never restarts. Not authorized: golden re-blessing, guard edits, push.
+In force: 71.7-71.14 lock `G6.3a` and `G6.3b` and move `G6.5` to `M6b` (71.11). No target, limit or learner changed. Text: [archive](archive/decision_records_m6.md#dr-71-part-2).
 
 ## DR #71, part 3
 
@@ -130,45 +75,48 @@ In force: 71.20 (`G6.2` split; `S3` and `S4` need `G6.2a`; never write that `G6.
 
 ## DR #71, part 5
 
-Level-2 Chief Scientist `s3` ruling of 2026-12-25, condensed by Level 1. Full text, which governs: `scratchpad/m6/chief_verify_m6_s3_review.md` (uncommitted). The
-ruling cites the record; it ran no test and no seed.
+In force: 71.24 (`S3` evidence accepted for `M6a`; readiness ruling; one holdout run allowed, now spent). Its limits are restated in [DR #72](#dr-72).
+Text: [archive](archive/decision_records_m6.md#dr-71-part-5).
 
-**71.24 Evidence accepted for `S3`, `M6a` only. The holdout is not authorized and needs its own request.** No seed range and no `verify-m6` run is authorized.
+## DR #72
 
-- **Basis:** the confirmation at `6c06db1`; the strict baselines at `229178f` (golden traces and 7 suites passed, 0 excluded); between the two, `src/` changed only in
-  `src/stats.rs` (seal and comment trims). The record gaps of 71.22 stay on record as they are; no seal audit report is written after the fact.
-- **State with every result:** 71.18 and 71.19 stand. The Clean refutation rate rests on `C2` alone (`C1` `k1` Clean refuted 0.726 of eligible seeds, not gated). Under noise
-  `G6.3a` gates one cell, `C2` `k1` 0.01, on causal superiority only; no refutation rate under noise is claimed. `G6.3b` shows faster refutation, not fewer
-  interventions: in `C2` `k1` Clean, guided used more action ticks than random in 84 of 100 seeds. `G6.2b`: 11 of 18 cells not exercised.
-- **Before a holdout request, all six:**
-  1. The `src/stats.rs` split is merged and its checks pass: full `cargo test`, strict baselines with `--json-out`. The registry and seed guards stay there, unedited.
-  2. `lag_horizon_bound` has a disposition, and each of the 13 counters nonzero in the confirmation has a proposed one that says whether it changes the learner or a
-     limit. If any does: back to Level 2, and a fresh confirmation bank is needed.
-  3. A test catches wrong masked-reward wiring in `wake.rs` (test-only commit). Today that `G6.1` input rests on code reading.
-     Level 1 note, 2026-12-25: merged as `c7ce6ac`; the file is `src/structural/learner/wake.rs`. The verifier's five wiring mutants were each caught. Known limit: the
-     comparator-reward check takes `alt_val` and `target_port` from the audit event itself, so it does not check those two fields independently.
-  4. `inspect_verify_json.py --tails` reads `verify-m6` tails correctly.
-  5. The request says whether any gated verdict uses an `X` arm, since `I` and `X` also differ by masking (execution §4.2).
-  6. The draft holdout brief saves the exit code to a file, keeps check D, and has the holdout seal audited on a branch first.
-- **Freeze:** only the split and items 3 and 4 may change code or scripts. Anything else returns to Level 2.
+Level-2 Chief Scientist `s4` ruling of 2026-12-25 on the [first request](evidence/m6/s4_request_m6a.md), condensed by Level 1. Full text, which governs:
+`scratchpad/m6/handback_chief-m6-s4.md` (uncommitted), SHA-256 `e23634836eab0f51dfd529fe1784cd4306e6f0c397a9209b098ee3703a484ffd`.
 
-**71.24, readiness ruling of 2026-12-25 (Level 2, `s3`). The holdout is still not authorized; `closeout` is not active.** Full text, which governs:
-`scratchpad/m6/chief_verify_m6_holdout_readiness.md` (uncommitted).
+**`S4` for `M6a` is refused on this request; the holdout evidence is accepted.** The ground is not scientific: sign-off evidence is incomplete and may not be waived.
+`G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed on `60_400..=60_499`, with the limits below. A short second request is needed. `M6b` is neither started nor approved.
+`W7_BASELINE` stays open: the strict pass at `283ac86` is valid for the holdout run, but the seal `b5472c0` changed code after it. One pass on the final closeout commit is enough.
 
-- **Conditions:** 2-6 met. 1 unmet: full `cargo test` and strict baselines are owed once, on the final commit, before the holdout request. After that commit only Markdown under
-  `docs/` may change on `main`; once the seal branch is cut, nothing.
-- **Dispositions:** `lag_horizon_bound` and the 13 counters (a), limits kept; `ring_period_bound` (b), M7.
-- **Holdout run:** without `--witness-out`; the `S4` witness comes from development seeds and is labelled so. The run needs no token; `closeout` covers only the seal commit and its merge.
-- **New limit, state with every result:** in `C2` and `C3` Clean, `k1` and `k2`, arm `I` gave one outcome in all 200 development seeds (11 fields compared, not verifier-checked, cause
-  not established). n/n there repeats one outcome, and the planning figures of 71.14 and 71.18 do not apply to it.
+**Six answers:**
 
-**71.24, holdout ruling of 2026-12-25 (Level 2, `S3`): one `verify-m6 --holdout` run on `60_400..=60_499` is allowed, `M6a` only.** Full text, which governs:
-`scratchpad/m6/chief_verify_m6_holdout_ruling.md` (uncommitted).
+1. **Limits.** Judge J's file stays as it is. Use this wording from now on; limits 2 and 3 of the request's section 2 also stay:
+   > 71.18, 71.19 and 71.24 apply. Holdout `G6.4`: 100/100, 100/100, 77/77 and 67/68, over eligible seeds in which `I` acted (77 of 77; 68 of 69). This does not show 99% power. "Holds under noise" only when naming `C3` `k1` 0.025 and `k2` 0.01. The Clean refutation rate rests on `C2` alone; `C1` `k1` Clean, not gated, refuted 0.663 of eligible seeds. Under noise `G6.3a` gates only `C2` `k1` 0.01, on causal superiority; no refutation rate under noise is claimed. `G6.3b` shows faster refutation, not fewer interventions: in `C2` `k1` Clean, guided used more action ticks than random in 87 of 100 seeds. `G6.2` and `G6.2b` are not claimed as passed; 14 of 18 `G6.2b` cells were not exercised. No H10 claim under noise, and none on active queries. Every solve rate is a rate at this compute cap.
+2. **Corrections (request, section 3): accepted**, recounted by Level 2. 71.18 stands for the earlier runs.
+3. **`M6a` has its own `S4`** (71.11). The second request lists `M6b` as open and proposes the order of `M6b` and M7. Execution §4, Phase 7: "`M6a` closed, `M6b` open", not "`M0`–`M6` complete".
+4. **Bindings: covered, all (a).** Widen the `lag_horizon_bound` row of execution §2.1 from `C1` `k4` to `C1`: 2 holdout events, seed 60454, `C1` `k1` Noisy 0.025, arms
+   `X-U` and `X-O`, both unsolved; `I` is not affected. The trigger stays an M7 question.
+5. **Witness: one run**, on the closeout commit: `verify-m6 --banks 5 --seed-offset 5200 --seeds 20 --witness-out <path> --output <path>`, both paths in `scratchpad/m6/`.
+   The attainment summary carries "development seeds, not holdout evidence", the commit and the SHA-256.
+6. **Compiler: pin `1.100.1`.** `check_retained_baselines.py` fails on another `rustc_version`, with a self-test; `inspect_verify_json.py` should print it. A move to
+   `1.101.0` is its own commit with its own strict pass.
 
-- **Condition 1 met.** The step 1 pass on `283ac86` stands; two devcontainer files changed after it are accepted by name. `m6-final-commit-verify` is closed.
-- **Compiler:** a container rebuild moved `stable` from `rustc 1.100.1` to `1.101.0`. Every pass and the confirmation used `1.100.1`, so the holdout is built with `1.100.1`.
-- **Roles:** three different fresh verifiers run, judge and audit. The run needs no token; `closeout` covers only the seal commit and its merge.
-- **Outcome counts:** the table in `docs/evidence/m6/holdout_request.md`, section 4, replaces the counts of the readiness ruling.
+**Eight items gate `S4`:**
+
+1. The compiler pin and check (answer 6).
+2. Clippy and format pass on the pin. The `gates.rs:194` lint fix is allowed as its own commit; it does not gate.
+3. `explore-m6` deleted, `5_000..=5_199` retired. The `C4` generator and its tests stay; if `C4` code would have to go, stop and return to Level 2.
+4. `m6` in the retained baselines: standard tier `5_200..=5_299`, 5 x 20, the five gates at their locked thresholds; `G6.2b` reported only.
+5. On the final closeout commit, clean tree, by a verifier: full `cargo test`, then `check_retained_baselines.py --require-clean --rebuild --json-out
+   docs/evidence/m6/retained_baselines_closeout.json`. 8 suites and golden traces pass, 0 excluded.
+6. The `m6` run of item 5 gives the same per-seed outcomes (check E fields) as `verify_m6_dev_s5200_rerun.json`. Any difference returns to Level 2.
+7. Execution §2.1 complete: holdout counts with task and arm, and a disposition pointer for every `(suite, counter)` pair in the closeout JSON. A pair without one returns to Level 2.
+8. The witness, the attainment summary and the record updates; a verifier checks the summary's figures against the archive.
+
+**Freeze and tokens:** the freeze is lifted only for items 1-4 and the lint fix, in separate commits, golden traces passing at each. After the closeout commit only Markdown under
+`docs/`, the closeout JSON and the witness JSON may change. `closeout` covers only the item 3 and 4 commits and their merge; `golden_traces` and `size-budget` are not granted.
+The only seed runs allowed are the closeout pass and the witness run; no holdout or confirmation seed.
+
+**Not rechecked by Level 2:** J's check E counts and the `m2a`-`m5` dispositions. Not known: whether clippy passes on `1.100.1`.
 
 ## DR #69 (rows 69.1–69.8)
 
