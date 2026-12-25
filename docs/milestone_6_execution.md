@@ -185,16 +185,17 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `21e4e3b`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is NOT authorized, and neither is any seed range or `verify-m6` run. `closeout` is not active. Remaining blocker: condition 1 of 71.24.**
+**Checkpoint:** 2026-12-25, code base `21e4e3b`, `F` = `283ac86`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is NOT authorized: no seal, token, seed range or `verify-m6` run. Next: Level 2 rules on the [holdout request](evidence/m6/holdout_request.md).**
 
 ### 6.1 Status
 
 Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_readiness.md`.
 
-- **Condition 1: UNMET.** Full `cargo test` and strict baselines are owed once, on `F`. **`F`** is the commit that records this ruling, or a later one with the same code.
+- **Step 1: PASS on `283ac86`** (verifier `m6-63-step1-283ac86`): 565 passed, 0 failed, 2 ignored; strict baselines passed, 0 excluded. Report `handback_m6-63-step1.md`; JSON `retained_strict_283ac86.json`, SHA-256 `e12b7a4f1caf562557a83bb392340cafbc98929057345d49b69e0027f27df077`. This resolves its `RESUME_STALE` line and the `RESUME_ACTION` line.
+- **Condition 1: Level 2 decides whether that pass stands.** Since `283ac86`, `main` also changed `.devcontainer/devcontainer.json` and `.shared/devcontainer/docker-compose.shared.yml`, which §6.2 does not allow. No `src/` or `tests/` change; same source digest.
+- **OWED: verifier `m6-final-commit-verify`** (dispatched 2026-12-25 11:50Z, killed, no verdict or JSON). Step 1 appears to cover it; its scope is not confirmed, so Level 2 decides. Do not redispatch it before that.
 - **Conditions 2-6: met.** Dispositions confirmed (§2.1).
 - **Confirmation, `20_800..=20_899`: passed** at `6c06db1`; sealed. No rerun, no diagnosis on its seeds.
-- Verifier verdicts for `9c1b37f`, `c7ce6ac` and `21e4e3b`, all PASS: `verifier_reports_record.md`, written after the fact; the original reports are not on file.
 - **`M6b` (`C4`, `G6.5`): not started and not next.** It needs its own plan and banks from Level 2 (71.11). Open for `S4`.
 - Keep branch `m6-phase4b-removal-fix` (failed check `440e595`, §4.5).
 
@@ -206,8 +207,8 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_holdout_r
 
 ### 6.3 Next dispatch
 
-1. **Verifier, on `F`, clean tree:** full `cargo test`, then `check_retained_baselines.py --require-clean --rebuild --json-out <path in scratchpad/m6>`. Required: passed, golden traces pass, 0 excluded, source digest `49534acca64442ae6adb32073ffa8212`.
-2. **Level 1:** the holdout request (ruling, section 9): edit the draft brief (section 7), and have the distinct-outcome table (section 8) checked.
-3. **Level 2:** rule on the request. No seal, token or holdout run before that ruling.
+1. Done: step 1 (§6.1).
+2. Done: the request, with the distinct-outcome table, and the draft brief `brief_verify_m6_holdout_DRAFT.md`. A fresh verifier runs it in the main checkout; a different fresh verifier judges.
+3. **Next, Level 2:** rule on the request (five decisions, its section 1). No seal, token or holdout run before that ruling.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
