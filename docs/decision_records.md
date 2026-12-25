@@ -158,6 +158,8 @@ ruling cites the record; it ran no test and no seed.
   2. `lag_horizon_bound` has a disposition, and each of the 13 counters nonzero in the confirmation has a proposed one that says whether it changes the learner or a
      limit. If any does: back to Level 2, and a fresh confirmation bank is needed.
   3. A test catches wrong masked-reward wiring in `wake.rs` (test-only commit). Today that `G6.1` input rests on code reading.
+     Level 1 note, 2026-12-25: merged as `c7ce6ac`; the file is `src/structural/learner/wake.rs`. The verifier's five wiring mutants were each caught. Known limit: the
+     comparator-reward check takes `alt_val` and `target_port` from the audit event itself, so it does not check those two fields independently.
   4. `inspect_verify_json.py --tails` reads `verify-m6` tails correctly.
   5. The request says whether any gated verdict uses an `X` arm, since `I` and `X` also differ by masking (execution §4.2).
   6. The draft holdout brief saves the exit code to a file, keeps check D, and has the holdout seal audited on a branch first.

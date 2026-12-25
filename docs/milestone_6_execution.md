@@ -183,7 +183,7 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-25, code base `9c1b37f`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: audit and merge condition 3 of 71.24, then condition 4.**
+**Checkpoint:** 2026-12-25, code base `c7ce6ac`. **Phases 0a-5 are closed. Phase 6 is open. `S3` accepted the evidence for `M6a` (`C1`-`C3`) only ([DR #71, part 5](decision_records.md#dr-71-part-5)). The holdout is not authorized, and neither is any seed range or `verify-m6` run. Next: condition 4 of 71.24.**
 
 ### 6.1 Status
 
@@ -195,25 +195,24 @@ Files are in `scratchpad/m6/`. Ruling, which governs: `chief_verify_m6_s3_review
 
 **Conditions before a holdout request (71.24):**
 
-1. Split merged (`9c1b37f`); full `cargo test` and fast baselines passed. **Strict baselines still owed.**
+1. Split merged (`9c1b37f`). **Strict baselines still owed.**
 2. Dispositions proposed in §2.1, none confirmed (`triage_lag_horizon.md`, `handover_71_24_senior.md`).
-3. Test written: `9d71eb2`, branch `worktree-agent-a74c34504d0606ef7`. Level 1 accepted its option A. **Not audited or merged.**
-4. `brief_inspect_tails_verify_m6.md` is ready; work not started.
+3. **Done:** test merged (`c7ce6ac`) and audited; known limit in 71.24. On clean `main`, full `cargo test` and the fast baselines passed (`retained_fast_c7ce6ac.json`).
+4. **Next:** `brief_inspect_tails_verify_m6.md` is ready; work not started.
 5. Answered: no gated comparison uses an `X` arm. `X` arms do enter exact integrity checks (`G6.1`, `G6.2a`) and one unbounded `G6.3a` key that must be present.
 6. Drafted: `brief_verify_m6_holdout_DRAFT.md`. It authorizes nothing.
 
 ### 6.2 Open obligations
 
-- **Freeze:** only conditions 3 and 4 may still change code or scripts. Anything else returns to Level 2.
-- **Strict baselines:** once, with JSON, on the final commit before the holdout request. This timing is Level 1's reading of 71.24, for Level 2 to confirm.
+- **Freeze:** only condition 4 may still change code or scripts. Anything else returns to Level 2.
+- **Full `cargo test` and strict baselines:** once, with JSON, on the final commit before the holdout request. This timing is Level 1's reading of 71.24, for Level 2 to confirm.
 - **Before `S4`:** every `verify-m6` row of §2.1 needs a confirmed disposition.
 - **Wording:** the limits of 71.24 with every result; 71.19 for `G6.4`; never that `G6.2` or `G6.2b` passed; never H10 under noise. Never pool the runs; tune nothing to seen rates.
 
 ### 6.3 Next dispatch
 
-1. **Verifier** on `9d71eb2` (`brief_wake_masked_reward_test.md`); merge; post-merge checks.
-2. **Implementation worker** on condition 4; verifier; merge.
-3. **Verifier:** strict baselines on clean `main`.
-4. **Level 2:** dispositions, strict-pass timing, the draft's questions, then the holdout request. No holdout run before its ruling.
+1. **Implementation worker** on condition 4 (`requires-auth: none`); verifier; merge.
+2. **Verifier:** full `cargo test` and strict baselines on clean `main`.
+3. **Level 2:** dispositions, strict-pass timing, the draft's questions, then the holdout request. No holdout run before its ruling.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
