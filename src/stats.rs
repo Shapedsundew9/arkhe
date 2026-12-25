@@ -51,8 +51,7 @@ pub const fn classify_case_outcome(
 /// approximation (Cochran's criterion); below this, exact conditional permutation is used.
 const COCHRAN_MIN_EXPECTED_CELL_COUNT: f64 = 5.0;
 
-/// Replicates for the deterministic conditional permutation homogeneity test when Cochran's rule
-/// does not hold (`min_expected < 5.0`).
+/// Replicates for the deterministic conditional permutation test, used if `min_expected < 5.0`.
 const CONDITIONAL_PERMUTATION_REPLICATES: usize = 100_000;
 
 /// Natural logarithm of the Gamma function $\ln \Gamma(z)$ via Lanczos approximation.
@@ -322,8 +321,7 @@ pub struct MultiBankGateResult {
 
 /// Computes the exact lower-tail binomial probability $\Pr[\mathrm{Bin}(n, p) \le k]$.
 ///
-/// Uses $I_{1-p}(n - k, k + 1)$ directly (not $1 - I_p(\cdot)$) so tiny tail $p$-values
-/// retain relative precision under FWER thresholds ($\alpha / M$).
+/// Uses $I_{1-p}(n - k, k + 1)$, not $1 - I_p(\cdot)$, to keep tiny $p$-values precise (FWER).
 #[must_use]
 pub fn binomial_lower_tail_p_value(k: usize, n: usize, p: f64) -> f64 {
     if n == 0 || k >= n || p <= 0.0 {
@@ -405,8 +403,7 @@ pub struct RegimeStratumResult {
     pub passed: bool,
 }
 
-/// Full Statistical Policy Option A + D audit separating `Clean` ($\varepsilon = 0$) and
-/// `Noisy` ($\varepsilon > 0$) strata without cross-regime pooling.
+/// Option A + D audit; `Clean` ($\varepsilon = 0$) and `Noisy` ($\varepsilon > 0$) never pooled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StratifiedGateAudit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -518,8 +515,7 @@ pub fn evaluate_bank_homogeneity_with_alpha(
 /// 1. Computes the one-sided 99% Clopper–Pearson lower bound on pooled success rate.
 /// 2. Performs a $\chi^2$ homogeneity test across banks at $\alpha = 0.01$.
 /// 3. Computes the bank mean, standard deviation, and 5th percentile.
-/// 4. Rejects if either the pooled lower bound falls below `target_rate` or failures cluster
-///    significantly across banks (rejecting homogeneity).
+/// 4. Rejects if the pooled lower bound is below `target_rate` or homogeneity is rejected.
 #[must_use]
 pub fn evaluate_multi_bank_gate(banks: &[BankSample], target_rate: f64) -> MultiBankGateResult {
     let total_trials: usize = banks.iter().map(|b| b.trials).sum();
@@ -887,6 +883,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
     M5_CONF,
     M5_HOLDOUT,
     HoldoutRangeSpec {
+        label: "M6_Confirmation",
+        start: 20_800,
+        end_inclusive: 20_899,
+        allow_with_flag: false,
+        status_note: "DR #71 part 4: closed after its single run, whatever the outcome",
+    },
+    HoldoutRangeSpec {
         label: "M6_Holdout",
         start: 60_400,
         end_inclusive: 60_499,
@@ -979,7 +982,6 @@ pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
     },
     reserved("M6_Exploratory", "explore-m6", 5_000, 5_199),
     reserved("M6_LockedDev", "verify-m6", 5_200, 5_399),
-    reserved("M6_Confirmation", "verify-m6", 20_800, 20_899),
 ];
 
 const fn reserved(

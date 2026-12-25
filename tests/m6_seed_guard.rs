@@ -1,7 +1,8 @@
 //! Phase 0b: global, owner-scoped M6 seed protection (reserved banks and the M6 holdout).
 
 use arkhe::stats::{
-    HOLDOUT_BANKS, RESERVED_SEED_RANGES, check_milestone_seed_range, check_study_seed_range,
+    HOLDOUT_BANKS, RESERVED_SEED_RANGES, check_m4b_exploratory_seed_range,
+    check_m4c_exploratory_seed_range, check_milestone_seed_range, check_study_seed_range,
 };
 use arkhe::verify_m6::check_verify_m6_seed_range;
 
@@ -21,10 +22,9 @@ const SUITES: [&str; 12] = [
 ];
 
 /// (label, owner, start, end_inclusive)
-const M6_RANGES: [(&str, &str, u64, u64); 3] = [
+const M6_RANGES: [(&str, &str, u64, u64); 2] = [
     ("M6_Exploratory", "explore-m6", 5_000, 5_199),
     ("M6_LockedDev", "verify-m6", 5_200, 5_399),
-    ("M6_Confirmation", "verify-m6", 20_800, 20_899),
 ];
 
 #[test]
@@ -62,14 +62,14 @@ fn owner_isolation_between_explore_m6_and_verify_m6() {
     for seed in [5_200u64, 5_399, 20_800, 20_899] {
         assert!(check_milestone_seed_range("explore-m6", seed, 1, false).is_err());
     }
-    // verify-m6 owns 5_200..=5_399 and 20_800..=20_899 only.
-    for seed in [5_200u64, 5_300, 5_399, 20_800, 20_850, 20_899] {
+    // verify-m6 owns 5_200..=5_399 only; the sealed confirmation bank is closed to it.
+    for seed in [5_200u64, 5_300, 5_399] {
         assert!(check_milestone_seed_range("verify-m6", seed, 1, false).is_ok());
     }
     assert!(check_milestone_seed_range("verify-m6", 5_000, 200, false).is_err());
     assert!(check_milestone_seed_range("explore-m6", 5_000, 200, false).is_ok());
     assert!(check_milestone_seed_range("verify-m6", 5_200, 200, false).is_ok());
-    assert!(check_milestone_seed_range("verify-m6", 20_800, 100, false).is_ok());
+    assert!(check_milestone_seed_range("verify-m6", 20_800, 100, false).is_err());
     // A range straddling the owner boundary is refused for either owner.
     assert!(check_milestone_seed_range("explore-m6", 5_150, 100, false).is_err());
     assert!(check_milestone_seed_range("verify-m6", 5_150, 100, false).is_err());
@@ -110,11 +110,11 @@ fn owner_boundaries_start_minus_one_start_end_and_end_plus_one() {
     assert!(check_milestone_seed_range("verify-m6", 5_399, 1, false).is_ok());
     assert!(check_milestone_seed_range("verify-m6", 5_399, 2, false).is_ok());
     assert!(check_milestone_seed_range("verify-m6", 5_400, 1, false).is_ok());
-    // 20_800..=20_899 (verify-m6): 20_799 is the closed M4b bank, 20_900 free.
+    // 20_800..=20_899 (sealed): 20_799 is the closed M4b bank, 20_900 free.
     assert!(check_milestone_seed_range("verify-m6", 20_799, 1, false).is_err());
-    assert!(check_milestone_seed_range("verify-m6", 20_800, 1, false).is_ok());
-    assert!(check_milestone_seed_range("verify-m6", 20_899, 1, false).is_ok());
-    assert!(check_milestone_seed_range("verify-m6", 20_899, 2, false).is_ok());
+    assert!(check_milestone_seed_range("verify-m6", 20_800, 1, false).is_err());
+    assert!(check_milestone_seed_range("verify-m6", 20_899, 1, false).is_err());
+    assert!(check_milestone_seed_range("verify-m6", 20_899, 2, false).is_err());
     assert!(check_milestone_seed_range("verify-m6", 20_900, 1, false).is_ok());
     // The first seed past each range is free for unrelated suites.
     for suite in SUITES {
@@ -233,7 +233,7 @@ fn verify_m6_guard_accepts_the_holdout_only_as_20_by_5() {
 
 #[test]
 fn verify_m6_holdout_flag_is_refused_outside_the_m6_holdout() {
-    // Development (5_200..=5_399) and confirmation (20_800..=20_899) refuse --holdout.
+    // Development (5_200..=5_399) and the sealed bank (20_800..=20_899) refuse --holdout.
     for offset in [5_200u64, 5_300, 5_399, 20_800, 20_899] {
         assert!(check_verify_m6_seed_range(offset, 1, 1, true).is_err());
         assert!(check_verify_m6_seed_range(offset, 20, 5, true).is_err());
@@ -261,4 +261,62 @@ fn verify_m5_holdout_flag_no_longer_opens_any_bank() {
     }
     assert!(check_milestone_seed_range("verify-m5", 4_200, 1, false).is_ok());
     assert!(check_milestone_seed_range("verify-m5", 4_200, 1, true).is_err());
+}
+
+#[test]
+fn m6_confirmation_is_refused_with_and_without_the_holdout_flag() {
+    let bank = [(20_800u64, 1u64), (20_850, 1), (20_899, 1), (20_800, 100)];
+    for suite in SUITES.into_iter().chain(["verify-m6", "explore-m6"]) {
+        for allow in [false, true] {
+            for (offset, count) in bank {
+                assert!(
+                    check_milestone_seed_range(suite, offset, count, allow).is_err(),
+                    "{suite} must refuse {offset}..+{count} (allow={allow})"
+                );
+                assert!(check_study_seed_range(suite, offset, count, allow).is_err());
+            }
+        }
+    }
+    for check in [
+        check_m4b_exploratory_seed_range,
+        check_m4c_exploratory_seed_range,
+    ] {
+        for (offset, count) in [(20_800, 1), (20_899, 1), (20_799, 2)] {
+            assert!(
+                check("custom-explorer", offset, count).is_err(),
+                "exploratory guard must refuse {offset}..+{count}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_confirmation_seal_changes_no_other_range() {
+    let reserved: Vec<_> = RESERVED_SEED_RANGES
+        .iter()
+        .map(|r| (r.label, r.owner, r.start, r.end_inclusive))
+        .collect();
+    assert_eq!(
+        reserved,
+        [
+            ("M5_LockedDev", "verify-m5", 4_200, 4_399),
+            ("M6_Exploratory", "explore-m6", 5_000, 5_199),
+            ("M6_LockedDev", "verify-m6", 5_200, 5_399),
+        ]
+    );
+    assert!(check_milestone_seed_range("verify-m6", 5_200, 200, false).is_ok());
+    assert!(check_milestone_seed_range("verify-m6", 20_799, 1, false).is_err());
+    assert!(check_milestone_seed_range("verify-m6", 20_900, 1, false).is_ok());
+
+    let holdout = HOLDOUT_BANKS
+        .iter()
+        .find(|b| b.label == "M6_Holdout")
+        .expect("M6_Holdout must be registered");
+    assert_eq!((holdout.start, holdout.end_inclusive), (60_400, 60_499));
+    let open: Vec<&str> = HOLDOUT_BANKS
+        .iter()
+        .filter(|b| b.allow_with_flag)
+        .map(|b| b.label)
+        .collect();
+    assert_eq!(open, ["M6_Holdout"]);
 }

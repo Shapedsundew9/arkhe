@@ -120,7 +120,6 @@ fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
         ("verify-m5", 4_200u64, 4_399u64),
         ("explore-m6", 5_000, 5_199),
         ("verify-m6", 5_200, 5_399),
-        ("verify-m6", 20_800, 20_899),
     ];
     assert_eq!(RESERVED_SEED_RANGES.len(), expected.len());
     for (owner, start, end) in expected {

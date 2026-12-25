@@ -35,6 +35,7 @@ fn milestone_seed_guard_preserves_closed_banks_zero_seeds_and_overflow_safety() 
         "M4b_Conf_v2",
         "M4b_Conf_v3",
         "M4b",
+        "M6_Confirmation",
     ] {
         let bank = HOLDOUT_BANKS
             .iter()

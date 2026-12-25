@@ -105,7 +105,7 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     for (start, end) in [
         (10_000, 10_019),
         (20_000, 20_079),
-        (20_100, 20_799),
+        (20_100, 20_899),
         (30_000, 30_019),
         (40_000, 40_019),
         (50_000, 50_019),
@@ -114,12 +114,10 @@ fn all_holdout_guards_share_closed_boundaries_and_status() {
     ] {
         for suite in suites {
             // 60_400..=60_499 is the M6_Holdout bank, so the upper neighbour of the last
-            // pre-M6 holdout row is 60_500 rather than end + 1. Likewise 20_800..=20_899 is the
-            // verify-m6 owner-scoped M6_Confirmation reservation, so the row ending at 20_799
-            // uses 20_900.
+            // pre-M6 holdout row is 60_500 rather than end + 1. The sealed M6_Confirmation bank
+            // (20_800..=20_899) is closed to all, so it ends the row that starts at 20_100.
             let upper_safe = match end {
                 60_399 => 60_500,
-                20_799 => 20_900,
                 _ => end + 1,
             };
             for allow in [false, true] {
