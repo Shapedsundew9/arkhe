@@ -55,10 +55,11 @@ work.
    (`cargo test --locked --lib`, targeted `--test <phase_target>`, `cargo fmt --check`,
    `cargo clippy --all-targets --all-features -- -D warnings`) tight inside your edit loop. Allow
    `2–5 min` commands only while `ctx <= 150K`. **Never** launch `>= 5 min` sweeps or baseline
-   rebuilds (`check_retained_baselines.py`, multi-bank `verify-*` sweeps, or any command observed
-   taking `>= 180s`) while your context exceeds `80K`: commit clean code, stack the slow commands in
-   `scratch-dir/handoff_<phase>.md` (`verification-only: true`), and let a fresh Turn-1 worker or
-   [verifier](verifier.md) execute them before reading source files. Leave the single authoritative
+   rebuilds (`check_retained_baselines.py`, except a single fast `m4b` or `m4c` run your brief names;
+   multi-bank `verify-*` sweeps; or any command observed taking `>= 180s`) while your context exceeds
+   `80K`: commit clean code, stack the slow commands in `scratch-dir/handoff_<phase>.md`
+   (`verification-only: true`), and let a fresh Turn-1 worker or [verifier](verifier.md) execute them
+   before reading source files. Leave the single authoritative
    full `cargo test --locked && cargo test --locked --test golden_traces` pass to the verifier;
    never run standalone `golden_traces` in worker loops or right after
    `check_retained_baselines.py --require-clean` (which already runs it). Harness hooks may deny an

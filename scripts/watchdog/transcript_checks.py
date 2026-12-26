@@ -187,6 +187,21 @@ _RETAINED_EXEC_RE = re.compile(
 )
 
 
+_SHORT_SUITE_RE = re.compile(r"--suite[ =](m4b|m4c)(?=\s|$)", re.IGNORECASE)
+
+
+def short_retained_suite(cmd_lower: str) -> str | None:
+    """The suite of a lone fast ``m4b``/``m4c`` run (< 2 min; worker contract section 4), else None."""
+    if cmd_lower.count("check_retained_baselines.py") != 1 or "cargo build" in cmd_lower:
+        return None
+    if any(f in cmd_lower for f in ("--rebuild", "--require-clean")) or not all(
+        f in cmd_lower for f in ("--fast", "--skip-golden")
+    ):
+        return None
+    suites = _SHORT_SUITE_RE.findall(cmd_lower)
+    return suites[0] if len(suites) == 1 and cmd_lower.count("--suite") == 1 else None
+
+
 def normalize_cmd_key(cmd: str) -> str | None:
     """Collapse a shell command into a stable family key for slow-command tracking (None for read-only/meta commands)."""
     stripped = cmd.strip()
@@ -194,7 +209,8 @@ def normalize_cmd_key(cmd: str) -> str | None:
     if not low or _NON_EXEC_CMD_PREFIX_RE.match(stripped) or "inspect_verify_json.py" in low:
         return None
     if _RETAINED_EXEC_RE.search(low):
-        return "check_retained_baselines"
+        suite = short_retained_suite(low)
+        return f"check_retained_baselines {suite}" if suite else "check_retained_baselines"
     m_ver = _VERIFY_EXEC_RE.search(low)
     if m_ver:
         return m_ver.group("sub").replace("_", "-")
@@ -217,7 +233,7 @@ def is_known_long_cmd(cmd_lower: str) -> bool:
     if _NON_EXEC_CMD_PREFIX_RE.match(cmd_lower) or "inspect_verify_json.py" in cmd_lower:
         return False
     if _RETAINED_EXEC_RE.search(cmd_lower):
-        return "--help" not in cmd_lower and "-h " not in cmd_lower
+        return "--help" not in cmd_lower and "-h " not in cmd_lower and not short_retained_suite(cmd_lower)
     if _VERIFY_EXEC_RE.search(cmd_lower):
         # Narrowed <=20-seed probes or single-task smoke checks stay fast (<2m).
         return not bool(_FAST_VERIFY_FLAG_RE.search(cmd_lower))

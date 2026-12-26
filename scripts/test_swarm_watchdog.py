@@ -16,6 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swarm_watchdog as sw  # noqa: E402
+from watchdog import transcript_checks  # noqa: E402
 
 
 class SwarmWatchdogTests(unittest.TestCase):
@@ -1019,12 +1020,25 @@ class SwarmWatchdogTests(unittest.TestCase):
         r2 = sw.inspect_once(self._cfg(), state_wk, procs_override=[], diff_files_override=[])
         self.assertFalse(any("[W8_WEEKLY_CAP]" in a for a in r2.alerts), r2.alerts)
 
+    def test_only_a_lone_fast_m4b_or_m4c_run_is_a_short_retained_suite(self) -> None:
+        base = "python3 scripts/check_retained_baselines.py"
+        fast = f"{base} --fast --skip-golden --suite"
+        for suite in ("m4b", "m4c"):
+            cmd = f"cd /w && {fast} {suite} 2>&1 | tail -5"
+            self.assertFalse(transcript_checks.is_known_long_cmd(cmd), cmd)
+            self.assertEqual(transcript_checks.normalize_cmd_key(cmd), f"check_retained_baselines {suite}")
+        for cmd in (base, f"{base} --fast --skip-golden", f"{fast} m5", f"{base} --suite m4c", f"{base} --fast --suite m4c",
+                    f"{fast} m4c --rebuild", f"cargo build --release && {fast} m4c", f"{fast} m4b && {fast} m4c",
+                    f"{base} --require-clean"):
+            self.assertTrue(transcript_checks.is_known_long_cmd(cmd), cmd)
+            self.assertEqual(transcript_checks.normalize_cmd_key(cmd), "check_retained_baselines")
+
     def test_w9_long_cmd_gate_and_active_cache_miss_tracking(self) -> None:
         state = sw.init_state_dict({})
         sw.inspect_once(self._cfg(), state, init_only=True, procs_override=[], diff_files_override=[])
 
         # 1. Turn-1 long command at low context (18K < 80K) must NOT trigger W9_LONG_CMD.
-        #    Narrow <=20-seed verify probe and read-only rg/inspect at high context (120K) also stay clean.
+        #    Narrow <=20-seed verify probe, a lone fast m4c run and read-only rg/inspect at 120K also stay clean.
         self._append_transcript(
             "w-0001",
             [
@@ -1055,6 +1069,12 @@ class SwarmWatchdogTests(unittest.TestCase):
                         {
                             "name": "run_command",
                             "arguments": {"CommandLine": "cargo run --release -- verify-m5 --seeds 20"},
+                        },
+                        {
+                            "name": "run_command",
+                            "arguments": {
+                                "CommandLine": "python3 scripts/check_retained_baselines.py --fast --skip-golden --suite m4c"
+                            },
                         },
                         {
                             "name": "run_command",

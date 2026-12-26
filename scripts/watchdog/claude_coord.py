@@ -299,16 +299,12 @@ def _auth_ok(token: str, auth: set[str]) -> bool:
 
 
 def check_bash_write(name: str, cmd: str, auth: set[str]) -> tuple[str, dict[str, Any]] | None:
-    """Deny an in-place shell edit whose own text names a guarded file or holdout pattern without authorization."""
+    """Deny an in-place shell edit whose own text names a holdout pattern without authorization.
+
+    `GUARDED_FILES` are judged only from the diff afterwards: briefs and unrelated edits often name them.
+    """
     if not INPLACE_EDITOR_RE.search(cmd):
         return None
-    for path, token in GUARDED_FILES.items():
-        if path in cmd and not _auth_ok(token, auth):
-            msg = (
-                f"[W3_BASH_EDIT] {name} shell command writes near {path} without `{token}` authorization; "
-                "guarded edits go through Edit/Write after `claude_watchdog.py authorize`."
-            )
-            return msg, deny(msg)
     if any(p in cmd for p in PROTECTED_HOLDOUT_PATTERNS) and not _auth_ok("closeout", auth):
         msg = (
             f"[W3_BASH_EDIT] {name} shell command touches holdout guards (allow_with_flag/HOLDOUT_BANKS) without "

@@ -281,8 +281,9 @@ class WorkerGateAndShellWriteTest(CoordTestBase):
 
     def test_in_place_shell_edit_of_holdout_guards_is_denied_until_authorized(self) -> None:
         self.assertIn("[W3_BASH_EDIT]", self.denied(self.hook("PreToolUse", "b1", cmd=BYPASS)))
-        sed = "sed -i 's/a/b/' tests/golden_traces.rs"
-        self.assertIn("golden_traces", self.denied(self.hook("PreToolUse", "b2", cmd=sed)))
+        # Naming a guarded file is not editing it; the diff check after the command judges real changes.
+        brief = "python3 - <<'EOF'\nopen('/tmp/s/brief.md','w').write('raise no entry in docs/size_budgets.json')\nEOF"
+        self.assertEqual(self.denied(self.hook("PreToolUse", "b2", cmd=brief)), "")
         self.assertEqual(self.denied(self.hook("PreToolUse", "b3", cmd="grep -n HOLDOUT_BANKS src/stats.rs > /tmp/s/x")), "")
         subprocess.run([sys.executable, str(REPO / "scripts" / "claude_watchdog.py"), "authorize", "closeout"],
                        env={**os.environ, "ARKHE_CLAUDE_WATCHDOG_DIR": str(self.sdir)}, check=True, capture_output=True)
@@ -298,6 +299,19 @@ class WorkerGateAndShellWriteTest(CoordTestBase):
         self.assertIn("[W3_BASH_EDIT]", json.dumps(out))
         self.assertIn("ACTION=HALT_WORKER", self.alerts())
         self.assertEqual(self.state()["agents"]["a1"]["halted"]["mode"], "halt")
+
+    def test_shell_edit_of_a_guarded_file_halts_the_worker(self) -> None:
+        repo = self.make_repo()
+        for i, rel in enumerate(cc.GUARDED_FILES):
+            with self.subTest(rel):
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                cmd = f"echo x > {rel}; sed -i 's/x/y/' {rel}"
+                agent = f"g{i}"
+                self.assertEqual(self.denied(self.hook("PreToolUse", agent, agent=agent, cwd=repo, cmd=cmd)), "")
+                subprocess.run(cmd, shell=True, cwd=repo, check=True)
+                out = self.hook("PostToolUse", agent, agent=agent, cwd=repo, cmd=cmd, tool_response={"stdout": "", "stderr": ""})
+                self.assertIn("[W3_BASH_EDIT]", json.dumps(out))
+                self.assertEqual(self.state()["agents"][agent]["halted"]["mode"], "halt")
 
     def test_unrelated_shell_writes_pass(self) -> None:
         repo = self.make_repo()

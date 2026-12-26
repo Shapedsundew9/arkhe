@@ -54,9 +54,9 @@ At the start of each phase (when spawned fresh by the Coordinator):
      for a Rule-4 re-blessing, `size-budget`). The harness preflight refuses a worker brief without
      the line or before the token is authorized. If a token has no Chief Scientist ruling yet, send
      `[request-l2]` first and request the spawn only after the ruling.
-   - **Gates sized for the worker:** only the fast gates of the
-     [worker contract](implementation-worker.md#worker-contract) §4. The long gates belong to the
-     post-merge [Verifier](verifier.md); list them in the brief's `verifier:` line, never as worker gates.
+   - **Gates sized for the worker:** the fast gates of the [worker contract](implementation-worker.md#worker-contract) §4
+     and, if the change can reach them, `check_retained_baselines.py --fast --skip-golden --suite m4b`, then `m4c`: each under
+     2 min, one suite per command, the release build separately. All other suites go in the `verifier:` line, shortest first.
    - **Gates sized for the change** ([why](../design/token-efficiency-strategy.md#44-wall-clock-time)). Batch related small
      commits into one merge, and put its gate in the `verifier:` line with a one-line reason:
 
