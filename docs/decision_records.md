@@ -39,6 +39,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 73 | Second `S4` request for `M6a` (`s4`, 2026-12-26) | `docs/evidence/m6/s4_request_m6a_second.md` | **`S4` approved, `M6a` only; in effect since 2026-12-26.** Three counters (a); order M7a, `M6b`, M7b, M8. See [DR #73](#dr-73) below. | The gaps of DR #72 are closed or are conditions R1-R6. |
 | 74 | M7a decisions D1-D10 (`s2`, 2026-12-26) | [M7a plan §8](milestone_7_plan.md#8-decisions-for-the-chief-scientist) | **D1, D2, D3, D6, D8, D9, D10 approved; D4 and D7 changed; D5: evidence rules only.** See [DR #74](#dr-74) below. | As recommended, D4 would have frozen ports above the noise floor and D7 would have dropped values that credit reads. |
 | 75 | M7a census: C1, C2, C3 (`s2`, 2026-12-26) | [Census record](evidence/m7/phase1_feasibility_census.md) | **Phase 2 shrinks to 2a plus an exact speed-up of the evidence lock; 2b deferred. The C3 flag stays open and does not hold Phase 2. Phase 5 goes on, changed.** See [DR #75](#dr-75) below. | 2b cannot repay its cost after 2a; the ancestry work count is quadratic; raised limits help but are not enough. |
+| 76 | M7a Phase 3 failure: macro-atomic credit (`s2`, 2026-12-26) | Plan §3.2: a call is one node for credit | **3b postponed, not refuted; 3a, the replay reserve, stays. No gate, constant or golden trace changes.** See [DR #76](#dr-76) below. | 3b made `G4C.5` fail, and the failure showed real harm: one port is never learned. |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
@@ -83,43 +84,7 @@ Text: [archive](archive/decision_records_m6.md#dr-71-part-5).
 
 ## DR #72
 
-Level-2 Chief Scientist `s4` ruling of 2026-12-25 on the [first request](evidence/m6/s4_request_m6a.md), condensed by Level 1. Full text, which governs:
-`scratchpad/m6/handback_chief-m6-s4.md` (uncommitted), SHA-256 `e23634836eab0f51dfd529fe1784cd4306e6f0c397a9209b098ee3703a484ffd`.
-
-**`S4` for `M6a` is refused on this request; the holdout evidence is accepted.** The ground is not scientific: sign-off evidence is incomplete and may not be waived.
-`G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed on `60_400..=60_499`, with the limits below. A short second request is needed. `M6b` is neither started nor approved.
-`W7_BASELINE` stays open: the strict pass at `283ac86` is valid for the holdout run, but the seal `b5472c0` changed code after it. One pass on the final closeout commit is enough.
-
-**Six answers:**
-
-1. **Limits.** Judge J's file stays as it is. Use this wording from now on; limits 2 and 3 of the request's section 2 also stay:
-   > 71.18, 71.19 and 71.24 apply. Holdout `G6.4`: 100/100, 100/100, 77/77 and 67/68, over eligible seeds in which `I` acted (77 of 77; 68 of 69). This does not show 99% power. "Holds under noise" only when naming `C3` `k1` 0.025 and `k2` 0.01. The Clean refutation rate rests on `C2` alone; `C1` `k1` Clean, not gated, refuted 0.663 of eligible seeds. Under noise `G6.3a` gates only `C2` `k1` 0.01, on causal superiority; no refutation rate under noise is claimed. `G6.3b` shows faster refutation, not fewer interventions: in `C2` `k1` Clean, guided used more action ticks than random in 87 of 100 seeds. `G6.2` and `G6.2b` are not claimed as passed; 14 of 18 `G6.2b` cells were not exercised. No H10 claim under noise, and none on active queries. Every solve rate is a rate at this compute cap.
-2. **Corrections (request, section 3): accepted**, recounted by Level 2. 71.18 stands for the earlier runs.
-3. **`M6a` has its own `S4`** (71.11). The second request lists `M6b` as open and proposes the order of `M6b` and M7. Execution §4, Phase 7: "`M6a` closed, `M6b` open", not "`M0`–`M6` complete".
-4. **Bindings: covered, all (a).** Widen the `lag_horizon_bound` row of execution §2.1 from `C1` `k4` to `C1`: 2 holdout events, seed 60454, `C1` `k1` Noisy 0.025, arms
-   `X-U` and `X-O`, both unsolved; `I` is not affected. The trigger stays an M7 question.
-5. **Witness: one run**, on the closeout commit: `verify-m6 --banks 5 --seed-offset 5200 --seeds 20 --witness-out <path> --output <path>`, both paths in `scratchpad/m6/`.
-   The attainment summary carries "development seeds, not holdout evidence", the commit and the SHA-256.
-6. **Compiler: pin `1.100.1`.** `check_retained_baselines.py` fails on another `rustc_version`, with a self-test; `inspect_verify_json.py` should print it. A move to
-   `1.101.0` is its own commit with its own strict pass.
-
-**Eight items gate `S4`:**
-
-1. The compiler pin and check (answer 6).
-2. Clippy and format pass on the pin. The `gates.rs:194` lint fix is allowed as its own commit; it does not gate.
-3. `explore-m6` deleted, `5_000..=5_199` retired. The `C4` generator and its tests stay; if `C4` code would have to go, stop and return to Level 2.
-4. `m6` in the retained baselines: standard tier `5_200..=5_299`, 5 x 20, the five gates at their locked thresholds; `G6.2b` reported only.
-5. On the final closeout commit, clean tree, by a verifier: full `cargo test`, then `check_retained_baselines.py --require-clean --rebuild --json-out
-   docs/evidence/m6/retained_baselines_closeout.json`. 8 suites and golden traces pass, 0 excluded.
-6. The `m6` run of item 5 gives the same per-seed outcomes (check E fields) as `verify_m6_dev_s5200_rerun.json`. Any difference returns to Level 2.
-7. Execution §2.1 complete: holdout counts with task and arm, and a disposition pointer for every `(suite, counter)` pair in the closeout JSON. A pair without one returns to Level 2.
-8. The witness, the attainment summary and the record updates; a verifier checks the summary's figures against the archive.
-
-**Freeze and tokens:** the freeze is lifted only for items 1-4 and the lint fix, in separate commits, golden traces passing at each. After the closeout commit only Markdown under
-`docs/`, the closeout JSON and the witness JSON may change. `closeout` covers only the item 3 and 4 commits and their merge; `golden_traces` and `size-budget` are not granted.
-The only seed runs allowed are the closeout pass and the witness run; no holdout or confirmation seed.
-
-**Not rechecked by Level 2:** J's check E counts and the `m2a`-`m5` dispositions. Not known: whether clippy passes on `1.100.1`.
+Closed; `S4` followed in [DR #73](#dr-73). Still in force: answer 1, whose limits go with every `M6a` result, and answer 6, the compiler pin. Full text, moved unchanged on 2026-12-26 except link paths: [archive](archive/decision_records_m6.md#dr-72).
 
 ## DR #73
 
@@ -176,7 +141,7 @@ calculation was made on paper from the code-length formulas. The recommendations
 **D1 Order: approved.** Census first, then lowering.
 
 **D2 Ledger price: approved.** Macro-atomic credit is charged the expanded price. At `k <= 8` that price depends only on the circuit, so it can be charged without doing the work.
-The saving goes to its own counter.
+The saving goes to its own counter. Not in use in M7a ([DR #76](#dr-76)); applies again if 3b returns.
 
 **D3 Exact reuse: approved**, and it satisfies Charter v4 §2.3(2). Reuse covers the sensitivity snapshot only, at `k <= 8`, when epoch, wire values and comparator targets are all equal.
 Ancestry and eligibility change every tick and are always recomputed.
@@ -268,3 +233,26 @@ recount or calculation from the census files; no verifier has checked them. This
 - **Node law:** C5 already rejects the proposed form. Level 1 drafts one sized by the task's circuit before the sweep, as plan §3.4 says. The sweep, planner cost and canary are unchanged.
 - **Phase 4** also reports how many ports with a wrong ring it suspends, since suspension could make that failure permanent.
 - **Claim limit:** M7a may say that the hand-picked caps were replaced by laws, if they are. It may not say that Arkhe learns periods up to 32.
+
+## DR #76
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-26 on the `G4C.5` failure at `bc6cb0d`, condensed by Level 1. Full text, evidence and the later ruling on three conservation keys:
+[Phase 3 record](evidence/m7/phase3_record.md). Level 2 ran nothing and checked the seed 0 traces.
+
+**Macro-atomic credit (3b) leaves M7a. The replay reserve and the `G7a.2` report fields (3a) stay.** No gate, constant or golden trace changes. The code is on the local branch `archive/m7a-p03b`.
+
+- **Why not amend the gate:** it found real harm. With an unrelated library, port 1 is never learned.
+- **Why not go back to per-member ancestry:** it pays a call for each inner node, against Charter v4 §2.3(1), and its only support is this cell on seed 0.
+- **Why not change the grace limit or the budget:** that tunes a constant to one case.
+- **Postponed, not refuted:** `G7a.2` held with 3b. 3b fails because it admits a 46-node candidate whose 5093-tick grace stops growth on all ports.
+- **The hazard stays on `main`:** the old rule refuses the same candidate by only 1.6% (5463 ticks against 5376). If this cell flips in Phase 4 or 5, return to Level 2; do not tune.
+
+**Verified without 3b:** `PASS` at `837740b`. All `m2a`-`m5` gates pass, no `m6` verdict changed, `G7a.2` holds (largest error 1.71e-13 bits), golden traces are bit-identical. 3a did not reduce unpaid promotions (4 before,
+5 now), and their cause stays open (DR #70.24).
+
+**Scope:** this narrows the M7a row of Charter v4 §6.2; the Charter is not edited. That part of `H11` stays open.
+
+**Before 3b returns** (owner: Level 2, before `M7b` pre-registration):
+
+1. Find why a grace on port 0 stops port 1. Level 2's guess, untested: a new shared `Split` carries it into port 1's cone.
+2. Decide by argument, before any run, whether an unrelated entry in paid, exact use has to retire. Then test on fresh seeds.

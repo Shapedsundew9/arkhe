@@ -11,7 +11,7 @@
 **In plain language.** Arkhe is about to be asked to learn larger worlds. Today it runs slowly, pays bookkeeping for the inside of parts it has already proved, keeps searching when there is nothing left to learn, and has two size limits that were picked by hand. M7a should show four things:
 
 1. **Same answers, less time.** Compiled execution gives bit-identical results and identical logical work counts.
-2. **Proved parts count as one part.** A verified macro is credited as one node, and the energy books still balance to $10^{-11}$ bits.
+2. **Proved parts count as one part.** A verified macro is credited as one node, and the energy books still balance to $10^{-11}$ bits. Postponed by [DR #76](decision_records.md#dr-76); M7a does not claim it.
 3. **No search without surprise.** A port that is locked at its noise floor stops searching and wakes when its predictions get worse, without learning less.
 4. **Limits come from a law.** `max_ring_period = 6` and `max_nodes = 32` are replaced by formulas with no free constant, and cost curves against $K$, $N$, period and $k$ show whether larger problems are affordable.
 
@@ -49,6 +49,8 @@ Two commits, one merge, one gate.
 **Target.** None is justified until the profile exists: the ceiling is $1/(1-f)$, where $f$ is the share of time in the lowered code. There is a **break-even**. The Phase 2 gate costs 1.14 suite-hours and 10.56 follow it (§7), so lowering repays itself inside M7a at a mean speed-up of $1/(1 - 1.14/10.56) = 1.12\times$. The Charter's $10$–$100\times$ applies to raw simulation, not to whole suites.
 
 ### 3.2 Macro-atomic credit (Phase 3)
+
+**Postponed by [DR #76](decision_records.md#dr-76). Only the replay price below is in M7a.**
 
 A call site becomes one node for credit, eligibility and sensitivity: one energy, one debt equal to its exact MDL cost, and a share set by perturbing its outputs. Shares stay normalised per port, so each payout is conserved. On promotion the call receives the sum of its nodes' energies; on dissolution the sum is handed back. The call can still starve, as a whole.
 
@@ -140,7 +142,7 @@ All are provisional until the Chief Scientist locks them after Phase 5. Clean an
 | **0** | Seeds (`src/stats.rs`); lag-counter split, uncounted node blocks (`growth/sprout.rs`, `learner/{wake,telemetry}.rs`, `config.rs`); lock-guard counters in the report and printed list (`src/verify_m6/`, `scripts/baseline_checks/`); inventory headroom | Counters visible; seed-guard tests; golden traces identical | Telemetry only, so results cannot change: script tests; the rest is shared with Phase 1 | 0 |
 | **1** | Census C1–C5 (`src/harness/m7_census.rs`, `src/lib.rs`, `docs/evidence/m7/`); saves the reference reports and binary | Every row of §4 answered; Phase 2 follows directly unless a row stops or re-scopes M7a | One merge with Phase 0, in separate commits: one verifier, one full `cargo test`. Reference run 1.14, which also checks Phase 0; sweeps 0.20†; C4 0.04; C5 none | 1.38 |
 | **2** | Lowering 2a, 2b (`substrate/eval.rs`, new `substrate/lowered.rs`, `sensitivity.rs`, `sensitivity_tree.rs`, `learner/growth_bridge.rs`, `surgery/{palette.rs,editable/runtime.rs}`) | `G7a.1`; speed-up reported | Substrate: full `cargo test`, `--fast --skip-golden --rebuild`, `m6` 20 seeds | 1.14 |
-| **3** | Macro-atomic credit and the replay reserve (`economy.rs`, `sensitivity.rs`, `learner/{wake,sleep_ops}.rs`, `promotion/evaluation.rs`) | `G7a.2`; gates of the touched suites pass | Full `cargo test`; fast `m4b`, `m4c`, `m5`; `m6` 20 seeds. The others hold no macro calls (confirmed from the Phase 1 reports) | 0.87 |
+| **3** | Replay reserve (macro-atomic credit postponed, DR #76) (`economy.rs`, `sensitivity.rs`, `learner/{wake,sleep_ops}.rs`, `promotion/evaluation.rs`) | `G7a.2`; gates of the touched suites pass | Full `cargo test`; fast `m4b`, `m4c`, `m5`; `m6` 20 seeds. The others hold no macro calls (confirmed from the Phase 1 reports) | 0.87 |
 | **4** | Event-driven search (`interventions.rs`, `learner/{wake,growth_bridge}.rs`, `growth/mod.rs`) | Paired comparison with Phase 3 outputs meets the provisional `G7a.3` margins, or the feature is set off; regime-shift tests; guard-counter table; golden traces identical or re-blessed under D10 | Learner, all suites: as Phase 2 | 1.14 |
 | **5** | Scaling sweep on the lowered learner; laws (`growth/{mod,ring}.rs`, `config.rs`, inventory); planner cost; canary | Curves published; then Level 2 rules D5 and locks the gates; then the laws become the default, with golden traces identical or re-blessed under D10 | Learner, all suites: 1.14; sweep 0.50† | 1.64 |
 | **6** | `src/verify_m7a/`, manifest, checker; development run, which settles D4; delete `explore-m7`; commit H; confirmation run; seal commit S; **the one strict pass** | `S3` evidence complete, all bindings listed | Development 0.30†, confirmation 0.30†, strict pass of 9 suites 6.01 | 6.61 |

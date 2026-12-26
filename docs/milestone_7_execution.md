@@ -11,7 +11,7 @@ Suite-hours use pre-lowering speed ([plan §7](milestone_7_plan.md#7-phases-chec
 | **0** | Seeds, counter telemetry, inventory headroom | Plan sign-off (met) | 0 | Done, verifier `PASS` | `64c9225` |
 | **1** | Feasibility census C1-C5, reference reports | 0 | 1.38 (0.666 used) | Done, verifier `PASS`; C1-C3 ruled in [DR #75](decision_records.md#dr-75) | `3ac9b7e`, [census](evidence/m7/phase1_feasibility_census.md) |
 | **2** | 2a lowering and 2c exact evidence-lock change (`G7a.1`); 2b deferred | 1 | 1.14 (0.45 used) | Done, verifier `PASS`; `m5` faster, **`m6` slower** | `63da5ab`, `e6e8ac8`, [record](#2-phase-2-record) |
-| **3** | Macro-atomic credit (`G7a.2`), replay reserve | 2; D2 | 0.87 | Next | - |
+| **3** | Replay reserve, `G7a.2` report fields; macro-atomic credit postponed ([DR #76](decision_records.md#dr-76)) | 2; D2 | 0.87 (0.82 used) | Done, verifier `PASS` after one `FAIL` and a revert | `3a447f7`, `837740b`, [record](evidence/m7/phase3_record.md) |
 | **4** | Event-driven search (`G7a.3`) | 3; D3, D4, D10 | 1.14 | Not started | - |
 | **5** | Scaling curves, period and node laws (`G7a.4`) | 4; D10. D5, D6 and the gate lock come at its end | 1.64 | Not started | - |
 | **6** | `verify-m7a`, development, confirmation, seal, strict pass | Gate lock after 5; D8 | 6.61 | Not started | - |
@@ -69,24 +69,24 @@ Base `882cd42`; 2a, the search clock split and the probe sizes are `63da5ab`, 2c
 
 The coordinator reads only this section; Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-26. **M7a Phases 0, 1 and 2 are done and verified. Phase 3 is next. Stop after Phase 3; do not start Phase 4.** Governing message: `/workspaces/arkhe/scratchpad/m7/user_message_m7a_p23.md`.
+**Checkpoint:** 2026-12-26. **M7a Phases 0 to 3 are done and verified. Stopped here by order of the User: do not start Phase 4 without their word.** Last governing message: `/workspaces/arkhe/scratchpad/m7/user_message_m7a_p23.md`.
 
-- **State, on `main`:** 2a `63da5ab`, 2c `e6e8ac8`, verifier `PASS` at `e6e8ac8`; [Phase 2 record](#2-phase-2-record). Do not rerun any of it.
-- **Next dispatch:** a fresh Senior Scientist writes the Phase 3 worker brief to disk, then the verifier brief. Then one worker, merge, one verifier on merged `main`, and a record commit without a verifier.
-- **Phase 3 scope:** [plan](milestone_7_plan.md) §3.2 and D2 of [DR #74](decision_records.md#dr-74), including the replay price of an unpaid promotion. Gate: `G7a.2` and the Phase 3 checks in plan §7. Golden traces identical.
-- **During timed work:** dispatch and commit nothing.
+- **State, on `main`:** `837740b`, verifier `PASS`. Phase 3 kept the replay reserve (`3a447f7`) and took out macro-atomic credit, which made `G4C.5` fail: [DR #76](decision_records.md#dr-76), [Phase 3 record](evidence/m7/phase3_record.md). Do not rerun any of it.
+- **Next dispatch, once the User says so:** a fresh Senior Scientist for Phase 4, plan §3.3 as changed by D4 of [DR #74](decision_records.md#dr-74) and by [DR #75](decision_records.md#dr-75). Compare with the reports at `837740b`.
+- **For the User:** DR #76 removes most of the Phase 3 scope they set, and they may overrule it. DR #75.1 and DR #76 both narrow the M7a row of Charter v4 §6.2. The Charter was not edited.
 
-**Open items; none holds Phase 3:**
+**Open items:**
 
-- **`m6` is about 4% slower** in wall time after Phase 2, cause not measured. Phase 4 would put the evidence lock on every port of every suite, so measure the lock's cost by part before the Phase 4 brief.
-- **2b stays deferred** under DR #75.1; no Level 2 ruling is needed now.
-- **Ancestry flag:** closed by the DR #75.2 rule, cause not found. **Watch sensitivity along `N`** in the Phase 5 sweep: 1.99 in the probe, but flagged in 2 of 3 unverified quiet repeats.
-- **For the User to know:** DR #75.1 narrows the M7a row of Charter v4 §6.2 (compiled/SIMD wording). The Charter was not edited.
-- **Phase 5:** opens with the probe of too-short rings (DR #75.3); Level 1 drafts a new node law before the sweep.
+- **Before the Phase 4 brief:** measure the evidence lock's cost by part. `m6` became about 4% slower in Phase 2, cause not measured, and Phase 4 would put the lock on every port of every suite.
+- **Phases 4 and 5:** if clean `T4:UnrelatedControl:k1` (`m4c`, `G4C.5`) flips again, return to Level 2; do not tune. `main` refuses the harmful candidate by only 1.6%.
+- **Before macro-atomic credit returns** (Level 2, before `M7b` pre-registration): the two questions in DR #76. Code: local branch `archive/m7a-p03b`; do not delete it.
+- **Unpaid promotions** (`gate_rejected_unpaid`): 4 before the reserve, 5 with it, cause open. Needs a disposition before `S4`.
+- **2b** stays deferred (DR #75.1). **Sensitivity along `N`:** watch it in the Phase 5 sweep.
+- **Phase 5** opens with the probe of too-short rings (DR #75.3); Level 1 drafts a new node law before the sweep.
 
 **Standing rules:**
 
-- M7a may not claim compiled or SIMD execution, nor that Arkhe learns periods up to 32.
+- M7a may not claim macro-atomic credit, compiled or SIMD execution, or that Arkhe learns periods up to 32.
 - No holdout or confirmation seed. One strict pass, in Phase 6, after the seal commit. Golden traces may be re-blessed only in Phases 4 and 5, under D10.
-- Evidence exists only in `/workspaces/arkhe/scratchpad/m7/` (ignored by git). **Do not clean that directory.**
+- Raw evidence exists only in `/workspaces/arkhe/scratchpad/m7/` (ignored by git). **Do not clean that directory.**
 - `M6a` is closed. `M6b` is open and follows M7a ([DR #73](decision_records.md#dr-73)).

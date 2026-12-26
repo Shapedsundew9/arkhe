@@ -1,4 +1,4 @@
-# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, and of #71, parts 1 to 5)
+# Archived Decision Records: M6 (full text of DR #70.18-70.19, #70.21-70.24, of #71, parts 1 to 5, and of #69 and #72)
 
 Moved verbatim from [`docs/decision_records.md`](../decision_records.md) on 2026-12-24 to keep it within its size budget. The rows stay there. The
 rules of `DR #70.21` remain in force; only their text moved. `DR #71`, parts 2 and 5, moved the same way on 2026-12-25 and remain in force.
@@ -654,3 +654,43 @@ Output must stay bit-identical. Phase 4 attributes the M6 bindings.
 | `k` = 4, `q` = 0.025 as a gate | The 69.3 replay, then Phase 4 | `DR #71` |
 | `L(H)` in code units; bound with multi-tap laws | Phase 2 unit test | Phase 2 exit |
 | Signature injectivity: delay taps, loop targets (70.15) | Phase 2 unit tests | Phase 2 exit |
+
+## DR #72
+
+Level-2 Chief Scientist `s4` ruling of 2026-12-25 on the [first request](../evidence/m6/s4_request_m6a.md), condensed by Level 1. Full text, which governs:
+`scratchpad/m6/handback_chief-m6-s4.md` (uncommitted), SHA-256 `e23634836eab0f51dfd529fe1784cd4306e6f0c397a9209b098ee3703a484ffd`.
+
+**`S4` for `M6a` is refused on this request; the holdout evidence is accepted.** The ground is not scientific: sign-off evidence is incomplete and may not be waived.
+`G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed on `60_400..=60_499`, with the limits below. A short second request is needed. `M6b` is neither started nor approved.
+`W7_BASELINE` stays open: the strict pass at `283ac86` is valid for the holdout run, but the seal `b5472c0` changed code after it. One pass on the final closeout commit is enough.
+
+**Six answers:**
+
+1. **Limits.** Judge J's file stays as it is. Use this wording from now on; limits 2 and 3 of the request's section 2 also stay:
+   > 71.18, 71.19 and 71.24 apply. Holdout `G6.4`: 100/100, 100/100, 77/77 and 67/68, over eligible seeds in which `I` acted (77 of 77; 68 of 69). This does not show 99% power. "Holds under noise" only when naming `C3` `k1` 0.025 and `k2` 0.01. The Clean refutation rate rests on `C2` alone; `C1` `k1` Clean, not gated, refuted 0.663 of eligible seeds. Under noise `G6.3a` gates only `C2` `k1` 0.01, on causal superiority; no refutation rate under noise is claimed. `G6.3b` shows faster refutation, not fewer interventions: in `C2` `k1` Clean, guided used more action ticks than random in 87 of 100 seeds. `G6.2` and `G6.2b` are not claimed as passed; 14 of 18 `G6.2b` cells were not exercised. No H10 claim under noise, and none on active queries. Every solve rate is a rate at this compute cap.
+2. **Corrections (request, section 3): accepted**, recounted by Level 2. 71.18 stands for the earlier runs.
+3. **`M6a` has its own `S4`** (71.11). The second request lists `M6b` as open and proposes the order of `M6b` and M7. Execution §4, Phase 7: "`M6a` closed, `M6b` open", not "`M0`–`M6` complete".
+4. **Bindings: covered, all (a).** Widen the `lag_horizon_bound` row of execution §2.1 from `C1` `k4` to `C1`: 2 holdout events, seed 60454, `C1` `k1` Noisy 0.025, arms
+   `X-U` and `X-O`, both unsolved; `I` is not affected. The trigger stays an M7 question.
+5. **Witness: one run**, on the closeout commit: `verify-m6 --banks 5 --seed-offset 5200 --seeds 20 --witness-out <path> --output <path>`, both paths in `scratchpad/m6/`.
+   The attainment summary carries "development seeds, not holdout evidence", the commit and the SHA-256.
+6. **Compiler: pin `1.100.1`.** `check_retained_baselines.py` fails on another `rustc_version`, with a self-test; `inspect_verify_json.py` should print it. A move to
+   `1.101.0` is its own commit with its own strict pass.
+
+**Eight items gate `S4`:**
+
+1. The compiler pin and check (answer 6).
+2. Clippy and format pass on the pin. The `gates.rs:194` lint fix is allowed as its own commit; it does not gate.
+3. `explore-m6` deleted, `5_000..=5_199` retired. The `C4` generator and its tests stay; if `C4` code would have to go, stop and return to Level 2.
+4. `m6` in the retained baselines: standard tier `5_200..=5_299`, 5 x 20, the five gates at their locked thresholds; `G6.2b` reported only.
+5. On the final closeout commit, clean tree, by a verifier: full `cargo test`, then `check_retained_baselines.py --require-clean --rebuild --json-out
+   docs/evidence/m6/retained_baselines_closeout.json`. 8 suites and golden traces pass, 0 excluded.
+6. The `m6` run of item 5 gives the same per-seed outcomes (check E fields) as `verify_m6_dev_s5200_rerun.json`. Any difference returns to Level 2.
+7. Execution §2.1 complete: holdout counts with task and arm, and a disposition pointer for every `(suite, counter)` pair in the closeout JSON. A pair without one returns to Level 2.
+8. The witness, the attainment summary and the record updates; a verifier checks the summary's figures against the archive.
+
+**Freeze and tokens:** the freeze is lifted only for items 1-4 and the lint fix, in separate commits, golden traces passing at each. After the closeout commit only Markdown under
+`docs/`, the closeout JSON and the witness JSON may change. `closeout` covers only the item 3 and 4 commits and their merge; `golden_traces` and `size-budget` are not granted.
+The only seed runs allowed are the closeout pass and the witness run; no holdout or confirmation seed.
+
+**Not rechecked by Level 2:** J's check E counts and the `m2a`-`m5` dispositions. Not known: whether clippy passes on `1.100.1`.
