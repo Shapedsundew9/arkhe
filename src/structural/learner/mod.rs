@@ -1526,6 +1526,8 @@ impl ArkheLearner {
 }
 
 #[cfg(test)]
+mod call_credit_tests;
+#[cfg(test)]
 mod removal_gate_tests;
 #[cfg(test)]
 mod tests;

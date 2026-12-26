@@ -7,6 +7,7 @@ use crate::metrics::MacroDef;
 use crate::rng::SeedBank;
 use crate::structural::growth::{ExcisionMode, GrowthConfig};
 use crate::structural::sensitivity::{
+    CausalAncestry, ComparatorSensitivitySnapshot, assemble_causal_ancestry,
     counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
 };
 use crate::substrate::Width;
@@ -290,5 +291,249 @@ fn skipped_members_are_charged_the_expanded_price() {
                 (full_evals, 0)
             );
         }
+    }
+}
+
+/// Sensitivity of the live state and the ancestry under `eligibility`, as a live tick takes them.
+fn ancestry(
+    ed: &EditableCircuit,
+    eligibility: &[Vec<f64>],
+) -> (ComparatorSensitivitySnapshot, CausalAncestry) {
+    let snapshot = ed
+        .wake_sensitivity(SeedBank::new(3), 1, 8, &[])
+        .unwrap()
+        .snapshot;
+    let ancestry = ed
+        .causal_ancestry(
+            ed.state(),
+            &snapshot.base,
+            &ed.economy().activity(),
+            eligibility,
+            0.9,
+        )
+        .unwrap();
+    (snapshot, ancestry)
+}
+
+/// [`ancestry`] by the free function, which knows no calls.
+fn primitive_ancestry(
+    ed: &EditableCircuit,
+    snapshot: &ComparatorSensitivitySnapshot,
+    eligibility: &[Vec<f64>],
+) -> CausalAncestry {
+    assemble_causal_ancestry(
+        ed.circuit(),
+        ed.compiled(),
+        ed.state(),
+        &snapshot.base,
+        &ed.economy().activity(),
+        eligibility,
+        0.9,
+    )
+    .unwrap()
+}
+
+fn eligibility(ed: &EditableCircuit, seed: u64) -> Vec<Vec<f64>> {
+    let n = ed.circuit().node_count() as u64;
+    (0..ed.compiled().total_registers() as u64)
+        .map(|r| {
+            (0..n)
+                .map(|i| ((seed + 3 * r + i) % 5) as f64 / 40.0)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_one_node_call_has_the_ancestry_of_its_primitive() {
+    for seed in 0..=19u64 {
+        let mut body = Circuit::new(width(4), 2, 1, WireDelayMode::Combinational);
+        let add = body.add_node(Primitive::Add).index();
+        body.connect(SignalSource::BoundaryIn(0), pin(add, 0));
+        body.connect(SignalSource::BoundaryIn(1), pin(add, 1));
+        body.connect(out(add, 0), SignalSink::BoundaryOut(0));
+        let mut ed = with_calls(
+            vec![define("add", body)],
+            vec![MacroNode::Primitive(Primitive::delay_zero()), call(0)],
+            vec![
+                (SignalSource::BoundaryIn(0), pin(0, 0)),
+                (out(0, 0), pin(1, 0)),
+                (SignalSource::BoundaryIn(1), pin(1, 1)),
+                (out(1, 0), SignalSink::BoundaryOut(0)),
+            ],
+        );
+        ed.step(&[seed % 16, 3, 0, 0], &mut [0; 2]).unwrap();
+        ed.step(&[5, seed % 7, 0, 0], &mut [0; 2]).unwrap();
+        assert_eq!(members(&ed)[0].len(), 1);
+        let elig = eligibility(&ed, seed);
+        let (snapshot, got) = ancestry(&ed, &elig);
+        assert_eq!(
+            got,
+            primitive_ancestry(&ed, &snapshot, &elig),
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn an_output_node_passes_unscaled_ancestry_to_a_member_it_feeds() {
+    // out0 = Split(x), out1 = Eqz(x): the `Split` drives an output and feeds the `Eqz`.
+    let mut body = Circuit::new(width(4), 1, 2, WireDelayMode::Combinational);
+    let split = body.add_node(Primitive::Split).index();
+    let eqz = body.add_node(Primitive::Eqz).index();
+    body.connect(SignalSource::BoundaryIn(0), pin(split, 0));
+    body.connect(out(split, 0), SignalSink::BoundaryOut(0));
+    body.connect(out(split, 1), pin(eqz, 0));
+    body.connect(out(eqz, 0), SignalSink::BoundaryOut(1));
+    let mut ed = with_calls(
+        vec![define("tap_eqz", body)],
+        vec![MacroNode::Primitive(Primitive::delay_zero()), call(0)],
+        vec![
+            (SignalSource::BoundaryIn(0), pin(0, 0)),
+            (out(0, 0), pin(1, 0)),
+            (out(1, 0), SignalSink::BoundaryOut(0)),
+            (out(1, 1), SignalSink::BoundaryOut(1)),
+        ],
+    );
+    for seed in 0..=19u64 {
+        ed.step(&[1 + seed % 15, 0, 0, 0], &mut [0; 2]).unwrap();
+        ed.step(&[1, 0, 0, 0], &mut [0; 2]).unwrap();
+        let elig = vec![vec![0.0; 3]];
+        let (snapshot, got) = ancestry(&ed, &elig);
+        let call = members(&ed).remove(0);
+        let outside = (0..3).find(|i| !call.contains(&NodeId(*i))).unwrap() as usize;
+        let [split, eqz] = [Primitive::Split, Primitive::Eqz].map(|p| {
+            call.iter()
+                .map(|m| m.index())
+                .find(|&m| ed.circuit().nodes()[m] == p)
+                .unwrap()
+        });
+        let rows = &snapshot.base.output_by_node;
+        assert!(rows[split][1] < 1.0 && rows[outside][1] > 0.0);
+        // The delay's share of port 1 is not scaled by the `Split`'s own sensitivity to port 1.
+        assert_eq!(got.port_shares[1][outside], rows[eqz][1] * rows[outside][1]);
+        for &member in &[split, eqz] {
+            assert_eq!(got.port_shares[1][member], rows[eqz][1] / 2.0);
+            assert_eq!(got.port_shares[0][member], rows[split][0] / 2.0);
+        }
+    }
+}
+
+#[test]
+fn an_internal_delay_passes_its_trace_without_its_sensitivity() {
+    // y = Eqz(Delay(x)).
+    let mut body = Circuit::new(width(4), 1, 1, WireDelayMode::Combinational);
+    let delay = body.add_node(Primitive::delay_zero()).index();
+    let eqz = body.add_node(Primitive::Eqz).index();
+    body.connect(SignalSource::BoundaryIn(0), pin(delay, 0));
+    body.connect(out(delay, 0), pin(eqz, 0));
+    body.connect(out(eqz, 0), SignalSink::BoundaryOut(0));
+    let mut ed = with_calls(
+        vec![define("late_eqz", body)],
+        vec![call(0), MacroNode::Primitive(Primitive::Eqz)],
+        vec![
+            (SignalSource::BoundaryIn(0), pin(0, 0)),
+            (out(0, 0), SignalSink::BoundaryOut(0)),
+            (SignalSource::BoundaryIn(1), pin(1, 0)),
+            (out(1, 0), SignalSink::BoundaryOut(1)),
+        ],
+    );
+    let call = members(&ed).remove(0);
+    let outside = (0..3).find(|i| !call.contains(&NodeId(*i))).unwrap() as usize;
+    for seed in 0..=19u64 {
+        ed.step(&[1 + seed % 15, 0, 0, 0], &mut [0; 2]).unwrap();
+        let trace = 0.1 + seed as f64 / 40.0;
+        let mut elig = vec![vec![0.0; 3]];
+        elig[0][outside] = trace;
+        let (snapshot, got) = ancestry(&ed, &elig);
+        let exit = call
+            .iter()
+            .map(|m| m.index())
+            .find(|&m| ed.circuit().nodes()[m] == Primitive::Eqz)
+            .unwrap();
+        let s = snapshot.base.output_by_node[exit][0];
+        assert!(s > 0.0);
+        assert_eq!(got.port_shares[0][outside], s * (0.9 * trace));
+        for member in &call {
+            assert_eq!(got.port_shares[0][member.index()], s / 2.0);
+        }
+    }
+}
+
+#[test]
+fn without_calls_every_call_rule_is_the_identity() {
+    for seed in 0..=19u64 {
+        let mut ed = with_calls(
+            vec![accumulator(4)],
+            vec![
+                MacroNode::Primitive(Primitive::delay_zero()),
+                MacroNode::Primitive(Primitive::Eqz),
+            ],
+            vec![
+                (SignalSource::BoundaryIn(0), pin(0, 0)),
+                (out(0, 0), pin(1, 0)),
+                (out(1, 0), SignalSink::BoundaryOut(0)),
+            ],
+        );
+        ed.step(&[seed % 16, 0, 0, 0], &mut [0; 2]).unwrap();
+        assert!(members(&ed).is_empty() && ed.call_rows_needed().is_none());
+        assert!(ed.call_code_shares(true).is_empty());
+
+        let elig = eligibility(&ed, seed);
+        let (snapshot, got) = ancestry(&ed, &elig);
+        assert_eq!(got, primitive_ancestry(&ed, &snapshot, &elig));
+        let wake = ed.wake_sensitivity(SeedBank::new(3), 1, 8, &[]).unwrap();
+        assert_eq!(wake.skipped_node_evals, 0);
+
+        let mut ledger = MarginalDebtLedger::new();
+        ledger.node_debts = vec![seed as f64, 0.3];
+        ledger.debt_paid = vec![false, true];
+        ed.equalise_call_debts(&mut ledger);
+        assert_eq!(ledger.node_debts, [seed as f64, 0.3]);
+        assert_eq!(ledger.debt_paid, [false, true]);
+        ed.economy.nodes_mut()[0].juvenile_ticks = 7;
+        ed.equalise_call_juvenile_ticks();
+        assert_eq!(ed.economy.nodes()[0].juvenile_ticks, 7);
+        assert_eq!(ed.economy.nodes()[1].juvenile_ticks, 0);
+        let mut sensitive = [seed % 2 == 0, false];
+        ed.share_call_verdicts(&mut sensitive);
+        assert_eq!(sensitive, [seed % 2 == 0, false]);
+        let mut set = BTreeSet::from([NodeId(1)]);
+        ed.retain_whole_calls(&mut set);
+        assert_eq!(set, BTreeSet::from([NodeId(1)]));
+    }
+}
+
+#[test]
+fn a_simulated_tick_and_a_live_tick_have_the_same_ancestry() {
+    let mut ed = with_calls(
+        vec![accumulator(4), two_taps()],
+        vec![call(0), call(1)],
+        vec![
+            (SignalSource::BoundaryIn(0), pin(0, 0)),
+            (out(0, 0), pin(1, 0)),
+            (out(1, 0), SignalSink::BoundaryOut(0)),
+            (out(1, 1), SignalSink::BoundaryOut(1)),
+        ],
+    );
+    for seed in 0..=19u64 {
+        ed.step(&[seed % 16, 0, 0, 0], &mut [0; 2]).unwrap();
+        let elig = eligibility(&ed, seed);
+        let (live_snapshot, live) = ancestry(&ed, &elig);
+        let sim = ed.clone();
+        let snapshot = sim
+            .sensitivity_at(sim.state(), SeedBank::new(3), 1, 8, &[], &mut 0)
+            .unwrap();
+        assert_eq!(snapshot, live_snapshot);
+        let simulated = sim
+            .causal_ancestry(
+                sim.state(),
+                &snapshot.base,
+                &sim.economy().activity(),
+                &elig,
+                0.9,
+            )
+            .unwrap();
+        assert_eq!(simulated, live, "seed {seed}");
     }
 }
