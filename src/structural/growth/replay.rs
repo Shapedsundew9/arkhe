@@ -95,6 +95,8 @@ pub(super) fn replay_current_baseline_with_diag_len(
     diag_len: Option<usize>,
     audit: &mut GrowthEvalAudit,
 ) -> BaselineReplayMetrics {
+    let _clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     let width = editable.circuit().output_width(out_port);
     let w_diag_cap = effective_diagnostic_window(width, growth_config);
     let w_diag = diag_len
@@ -291,6 +293,8 @@ pub(super) fn replay_causal_tick(
     sink_port: Option<usize>,
     audit: &mut GrowthEvalAudit,
 ) -> Option<(Vec<f64>, Option<f64>, Option<f64>)> {
+    let _clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     let num_outputs = usize::from(sim.compiled().num_outputs());
     if !audit.try_reserve_replay(sim.circuit().node_count() as u64) {
         return None;

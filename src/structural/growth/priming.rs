@@ -372,6 +372,8 @@ pub(super) fn prime_non_surviving_registers_with_plan(
     }
     let mut dummy_pred = vec![0u64; usize::from(staged_compiled.num_outputs())];
     let staged_nodes = staged.node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for idx in plan.prime_start..start_idx {
         let input = if idx == 0 {
             obs_window.prior_frame()
@@ -388,6 +390,7 @@ pub(super) fn prime_non_surviving_registers_with_plan(
             return false;
         }
     }
+    drop(replay_clock);
     let shadow_regs = shadow.registers();
     for (r, untouched) in is_untouched_reg.iter().enumerate() {
         if !*untouched && r < regs.len() && r < shadow_regs.len() {

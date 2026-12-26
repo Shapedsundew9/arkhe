@@ -6,10 +6,12 @@ impl PredictorBaseline for ArkheLearner {
     }
 
     fn predict(&mut self, _budget: &mut TickBudget) -> Vec<u64> {
+        let _clock = phase_clock::enter(Phase::OtherWake);
         self.predict_wake(_budget)
     }
 
     fn observe(&mut self, truth: &[u64], budget: &mut TickBudget) -> Option<f64> {
+        let _clock = phase_clock::enter(Phase::OtherWake);
         self.observe_with_actions(truth, budget)
     }
 

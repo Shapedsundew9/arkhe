@@ -17,9 +17,9 @@ impl ArkheLearner {
             self.consolidation_telemetry
                 .expanded_primitive_evals_in_wake += expanded_evals;
         }
-        let _ = self
-            .editable
-            .step(&self.prev_observed_frame, &mut predictions);
+        let _ = phase_clock::timed(Phase::LiveStep, || {
+            (self.editable).step(&self.prev_observed_frame, &mut predictions)
+        });
         let node_outputs = node_output_values(self.editable.circuit(), self.editable.state());
         let _ = self.editable.economy_mut().record_activity(&node_outputs);
         let mut sens_evals = 0u64;
@@ -582,6 +582,7 @@ impl ArkheLearner {
         let mut sprouted_any = false;
         let mut pass1_timers: Vec<Option<u64>> = vec![None; num_ports];
         let mut removal_deferred = vec![false; num_ports];
+        let pass1_clock = phase_clock::enter(Phase::SearchPass1);
         for offset in 0..num_ports {
             let p = (start_port + offset) % num_ports;
             let port_u16 = p as u16;
@@ -1166,8 +1167,10 @@ impl ArkheLearner {
             }
         }
 
+        drop(pass1_clock);
         // Pass 2: Causal-disjoint redundancy sprouting (Stage 3, M2B-D2) runs only if Pass 1 did not sprout.
         if !sprouted_any && self.growth_config.redundancy_sprouting {
+            let _pass2_clock = phase_clock::enter(Phase::SearchPass2);
             for offset in 0..num_ports {
                 let p = (start_port + offset) % num_ports;
                 let port_u16 = p as u16;

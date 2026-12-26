@@ -169,6 +169,8 @@ fn simulate_ring_juvenile_survival(
     let seed_bank = SeedBank::new(0);
 
     let sim_node_count = sim.circuit().node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for step_idx in 0..j_ticks {
         let frame_idx = if start_offset + step_idx < w_replay {
             start_offset + step_idx
@@ -247,6 +249,7 @@ fn simulate_ring_juvenile_survival(
             return false;
         }
     }
+    drop(replay_clock);
 
     for (idx, &surv) in is_survivor.iter().enumerate() {
         if !surv && sim.economy().nodes()[idx].energy <= sim_ledger.node_debts[idx] {
@@ -516,6 +519,8 @@ fn evaluate_ring_period(
     };
 
     let staged_nodes = staged.node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for (i, frame) in obs_window.frames().iter().enumerate() {
         let input = if i == 0 {
             obs_window.prior_frame()
@@ -543,6 +548,7 @@ fn evaluate_ring_period(
             }
         }
     }
+    drop(replay_clock);
     if (e_ring as isize) > e_ring_upper {
         return RingPeriodOutcome::Rejected;
     }
@@ -699,6 +705,8 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
     let mut e_curr_diag = 0usize;
     let mut flux_curr = 0.0;
     let curr_nodes = editable.circuit().node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for (i, frame) in obs_window.frames().iter().enumerate() {
         let input = if i == 0 {
             obs_window.prior_frame()
@@ -739,6 +747,7 @@ pub(crate) fn propose_autonomous_delay_ring_scored_audited(
             curr_scorer.null_model_mut().observe_and_surprisal(p_truth);
         }
     }
+    drop(replay_clock);
     if e_curr_diag == 0 {
         return None;
     }

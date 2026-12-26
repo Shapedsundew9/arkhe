@@ -8,6 +8,8 @@ impl ArkheLearner {
     /// Wake null models and wake forecast scorers remain frozen throughout. Economy state
     /// (energies, deaths, excisions, comparators, flux/debt) persists on exit.
     pub fn run_sleep_segment(&mut self, sleep_ticks: u64) -> SleepSegmentReport {
+        let _clock =
+            crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Sleep);
         self.pending_prediction = None;
         if sleep_ticks == 0 {
             return SleepSegmentReport::default();

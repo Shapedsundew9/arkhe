@@ -46,6 +46,8 @@ impl ArkheLearner {
         free_run_preds: &[Vec<u64>],
         composed_old_to_new: &mut [Option<NodeId>],
     ) {
+        let _clock =
+            crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Egraph);
         if self.growth_config.palette_transfer_enabled
             && matches!(
                 schedule,

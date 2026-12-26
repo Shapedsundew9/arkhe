@@ -42,6 +42,7 @@ use clap::{Parser, Subcommand};
 
 use crate::config::{ExperimentConfig, compute_ground_truth_yardstick, execute_experiment};
 use crate::env::{FiniteStateGenerator, GeneratorConfig, NoiseModel};
+use crate::harness::m7_census::ProfileRun;
 use crate::substrate::{Width, WireDelayMode};
 
 /// Command-line interface for the Arkhe simulator, yardstick, and verification platform.
@@ -197,7 +198,12 @@ pub enum Commands {
         /// Write the JSON report here instead of stdout.
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Time the run by phase and write the profile here (M7a census C1).
+        #[arg(long)]
+        profile_out: Option<PathBuf>,
     },
+    /// Run the M7a census parts C2 and C3 (measurement only; no holdout option).
+    ExploreM7(harness::m7_census::ExploreM7Args),
     /// Run Milestone 5 confirmatory variable-width & `TRUNC` verification gates (`G5.1`–`G5.5`, `DR #67`).
     VerifyM5 {
         /// Starting master seed offset (`seed_offset .. seed_offset + banks * seeds`).
@@ -224,6 +230,9 @@ pub enum Commands {
         /// Optional path to write the JSON `M5VerificationReport` (prints to stdout when omitted).
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Time the run by phase and write the profile here (M7a census C1).
+        #[arg(long)]
+        profile_out: Option<PathBuf>,
     },
     /// Run Milestone 4c Phase 4 confirmatory transfer verification gates (`G4C.1`–`G4C.5`, `DR #62`).
     VerifyM4c {
@@ -516,6 +525,7 @@ where
             threads,
             witness_out,
             output,
+            profile_out,
         }) => with_study(
             &study,
             "verify-m5",
@@ -523,6 +533,7 @@ where
             (seeds as u64).saturating_mul(banks as u64),
             holdout,
             || {
+                let profile = ProfileRun::start(profile_out);
                 let report = verify_m5::run_verify_m5_with_options(
                     seed_offset,
                     seeds,
@@ -532,6 +543,10 @@ where
                     witness_out.as_deref(),
                     None,
                 )?;
+                if let Some(profile) = profile {
+                    let total = (seeds as u64).saturating_mul(banks as u64);
+                    profile.write("verify-m5", seed_offset, total, report.threads_used, None)?;
+                }
                 let json = serde_json::to_string_pretty(&report)?;
                 if let Some(out_path) = output {
                     if let Some(parent) = out_path.parent()
@@ -559,8 +574,19 @@ where
             binding_trace,
             witness_out,
             output,
+            profile_out,
         }) => {
+            let profile = ProfileRun::start(profile_out);
             let report = verify_m6::run_verify_m6(seed_offset, seeds, banks, holdout, threads)?;
+            if let Some(profile) = profile {
+                profile.write(
+                    "verify-m6",
+                    seed_offset,
+                    report.total_seeds as u64,
+                    report.threads_used,
+                    Some(report.arm_ledger_node_evals()),
+                )?;
+            }
             if let Some(path) = binding_trace {
                 verify_m6::write_binding_trace(&report, &path)?;
             }
@@ -584,6 +610,7 @@ where
                 Err("Milestone 6 verification did not pass every gate".into())
             }
         }
+        Some(Commands::ExploreM7(args)) => harness::m7_census::run_explore_m7(&args),
         Some(Commands::VerifyM4c {
             seed_offset,
             seeds,

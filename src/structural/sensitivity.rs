@@ -483,6 +483,8 @@ fn counterfactual_sensitivity_core(
     mode: SensitivityEvaluationMode,
     node_evals: &mut u64,
 ) -> Result<ComparatorSensitivitySnapshot, SensitivityError> {
+    let _clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Sensitivity);
     let (wire_op_offsets, wire_op_list, node_out_base, comp_wires, latch_sources) =
         build_sensitivity_wiring(circuit, compiled, state, comparators)?;
     let nodes = circuit.nodes();
@@ -882,6 +884,8 @@ fn assemble_causal_ancestry_core(
     is_sleep: bool,
     sleep_mask: Option<SleepSensitivityMask<'_>>,
 ) -> Result<ComparatorCausalAncestry, SensitivityError> {
+    let _clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Ancestry);
     let node_count = circuit.node_count();
     let register_count = compiled.total_registers();
     if activity.len() != node_count

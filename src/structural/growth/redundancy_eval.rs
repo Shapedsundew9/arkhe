@@ -783,6 +783,8 @@ pub(super) fn evaluate_stage3_candidate_pre(
     *alt_scorer.null_model_mut() = editable.economy().scorers()[out_idx].null_model().clone();
 
     let staged_nodes = staged.node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for i in 0..baseline.w_replay {
         let idx = baseline.start_idx + i;
         let input = if idx == 0 {
@@ -824,6 +826,7 @@ pub(super) fn evaluate_stage3_candidate_pre(
             );
         }
     }
+    drop(replay_clock);
 
     // All-Port Non-Regression Guard (∀ q in 0..K including q == target_port).
     if (0..num_outputs).any(|q| e_cand_by_port[q] > baseline.e_curr_by_port[q]) {

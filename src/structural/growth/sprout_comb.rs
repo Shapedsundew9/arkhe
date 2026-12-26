@@ -1103,6 +1103,8 @@ fn evaluate_sprout_motif_inner(
     };
 
     let staged_nodes = staged.node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for (i, trace_slot) in p_cand_trace.iter_mut().enumerate() {
         let idx = baseline.start_idx + i;
         let input = if idx == 0 {
@@ -1162,6 +1164,7 @@ fn evaluate_sprout_motif_inner(
             }
         }
     }
+    drop(replay_clock);
 
     let out_w = staged.output_width(out_port);
     let mut scorer = PointForecastScorer::new(out_w, economy_config.null_model);

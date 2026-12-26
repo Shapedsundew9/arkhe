@@ -124,6 +124,8 @@ impl EvidenceLock {
         observed: u64,
         guard: impl FnOnce() -> (bool, usize),
     ) -> bool {
+        let _clock =
+            crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Lock);
         if self.t_lock.is_some() {
             return false;
         }

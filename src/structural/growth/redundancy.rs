@@ -227,6 +227,8 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
     let mut flux_curr = 0.0;
 
     let curr_nodes = circuit.node_count() as u64;
+    let replay_clock =
+        crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
     for (i, frame) in obs_window.frames().iter().enumerate().skip(start_idx) {
         let input = if i == 0 {
             obs_window.prior_frame()
@@ -273,6 +275,7 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
             p_truth,
         );
     }
+    drop(replay_clock);
 
     if e_curr_diag == 0 {
         return None;
@@ -341,6 +344,8 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
         let mut ok = true;
 
         let swapped_nodes = swapped.node_count() as u64;
+        let replay_clock =
+            crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Replay);
         for (i, frame) in obs_window.frames().iter().enumerate().skip(start_idx) {
             let input = if i == 0 {
                 obs_window.prior_frame()
@@ -404,6 +409,7 @@ pub(crate) fn evaluate_comparator_ring_promotion_audited(
                 frame[out_idx],
             );
         }
+        drop(replay_clock);
 
         if !ok || e_cand >= e_curr || flux_cand <= flux_curr {
             continue;

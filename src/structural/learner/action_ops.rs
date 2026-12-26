@@ -305,6 +305,8 @@ impl ArkheLearner {
     ///
     /// Panics if no prediction is pending.
     pub fn plan_action(&mut self) -> ActionFrame {
+        let _clock =
+            crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Planner);
         let Some(mut state) = self.actions.take() else {
             return ActionFrame::Passive;
         };

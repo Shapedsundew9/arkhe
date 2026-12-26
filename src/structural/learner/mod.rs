@@ -33,6 +33,7 @@ use crate::structural::growth::{
     propose_sprout_band_scored_internal_audited_with_macro_cache,
 };
 use crate::structural::live::node_output_values;
+use crate::structural::phase_clock::{self, Phase};
 use crate::structural::promotion::{
     ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
     evaluate_charter_43_promotion_budgeted,

@@ -146,6 +146,32 @@ pub struct M6VerificationReport {
     pub promotion_records: Vec<PromotionSeedRecord>,
 }
 
+impl M6VerificationReport {
+    /// Sum of the ledger node evaluations over every arm record. A forked arm's ledger starts as a
+    /// copy of its parent's, so the shared prefix counts once per arm.
+    #[must_use]
+    pub fn arm_ledger_node_evals(&self) -> u64 {
+        let passive = self.records.iter().flat_map(|u| {
+            let arms = u.passive_arms.iter().chain(&u.x_arms);
+            arms.chain(&u.x_db_rotated)
+        });
+        let active = self
+            .active_records
+            .iter()
+            .flat_map(|u| [&u.guided.record, &u.random.record]);
+        let promotion = self
+            .promotion_records
+            .iter()
+            .flat_map(|u| &u.runs)
+            .flat_map(|r| [&r.twin, &r.guided.record]);
+        passive
+            .chain(active)
+            .chain(promotion)
+            .map(|arm| arm.total_node_evals)
+            .sum()
+    }
+}
+
 /// The lock-guard counters of one arm, which no cliff summary holds.
 const fn lock_guard(arm: &ArmRecord) -> [(&'static str, u64); 2] {
     [
