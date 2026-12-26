@@ -89,16 +89,16 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(sens_evals);
-                let ancestry = assemble_causal_ancestry(
-                    self.editable.circuit(),
-                    self.editable.compiled(),
-                    self.editable.state(),
-                    &snapshot,
-                    &self.editable.economy().activity(),
-                    self.editable.economy().register_eligibility(),
-                    self.economy_config.trace_discount,
-                )
-                .expect("valid causal ancestry");
+                let ancestry = self
+                    .editable
+                    .causal_ancestry(
+                        self.editable.state(),
+                        &snapshot,
+                        &self.editable.economy().activity(),
+                        self.editable.economy().register_eligibility(),
+                        self.economy_config.trace_discount,
+                    )
+                    .expect("valid causal ancestry");
                 let econ_tick = self
                     .editable
                     .economy_mut()
@@ -124,18 +124,18 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(sens_evals);
-                let ancestry = assemble_causal_ancestry_with_comparators(
-                    self.editable.circuit(),
-                    self.editable.compiled(),
-                    self.editable.state(),
-                    &snapshot,
-                    &self.editable.economy().activity(),
-                    self.editable.economy().register_eligibility(),
-                    self.economy_config.trace_discount,
-                    &targets,
-                    true,
-                )
-                .expect("valid sleep comparator ancestry");
+                let ancestry = self
+                    .editable
+                    .causal_ancestry_with_comparators(
+                        self.editable.state(),
+                        &snapshot,
+                        &self.editable.economy().activity(),
+                        self.editable.economy().register_eligibility(),
+                        self.economy_config.trace_discount,
+                        &targets,
+                        true,
+                    )
+                    .expect("valid sleep comparator ancestry");
 
                 let mut pri_vals = Vec::with_capacity(comp_count);
                 let mut alt_vals = Vec::with_capacity(comp_count);

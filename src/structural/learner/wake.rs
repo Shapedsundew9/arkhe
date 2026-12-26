@@ -491,6 +491,8 @@ impl ArkheLearner {
             }
         }
 
+        self.editable.share_call_verdicts(sensitive);
+
         let mut tick_macro_cache = MacroScreenCache::default();
         for p in 0..num_ports {
             let port_u16 = p as u16;

@@ -40,9 +40,8 @@ use crate::structural::promotion::{
 use crate::structural::proof_checker::{ProofBudget, verify_axiom_library};
 use crate::structural::sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
-    SensitivitySnapshot, SleepSensitivityMask, assemble_causal_ancestry,
-    assemble_causal_ancestry_sleep_masked, assemble_causal_ancestry_with_comparators,
-    counterfactual_sensitivity_audited, counterfactual_sensitivity_sleep_masked_audited,
+    SensitivitySnapshot, SleepSensitivityMask, counterfactual_sensitivity_audited,
+    counterfactual_sensitivity_sleep_masked_audited,
     counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
 };
 use crate::structural::sleep::{

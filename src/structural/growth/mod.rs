@@ -22,8 +22,7 @@ use crate::structural::graph_edit::{
 use crate::structural::live::node_output_values;
 use crate::structural::proof_checker::verify_palette_circuit_disjoint_call_registers;
 use crate::structural::sensitivity::{
-    ComparatorTarget, SensitivityEvaluationMode, assemble_causal_ancestry,
-    assemble_causal_ancestry_with_comparators, sensitivity_cone_perturbation_factor_with_mode,
+    ComparatorTarget, SensitivityEvaluationMode, sensitivity_cone_perturbation_factor_with_mode,
 };
 use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
 use crate::structural::surgery::{

@@ -210,9 +210,7 @@ fn simulate_ring_juvenile_survival(
             return false;
         };
         let snapshot = snapshot.base;
-        let Ok(ancestry) = assemble_causal_ancestry(
-            sim.circuit(),
-            sim.compiled(),
+        let Ok(ancestry) = sim.causal_ancestry(
             sim.state(),
             &snapshot,
             &sim.economy().activity(),

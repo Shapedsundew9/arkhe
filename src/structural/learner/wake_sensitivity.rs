@@ -24,31 +24,31 @@ impl ArkheLearner {
         }
         if self.editable.economy().comparators().is_empty() {
             let snapshot = wake.snapshot.base;
-            let ancestry = assemble_causal_ancestry(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.editable.state(),
-                &snapshot,
-                &self.editable.economy().activity(),
-                self.editable.economy().register_eligibility(),
-                self.economy_config.trace_discount,
-            )
-            .expect("valid causal ancestry");
+            let ancestry = self
+                .editable
+                .causal_ancestry(
+                    self.editable.state(),
+                    &snapshot,
+                    &self.editable.economy().activity(),
+                    self.editable.economy().register_eligibility(),
+                    self.economy_config.trace_discount,
+                )
+                .expect("valid causal ancestry");
             PendingSnapshot::Base { ancestry, snapshot }
         } else {
             let snapshot = wake.snapshot;
-            let ancestry = assemble_causal_ancestry_with_comparators(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.editable.state(),
-                &snapshot,
-                &self.editable.economy().activity(),
-                self.editable.economy().register_eligibility(),
-                self.economy_config.trace_discount,
-                &targets,
-                false,
-            )
-            .expect("valid comparator causal ancestry");
+            let ancestry = self
+                .editable
+                .causal_ancestry_with_comparators(
+                    self.editable.state(),
+                    &snapshot,
+                    &self.editable.economy().activity(),
+                    self.editable.economy().register_eligibility(),
+                    self.economy_config.trace_discount,
+                    &targets,
+                    false,
+                )
+                .expect("valid comparator causal ancestry");
             PendingSnapshot::WithComparators { ancestry, snapshot }
         }
     }

@@ -57,6 +57,15 @@ impl EditableCircuit {
         }
     }
 
+    /// One excision verdict per call: it is sensitive if any member is.
+    pub(crate) fn share_call_verdicts(&self, sensitive: &mut [bool]) {
+        for members in self.live_call_members() {
+            if members.iter().any(|m| sensitive[m.index()]) {
+                members.iter().for_each(|m| sensitive[m.index()] = true);
+            }
+        }
+    }
+
     /// The palette circuit whose code length [`Self::active_code_bits_with_tax`] charges.
     fn priced_palette_circuit(&self) -> Option<PaletteCircuit> {
         let rt = self.palette_runtime.as_ref()?;

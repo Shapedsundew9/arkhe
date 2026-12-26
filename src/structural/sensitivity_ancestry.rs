@@ -4,6 +4,7 @@ use super::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
     NodeActivity, SensitivityError, SensitivitySnapshot, SleepSensitivityMask,
 };
+use crate::structural::surgery::EditableCircuit;
 use crate::substrate::eval::CombOp;
 use crate::substrate::{
     Circuit, CompiledCircuit, NodeId, Primitive, ScalarState, SignalSource, Width,
@@ -35,6 +36,7 @@ pub fn assemble_causal_ancestry(
         trace_discount,
         &[],
         false,
+        None,
         None,
     )
     .map(|ancestry| ancestry.base)
@@ -68,6 +70,7 @@ pub fn assemble_causal_ancestry_with_comparators(
         comparators,
         is_sleep,
         None,
+        None,
     )
 }
 
@@ -99,6 +102,7 @@ pub fn assemble_causal_ancestry_sleep_masked(
         comparators,
         true,
         Some(mask),
+        None,
     )
 }
 
@@ -114,6 +118,7 @@ fn assemble_causal_ancestry_with_comparators_masked(
     comparators: &[ComparatorTarget],
     is_sleep: bool,
     sleep_mask: Option<SleepSensitivityMask<'_>>,
+    calls: Option<&CallLayout>,
 ) -> Result<ComparatorCausalAncestry, SensitivityError> {
     let node_count = circuit.node_count();
     if sensitivity.comparator_sub_by_node.len() != node_count
@@ -149,6 +154,7 @@ fn assemble_causal_ancestry_with_comparators_masked(
         comparators,
         is_sleep,
         sleep_mask,
+        calls,
     )
 }
 
@@ -175,6 +181,7 @@ fn assemble_causal_ancestry_core(
     comparators: &[ComparatorTarget],
     is_sleep: bool,
     sleep_mask: Option<SleepSensitivityMask<'_>>,
+    calls: Option<&CallLayout>,
 ) -> Result<ComparatorCausalAncestry, SensitivityError> {
     let _clock =
         crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Ancestry);
@@ -264,6 +271,19 @@ fn assemble_causal_ancestry_core(
         }
     }
 
+    // Column in: a call's inherited credit is the sum over its members.
+    let folded = calls.map(|layout| {
+        let mut rows = register_eligibility.to_vec();
+        rows.iter_mut().for_each(|row| layout.fold(row));
+        rows
+    });
+    let register_eligibility = folded.as_deref().unwrap_or(register_eligibility);
+    let mut call_pass = calls.map(|layout| CallPass {
+        layout,
+        internal: vec![0.0; wire_count * node_count],
+        out_wire_to_node: &out_wire_to_node,
+    });
+
     let mut base_wire_ancestry = vec![0.0; wire_count * node_count];
     let mut base_nonzero = vec![false; wire_count];
     for &(register, wire) in compiled.delay_reads() {
@@ -331,6 +351,7 @@ fn assemble_causal_ancestry_core(
             &mut wire_ancestry,
             &mut wire_epoch,
             &mut wire_zero_epoch,
+            call_pass.as_mut(),
         )?;
         copy_wire_ancestry_out(
             driver,
@@ -386,6 +407,7 @@ fn assemble_causal_ancestry_core(
             &mut wire_ancestry,
             &mut wire_epoch,
             &mut wire_zero_epoch,
+            call_pass.as_mut(),
         )?;
         copy_wire_ancestry_out(
             input_wire,
@@ -425,6 +447,7 @@ fn assemble_causal_ancestry_core(
             &mut wire_ancestry,
             &mut wire_epoch,
             &mut wire_zero_epoch,
+            call_pass.as_mut(),
         )?;
         let eqz_wire = node_out_base[comp.eqz_node.index()];
         copy_wire_ancestry_out(
@@ -440,6 +463,14 @@ fn assemble_causal_ancestry_core(
         );
     }
 
+    if let Some(layout) = calls {
+        port_shares
+            .iter_mut()
+            .chain(&mut next_register_eligibility)
+            .chain(&mut comparator_shares)
+            .for_each(|row| layout.expand(row));
+    }
+
     Ok(ComparatorCausalAncestry {
         base: CausalAncestry {
             port_shares,
@@ -447,6 +478,216 @@ fn assemble_causal_ancestry_core(
         },
         comparator_shares,
     })
+}
+
+/// Which expanded nodes form which live macro call (plan 3.2). A call has one ancestry column, held
+/// at its first member during propagation and split into equal parts on the way out.
+pub(crate) struct CallLayout {
+    call_of_node: Vec<Option<usize>>,
+    members: Vec<Vec<usize>>,
+}
+
+impl CallLayout {
+    /// `None` without live calls, which leaves every path as for primitives.
+    fn of(circuit: &EditableCircuit) -> Option<Self> {
+        let members: Vec<Vec<usize>> = circuit
+            .live_call_members()
+            .filter(|call| !call.is_empty())
+            .map(|call| call.iter().map(|node| node.index()).collect())
+            .collect();
+        if members.is_empty() {
+            return None;
+        }
+        let mut call_of_node = vec![None; circuit.circuit().node_count()];
+        for (call, nodes) in members.iter().enumerate() {
+            for &node in nodes {
+                call_of_node[node] = Some(call);
+            }
+        }
+        Some(Self {
+            call_of_node,
+            members,
+        })
+    }
+
+    fn column(&self, node: usize) -> Option<usize> {
+        self.call_of_node[node].map(|call| self.members[call][0])
+    }
+
+    /// Sums each call's entries into its column.
+    fn fold(&self, row: &mut [f64]) {
+        for members in &self.members {
+            let total: f64 = members.iter().map(|&m| row[m]).sum();
+            members.iter().for_each(|&m| row[m] = 0.0);
+            row[members[0]] = total;
+        }
+    }
+
+    /// Splits each call's column into equal parts on its members.
+    fn expand(&self, row: &mut [f64]) {
+        for members in &self.members {
+            let part = row[members[0]] / members.len() as f64;
+            members.iter().for_each(|&m| row[m] = part);
+        }
+    }
+}
+
+/// Per-assembly call state. `internal` holds what a member's wire shows to members of its own call:
+/// inherited ancestry only. The ordinary wire buffer holds what leaves the call or drives a target.
+struct CallPass<'a> {
+    layout: &'a CallLayout,
+    internal: Vec<f64>,
+    out_wire_to_node: &'a [usize],
+}
+
+impl CallPass<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn member_op(
+        &mut self,
+        op: &CombOpAncestryMeta,
+        column: usize,
+        coefficient: f64,
+        node_count: usize,
+        cur_epoch: u32,
+        base_wire_ancestry: &[f64],
+        base_nonzero: &[bool],
+        wire_ancestry: &mut [f64],
+        wire_epoch: &mut [u32],
+        wire_zero_epoch: &mut [u32],
+    ) {
+        let call = self.layout.call_of_node[op.node];
+        let mut inherited = vec![0.0; node_count];
+        if op.arity > 0 && op.extra_in_wires.is_empty() {
+            for (&wire, &weight) in op.in_wires.iter().zip(&op.default_weights).take(op.arity) {
+                let inside = self
+                    .out_wire_to_node
+                    .get(wire)
+                    .is_some_and(|&n| n != usize::MAX && self.layout.call_of_node[n] == call);
+                let buffer = if inside {
+                    &self.internal[..]
+                } else {
+                    match classify_wire(wire, cur_epoch, wire_epoch, wire_zero_epoch, base_nonzero)
+                    {
+                        WireSliceKind::Zero => continue,
+                        WireSliceKind::Curr(_) => &*wire_ancestry,
+                        WireSliceKind::Base(_) => base_wire_ancestry,
+                    }
+                };
+                let source = &buffer[wire * node_count..(wire + 1) * node_count];
+                for (sum, &value) in inherited.iter_mut().zip(source) {
+                    *sum += weight * value;
+                }
+            }
+        }
+        for wire in std::iter::once(op.out0).chain(op.out1) {
+            let start = wire * node_count;
+            self.internal[start..start + node_count].copy_from_slice(&inherited);
+            if coefficient == 0.0 {
+                wire_zero_epoch[wire] = cur_epoch;
+                continue;
+            }
+            wire_epoch[wire] = cur_epoch;
+            let outside = &mut wire_ancestry[start..start + node_count];
+            for (ancestor, (dst, &value)) in outside.iter_mut().zip(&inherited).enumerate() {
+                let raw = (if ancestor == column { 1.0 } else { 0.0 }) + value;
+                *dst = coefficient * raw.min(1.0);
+            }
+        }
+    }
+}
+
+/// Causal ancestry of a circuit that may hold macro calls. Live and simulated ticks use these.
+impl EditableCircuit {
+    /// [`assemble_causal_ancestry`] with each live call as one node.
+    pub(crate) fn causal_ancestry(
+        &self,
+        state: &ScalarState,
+        sensitivity: &SensitivitySnapshot,
+        activity: &[NodeActivity],
+        register_eligibility: &[Vec<f64>],
+        trace_discount: f64,
+    ) -> Result<CausalAncestry, SensitivityError> {
+        let view = SensitivityView {
+            output_by_node: &sensitivity.output_by_node,
+            latch_by_node: &sensitivity.latch_by_node,
+            comparator_sub_by_node: &[],
+            comparator_eqz_by_node: &[],
+        };
+        assemble_causal_ancestry_core(
+            self.circuit(),
+            self.compiled(),
+            state,
+            view,
+            activity,
+            register_eligibility,
+            trace_discount,
+            &[],
+            false,
+            None,
+            CallLayout::of(self).as_ref(),
+        )
+        .map(|ancestry| ancestry.base)
+    }
+
+    /// [`assemble_causal_ancestry_with_comparators`] with each live call as one node.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the free function without circuit and compiled graph"
+    )]
+    pub(crate) fn causal_ancestry_with_comparators(
+        &self,
+        state: &ScalarState,
+        sensitivity: &ComparatorSensitivitySnapshot,
+        activity: &[NodeActivity],
+        register_eligibility: &[Vec<f64>],
+        trace_discount: f64,
+        comparators: &[ComparatorTarget],
+        is_sleep: bool,
+    ) -> Result<ComparatorCausalAncestry, SensitivityError> {
+        assemble_causal_ancestry_with_comparators_masked(
+            self.circuit(),
+            self.compiled(),
+            state,
+            sensitivity,
+            activity,
+            register_eligibility,
+            trace_discount,
+            comparators,
+            is_sleep,
+            None,
+            CallLayout::of(self).as_ref(),
+        )
+    }
+
+    /// [`assemble_causal_ancestry_sleep_masked`] with each live call as one node.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the free function without circuit and compiled graph"
+    )]
+    pub(crate) fn causal_ancestry_sleep_masked(
+        &self,
+        state: &ScalarState,
+        sensitivity: &ComparatorSensitivitySnapshot,
+        activity: &[NodeActivity],
+        register_eligibility: &[Vec<f64>],
+        trace_discount: f64,
+        comparators: &[ComparatorTarget],
+        mask: SleepSensitivityMask<'_>,
+    ) -> Result<ComparatorCausalAncestry, SensitivityError> {
+        assemble_causal_ancestry_with_comparators_masked(
+            self.circuit(),
+            self.compiled(),
+            state,
+            sensitivity,
+            activity,
+            register_eligibility,
+            trace_discount,
+            comparators,
+            true,
+            Some(mask),
+            CallLayout::of(self).as_ref(),
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -615,9 +856,21 @@ fn ancestry_for_target_fast(
     wire_ancestry: &mut [f64],
     wire_epoch: &mut [u32],
     wire_zero_epoch: &mut [u32],
+    mut call_pass: Option<&mut CallPass<'_>>,
 ) -> Result<(), SensitivityError> {
     for &(node, register, wire) in delay_nodes {
         let coefficient = target_sensitivity(sensitivity, comparators, node, target)?;
+        let mut self_column = node;
+        if let Some(pass) = call_pass.as_deref_mut()
+            && let Some(column) = pass.layout.column(node)
+        {
+            self_column = column;
+            // Inside the call: the trace alone, without sensitivity or self-credit.
+            let inside = &mut pass.internal[wire * node_count..(wire + 1) * node_count];
+            for (dst, &elig) in inside.iter_mut().zip(&register_eligibility[register]) {
+                *dst = trace_discount * elig;
+            }
+        }
         if coefficient == 0.0 {
             wire_zero_epoch[wire] = cur_epoch;
             continue;
@@ -627,7 +880,7 @@ fn ancestry_for_target_fast(
         let reg_elig = &register_eligibility[register];
         for (ancestor, (dst, &elig)) in dst_slice.iter_mut().zip(reg_elig).enumerate() {
             let inherited = trace_discount * elig;
-            let raw = (if ancestor == node { 1.0 } else { 0.0 }) + inherited;
+            let raw = (if ancestor == self_column { 1.0 } else { 0.0 }) + inherited;
             *dst = coefficient * raw.min(1.0);
         }
     }
@@ -635,6 +888,23 @@ fn ancestry_for_target_fast(
     for op in comb_meta {
         let node = op.node;
         let coefficient = target_sensitivity(sensitivity, comparators, node, target)?;
+        if let Some(pass) = call_pass.as_deref_mut()
+            && let Some(column) = pass.layout.column(node)
+        {
+            pass.member_op(
+                op,
+                column,
+                coefficient,
+                node_count,
+                cur_epoch,
+                base_wire_ancestry,
+                base_nonzero,
+                wire_ancestry,
+                wire_epoch,
+                wire_zero_epoch,
+            );
+            continue;
+        }
         if coefficient == 0.0 {
             wire_zero_epoch[op.out0] = cur_epoch;
             if let Some(out1) = op.out1 {
