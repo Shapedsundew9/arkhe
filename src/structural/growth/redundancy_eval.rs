@@ -255,7 +255,6 @@ pub(super) fn stage3_measure_z_alt_and_survive(
         economy_config.split_code_tax,
         &pre.old_to_new,
     );
-    sim.equalise_call_debts(&mut sim_ledger);
     sim.economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);
 

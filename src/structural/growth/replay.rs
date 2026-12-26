@@ -323,15 +323,16 @@ pub(super) fn replay_causal_tick(
             )
             .ok()?
             .base;
-        let ancestry = sim
-            .causal_ancestry(
-                sim.state(),
-                &snapshot,
-                &sim.economy().activity(),
-                sim.economy().register_eligibility(),
-                economy_config.trace_discount,
-            )
-            .ok()?;
+        let ancestry = assemble_causal_ancestry(
+            sim.circuit(),
+            sim.compiled(),
+            sim.state(),
+            &snapshot,
+            &sim.economy().activity(),
+            sim.economy().register_eligibility(),
+            economy_config.trace_discount,
+        )
+        .ok()?;
         if !score_tick {
             for (reg, trace) in ancestry.next_register_eligibility.iter().enumerate() {
                 sim.economy_mut()
@@ -374,17 +375,18 @@ pub(super) fn replay_causal_tick(
                 &mut audit.sensitivity_node_evals,
             )
             .ok()?;
-        let ancestry = sim
-            .causal_ancestry_with_comparators(
-                sim.state(),
-                &snapshot,
-                &sim.economy().activity(),
-                sim.economy().register_eligibility(),
-                economy_config.trace_discount,
-                targets,
-                false,
-            )
-            .ok()?;
+        let ancestry = assemble_causal_ancestry_with_comparators(
+            sim.circuit(),
+            sim.compiled(),
+            sim.state(),
+            &snapshot,
+            &sim.economy().activity(),
+            sim.economy().register_eligibility(),
+            economy_config.trace_discount,
+            targets,
+            false,
+        )
+        .ok()?;
         let z_tick = comp_capture_idx.map(|m| {
             let comp = &sim.economy().comparators()[m];
             ancestry.comparator_shares[m]
@@ -561,7 +563,6 @@ pub(super) fn verify_stage2_debt_amortization_and_survival(
         economy_config.split_code_tax,
         &old_to_new,
     );
-    sim_template.equalise_call_debts(&mut sim_ledger);
     sim_template
         .economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);

@@ -1050,59 +1050,6 @@ pub fn palette_circuit_code_bits_with_tax(
     Ok((palette_bits, header_bits + node_bits + wiring_bits))
 }
 
-impl PaletteCircuit {
-    /// Each palette node's share of `L(circuit | palette)` in bits, by the convention of
-    /// [`allocate_circuit_description_bits`]: an equal part of the header, its own code, and the
-    /// wires it drives or takes from a boundary input. Only boundary-to-boundary wires are unowned,
-    /// so with them the shares add up to [`palette_circuit_code_bits_with_tax`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PaletteMdlError`] if a call reference is invalid.
-    pub fn node_code_bit_shares(&self, split_code_tax: bool) -> Result<Vec<f64>, PaletteMdlError> {
-        let n = self.nodes.len();
-        if n == 0 {
-            return Ok(Vec::new());
-        }
-        let header_bits = elias_gamma_bits(n) + elias_gamma_bits(self.edges.len());
-        let base_node_bits = ((Primitive::PALETTE_SIZE + self.palette.len()) as f64).log2();
-        let k_bits = f64::from(self.width.bits());
-        let untaxed_split =
-            |mn: MacroNode| !split_code_tax && mn == MacroNode::Primitive(Primitive::Split);
-        let mut shares = Vec::with_capacity(n);
-        let mut src_ports = usize::from(self.num_inputs);
-        let mut dst_ports = usize::from(self.num_outputs);
-        for &mn in &self.nodes {
-            let (in_a, out_a) = self.node_arities(mn)?;
-            src_ports += usize::from(out_a);
-            dst_ports += usize::from(in_a);
-            let mut bits = header_bits / n as f64;
-            if !untaxed_split(mn) {
-                bits += base_node_bits;
-                if let MacroNode::Primitive(Primitive::Delay { init }) = mn {
-                    bits += if init == 0 { 1.0 } else { 1.0 + k_bits };
-                }
-            }
-            shares.push(bits);
-        }
-        let bit_per_wire = ((src_ports.max(1) * dst_ports.max(1)) as f64).log2();
-        for edge in &self.edges {
-            let free = matches!(edge.src, SignalSource::NodeOut { node, port: 1 }
-                if untaxed_split(self.nodes[node.index()]));
-            let wire_bits = if free { 0.0 } else { bit_per_wire }
-                + ticks_per_hop_extra_edge_bits(std::slice::from_ref(edge), self.wire_delay);
-            match (edge.src, edge.dst) {
-                (SignalSource::NodeOut { node, .. }, _)
-                | (SignalSource::BoundaryIn(_), SignalSink::NodeIn { node, .. }) => {
-                    shares[node.index()] += wire_bits;
-                }
-                (SignalSource::BoundaryIn(_), SignalSink::BoundaryOut(_)) => {}
-            }
-        }
-        Ok(shares)
-    }
-}
-
 /// Replaces `instances` (strictly pairwise node-disjoint, boundary-complete subgraphs) inside
 /// `circuit` with atomic `Call` nodes to `macro_def`, returning the compressed [`PaletteCircuit`].
 ///

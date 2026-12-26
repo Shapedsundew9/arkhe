@@ -126,7 +126,6 @@ fn simulate_ring_juvenile_survival(
         ..MarginalDebtLedger::default()
     };
     sim_ledger.on_sprout(sim.circuit(), economy_config.split_code_tax, old_to_new);
-    sim.equalise_call_debts(&mut sim_ledger);
 
     let mut is_survivor = vec![false; sim.circuit().node_count()];
     for &mapped in old_to_new.iter().flatten() {
@@ -210,7 +209,9 @@ fn simulate_ring_juvenile_survival(
             return false;
         };
         let snapshot = snapshot.base;
-        let Ok(ancestry) = sim.causal_ancestry(
+        let Ok(ancestry) = assemble_causal_ancestry(
+            sim.circuit(),
+            sim.compiled(),
             sim.state(),
             &snapshot,
             &sim.economy().activity(),

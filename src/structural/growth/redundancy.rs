@@ -107,7 +107,6 @@ fn stage3_measure_z_alt_and_survive_with_palette(
         l_curr,
         l_cand,
     );
-    sim.equalise_call_debts(&mut sim_ledger);
     sim.economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);
 

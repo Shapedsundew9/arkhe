@@ -629,7 +629,6 @@ fn verify_stage2_debt_amortization_and_survival_with_palette(
         l_curr,
         l_cand,
     );
-    sim_template.equalise_call_debts(&mut sim_ledger);
     sim_template
         .economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);

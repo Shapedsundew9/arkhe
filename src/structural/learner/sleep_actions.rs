@@ -89,16 +89,16 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(sens_evals);
-                let ancestry = self
-                    .editable
-                    .causal_ancestry(
-                        self.editable.state(),
-                        &snapshot,
-                        &self.editable.economy().activity(),
-                        self.editable.economy().register_eligibility(),
-                        self.economy_config.trace_discount,
-                    )
-                    .expect("valid causal ancestry");
+                let ancestry = assemble_causal_ancestry(
+                    self.editable.circuit(),
+                    self.editable.compiled(),
+                    self.editable.state(),
+                    &snapshot,
+                    &self.editable.economy().activity(),
+                    self.editable.economy().register_eligibility(),
+                    self.economy_config.trace_discount,
+                )
+                .expect("valid causal ancestry");
                 let econ_tick = self
                     .editable
                     .economy_mut()
@@ -124,18 +124,18 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(sens_evals);
-                let ancestry = self
-                    .editable
-                    .causal_ancestry_with_comparators(
-                        self.editable.state(),
-                        &snapshot,
-                        &self.editable.economy().activity(),
-                        self.editable.economy().register_eligibility(),
-                        self.economy_config.trace_discount,
-                        &targets,
-                        true,
-                    )
-                    .expect("valid sleep comparator ancestry");
+                let ancestry = assemble_causal_ancestry_with_comparators(
+                    self.editable.circuit(),
+                    self.editable.compiled(),
+                    self.editable.state(),
+                    &snapshot,
+                    &self.editable.economy().activity(),
+                    self.editable.economy().register_eligibility(),
+                    self.economy_config.trace_discount,
+                    &targets,
+                    true,
+                )
+                .expect("valid sleep comparator ancestry");
 
                 let mut pri_vals = Vec::with_capacity(comp_count);
                 let mut alt_vals = Vec::with_capacity(comp_count);
@@ -536,7 +536,7 @@ impl ArkheLearner {
                 protected_primary_nodes.extend(pri_cone);
             }
         }
-        let mut remaining_starved: BTreeSet<NodeId> = self
+        let remaining_starved: BTreeSet<NodeId> = self
             .editable
             .economy()
             .nodes()
@@ -551,8 +551,6 @@ impl ArkheLearner {
                 .then_some(id)
             })
             .collect();
-        // A macro call starves as a whole: a protected member keeps the others.
-        self.editable.retain_whole_calls(&mut remaining_starved);
         if !remaining_starved.is_empty() {
             let pre_prune_circuit = self.editable.circuit().clone();
             let pre_comps = self.editable.economy().comparators().to_vec();

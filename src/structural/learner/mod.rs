@@ -36,12 +36,14 @@ use crate::structural::live::node_output_values;
 use crate::structural::phase_clock::{self, Phase, SearchPart};
 use crate::structural::promotion::{
     ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
+    evaluate_charter_43_promotion_budgeted,
 };
 use crate::structural::proof_checker::{ProofBudget, verify_axiom_library};
 use crate::structural::sensitivity::{
     CausalAncestry, ComparatorCausalAncestry, ComparatorSensitivitySnapshot, ComparatorTarget,
-    SensitivitySnapshot, SleepSensitivityMask, counterfactual_sensitivity_audited,
-    counterfactual_sensitivity_sleep_masked_audited,
+    SensitivitySnapshot, SleepSensitivityMask, assemble_causal_ancestry,
+    assemble_causal_ancestry_sleep_masked, assemble_causal_ancestry_with_comparators,
+    counterfactual_sensitivity_audited, counterfactual_sensitivity_sleep_masked_audited,
     counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
 };
 use crate::structural::sleep::{
@@ -247,7 +249,6 @@ pub struct ArkheLearner {
     episode_node_eval_envelope: Option<(u64, Option<u64>)>,
     last_wake_sens_evals: u64,
     sens_reuse_saved_node_evals: u64,
-    sens_call_skipped_node_evals: u64,
     sleep_port_consensus: Vec<(u64, u64, u64)>,
     consolidation_telemetry: ConsolidationTelemetry,
     m4c_telemetry: M4cTelemetry,
@@ -443,7 +444,6 @@ impl ArkheLearner {
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
             sens_reuse_saved_node_evals: 0,
-            sens_call_skipped_node_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             m4c_telemetry: M4cTelemetry::default(),
@@ -510,7 +510,6 @@ impl ArkheLearner {
         let obs_capacity = observation_horizon_for_width(width, &economy_config, &growth_config);
         let mut ledger = MarginalDebtLedger::new();
         ledger.ensure_capacity(editable.circuit(), economy_config.split_code_tax);
-        editable.equalise_call_debts(&mut ledger);
         ledger.last_committed_code_bits =
             circuit_code_bits_with_tax(editable.circuit(), 0, economy_config.split_code_tax);
         for (i, node_econ) in editable.economy().nodes().iter().enumerate() {
@@ -606,7 +605,6 @@ impl ArkheLearner {
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
             sens_reuse_saved_node_evals: 0,
-            sens_call_skipped_node_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             m4c_telemetry: M4cTelemetry::default(),
@@ -1525,8 +1523,6 @@ impl ArkheLearner {
     }
 }
 
-#[cfg(test)]
-mod call_credit_tests;
 #[cfg(test)]
 mod removal_gate_tests;
 #[cfg(test)]

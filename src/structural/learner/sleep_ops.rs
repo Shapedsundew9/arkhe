@@ -670,18 +670,18 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(sens_evals);
-                let ancestry = self
-                    .editable
-                    .causal_ancestry_sleep_masked(
-                        self.editable.state(),
-                        &snapshot,
-                        &self.editable.economy().activity(),
-                        self.editable.economy().register_eligibility(),
-                        self.economy_config.trace_discount,
-                        &targets,
-                        sleep_mask,
-                    )
-                    .expect("valid sleep comparator ancestry");
+                let ancestry = assemble_causal_ancestry_sleep_masked(
+                    self.editable.circuit(),
+                    self.editable.compiled(),
+                    self.editable.state(),
+                    &snapshot,
+                    &self.editable.economy().activity(),
+                    self.editable.economy().register_eligibility(),
+                    self.economy_config.trace_discount,
+                    &targets,
+                    sleep_mask,
+                )
+                .expect("valid sleep comparator ancestry");
 
                 let mut tick_ancestry = ancestry.clone();
                 let mut step2_tick_suspended = is_suspended.clone();

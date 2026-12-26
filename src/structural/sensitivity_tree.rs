@@ -85,7 +85,6 @@ pub(crate) fn counterfactual_sensitivity_cached(
     comparators: &[ComparatorTarget],
     node_evals: &mut u64,
     cache: &mut SensitivityCache,
-    row_needed: Option<&[bool]>,
 ) -> Result<super::ComparatorSensitivitySnapshot, SensitivityError> {
     super::counterfactual_sensitivity_core(
         circuit,
@@ -99,7 +98,6 @@ pub(crate) fn counterfactual_sensitivity_cached(
         super::SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
         node_evals,
         cache,
-        row_needed,
     )
 }
 

@@ -206,25 +206,41 @@ impl ArkheLearner {
                 if !deferred_on_backoff {
                     self.consolidation_telemetry.explorer.budget_exhausted = false;
                     let mut post_edit_shortfall: Option<(u64, u64, u64)> = None;
-                    let (mut promo_opt, consol_evals_used) =
+                    let (promo_opt, consol_evals_used) = if self
+                        .growth_config
+                        .palette_transfer_enabled
+                    {
                         crate::structural::promotion::evaluate_charter_43_promotion_with_hierarchy_budgeted(
                             &self.editable,
                             &ctx,
                             &mut self.consolidation_telemetry,
                             remaining_consolidation_budget,
+                        )
+                    } else {
+                        let (opt, spent) = evaluate_charter_43_promotion_budgeted(
+                            &self.editable,
+                            &ctx,
+                            &mut self.consolidation_telemetry,
+                            remaining_consolidation_budget,
                         );
-                    if !self.growth_config.palette_transfer_enabled
-                        && let Some(promo) = &mut promo_opt
-                    {
-                        promo.hierarchical_body = None;
-                    }
+                        (
+                            opt.map(|(archive, old_to_new_nodes, post_promo_regs)| {
+                                crate::structural::promotion::EvaluatedPromotion {
+                                    archive,
+                                    old_to_new_nodes,
+                                    post_promo_regs,
+                                    hierarchical_body: None,
+                                }
+                            }),
+                            spent,
+                        )
+                    };
                     if let Some(eval_promo) = promo_opt {
                         let crate::structural::promotion::EvaluatedPromotion {
                             archive,
                             old_to_new_nodes: promo_old_to_new,
                             post_promo_regs,
                             hierarchical_body,
-                            new_calls,
                         } = eval_promo;
                         let post_targets: Vec<ComparatorTarget> = archive
                             .comparator_sites_after
@@ -330,17 +346,6 @@ impl ArkheLearner {
                                         .level2_promotions_committed
                                         .saturating_add(1);
                                 }
-                                // A promoted call holds the energy of the nodes it replaces, in
-                                // equal parts; set before the delta, so pruned and endowed cancel.
-                                for call in &new_calls {
-                                    let energy: f64 =
-                                        call.replaced.iter().map(|n| pre_energies[n.index()]).sum();
-                                    let share = energy / call.members.len() as f64;
-                                    let nodes = self.editable.economy_mut().nodes_mut();
-                                    for member in &call.members {
-                                        nodes[member.index()].energy = share;
-                                    }
-                                }
                                 self.record_structure_energy_delta(
                                     &pre_energies,
                                     &promo_old_to_new,
@@ -363,26 +368,6 @@ impl ArkheLearner {
                                         }
                                         if let Some(&p) = pre_debt_paid.get(old_i) {
                                             next_paid[new_id.index()] = p;
-                                        }
-                                    }
-                                }
-                                // A promoted call owes its exact share of `L(circuit | palette)`,
-                                // recorded as paid: a promotion shortens the code.
-                                let code_shares = self
-                                    .editable
-                                    .call_code_shares(self.economy_config.split_code_tax);
-                                for (members, bits) in code_shares {
-                                    if !new_calls.iter().any(|call| call.members == members) {
-                                        continue;
-                                    }
-                                    for member in &members {
-                                        let debt = bits / members.len() as f64;
-                                        next_debts[member.index()] = debt;
-                                        if let Some(node) =
-                                            self.editable.economy_mut().node_mut(member.index())
-                                        {
-                                            node.description_debt = debt;
-                                            node.debt_paid = true;
                                         }
                                     }
                                 }
