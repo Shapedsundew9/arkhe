@@ -133,8 +133,17 @@ the Coordinator and not committed: `scratchpad/m6/s4_ruling_m6a.md`, SHA-256 `dd
 - **`lock_guard_short_buffer`, `lock_blocked_by_growth_guard`: (a).** Their scope is wider than the census (71.13): it covers every `verify-m6` run. They can withhold locks and cost power, and no document may
   describe them as free of risk.
 - **`counterexample_rejections`: (a), an observation, not a cap.** It counts candidates that the exclusion gate refused, not edits. This corrects section 3 of the request.
+- A name search of four saved reports found no other nonzero counter without a disposition.
+- **Follow-up for the two lock-guard counters, not a condition:** M7 adds both to the printed list, and the M7a plan covers them if its event-driven diagnostics use this lock.
 
-**Order: M7a, then `M6b`, then M7b, then M8.** This ruling starts none of them. `M6b` needs an `S4` or a recorded kill before M8 is pre-registered.
+**Order: M7a, then `M6b`, then M7b, then M8.**
+
+- M7a first: it changes the learner and holds the planner-cost and lag-trigger questions that affect `C4`.
+- `M6b` before M7b: H10 item 4 is tested before the growth rule changes again.
+- `M6b` needs an `S4` or a recorded kill before M8 pre-registration, because Charter v4 §4.2 reuses M6 queries for exploration.
+- The `M6b` plan starts with a new feasibility census on the post-M7a learner.
+
+This ruling starts none of them. `M6b` needs an `S4` or a recorded kill before M8 is pre-registered. If M7a is killed or split, the order returns to Level 2.
 
 **Conditions:**
 
