@@ -26,6 +26,7 @@ use crate::rng::SeedBank;
 use crate::structural::growth::effective_diagnostic_window;
 use crate::structural::interventions::EvidenceLock;
 use crate::structural::interventions::RemovalSiteCounts;
+use crate::structural::learner::EventSearchPort;
 use crate::structural::sleep::{
     SleepSchedule, derived_wake_sleep_windows, verify_epistemic_mdl_conservation,
 };
@@ -659,6 +660,7 @@ impl EpisodeState {
             sleep_segments_executed: self.learner.sleep_telemetry().sleep_segments_executed,
             wall_seconds,
             rollout_env,
+            event_search: tel.event_search,
         }
     }
 }
@@ -730,6 +732,10 @@ pub struct ArmRecord {
     pub wall_seconds: f64,
     /// Environment states and oracle losses of the frozen roll-outs (DR #71.3).
     pub rollout_env: RolloutEnv,
+    /// Event-driven search per port (DR #74 D4); empty while the switch is off. `m6` tasks have no
+    /// true period, so wrong rings are not applicable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_search: Vec<EventSearchPort>,
 }
 
 /// All records of one `(task, k, regime, seed)` unit.

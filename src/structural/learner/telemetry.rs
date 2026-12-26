@@ -41,6 +41,9 @@ impl DerivedEvalCapTelemetry {
 /// Cumulative target-growth observations attributable to one output port.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PortGrowthTelemetry {
+    /// Event-driven search of this port (DR #74 D4); absent while the switch is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_search: Option<super::EventSearchTelemetry>,
     pub macro_sprout_attempts: u64,
     pub macro_sprout_accepted: u64,
     /// Number of `MacroNode::Call` sites added, not observed runtime invocations.

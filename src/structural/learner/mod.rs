@@ -100,6 +100,8 @@ pub struct PortDevelopmentalState {
     pub last_stage2_macro_screen: Option<(u64, usize, bool)>,
     pub last_stage2_macro_screen_tick: u64,
     pub growth_telemetry: PortGrowthTelemetry,
+    /// Event-driven search (DR #74 D4); `None` while the switch is off.
+    pub event: Option<Box<EventSearch>>,
 }
 
 impl PortDevelopmentalState {
@@ -120,6 +122,7 @@ impl PortDevelopmentalState {
             last_stage2_macro_screen: None,
             last_stage2_macro_screen_tick: 0,
             growth_telemetry: PortGrowthTelemetry::default(),
+            event: None,
         }
     }
 }
@@ -275,6 +278,8 @@ mod telemetry;
 use comparator_window::ComparatorWakeWindow;
 pub use telemetry::{DerivedEvalCapTelemetry, PortGrowthTelemetry};
 mod consolidation_ops;
+mod event_search;
+pub use event_search::{EventSearch, EventSearchPort, EventSearchTelemetry};
 mod growth_bridge;
 mod growth_bridge_comparators;
 mod growth_bridge_rescaling;
@@ -1519,6 +1524,7 @@ impl ArkheLearner {
             disagreement_prune_events: self.disagreement_prune_events,
             local_excision_events: self.local_excision_events,
             exogenous_injection_bits: self.exogenous_injection_bits,
+            event_search: self.event_search_telemetry(),
         }
     }
 }

@@ -774,6 +774,11 @@ impl ArkheLearner {
             if !self.port_states[p].stage2_exhausted
                 && self.tick >= self.port_states[p].stage2_mature_at_tick
             {
+                let search_suspended = self.search_suspended(p);
+                let mut run = event_search::SearchRun {
+                    suspended: search_suspended,
+                    ..Default::default()
+                };
                 let mut port_budget = if num_ports == 1 {
                     *budget
                 } else {
@@ -811,6 +816,7 @@ impl ArkheLearner {
                     self.growth_config.diagnostic_window as u64
                 };
                 let allow_stage2_macro_screen = palette_active
+                    && !search_suspended
                     && (self.port_states[p].last_stage2_macro_screen != Some(cur_screen_sig)
                         || self
                             .tick
@@ -819,7 +825,9 @@ impl ArkheLearner {
                 let remaining_unlocked_ports = (offset..num_ports)
                     .filter(|&off| {
                         let q = (start_port + off) % num_ports;
-                        !self.is_port_zero_error(q) && !self.port_states[q].stage2_exhausted
+                        !self.is_port_zero_error(q)
+                            && !self.port_states[q].stage2_exhausted
+                            && !self.search_suspended(q)
                     })
                     .count()
                     .max(1) as u64;
@@ -828,12 +836,19 @@ impl ArkheLearner {
                 );
                 let mut growth_audit = self.port_growth_audit(p, stage2_eval_cap);
                 let mut stage0_tel = SproutTelemetry::default();
-                let can_potentially_deepen = num_ports > 1
+                let deepens = num_ports > 1
+                    && !port_zero_error
+                    && self.growth_config.deepening_max_lag > self.growth_config.max_reactive_lag;
+                run.cut = palette_active && !allow_stage2_macro_screen;
+                let can_potentially_deepen = !search_suspended
+                    && num_ports > 1
                     && !port_zero_error
                     && self.growth_config.deepening_max_lag > self.growth_config.max_reactive_lag
                     && port_budget.remaining() > 0;
                 let short_lag_clock = phase_clock::enter_search(SearchPart::ShortLag);
-                let (stage0_res, stage0_pending_bound) =
+                let (stage0_res, stage0_pending_bound) = if search_suspended {
+                    (Ok(None), None)
+                } else {
                     propose_sprout_band_scored_internal_audited_with_macro_cache(
                         &self.editable,
                         &self.obs_window,
@@ -850,7 +865,8 @@ impl ArkheLearner {
                         allow_stage2_macro_screen,
                         Some(&mut tick_macro_cache),
                     )
-                    .map_or_else(|e| (Err(e), None), |(prop, pending)| (Ok(prop), pending));
+                    .map_or_else(|e| (Err(e), None), |(prop, pending)| (Ok(prop), pending))
+                };
                 drop(short_lag_clock);
                 let mut deferred_lag =
                     stage0_pending_bound.map(|s| (s, self.growth_config.max_reactive_lag));
@@ -860,6 +876,7 @@ impl ArkheLearner {
                     && !growth_audit.budget_cap_hit
                     && port_budget.remaining() > 0;
 
+                run.failed = stage0_res.is_err();
                 let mut deferred_best: Option<DeferredProposal> = match stage0_res {
                     Ok(Some(prop)) => Some(DeferredProposal::Sprout(prop)),
                     _ => None,
@@ -885,6 +902,8 @@ impl ArkheLearner {
                             e_comp_diag,
                             j_comp_diag,
                         ))
+                    } else if search_suspended {
+                        None
                     } else {
                         propose_autonomous_delay_ring_scored_audited(
                             &self.editable,
@@ -916,6 +935,7 @@ impl ArkheLearner {
                         }
                     }
                 }
+                run.found = deferred_best.is_some();
                 let commit_before_deepen = deferred_best.as_ref().is_some_and(|winner| {
                     let (e_diag, is_ring) = winner.err_and_is_ring();
                     e_diag == 0 || !can_deepen_eligible || is_ring
@@ -979,6 +999,9 @@ impl ArkheLearner {
                             || growth_audit.budget_cap_hit;
                         last_band_tel = Some(band_tel);
 
+                        run.bands_run += 1;
+                        run.failed |= band_res.is_err();
+                        run.found |= matches!(band_res, Ok(Some(_)));
                         if let Ok(Some(band_prop)) = band_res {
                             if band_prop.e_cand == 0 {
                                 sprouted = self.try_commit_sprout_within_envelope(
@@ -1094,6 +1117,7 @@ impl ArkheLearner {
                         || stage2_exhausted.eval_cap_exhausted > 0
                         || stage2_exhausted.episode_envelope_exhausted > 0;
                     if obs_full
+                        && !search_suspended
                         && ((!port_zero_error
                             && (stage2_budget_exhausted == 0 || stage2_cap_exhausted))
                             || (self.is_port_driven(port_u16)
@@ -1102,6 +1126,15 @@ impl ArkheLearner {
                         self.port_states[p].stage2_exhausted = true;
                     }
                 }
+                run.cut |= growth_audit.budget_cap_hit
+                    || stage2_budget_exhausted > 0
+                    || band_exhausted.sprout_budget_exhausted > 0
+                    || band_blocked + stage0_tel.sprout_blocked_max_nodes > 0
+                    || ring_tel.sprout_blocked_max_nodes > 0
+                    || bound_tel.candidate_undecidable + ring_tel.candidate_undecidable > 0;
+                run.truncated =
+                    bound_tel.candidate_list_truncated + ring_tel.candidate_list_truncated > 0;
+                self.note_search(p, run, deepens);
                 self.compute_ledger.candidate_replay_node_evals = self
                     .compute_ledger
                     .candidate_replay_node_evals
@@ -1207,7 +1240,10 @@ impl ArkheLearner {
                     let allow_stage3_macro_screen =
                         !(self.is_port_zero_error(p) && !has_comp_on_port);
                     let any_sibling_needs_stage2 = (0..num_ports).any(|q| {
-                        q != p && !self.port_growth_suspended(q) && self.port_needs_stage2(q)
+                        q != p
+                            && !self.port_growth_suspended(q)
+                            && !self.search_suspended(q)
+                            && self.port_needs_stage2(q)
                     });
                     let mut growth_audit = self.port_growth_audit(p, stage3_eval_cap);
                     let stage3_budget_before = budget.consumed();

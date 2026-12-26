@@ -364,6 +364,9 @@ pub struct ArkheM1Telemetry {
     /// Per-site lag split and masked `max_nodes` blocks.
     #[serde(flatten)]
     pub sites: SiteCounters,
+    /// Event-driven search per port (DR #74 D4); empty while the switch is off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_search: Vec<crate::structural::learner::EventSearchPort>,
 }
 
 /// Aggregated cliff, bound, and guardrail telemetry across one or more learner runs (§B3).
@@ -910,6 +913,7 @@ mod tests {
             disagreement_prune_events: 1,
             local_excision_events: 3,
             exogenous_injection_bits: 14.5,
+            event_search: Vec::new(),
             ..parsed
         };
         let encoded = serde_json::to_string(&full).expect("serialize ArkheM1Telemetry");

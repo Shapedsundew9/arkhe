@@ -17,4 +17,4 @@ pub(crate) use state::port_cones;
 
 pub use signature::cone_signature;
 pub use state::{ActionMode, HypothesisStatus, Refutation};
-pub(crate) use state::{HypothesisArm, InterventionalState, PortLaw, Shadow};
+pub(crate) use state::{HypothesisArm, InterventionalState, PortLaw, Shadow, cone_code_bits};

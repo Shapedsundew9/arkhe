@@ -569,6 +569,7 @@ impl ArkheLearner {
             }
             // A refutation discards the evidence behind the lock (DR #69.2).
             law.lock.reset();
+            self.reset_event_lock(usize::from(r.port));
         }
     }
 
@@ -655,8 +656,16 @@ impl ArkheLearner {
         truth: &[u64],
         budget: &mut TickBudget,
     ) -> Option<f64> {
+        let watched = self.growth_config.event_driven_search.then(|| {
+            let predictions = self.pending_prediction.as_ref().map(|p| p.0.clone());
+            (predictions, self.editable.economy().masked_ports())
+        });
         let Some(mut state) = self.actions.take() else {
-            return self.observe_wake(truth, budget);
+            let flux = self.observe_wake(truth, budget);
+            if let Some((Some(predictions), masked)) = watched {
+                self.feed_event_search(&predictions, truth, masked);
+            }
+            return flux;
         };
         let predictions = self
             .pending_prediction
@@ -700,6 +709,9 @@ impl ArkheLearner {
             law.lock.observe(tick, predictions[p], truth[p], || {
                 self.lock_growth_guard(port, window)
             });
+        }
+        if self.growth_config.event_driven_search {
+            self.feed_event_search(&predictions, truth, pending.masked);
         }
         self.actuate_refutations(&mut state, before);
         self.actions = Some(state);

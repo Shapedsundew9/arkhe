@@ -55,6 +55,12 @@ Change a value only with the reasoned governance required by
   - Telemetry: `RingPeriodBound` (`ring_period_bound`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-007).
 
+- **Wake threshold `L_min + log2 j(j+1)`**
+  - Value: `L_min` = code length of a one-wire law; locked rate `(M+1/2)/(W_diag+1)`
+  - Class: Derived (`DR #74` D4, form of `DR #69.4`)
+  - Telemetry: `wakes_law`, `wake_tests`
+  - Switch: `event_driven_search`, `src/structural/learner/event_search.rs`.
+
 - **`mdl_tie_break_eps`**
   - Value: `1e-9`
   - Class: Numerical guard

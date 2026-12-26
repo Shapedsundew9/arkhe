@@ -172,13 +172,23 @@ impl M6VerificationReport {
     }
 }
 
-/// The lock-guard counters of one arm, which no cliff summary holds.
-const fn lock_guard(arm: &ArmRecord) -> [(&'static str, u64); 2] {
+/// The lock-guard counters of one arm, which no cliff summary holds: the target's trigger and,
+/// with event-driven search, the suspension lock of every port (DR #74 D4).
+fn lock_guard(arm: &ArmRecord) -> [(&'static str, u64); 2] {
+    let ports = arm.event_search.iter().map(|p| &p.counters);
     [
-        ("lock_guard_short_buffer", arm.lock_guard_short_buffer),
+        (
+            "lock_guard_short_buffer",
+            arm.lock_guard_short_buffer
+                + ports
+                    .clone()
+                    .map(|c| c.lock_guard_short_buffer)
+                    .sum::<u64>(),
+        ),
         (
             "lock_blocked_by_growth_guard",
-            arm.lock_blocked_by_growth_guard,
+            arm.lock_blocked_by_growth_guard
+                + ports.map(|c| c.lock_blocked_by_growth_guard).sum::<u64>(),
         ),
     ]
 }
