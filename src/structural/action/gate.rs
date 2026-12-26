@@ -273,6 +273,23 @@ impl Candidate<'_> {
     }
 }
 
+/// Upper bound of what [`PortGate::judge`] charges on the port of `buffer` for a candidate of `N`
+/// nodes: `N * cone_frames + law_node_frames`. A port has at most `max(1, 2m)` cones for `m`
+/// comparators, and each cone replays every stored entry once on the candidate and at most once on
+/// the refuted law, one node evaluation per node and frame.
+pub(crate) fn replay_reserve_sums(buffer: &CounterexampleBuffer, comparators: usize) -> (u64, u64) {
+    let cones = (comparators as u64).saturating_mul(2).max(1);
+    buffer.entries().iter().fold((0, 0), |(frames, law), e| {
+        let f = (e.context.len() + e.test_frames.len() + e.after_last_probe.len()) as u64;
+        let f = cones.saturating_mul(f);
+        let n = e.law.node_count() as u64;
+        (
+            frames.saturating_add(f),
+            law.saturating_add(f.saturating_mul(n)),
+        )
+    })
+}
+
 impl PortGate {
     pub(crate) const fn new(
         port: u16,
@@ -565,6 +582,82 @@ mod tests {
         assert_eq!(silent.rejections, 0);
         let unpaid = refuting.judge(None, &longer, &[], &mut |_| false);
         assert_eq!(unpaid, Admission::Unpaid);
+    }
+
+    /// The port's six `Eqz`, which predict as the refuted law of two does but at a higher price, beside `m` comparators `Sub(Delay, Eqz)` fed from `in0` through `Split`s.
+    fn compared(m: usize) -> (Circuit, Vec<NodeId>) {
+        let width = Width::new(1).unwrap();
+        let mut c = Circuit::new(width, 2, 2, WireDelayMode::Combinational);
+        let mut src = SignalSource::BoundaryIn(0);
+        let split = |c: &mut Circuit, src| {
+            let node = c.add_node(Primitive::Split);
+            c.connect(src, pin(node, 0));
+            (out(node), SignalSource::NodeOut { node, port: 1 })
+        };
+        let subs = (0..m)
+            .map(|k| {
+                let (tap, rest) = split(&mut c, src);
+                src = rest;
+                let (left, right) = split(&mut c, tap);
+                let delay = c.add_node(Primitive::Delay { init: k as u64 & 1 });
+                let eqz = c.add_node(Primitive::Eqz);
+                let sub = c.add_node(Primitive::Sub);
+                c.connect(left, pin(delay, 0));
+                c.connect(right, pin(eqz, 0));
+                c.connect(out(delay), pin(sub, 0));
+                c.connect(out(eqz), pin(sub, 1));
+                sub
+            })
+            .collect();
+        for _ in 0..6 {
+            let node = c.add_node(Primitive::Eqz);
+            c.connect(src, pin(node, 0));
+            src = out(node);
+        }
+        c.connect(src, SignalSink::BoundaryOut(1));
+        (c, subs)
+    }
+
+    #[test]
+    fn the_replay_reserve_covers_every_charge() {
+        let law = circuit(&[Primitive::Eqz; 2]);
+        let economy = EconomyConfig::default();
+        let growth = GrowthConfig::default();
+        let (mut law_replayed, mut admitted) = (false, [false; 3]);
+        for seed in 0..=19_usize {
+            let width = Width::new(1).unwrap();
+            let mut buffer = CounterexampleBuffer::new(width, 2_000, &economy, &growth);
+            for k in 0..3 {
+                let from = 100 + seed + k;
+                let overridden: Vec<usize> = (from..from + 1 + 3 * seed + k).collect();
+                let total = overridden.last().unwrap() + LAG + 2;
+                let mut stored = entry(&overridden, total, (seed + k) % 2 == 0);
+                stored.law = law.clone();
+                buffer.push(stored);
+            }
+            assert_eq!(buffer.entries().len(), 3);
+            let buffer = Arc::new(buffer);
+            for (m, admitted) in admitted.iter_mut().enumerate() {
+                let (candidate, subs) = compared(m);
+                let nodes = candidate.node_count() as u64;
+                let mut gate = PortGate::new(1, false, Arc::clone(&buffer), true);
+                let mut charged = 0;
+                let admission = gate.judge(None, &candidate, &subs, &mut |evals| {
+                    law_replayed |= evals == law.node_count() as u64;
+                    charged += evals;
+                    true
+                });
+                *admitted |= admission == Admission::Admit;
+                let (frames, law_frames) = replay_reserve_sums(&buffer, m);
+                assert!(charged > 0);
+                assert!(
+                    charged <= nodes * frames + law_frames,
+                    "seed {seed} m {m}: {charged}"
+                );
+            }
+        }
+        assert!(law_replayed);
+        assert_eq!(admitted, [true; 3]);
     }
 
     #[test]

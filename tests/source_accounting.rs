@@ -56,6 +56,7 @@ fn synthetic_selection_records_skipped_empty_and_stops_before_unconsulted() {
             cones_rejected_markov_blanket: 0,
             certificate_failures: 0,
             palette_entries_count: library.len(),
+            conservation_err: Some(0.0),
         };
         cache.insert(
             SourceCacheKey::from_parts(

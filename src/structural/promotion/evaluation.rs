@@ -27,6 +27,57 @@ impl<'a> ProposalCandidate<'a> {
     }
 }
 
+/// The explorers' downstream reserves of level 1 and level 2: the pre and post graph ops and
+/// replay, each level's live and proof headroom, and the exclusion gate's replay of the winner
+/// (`admits_promotion`), which is 0 without stored counterexamples.
+pub(super) fn downstream_reserves(
+    graph_and_replay: u64,
+    (live, hier_live): (u64, u64),
+    (pre_nodes, level2_nodes): (u64, u64),
+    replay: (u64, u64),
+) -> (u64, u64) {
+    (
+        graph_and_replay
+            .saturating_add(live)
+            .saturating_add(gate_replay_reserve(pre_nodes, replay)),
+        graph_and_replay
+            .saturating_add(hier_live)
+            .saturating_add(gate_replay_reserve(level2_nodes, replay)),
+    )
+}
+
+/// Upper bound of the exclusion gate's charge for a candidate of at most `nodes` nodes, from
+/// `(sum cones_p * F_e, sum cones_p * F_e * n_e)` over the stored entries.
+pub(super) fn gate_replay_reserve(nodes: u64, (frames, law_node_frames): (u64, u64)) -> u64 {
+    nodes.saturating_mul(frames).saturating_add(law_node_frames)
+}
+
+/// Node bound of a level 2 candidate over `host`, which may exceed the host's expansion. A
+/// level 1 candidate needs none: its body is the smallest form of its class by node count and the
+/// replaced cones are disjoint, so it has at most `pre_nodes`. A level 2 body is the smallest by
+/// palette node count `b`. With `P` host palette nodes, `len(i)` their expanded lengths,
+/// `L = max(1, len)`, `E = sum max(0, len - 1)`, `C` calls and `q` replaced instances: `q b <= P`
+/// (disjoint, `b` minimal), `q <= C` (each cone holds a call) and the body has at most
+/// `min(b L, b + E)` nodes, hence at most `min(P L, P + (1 + C) E)` in all.
+pub(super) fn level2_candidate_node_bound(host: &PaletteCircuit) -> u64 {
+    let (mut longest, mut extra, mut calls) = (1u64, 0u64, 0u64);
+    for node in &host.nodes {
+        if let MacroNode::Call { macro_id } = *node {
+            let len = host
+                .palette
+                .get(macro_id)
+                .map_or(1, |def| def.body.node_count() as u64);
+            longest = longest.max(len);
+            extra = extra.saturating_add(len.saturating_sub(1));
+            calls += 1;
+        }
+    }
+    let palette_nodes = host.nodes.len() as u64;
+    palette_nodes
+        .saturating_mul(longest)
+        .min(palette_nodes.saturating_add(calls.saturating_add(1).saturating_mul(extra)))
+}
+
 /// Budgeted Charter §4.3 evaluation exploring both Level-1 and (when active calls exist under
 /// `palette_transfer_enabled`) Level-2 hierarchical macro proposals.
 pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
@@ -212,32 +263,34 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         .saturating_mul(8)
         .saturating_mul(effective_explorer_config.semantic_probe_ticks.max(1) as u64)
         .saturating_mul(rates.proof_checker_transition_node_eval);
-    let downstream_reserve_evals = pre_graph_ops
-        .saturating_mul(rates.extraction_reencoding_graph_op_eval)
-        .saturating_mul(2)
-        .saturating_add(replay_est.saturating_mul(2))
-        .saturating_add(live_and_proof_reserve);
     // DR #61 Q2 derived linear hierarchical reserve: by vertex-disjointness of packed host
     // origins (`sum(|V_i|+|E_i|) <= pre_graph_ops`), verified O(|V|+|E|) structural isomorphism
     // across live mapping, certify, and independent recheck needs at most `6 * pre_graph_ops`.
     let hier_live_and_proof_reserve = pre_graph_ops
         .saturating_mul(6)
         .saturating_mul(rates.proof_checker_transition_node_eval);
-    let hier_downstream_reserve_evals = pre_graph_ops
-        .saturating_mul(rates.extraction_reencoding_graph_op_eval)
-        .saturating_mul(2)
-        .saturating_add(replay_est.saturating_mul(2))
-        .saturating_add(hier_live_and_proof_reserve);
-
     let has_active_calls = ctx.palette_transfer_enabled
         && !editable.axiom_library().is_empty()
         && editable
             .active_palette_runtime()
             .is_some_and(|rt| !rt.call_runtimes().is_empty());
+    let host_pc = has_active_calls.then(|| editable.current_palette_circuit_over_library());
+    let graph_reserve = pre_graph_ops
+        .saturating_mul(rates.extraction_reencoding_graph_op_eval)
+        .saturating_mul(2)
+        .saturating_add(replay_est.saturating_mul(2));
+    let (downstream_reserve_evals, hier_downstream_reserve_evals) = downstream_reserves(
+        graph_reserve,
+        (live_and_proof_reserve, hier_live_and_proof_reserve),
+        (
+            pre_nodes_u64,
+            host_pc.as_ref().map_or(0, level2_candidate_node_bound),
+        ),
+        (ctx.replay_cone_frames, ctx.replay_law_node_frames),
+    );
 
     let mut any_explorer_budget_exhausted = false;
-    let hier_proposals = if has_active_calls {
-        let host_pc = editable.current_palette_circuit_over_library();
+    let hier_proposals = if let Some(host_pc) = host_pc {
         let host = expand_macros_to_primitives(&host_pc)
             .map(|c| c.with_action_outputs(pre_circuit.action_output_count()));
         if host.ok().as_ref() == Some(&pre_circuit) {

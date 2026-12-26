@@ -289,6 +289,12 @@ fn promotion_units_count_the_gate_and_stay_matched_to_their_twin() {
         assert_eq!(run.guided.substrate_ticks, HORIZON);
         assert_ne!(run.guided.pre_action_digest_identical, Some(false));
         assert!(run.guided.record.total_node_evals <= run.twin.total_node_evals);
+        for err in [
+            run.twin_flux_mdl_err_bits_per_symbol,
+            run.twin_energy_flux_err_bits_per_symbol,
+        ] {
+            assert!(err <= 1e-11, "{err}");
+        }
         for audit in [&run.twin_audit, &run.guided_audit] {
             assert!(audit.violations.is_empty(), "{:?}", audit.violations);
             let c = audit.counts;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::structural::sleep::verify_epistemic_mdl_conservation;
 
 /// Complete specification of one runnable `T4` source or target sub-task.
 #[derive(Clone, Debug, PartialEq)]
@@ -600,6 +601,10 @@ pub struct T4SourceCensusOutcome {
     pub certificate_failures: u64,
     #[serde(default)]
     pub palette_entries_count: usize,
+    /// `|dE + dL_null|` of the source episode in bits per symbol, audited from the first sleep
+    /// onset on. `None` fails `G4C.1` and `G5.1`.
+    #[serde(default)]
+    pub conservation_err: Option<f64>,
 }
 
 /// Result of running `Arm A` (scratch Level-0) on a `T4` target task.
@@ -706,11 +711,12 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         .expect("valid T4 source env");
     let channels = env.generator().channels();
 
-    let learner = if let Some(fork) = onset_fork {
+    let mut learner = if let Some(fork) = onset_fork {
         let mut l = fork.learner;
         env = fork.env;
         let skipped_before = fork.skipped_before;
         let elapsed_at_onset = fork.elapsed_at_onset;
+        l.enable_epistemic_audit();
         l.set_sleep_schedule_for_fork(SleepSchedule::ConsistencyOnly);
         l.enable_consolidation_for_fork(ExplorerConfig {
             palette_transfer_enabled: true,
@@ -765,6 +771,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
             SeedBank::new(seed),
         )
         .expect("valid learner init");
+        l.enable_epistemic_audit();
         let mut budget = crate::harness::study::m4c_unbounded_tick_budget();
         let mut clean = vec![0u64; usize::from(channels)];
         let mut obs = vec![0u64; usize::from(channels)];
@@ -776,6 +783,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         l
     };
 
+    let conservation_err = Some(take_source_conservation_err(&mut learner));
     let consol: &ConsolidationTelemetry = learner.consolidation_telemetry();
     let sleep_tel = learner.sleep_telemetry();
     let archive_arities = learner
@@ -822,6 +830,7 @@ pub fn run_t4_source_consolidation(sub: &T4SubTaskSpec, seed: u64) -> T4SourceCe
         cones_rejected_markov_blanket: consol.cones_rejected_markov_blanket,
         certificate_failures,
         palette_entries_count: learner.editable().axiom_library().len(),
+        conservation_err,
     }
 }
 
@@ -918,4 +927,28 @@ pub fn run_t4_target_arm_a(
         juvenile_ticks_configured: econ_cfg.juvenile_ticks,
         w_diag_configured: growth_cfg.diagnostic_window,
     }
+}
+
+/// Takes the audit of a source episode and returns the larger of its two conservation errors in
+/// bits per symbol; NaN without an audit or when either error is NaN.
+pub(crate) fn take_source_conservation_err(learner: &mut ArkheLearner) -> f64 {
+    let ticks = learner.compute_ledger().total_substrate_ticks();
+    learner.take_epistemic_audit().map_or(f64::NAN, |audit| {
+        let report = verify_epistemic_mdl_conservation(&audit, learner, ticks);
+        worst_conservation_err(
+            report.flux_mdl_err_bits_per_symbol,
+            [Some(report.energy_flux_err_bits_per_symbol)],
+        )
+    })
+}
+
+/// The maximum of `base` and `errors`, NaN if any of them is missing or NaN.
+pub(crate) fn worst_conservation_err(
+    base: f64,
+    errors: impl IntoIterator<Item = Option<f64>>,
+) -> f64 {
+    errors.into_iter().fold(base, |worst, err| match err {
+        Some(err) if !err.is_nan() && !worst.is_nan() => worst.max(err),
+        _ => f64::NAN,
+    })
 }

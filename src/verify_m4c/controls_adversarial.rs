@@ -430,6 +430,8 @@ pub fn run_adversarial_adv1_through_adv6() -> Vec<M4cControlCheck> {
         },
         palette_transfer_enabled: true,
         grounded_ports: vec![true, true],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     let mb_promo = evaluate_charter_43_promotion(mb_learner.editable(), &mb_ctx, &mut mb_tel);
     let adv4 = M4cControlCheck {
@@ -489,6 +491,8 @@ pub fn run_adversarial_adv1_through_adv6() -> Vec<M4cControlCheck> {
         },
         palette_transfer_enabled: true,
         grounded_ports: vec![true, true, false],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     let adv5a = evaluate_charter_43_promotion(&g_ed, &ctx_ungrounded, &mut tel_ungrounded)
         .is_none()
@@ -630,6 +634,8 @@ pub fn run_adversarial_adv1_through_adv6() -> Vec<M4cControlCheck> {
         },
         palette_transfer_enabled: true,
         grounded_ports: vec![true, true],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     let adv5c = evaluate_charter_43_promotion(&det_ed, &det_ctx, &mut det_tel).is_none()
         && editable_matches(&det_before, &det_ed);
@@ -714,6 +720,8 @@ pub fn run_adversarial_adv1_through_adv6() -> Vec<M4cControlCheck> {
         },
         palette_transfer_enabled: true,
         grounded_ports: vec![true],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     let adv6a = evaluate_charter_43_promotion(&sc_ed, &sc_ctx, &mut sc_tel).is_none()
         && editable_matches(&sc_before, &sc_ed);
@@ -822,6 +830,8 @@ pub fn run_adversarial_adv1_through_adv6() -> Vec<M4cControlCheck> {
         },
         palette_transfer_enabled: true,
         grounded_ports: vec![true, true, true],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     let adv6b = evaluate_charter_43_promotion(&susp_ed, &susp_ctx, &mut susp_tel).is_none()
         && susp_tel.promotions_rejected_gate1_loopback >= 1

@@ -437,3 +437,24 @@ fn promotion_gate_counters_are_not_serialized() {
         serde_json::to_value(ConsolidationTelemetry::default()).unwrap()
     );
 }
+
+#[test]
+fn promotion_replay_is_within_its_reserve() {
+    let mut learner = interventional_fixture();
+    let comparators = |l: &ArkheLearner| l.editable.economy().comparators().to_vec();
+    let empty = learner.actions.as_ref().expect("state");
+    assert_eq!(empty.replay_reserve(&comparators(&learner)), (0, 0));
+    refute_port_0(&mut learner, &eqz_laws());
+    resolve_port_0(&mut learner, &eqz_laws());
+    let circuit = learner.editable.circuit().clone();
+    let map: Vec<_> = (0..circuit.node_count())
+        .map(|n| Some(NodeId(n as u32)))
+        .collect();
+    let state = learner.actions.as_ref().expect("state");
+    let (frames, law_frames) = state.replay_reserve(&comparators(&learner));
+    let before = learner.compute_ledger.candidate_replay_node_evals;
+    let _ = learner.admits_promotion(&circuit, &map);
+    let charged = learner.compute_ledger.candidate_replay_node_evals - before;
+    assert!(charged > 0);
+    assert!(charged <= circuit.node_count() as u64 * frames + law_frames);
+}

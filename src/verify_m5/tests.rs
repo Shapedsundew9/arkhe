@@ -1,5 +1,7 @@
 //! Unit tests for Milestone M5 `verify-m5` registry, seed guards, controls, gates, and witness.
 
+use super::eval::{M5BatchDataset, run_m5_batch};
+use super::gates::evaluate_g51;
 use super::registry::{
     g53a_locked_tasks, g53b_locked_tasks, g54_locked_tasks, g55_locked_tasks, k8_audit_locked_tasks,
 };
@@ -8,6 +10,7 @@ use super::{
     run_m5_embedded_controls, verify_m5_trunc_witness,
 };
 use crate::config::{BuildProvenance, CliffCountersSummary};
+use crate::harness::width_runner::W1_CONSERVATION_TOL;
 use crate::metrics::mdl::{AxiomEntry, AxiomLibrary, MacroDef, TruncLiftCounters};
 use crate::stats::{GateRegime, HOLDOUT_BANKS};
 use crate::structural::proof_checker::{
@@ -191,4 +194,27 @@ fn m5_trunc_witness_roundtrip_and_tamper_rejection() {
         budget,
     )
     .expect("sanity cert");
+}
+
+#[test]
+fn g51_takes_the_source_conservation_errors_into_its_maximum() {
+    let tasks = g54_locked_tasks()[..1].to_vec();
+    let mut ds = run_m5_batch(vec![], vec![], tasks, vec![], vec![], &[0], None, None).unwrap();
+    let case = &ds.g54_by_task[0][0];
+    assert!(!case.arm_b_sources.is_empty());
+    for source in std::iter::once(&case.source_a).chain(&case.arm_b_sources) {
+        let err = source.conservation_err.expect("audited source");
+        assert!(err <= W1_CONSERVATION_TOL, "{err}");
+    }
+    let failed = |ds: &M5BatchDataset| evaluate_g51(ds, 1, 1, false).failed_cases;
+    assert_eq!(failed(&ds), 0);
+    for planted in [Some(1e-9), Some(f64::NAN), None] {
+        let clean = ds.g54_by_task[0][0].clone();
+        ds.g54_by_task[0][0].source_a.conservation_err = planted;
+        assert_eq!(failed(&ds), 1, "source_a {planted:?}");
+        ds.g54_by_task[0][0] = clean.clone();
+        ds.g54_by_task[0][0].arm_b_sources[0].conservation_err = planted;
+        assert_eq!(failed(&ds), 1, "arm_b {planted:?}");
+        ds.g54_by_task[0][0] = clean;
+    }
 }

@@ -20,6 +20,7 @@ use crate::harness::study::{BindingCounters, BindingTraceRecord, m4c_unbounded_t
 use crate::harness::t4_tasks::{
     T4EnvGenerator, T4Family, T4Regime, T4SourceCensusOutcome, T4SubTaskSpec, T4TaskPairSpec,
     modular_eqz_delay_source_subtask, rhythm_kernel_source_subtask, t4_task_registry,
+    take_source_conservation_err,
 };
 use crate::metrics::mdl::AxiomLibrary;
 use crate::metrics::{
@@ -700,11 +701,12 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         .expect("valid T4 source env");
     let channels = env.generator().channels();
 
-    let learner = if let Some(fork) = onset_fork {
+    let mut learner = if let Some(fork) = onset_fork {
         let mut l = fork.learner;
         env = fork.env;
         let skipped_before = fork.skipped_before;
         let elapsed_at_onset = fork.elapsed_at_onset;
+        l.enable_epistemic_audit();
         l.set_sleep_schedule_for_fork(SleepSchedule::ConsistencyOnly);
         l.enable_consolidation_for_fork(ExplorerConfig {
             palette_transfer_enabled: true,
@@ -758,6 +760,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
             SeedBank::new(seed),
         )
         .expect("valid learner init");
+        l.enable_epistemic_audit();
         let mut budget = m4c_unbounded_tick_budget();
         let mut clean = vec![0u64; usize::from(channels)];
         let mut obs = vec![0u64; usize::from(channels)];
@@ -769,6 +772,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         l
     };
 
+    let conservation_err = Some(take_source_conservation_err(&mut learner));
     let consol: &ConsolidationTelemetry = learner.consolidation_telemetry();
     let sleep_tel = learner.sleep_telemetry();
     let archive_arities = learner
@@ -822,6 +826,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         cones_rejected_markov_blanket: consol.cones_rejected_markov_blanket,
         certificate_failures,
         palette_entries_count: library.len(),
+        conservation_err,
     };
 
     HoistedSourceEntry {

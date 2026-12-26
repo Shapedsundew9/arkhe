@@ -265,3 +265,21 @@ fn historical_transfer_outcome_deserializes_missing_target_as_unknown() {
     let decoded: TransferArmOutcome = serde_json::from_value(historical).unwrap();
     assert_eq!(decoded.target, None);
 }
+
+#[test]
+fn a_source_episode_that_promotes_reports_a_finite_conservation_error() {
+    let task = t4_task_registry()
+        .into_iter()
+        .find(|task| {
+            task.width.bits() == 1
+                && task.regime == T4Regime::Clean
+                && task.family == T4Family::SpatialCa
+        })
+        .unwrap();
+    for seed in 0..=19 {
+        let outcome = run_hoisted_source(&task.source_a, seed).outcome;
+        assert!(outcome.promotions_committed > 0, "seed {seed}");
+        let err = outcome.conservation_err.expect("audited source");
+        assert!(err <= M4C_CONSERVATION_TOL, "seed {seed}: {err}");
+    }
+}

@@ -101,11 +101,12 @@ pub fn summarize_and_trace(
                 .reserve_mismatch_floored
                 .max(ep.arm_b.cliff.reserve_mismatch_floored)
                 .max(ep.arm_c.cliff.reserve_mismatch_floored);
-            let max_cons_err = ep
-                .arm_a
-                .conservation_err
-                .max(ep.arm_b.conservation_err)
-                .max(ep.arm_c.conservation_err);
+            let max_cons_err = ep.with_source_conservation_err(
+                ep.arm_a
+                    .conservation_err
+                    .max(ep.arm_b.conservation_err)
+                    .max(ep.arm_c.conservation_err),
+            );
             let excluded = max_sprout_blocked > 0 || max_floored > 0;
             if excluded {
                 excluded_cases += 1;

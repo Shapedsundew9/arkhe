@@ -4,6 +4,8 @@ use super::{
     ArkheLearner, EpistemicConservationReport, FiniteStateSpec, M4cTelemetry, PortLanguageOracle,
     label_learner_oracle, verify_epistemic_mdl_conservation,
 };
+use crate::harness::t4_tasks::worst_conservation_err;
+use crate::harness::transfer_runner::PairedTransferCaseOutcome;
 use crate::structural::learner::PortGrowthTelemetry;
 
 /// Per-port target diagnostic observations. Episode-envelope cost remains `None` because the
@@ -274,4 +276,17 @@ pub(super) fn check_conservation_err(learner: &mut ArkheLearner, total_ticks: u6
     report
         .flux_mdl_err_bits_per_symbol
         .max(report.energy_flux_err_bits_per_symbol)
+}
+
+impl PairedTransferCaseOutcome {
+    /// `arms` raised to the conservation error of the source episodes `source_a` and `source_b`;
+    /// NaN if any is missing.
+    pub(crate) fn with_source_conservation_err(&self, arms: f64) -> f64 {
+        worst_conservation_err(
+            arms,
+            std::iter::once(&self.source_a)
+                .chain(&self.source_b)
+                .map(|source| source.conservation_err),
+        )
+    }
 }

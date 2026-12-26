@@ -455,6 +455,11 @@ pub struct PromotionSegmentContext<'a> {
     pub palette_transfer_enabled: bool,
     /// Per-channel grounding mask (`channel_is_grounded(p) && !voided_ports[p]`).
     pub grounded_ports: Vec<bool>,
+    /// `sum cones_p * F_e` over stored counterexample entries, for the replay reserve of the
+    /// exclusion gate; 0 without entries.
+    pub replay_cone_frames: u64,
+    /// `sum cones_p * F_e * n_e` over the same entries, `n_e` the refuted law's nodes.
+    pub replay_law_node_frames: u64,
 }
 
 /// Executes Charter §4.3 exploration, independent certification, 4-term MDL gate, and causal checks.

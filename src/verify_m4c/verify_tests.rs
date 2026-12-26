@@ -114,6 +114,7 @@ fn mock_case(task: &T4TaskPairSpec, seed: u64, l2_promote: bool) -> PairedTransf
             cones_rejected_markov_blanket: 0,
             certificate_failures: 0,
             palette_entries_count: 1,
+            conservation_err: Some(1e-14),
         },
         source_b: None,
         arm_b_sources: None,
@@ -613,4 +614,37 @@ fn verify_g4c5_enforces_pooled_noisy_stratum_p95_without_false_per_task_cliff() 
         "{:?}",
         pooled_g5.failures
     );
+}
+
+#[test]
+fn g4c1_takes_the_source_conservation_errors_into_its_maximum() {
+    let tasks = t4_task_registry();
+    let controls = mock_controls_ok();
+    let clean: Vec<Vec<PairedTransferCaseOutcome>> = tasks
+        .iter()
+        .map(|t| (0..100u64).map(|s| mock_case(t, s, true)).collect())
+        .collect();
+    let gate = |owned: &[Vec<PairedTransferCaseOutcome>]| {
+        let refs: Vec<Vec<&PairedTransferCaseOutcome>> =
+            owned.iter().map(|row| row.iter().collect()).collect();
+        evaluate_g4c1(EvalSlice {
+            tasks: &tasks,
+            outcomes_by_task: &refs,
+            controls: &controls,
+            banks: 5,
+            seeds_per_bank: 20,
+            enforce_pooled_cp: true,
+        })
+    };
+    assert!(gate(&clean).passed);
+    for planted in [Some(1e-9), Some(f64::NAN), None] {
+        let mut bad = clean.clone();
+        bad[0][0].source_a.conservation_err = planted;
+        assert!(!gate(&bad).passed, "source_a {planted:?}");
+        let mut bad = clean.clone();
+        let mut source_b = bad[0][0].source_a.clone();
+        source_b.conservation_err = planted;
+        bad[0][0].source_b = Some(source_b);
+        assert!(!gate(&bad).passed, "source_b {planted:?}");
+    }
 }

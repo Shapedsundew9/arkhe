@@ -212,6 +212,8 @@ fn dr60_grounded_cone_guard_accepts_grounded_multi_copy_and_rejects_ungrounded_v
         explorer_config: ExplorerConfig::default(),
         palette_transfer_enabled: false,
         grounded_ports: vec![true, true, true],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     assert!(evaluate_charter_43_promotion(&editable, &ctx_m4b, &mut tel_m4b).is_none());
     assert_eq!(tel_m4b.promotions_rejected_gate1_loopback, 1);
@@ -335,6 +337,8 @@ fn dr60_gate1_still_rejects_when_comparators_present_and_suspended_or_disagreein
         explorer_config: ExplorerConfig::default(),
         palette_transfer_enabled: true,
         grounded_ports: vec![true],
+        replay_cone_frames: 0,
+        replay_law_node_frames: 0,
     };
     assert!(evaluate_charter_43_promotion(&editable, &ctx_susp, &mut tel_susp).is_none());
     assert_eq!(tel_susp.promotions_rejected_gate1_loopback, 1);
@@ -349,4 +353,173 @@ fn dr60_gate1_still_rejects_when_comparators_present_and_suspended_or_disagreein
     };
     assert!(evaluate_charter_43_promotion(&editable, &ctx_dis, &mut tel_dis).is_none());
     assert_eq!(tel_dis.promotions_rejected_gate1_loopback, 1);
+}
+
+#[test]
+fn no_stored_entry_leaves_both_downstream_reserves_unchanged() {
+    for seed in 0..=19u64 {
+        let graph = 17 + 101 * seed;
+        let live = (400 + seed, 90 + seed);
+        assert_eq!(
+            evaluation::downstream_reserves(graph, live, (7 + seed, 90 + seed), (0, 0)),
+            (graph + live.0, graph + live.1)
+        );
+        assert_eq!(
+            evaluation::downstream_reserves(graph, live, (7, 9), (5 + seed, 3)),
+            (
+                graph + live.0 + 7 * (5 + seed) + 3,
+                graph + live.1 + 9 * (5 + seed) + 3
+            )
+        );
+    }
+}
+
+#[test]
+fn a_level1_candidate_has_no_more_nodes_than_the_circuit_it_replaces() {
+    use crate::substrate::{Primitive, Width};
+    let mut promoted = 0;
+    for seed in 0..=19u64 {
+        // Three copies of one seeded chain of doublings, `Eqz` and `Delay`, one per port.
+        let mut c = Circuit::new(Width::new(4).unwrap(), 3, 3, WireDelayMode::Combinational);
+        for copy in 0..3u16 {
+            let mut src = SignalSource::BoundaryIn(copy);
+            let mut draw = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            for _ in 0..3 + seed % 3 {
+                draw = draw.rotate_left(13).wrapping_add(seed + 1);
+                let primitive = match draw % 3 {
+                    0 => Primitive::Split,
+                    1 => Primitive::Eqz,
+                    _ => Primitive::Delay { init: 0 },
+                };
+                let node = c.add_node(primitive);
+                c.connect(src, SignalSink::NodeIn { node, port: 0 });
+                src = SignalSource::NodeOut { node, port: 0 };
+                if primitive == Primitive::Split {
+                    let add = c.add_node(Primitive::Add);
+                    c.connect(src, SignalSink::NodeIn { node: add, port: 0 });
+                    let other = SignalSource::NodeOut { node, port: 1 };
+                    c.connect(other, SignalSink::NodeIn { node: add, port: 1 });
+                    src = SignalSource::NodeOut { node: add, port: 0 };
+                }
+            }
+            c.connect(src, SignalSink::BoundaryOut(copy));
+        }
+        let (_, fb) = build_three_copy_4node_circuit(false);
+        let pre_nodes = c.node_count();
+        let econ = EconomyConfig {
+            juvenile_ticks: 0,
+            ..EconomyConfig::default()
+        };
+        let editable = EditableCircuit::new(c, econ).unwrap();
+        let ctx = PromotionSegmentContext {
+            provenance_label: "level1-bound",
+            promotion_tick: 10,
+            segment_loopback_disagreements: &[],
+            comp_active_eval_ticks: &[],
+            comp_suspended_ticks: &[],
+            voided_ports: &[false, false, false],
+            sb_kt_match_required_any: false,
+            sb_kt_match_passed_any: None,
+            free_run_preds: &[],
+            fact_buffer: &fb,
+            reward_mode: RewardMode::default(),
+            split_code_tax: true,
+            explorer_config: ExplorerConfig::default(),
+            palette_transfer_enabled: true,
+            grounded_ports: vec![true, true, true],
+            replay_cone_frames: 0,
+            replay_law_node_frames: 0,
+        };
+        let mut telemetry = ConsolidationTelemetry::default();
+        if let Some((archive, _, _)) =
+            evaluate_charter_43_promotion(&editable, &ctx, &mut telemetry)
+        {
+            let after = archive.expanded_after_circuit.node_count();
+            assert!(after <= pre_nodes, "seed {seed}: {after} > {pre_nodes}");
+            promoted += 1;
+        }
+    }
+    assert!(promoted >= 5, "{promoted}");
+}
+
+/// A unary chain of `nodes` over `palette`, whose bodies are chains of `Eqz`.
+fn chain_host(body_lens: &[usize], nodes: Vec<MacroNode>) -> PaletteCircuit {
+    use crate::substrate::{Edge, Primitive, Width};
+    let width = Width::new(4).unwrap();
+    let out = |node: usize| SignalSource::NodeOut {
+        node: NodeId(node as u32),
+        port: 0,
+    };
+    let pin = |node: usize| SignalSink::NodeIn {
+        node: NodeId(node as u32),
+        port: 0,
+    };
+    let palette = body_lens
+        .iter()
+        .map(|&len| {
+            let mut body = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+            let mut src = SignalSource::BoundaryIn(0);
+            for i in 0..len {
+                body.add_node(Primitive::Eqz);
+                body.connect(src, pin(i));
+                src = out(i);
+            }
+            body.connect(src, SignalSink::BoundaryOut(0));
+            MacroDef {
+                name: format!("chain{len}"),
+                input_arity: 1,
+                output_arity: 1,
+                wire_delay: WireDelayMode::Combinational,
+                body,
+            }
+        })
+        .collect();
+    let mut src = SignalSource::BoundaryIn(0);
+    let mut edges = Vec::new();
+    for i in 0..nodes.len() {
+        edges.push(Edge {
+            src,
+            dst: pin(i),
+            hops: 0,
+        });
+        src = out(i);
+    }
+    edges.push(Edge {
+        src,
+        dst: SignalSink::BoundaryOut(0),
+        hops: 0,
+    });
+    PaletteCircuit {
+        width,
+        num_inputs: 1,
+        num_outputs: 1,
+        wire_delay: WireDelayMode::Combinational,
+        palette,
+        nodes,
+        edges,
+    }
+}
+
+#[test]
+fn a_level2_candidate_may_outgrow_its_host_but_not_the_node_bound() {
+    use crate::substrate::Primitive;
+    for seed in 0..=19usize {
+        // Two instances of `{Call(short), x, x}` become `{Call(long), x}`, which has fewer
+        // palette nodes. `Call(long)` is in the host once more.
+        let (short, long, copies) = (2 + seed % 2, 6 + seed % 5, 2 + seed % 3);
+        let x = MacroNode::Primitive(Primitive::Eqz);
+        let call = |macro_id| MacroNode::Call { macro_id };
+        let lens = [short, long];
+        let mut host: Vec<_> = (0..copies).flat_map(|_| [call(0), x, x]).collect();
+        let mut candidate: Vec<_> = (0..copies).flat_map(|_| [call(1), x]).collect();
+        host.push(call(1));
+        candidate.push(call(1));
+        let host = chain_host(&lens, host);
+        let expanded = |pc: &PaletteCircuit| expand_macros_to_primitives(pc).unwrap().node_count();
+        let pre = expanded(&host);
+        let after = expanded(&chain_host(&lens, candidate));
+        let bound = evaluation::level2_candidate_node_bound(&host);
+        assert!(after > pre, "seed {seed}: {after} <= {pre}");
+        assert!(after as u64 <= bound, "seed {seed}: {after} > {bound}");
+    }
 }

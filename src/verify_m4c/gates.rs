@@ -97,11 +97,12 @@ pub(super) fn evaluate_g4c1(ctx: EvalSlice<'_>) -> M4cGateReport {
             for (t_idx, task) in ctx.tasks.iter().enumerate() {
                 let ep = ctx.outcomes_by_task[t_idx][seed_idx];
                 let cliff = max_cliff_episode(ep);
-                let max_cons = ep
-                    .arm_a
-                    .conservation_err
-                    .max(ep.arm_b.conservation_err)
-                    .max(ep.arm_c.conservation_err);
+                let max_cons = ep.with_source_conservation_err(
+                    ep.arm_a
+                        .conservation_err
+                        .max(ep.arm_b.conservation_err)
+                        .max(ep.arm_c.conservation_err),
+                );
                 let common_seed_disjoint = derive_common_eval_seed(&ep.task_id, ep.seed) != ep.seed;
                 let universal_ok = cliff.sprout_blocked_max_nodes == 0
                     && cliff.reserve_mismatch_floored == 0

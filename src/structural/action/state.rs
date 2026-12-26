@@ -13,7 +13,7 @@ use crate::structural::interventions::{
 };
 use crate::substrate::{Circuit, NodeId, Primitive, ScalarState, SignalSink, SignalSource, Width};
 
-use super::gate::exclusion_identity_and_bits;
+use super::gate::{exclusion_identity_and_bits, replay_reserve_sums};
 use super::{PortGate, source_signature};
 
 /// Who writes the action ports.
@@ -658,6 +658,21 @@ impl InterventionalState {
     /// Whether an entry of `port` still waits for its tail.
     pub(crate) fn is_pending(&self, port: u16) -> bool {
         self.pending.iter().any(|e| e.port == port)
+    }
+
+    /// [`replay_reserve_sums`] over every port, `comparators` naming each comparator's port.
+    pub(crate) fn replay_reserve(&self, comparators: &[ComparatorSite]) -> (u64, u64) {
+        self.ports.iter().enumerate().fold((0, 0), |acc, (p, law)| {
+            let m = comparators
+                .iter()
+                .filter(|c| usize::from(c.target_port) == p)
+                .count();
+            let (frames, law_frames) = replay_reserve_sums(&law.buffer, m);
+            (
+                acc.0.saturating_add(frames),
+                acc.1.saturating_add(law_frames),
+            )
+        })
     }
 
     /// The exclusion gate of `port`: `None` while it has neither an entry nor a pending one.

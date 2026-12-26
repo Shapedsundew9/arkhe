@@ -1277,6 +1277,10 @@ pub struct PromotionRun {
     pub twin_substrate_ticks: u64,
     /// The twin's audit.
     pub twin_audit: PromotionAudit,
+    /// `flux_mdl_err_bits_per_symbol` of the twin, which promotes and so runs live macro calls.
+    pub twin_flux_mdl_err_bits_per_symbol: f64,
+    /// `energy_flux_err_bits_per_symbol` of the twin.
+    pub twin_energy_flux_err_bits_per_symbol: f64,
     /// `I`.
     pub guided: ActiveRecord,
     /// `I`'s audit.
@@ -1305,7 +1309,14 @@ pub fn run_promotion_unit(
         let start = Instant::now();
         let mut twin = fresh()?;
         let mut twin_audit = PromotionAudit::default();
+        twin.learner.enable_epistemic_audit();
         twin_audit.run(&mut twin);
+        let audit = twin
+            .learner
+            .take_epistemic_audit()
+            .ok_or("epistemic audit missing")?;
+        let conservation =
+            verify_epistemic_mdl_conservation(&audit, &twin.learner, twin.elapsed_ticks());
         let twin_record = twin.finalize(twin_arm.label(), start.elapsed().as_secs_f64());
         let mut guided_audit = PromotionAudit::default();
         let guided = run_active_arm(
@@ -1321,6 +1332,8 @@ pub fn run_promotion_unit(
             twin: twin_record,
             twin_substrate_ticks: twin.elapsed_ticks(),
             twin_audit,
+            twin_flux_mdl_err_bits_per_symbol: conservation.flux_mdl_err_bits_per_symbol,
+            twin_energy_flux_err_bits_per_symbol: conservation.energy_flux_err_bits_per_symbol,
             guided,
             guided_audit,
         })

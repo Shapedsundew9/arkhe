@@ -275,12 +275,20 @@ fn g61_cell(cell: &M6Cell, horizon: u64) -> CellReport {
         [ticks.abs_diff(horizon), twin.abs_diff(horizon)].map(|d| d as f64)
     });
     r.zero("g61_max_tick_diff", max_of(ticks));
-    let errors = active_arms(cell).flat_map(|a| {
-        [
-            a.flux_mdl_err_bits_per_symbol,
-            a.energy_flux_err_bits_per_symbol,
-        ]
-    });
+    let twins = cell.promotion.iter().flat_map(|u| &u.runs);
+    let errors = active_arms(cell)
+        .flat_map(|a| {
+            [
+                a.flux_mdl_err_bits_per_symbol,
+                a.energy_flux_err_bits_per_symbol,
+            ]
+        })
+        .chain(twins.flat_map(|r| {
+            [
+                r.twin_flux_mdl_err_bits_per_symbol,
+                r.twin_energy_flux_err_bits_per_symbol,
+            ]
+        }));
     r.bound("g61_max_conservation_err", max_of(errors), |v| {
         v <= CONSERVATION_TOLERANCE
     });

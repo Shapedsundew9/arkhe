@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::harness::t4_tasks::worst_conservation_err;
 use crate::harness::transfer_runner::AuditStatus;
 use crate::harness::width_runner::W1_CONSERVATION_TOL;
 use crate::stats::{
@@ -119,12 +120,16 @@ pub fn evaluate_g51(
                     .tick_diff
                     .max(c.arm_b.arm.tick_diff)
                     .max(c.arm_c.arm.tick_diff);
-                let cons = c
-                    .arm_a
-                    .arm
-                    .max_abs_conservation_err
-                    .max(c.arm_b.arm.max_abs_conservation_err)
-                    .max(c.arm_c.arm.max_abs_conservation_err);
+                let cons = worst_conservation_err(
+                    c.arm_a
+                        .arm
+                        .max_abs_conservation_err
+                        .max(c.arm_b.arm.max_abs_conservation_err)
+                        .max(c.arm_c.arm.max_abs_conservation_err),
+                    std::iter::once(&c.source_a)
+                        .chain(&c.arm_b_sources)
+                        .map(|source| source.conservation_err),
+                );
                 let max_ab = c.arm_a.arm.raw_node_evals.max(c.arm_b.arm.raw_node_evals);
                 let raw_ratio_c = (c.arm_c.arm.raw_node_evals as f64) / (max_ab.max(1) as f64);
                 let excess = c.arm_c.arm.raw_node_evals.saturating_sub(max_ab);

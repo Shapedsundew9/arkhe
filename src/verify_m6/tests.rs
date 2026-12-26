@@ -47,7 +47,7 @@ fn every_exact_g61_bound_fails_when_planted() {
         assert_eq!(cell.verdict, Some(Verdict::Passed), "{cell:?}");
     }
     type Plant = fn(&mut M6Cell);
-    let plants: [(&str, Plant); 12] = [
+    let plants: [(&str, Plant); 14] = [
         ("sprout_blocked_max_nodes", |c| {
             c.passive[0].passive_arms[0].sprout_blocked_max_nodes = 1;
         }),
@@ -59,6 +59,12 @@ fn every_exact_g61_bound_fails_when_planted() {
         }),
         ("g61_max_conservation_err", |c| {
             c.active[0].random.flux_mdl_err_bits_per_symbol = 1e-9;
+        }),
+        ("g61_max_conservation_err", |c| {
+            c.promotion[0].runs[0].twin_flux_mdl_err_bits_per_symbol = 1e-9;
+        }),
+        ("g61_max_conservation_err", |c| {
+            c.promotion[0].runs[1].twin_energy_flux_err_bits_per_symbol = 1e-9;
         }),
         ("g61_raw_ratio_i_max", |c| {
             c.active[0].guided.record.total_node_evals *= 3;
@@ -93,6 +99,17 @@ fn every_exact_g61_bound_fails_when_planted() {
         assert!(failed(&gate.cells[0], key), "{key}: {:?}", gate.cells[0]);
         assert_eq!(gate.verdict, Verdict::Failed, "{key}");
     }
+}
+
+#[test]
+fn a_non_finite_twin_conservation_error_is_a_missing_item() {
+    let mut planted = data();
+    let run = &mut planted.cells[0].promotion[0].runs[1];
+    run.twin_energy_flux_err_bits_per_symbol = f64::NAN;
+    let gate = evaluate_g61(&planted);
+    assert_eq!(gate.cells[0].verdict, Some(Verdict::MissingItem));
+    assert_eq!(gate.cells[0].missing_keys, ["g61_max_conservation_err"]);
+    assert!(!gate.passed);
 }
 
 /// A `C1` `k1` Clean `I` episode, stopped after its first refutation that leaves no port locked,

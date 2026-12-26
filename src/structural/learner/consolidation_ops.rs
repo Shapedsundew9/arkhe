@@ -147,6 +147,10 @@ impl ArkheLearner {
                     self.tick
                 };
                 let label = format!("tick={promotion_tick}");
+                let (replay_cone_frames, replay_law_node_frames) =
+                    self.actions.as_ref().map_or((0, 0), |s| {
+                        s.replay_reserve(self.editable.economy().comparators())
+                    });
                 let ctx = PromotionSegmentContext {
                     provenance_label: &label,
                     promotion_tick,
@@ -163,6 +167,8 @@ impl ArkheLearner {
                     explorer_config: self.growth_config.explorer_config,
                     palette_transfer_enabled: self.growth_config.palette_transfer_enabled,
                     grounded_ports,
+                    replay_cone_frames,
+                    replay_law_node_frames,
                 };
                 let pre_g1 = self
                     .consolidation_telemetry
