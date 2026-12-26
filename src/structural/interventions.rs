@@ -68,6 +68,32 @@ fn lock_step_bits(width: Width, matches: u32, ticks: u32, matched: bool) -> f64 
     p_y.log2() + k
 }
 
+// Why only some starts are kept (DR #75.1, 2c). Write `F(s)` for the sum of start `s` in real
+// arithmetic, `y_i` for match or mismatch at tick `i`, `K = 2^k`, and `p_s(y)` for the probability
+// that `p_H` gives the next symbol of kind `y` (for a mismatch, one given wrong symbol) after the
+// ticks `s..t`. `F(s)` depends only on the two counts of its ticks, so
+// `F(s-1) - F(s) = log2(K p_s(y_{s-1}))` and `F(s) - F(s+1) = log2(K p_{s+1}(y_s))`.
+// Let `y_{s-1} = y_s` and `F(s) >= F(s+1)` (`F(t+1) = 0`). Counting `y_s` raises the probability of
+// its kind, `p_s(y_s) > p_{s+1}(y_s) >= 1/K`, hence `F(s-1) > F(s)`. So a maximum over all starts
+// is at the first start or at a start with `y_{s-1} != y_s`. A start after a match can hold it
+// (all mismatches after a match: each scores above `2^-k`), so both directions are kept.
+//
+// Rounding. A kept start runs the same operations as before, so its sum has the same bits, and a
+// kept sum at the threshold decides. A dropped start `s` has `float(s) <= F(s) + E <= F(s*) + E <=
+// float(s*) + 2E` for a kept `s*`, where `E` bounds the error of any sum of at most `n` steps. With
+// unit roundoff `u`, `n < 2^32`, `log2` within 2 ulp and `B = 2k + 34 >= |step bits|`: `p` has a
+// relative error of at most `2u` and `1 - p >= 1/(2n + 2)`, so one step errs by at most
+// `12u(n + 1) + 5uB`, and the running sum adds at most `1.01 u n^2 B`. Hence
+// `E <= 2u n (n + 3) B`. `rounding_band` is above `2E` by a factor of 2; inside it every start is
+// recomputed by the old loop, so no decision rests on the bound being tight.
+
+/// Width of the band below the threshold in which dropped starts can still decide; `ticks` is the
+/// length of the longest sum.
+fn rounding_band(width: Width, ticks: u32) -> f64 {
+    let n = f64::from(ticks);
+    4.0 * f64::EPSILON * n * (n + 3.0) * f64::from(2 * u32::from(width.bits()) + 34)
+}
+
 /// Lock threshold `h*(k) = k W + sum_{i<W} log2((i + 1/2) / (i + 2^k / 2))`: the evidence of an
 /// error-free run of `W = window` scored ticks (DR #69.2). It is accumulated by the same operations
 /// as the running statistic, so such a run meets it exactly at its `W`-th tick.
@@ -78,16 +104,19 @@ pub fn lock_threshold_bits(width: Width, window: usize) -> f64 {
 
 /// Evidence-based lock trigger of one port (DR #69.2).
 ///
-/// Holds `S_t = max_{s <= t} sum_{i=s..t} [log2 p_H(y_i) - log2 2^-k]`, with the counts of `p_H`
-/// restarted at every start `s`. Masked ticks must not be fed. Structural edits do not reset the
+/// Decides `S_t = max_{s <= t} sum_{i=s..t} [log2 p_H(y_i) - log2 2^-k] >= h*`, with the counts of
+/// `p_H` restarted at every start `s`. Masked ticks must not be fed. Structural edits do not reset the
 /// evidence; only [`EvidenceLock::reset`] (a refutation) does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EvidenceLock {
     width: Width,
     window: usize,
     threshold: f64,
-    /// Per start `s`: matches, ticks and accumulated bits.
+    /// Per kept start `s` (the first one and every start whose tick differs from the one before
+    /// it): matches, ticks and accumulated bits.
     starts: Vec<(u32, u32, f64)>,
+    /// Whether the last scored tick matched. With the lengths in `starts` it gives every tick.
+    last_matched: bool,
     /// Trailing run of scored matches.
     match_run: usize,
     t_lock: Option<u64>,
@@ -104,6 +133,7 @@ impl EvidenceLock {
             window,
             threshold: lock_threshold_bits(width, window),
             starts: Vec::new(),
+            last_matched: false,
             match_run: 0,
             t_lock: None,
             short_buffer: 0,
@@ -131,7 +161,10 @@ impl EvidenceLock {
         }
         let matched = self.width.normalize(predicted) == self.width.normalize(observed);
         self.match_run = if matched { self.match_run + 1 } else { 0 };
-        self.starts.push((0, 0, 0.0));
+        if self.starts.is_empty() || matched != self.last_matched {
+            self.starts.push((0, 0, 0.0));
+        }
+        self.last_matched = matched;
         let mut evidence = f64::NEG_INFINITY;
         for (matches, ticks, sum) in &mut self.starts {
             *sum += lock_step_bits(self.width, *matches, *ticks, matched);
@@ -140,7 +173,12 @@ impl EvidenceLock {
             evidence = evidence.max(*sum);
         }
         if evidence < self.threshold {
-            return false;
+            let ticks = self.starts[0].1;
+            if evidence + rounding_band(self.width, ticks) < self.threshold
+                || !self.any_start_reaches_threshold()
+            {
+                return false;
+            }
         }
         if self.match_run < self.window {
             let (criterion_met, buffered) = guard();
@@ -157,9 +195,36 @@ impl EvidenceLock {
         true
     }
 
+    /// Match or mismatch of every tick since the last reset, rebuilt from the kept starts.
+    fn history(&self) -> Vec<bool> {
+        let total = self.starts.first().map_or(0, |s| s.1);
+        let mut matched = vec![false; total as usize];
+        let (mut end, mut value) = (matched.len(), self.last_matched);
+        for &(_, ticks, _) in self.starts.iter().rev() {
+            let begin = (total - ticks) as usize;
+            matched[begin..end].fill(value);
+            (end, value) = (begin, !value);
+        }
+        matched
+    }
+
+    /// The loop over every start, as it ran on each tick before 2c.
+    fn any_start_reaches_threshold(&self) -> bool {
+        let history = self.history();
+        (0..history.len()).any(|s| {
+            let (mut matches, mut sum) = (0u32, 0.0);
+            for (ticks, &matched) in (0u32..).zip(&history[s..]) {
+                sum += lock_step_bits(self.width, matches, ticks, matched);
+                matches += u32::from(matched);
+            }
+            sum >= self.threshold
+        })
+    }
+
     /// Discards the evidence and the lock (after a refutation). Counters are retained.
     pub fn reset(&mut self) {
         self.starts.clear();
+        self.last_matched = false;
         self.match_run = 0;
         self.t_lock = None;
     }
@@ -654,3 +719,7 @@ mod tests {
         assert_eq!(max_of(0, [1.0, 1.0], 1.0), 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "interventions_tests.rs"]
+mod lock_tests;
