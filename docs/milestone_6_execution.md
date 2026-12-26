@@ -80,7 +80,12 @@ Populate from `bindings_requiring_disposition` in `check_retained_baselines.py -
 | `m5`: `candidate_list_truncated`, `lag_horizon_bound`, `eval_cap_exhausted` (3) | (a), [`DR #68`](archive/decision_records_m5.md) |
 | `m6` (14) | 71.24: `ring_period_bound` (b), the other 13 (a) |
 
-**Without a `verify-m6` disposition:** `lock_guard_short_buffer`, `lock_blocked_by_growth_guard`, `counterexample_rejections`; not in the JSON's list. (a) proposed in the [second `S4` request, section 3](evidence/m6/s4_request_m6a_second.md#3-counters-without-a-disposition-ruling-asked).
+**Three counters outside the JSON's list: ruled at `S4`, 2026-12-26** ([DR #73](decision_records.md#dr-73)). Counts per run: [second `S4` request, section 3](evidence/m6/s4_request_m6a_second.md#3-counters-without-a-disposition-ruling-asked).
+
+| Counter | Disposition | Rationale |
+| :--- | :---: | :--- |
+| `lock_guard_short_buffer`, `lock_blocked_by_growth_guard` | (a) | Every `verify-m6` run and every arm, not the census only (71.13). They can withhold locks and cost power. Limit kept. |
+| `counterexample_rejections` | (a), an observation | Not a cap: it counts candidates that the exclusion gate refused, not edits. `I` and `I-Rand` only. |
 
 ---
 
@@ -108,10 +113,10 @@ Log: [archived phase logs](archive/milestone_6_phase_logs.md).
 | :---: | :--- | :---: | :--- | :--- |
 | **0a-2** | **Complete:** 0a `9802862`, `d758160`; 0b; 1 (`DR #70`); 2 verified PASS at `4e8c428` (§4.2). Scope, allowlists and gates: [archived rows](archive/milestone_6_phase_logs.md). | - | - | Met. |
 | **3** | **Complete:** `C1`-`C3` at `1af342e`, `C4` at `2549067`, both verified PASS (§4.3). Scope, allowlist and gates: [archived row](archive/milestone_6_phase_logs.md). `C4` unit refutation uses a planted cone: a mechanism test only. | - | - | Met. |
-| **4** | **Full M6 Exploratory Census (`5_000..=5_199`), `G6.3b` Ablation & Binding Attribution, in two stages (`DR #70.19`): 4a = `C1`-`C3` on `0..=19`, then `5_000..=5_099`; 4b = `C4` and the promotion-safety units (`DR #70.18`) on `5_100..=5_199`, after the `C4` code lands. Status: closed 2026-12-24, verifier PASS at `bd96b62` (§6.1); runs done at `3034fbe`, rerun at `9d6123a` (§4.4, §4.5), bindings ruled in `DR #70.24`.** Run `arkhe explore-m6` on `0..=19` (`t_20 <= 30 min`) and `5_000..=5_199` (`/tmp/`) comparing `P-W`, `P-S` (`S-A` twin & `S-B`), `X` (exogenous schedule set; `X*` = best), `I` (`EpistemicGuided`), and `I-Rand` (`RandomExploratory`) across `C1`–`C4` ($k \in \{1, 2, 4\}$, `Clean` & `Noisy`) with `--binding-trace`; run `binding_attribution.py`; record measured exploratory feasibility & decomposition tables in `milestone_6_plan.md` §2.2, with separate columns for refutation (zero sensitivity to `A`) and re-learning (causal KT) (`DR #70.14`). Non-blocking `X-dB` diagnostic: a per-seed cyclic rotation and symbol relabelling of the same sequence (`DR #70.11`), with `k = 4` reported by `P` (`DR #70.1`). | `implementer` (`high`) | `src/harness/{action_tasks,action_runner,m6_explore}.rs`, `docs/{milestone_6_plan,milestone_6_execution}.md`; stage 4a adds the counter, CLI, test and script files listed in its brief (Level 1) | `golden_traces` bit-identical; `t_20 <= 30 min` for 4a plus 4b; `0` `SproutBlockedMaxNodes`; conservation `<= 1e-11`; `raw_ratio_i <= 1.0`; feasibility tables recorded. *(Escalate on §5 kill/revisit trigger.)* |
-| **5** | **(`G6.1`-`G6.4` locked, `DR #71` closed 2026-12-24, 71.17; `G6.5` is in `M6b`, 71.11. `M6_HOLDOUT` registry opening still to do; it grants no run.) Pre-Registration Gate Lock (`G6.1`–`G6.4`), Exact Power Table & Strict `M6_HOLDOUT` Opening (`DR #71`):** Escalate `<= 3 KB` feasibility & exact power packet from `5_000..=5_199` to Chief Scientist (`S2`); lock `P_target`, `PairedEffectTest` margins, machine-enforced Option D tail bounds, honest Rule-11 characterization boundaries, and preliminary §2.1 binding dispositions; update `milestone_6_plan.md`, `milestone_6_execution.md`, & `parameter_inventory.md`; open `M6_HOLDOUT` (`60_400..=60_499`, `allow_with_flag: true` strictly for `verify-m6 --holdout`) in `src/stats.rs` + `tests/m6_seed_guard.rs`; record `DR #71`. | `chief-scientist` (`S2`) + `implementer` (`high`) | `src/{stats,stats_tests}.rs`, `tests/m6_seed_guard.rs`, `docs/{milestone_6_plan,milestone_6_execution,parameter_inventory,decision_records}.md` | `golden_traces` bit-identical; `m6_seed_guard` & `stats` tests pass; exact power table (`> 99%` on all primary gated cells) & `DR #71` committed before Phase 6. |
-| **6** | **Registered `verify-m6`, Dev (`5_200..=5_399`), Confirmation (`20_800..=20_899`), Immediate Confirmation Seal & Pre-`S3`:** Add thin, modular `src/verify_m6/{mod,registry,controls,eval,gates,paired_audit,witness,tests}.rs` (reusing `action_runner.rs` & `stats_paired.rs`; each file `<= 1,400L`), with the `DR #70.24` clauses of `G6.1` and the "exercised" label tested in code; wire `verify-m6` (`src/lib.rs`, `tests/cli.rs`, `scripts/inspect_verify_json.py` + tests); run clean `0..=19`, dev `5_200..=5_399`, and untouched confirmation `20_800..=20_899` (`/tmp/`); **immediately seal `20_800..=20_899` (`allow_with_flag: false` in `HOLDOUT_BANKS`) after confirmation runs—pass or fail**; run `binding_attribution.py` & `check_retained_baselines.py --require-clean`; request `S3`. | `implementer` (`high`) | `src/verify_m6/*`, `src/{lib,stats,stats_tests}.rs`, `tests/{cli,m6_seed_guard}.rs`, `scripts/{inspect_verify_json,test_inspect_verify_json}.py`, `docs/{milestone_6_plan,milestone_6_execution}.md` | `verify-m6` passes `G6.1`, `G6.2a`, `G6.3a`, `G6.3b`, `G6.4` (`M6a`, no `C4`) (`StratifiedGateAudit` + `PairedEffectTest`) on dev & conf (`excluded_cases == 0`, finite enforced tails); `20_800..=20_899` sealed immediately; `check_retained_baselines.py --require-clean` passes `m2a`–`m5` + `golden_traces`. |
-| **7** | **Holdout (`60_400..=60_499`), Immediate Seal, Tooling Closeout & `S4` (`DR #72`):** *(After Chief Scientist `S3`)* Execute single-shot holdout once $\to$ `docs/evidence/m6/verify_m6_holdout_60400_60499.json` (form: §1), with `--binding-trace` and without `--witness-out`. The causal witness `docs/evidence/m6/reusable_axiom_m6_causal_witness.json` comes later from a development range, labelled "development seeds, not holdout evidence"; the `S4` request asks for that run. The holdout seal is audited on a branch before the run and merged once it ends; **7a (immediate post-holdout, pass or fail):** seal `60_400..=60_499` & retired `5_000..=5_199` (`allow_with_flag: false`), delete `explore-m6` (`src/harness/m6_explore.rs`, `Commands::ExploreM6`), wire `"m6"` into `scripts/check_retained_baselines.py`, `scripts/baseline_checks/*`, `scripts/test_check_retained_baselines.py`, `scripts/inspect_verify_json.py`, and `docs/retained_baselines.json`, complete §2.1 binding dispositions; **7b:** run `check_retained_baselines.py --require-clean --rebuild --json-out docs/evidence/m6/retained_baselines_closeout.json`, write `docs/evidence/m6/phase7_holdout_attainment.md`, update `milestone_invariants.md`, `research_record.md`, `milestone_6_plan.md`, `milestone_6_execution.md`, & Charter §7 (`M6a` closed, `M6b` open; DR #72), obtain `S4` (`DR #72`). | `implementer` (`high`) + `chief-scientist` (`S3`/`S4`) | `src/{lib,stats,stats_tests}.rs`, `src/harness/{mod,m6_explore}.rs`, `tests/{cli,m6_seed_guard,m6_action_refutation}.rs`, `scripts/{check_retained_baselines,test_check_retained_baselines,inspect_verify_json,test_inspect_verify_json}.py`, `scripts/baseline_checks/*`, `docs/retained_baselines.json`, `docs/evidence/m6/*`, `docs/{milestone_6_plan,milestone_6_execution,milestone_invariants,research_record,foundational_research_charter_v3,decision_records}.md` | Holdout passes `G6.1`, `G6.2a`, `G6.3a`, `G6.3b`, `G6.4` (`M6a`) (`excluded_cases == 0`); `60_400..=60_499` sealed immediately; `check_retained_baselines.py --self-test` & `--require-clean --rebuild` pass `m2a`–`m6` + `golden_traces`; §2.1 complete; doc/size/lint green. |
+| **4** | **Complete:** closed 2026-12-24, verifier PASS at `bd96b62`; runs at `3034fbe`, rerun at `9d6123a` (§4.4, §4.5); bindings ruled in `DR #70.24`. Scope, allowlist and gates: [archived row](archive/milestone_6_phase_logs.md#execution-4-rows-4-to-7-and-plan-6-rows-for-phases-5-and-6-moved-2026-12-26-m6a-closure). | - | - | Met, except as §4.5 records. |
+| **5** | **Complete:** `G6.1`-`G6.4` locked, `DR #71` closed 2026-12-24 (71.17); `G6.5` moved to `M6b` (71.11). [archived row](archive/milestone_6_phase_logs.md#execution-4-rows-4-to-7-and-plan-6-rows-for-phases-5-and-6-moved-2026-12-26-m6a-closure). | - | - | Met for `M6a`. |
+| **6** | **Complete for `M6a`:** development and confirmation gates passed, `5_200..=5_299` only on a rerun after a measurement fix (71.23); confirmation sealed at `a19f713`; `S3` evidence accepted (71.24). [archived row](archive/milestone_6_phase_logs.md#execution-4-rows-4-to-7-and-plan-6-rows-for-phases-5-and-6-moved-2026-12-26-m6a-closure). | - | - | Met for `M6a`. |
+| **7** | **`M6a` closed, `M6b` open** ([DR #73](decision_records.md#dr-73); in effect once a verifier confirms R1-R6). Holdout run once at `3f31dac`, sealed at `b5472c0`; closeout commit `f67f27a`: [strict pass](evidence/m6/retained_baselines_closeout.json) and full `cargo test --locked` passed. [Witness](evidence/m6/reusable_axiom_m6_causal_witness.json): development seeds `5_200..=5_299`, not holdout evidence. Figures and limits: [attainment summary](evidence/m6/phase7_holdout_attainment.md). [archived row](archive/milestone_6_phase_logs.md#execution-4-rows-4-to-7-and-plan-6-rows-for-phases-5-and-6-moved-2026-12-26-m6a-closure). | - | - | Met for `M6a`: `G6.1`, `G6.2a`, `G6.3a`, `G6.3b`, `G6.4`. `G6.5` is `M6b`. |
 
 Row 6 allowlist addition (closeout ruling, section 2): the telemetry commit also changes `src/harness/{action_runner,m6_active,m6_eval,m6_exclusion}.rs`,
 `src/structural/{sleep,interventions}.rs`, `src/structural/learner/wake.rs` (audit hook for masked reward only) and tests in `src/structural/action/state.rs`.
@@ -185,30 +190,28 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-26, `main` = `f433122` plus this docs commit. **`M6a` is complete, pending `S4`. Items 1-6 of [`DR #72`](decision_records.md#dr-72) are done; 7 and 8 are written. `S4` is not granted. Next: §6.3.**
+**Checkpoint:** 2026-12-26, `main` = `2c9e9ef` plus this docs commit. **Level 2 approved `S4` for `M6a` only ([`DR #73`](decision_records.md#dr-73)). It takes effect when a verifier confirms R1-R6; `M6a` is then closed and `M6b` stays open. Next: §6.3.**
 
 ### 6.1 Status
 
-- **Code is final at `f67f27a`.** Later commits touch no `src/`, `tests/` or `Cargo.*`: `07e97f4` (closeout JSON) and `f433122` (merge of `process-pragmatism`), both authorized by the User.
-- **Closeout pass: PASS at `f67f27a`**, 8 suites and golden traces, 0 excluded: [`retained_baselines_closeout.json`](evidence/m6/retained_baselines_closeout.json). It closes `W7_BASELINE`; do not rerun it.
-  Full `cargo test`: passed, as reported by the User; no log is on file.
-- **Witness run: PASS at `f67f27a`** on `5_200..=5_299`, development seeds, not holdout evidence. Files in `scratchpad/m6/`; hashes in the attainment summary.
-- **Written:** [attainment summary](evidence/m6/phase7_holdout_attainment.md) and [second `S4` request](evidence/m6/s4_request_m6a_second.md).
-- **Three counters need a disposition** in that ruling (request, section 3).
-- **Nothing owed by** any dispatch up to `senior-m6-paperwork`; this answers their `RESUME_STALE` lines. Do not redispatch them.
-- **`M6b` (`C4`, `G6.5`) and M7: not started.** Their order is ruled at this `S4`.
+- **Code is final at `f67f27a`.** Later commits touch no `src/`, `tests/` or `Cargo.*`.
+- **R1 is met:** full `cargo test --locked` on `f67f27a`, 568 passed, 0 failed, 2 ignored. Log and report: `DR #73`. Do not rerun it.
+- **Closeout pass: PASS at `f67f27a`:** [`retained_baselines_closeout.json`](evidence/m6/retained_baselines_closeout.json). It closes `W7_BASELINE`; do not rerun it.
+- **R2-R6 are written:** the records, and the [witness](evidence/m6/reusable_axiom_m6_causal_witness.json) (development seeds, not holdout evidence).
+- **All counters have a disposition** (§2.1).
+- **Order (`DR #73`):** M7a, `M6b`, M7b, M8. None has started. `M6b` needs an `S4` or a recorded kill before M8 is pre-registered.
+- **Nothing owed by** any dispatch up to and including the one that wrote this checkpoint; this answers their `RESUME_STALE` lines. Do not redispatch them.
 
 ### 6.2 Standing rules
 
-- **Never run a holdout or confirmation seed.** Never delete the full holdout JSON, or the closeout and witness files in `scratchpad/m6/`.
-- **Freeze:** only Markdown under `docs/` and the witness JSON may change until `S4` is ruled. No tests, baselines or seed runs are owed.
+- **Never run a holdout or confirmation seed.** Never delete the full holdout JSON, or the closeout, witness and `cargo test` files in `scratchpad/m6/`.
+- **Freeze until the check passes:** only Markdown under `docs/` and the witness JSON may change. No tests, baselines or seed runs are owed.
 - **Every result carries the limits** in `DR #72`. Never pool the runs.
 - Do not merge, remove or edit branches `m6-phase4b-removal-fix` and `m6-holdout-archive`.
 
 ### 6.3 Next dispatch
 
-1. **One verifier:** the attainment summary's figures against the archive files it names. Wording or path faults are fixed without a second check; a wrong figure goes to Level 1.
-2. **Chief Scientist, `S4`:** the second request.
-3. **After approval:** the records in section 5 of the request. **Then stop: do not start `M6b` or M7.**
+1. **One verifier confirms R1-R6 (`DR #73`) by reading files only:** no cargo, tests, baselines or seeds. Wording or path faults are fixed without a second check.
+2. **On PASS `M6a` is closed: report it and stop.** M7a and `M6b` start only on the User's instruction.
 
-Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_second_s4_request.md).
+Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_m6a_closure.md).

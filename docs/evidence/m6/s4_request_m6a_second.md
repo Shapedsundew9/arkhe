@@ -4,6 +4,8 @@
 [DR #72](../../decision_records.md#dr-72); that ruling accepted the holdout evidence and set eight items. This request covers those items only.
 Figures, digests and limits: [attainment summary](phase7_holdout_attainment.md) ("the summary"). Files without a path are in `scratchpad/m6/` (not committed).
 
+**Outcome, added 2026-12-26:** `S4` approved for `M6a` only, with conditions R1-R6: [DR #73](../../decision_records.md#dr-73), which also corrects the wording of section 3. The rest is as sent, except the note at the gap in section 1.
+
 ## 1. The eight items
 
 | Item | State | Evidence |
@@ -21,6 +23,8 @@ Figures, digests and limits: [attainment summary](phase7_holdout_attainment.md) 
   Under the merged [gate rule](../../instructions/roles/senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start) the strict pass still counts.
 - **Gap:** the verifier reports for items 3 and 4, the full `cargo test`, the closeout pass and the witness run are not on file in `scratchpad/m6/`. Their results are as reported by the User and the
   Coordinator. For the strict pass and the witness run, Level 1 read the saved JSON files, which agree. For `cargo test` no log or report was found.
+  **Closed 2026-12-26, after this request was sent:** the `cargo test` log and the verifier reports are now in `scratchpad/m6/` and support the results above. The log's name, digest and counts are in
+  [DR #73](../../decision_records.md#dr-73).
 - **Sign-off evidence:** both JSON paths, the per-task tables and the tails result are in the summary, sections 2 and 3; every tail value is in `s4_holdout_tables.txt`.
   Provenance: holdout `3f31dac`, closeout `f67f27a`, both `git_dirty: false`. All consumed ranges are closed.
 

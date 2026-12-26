@@ -36,6 +36,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 71, part 4 | `G6.2` split, development runs, confirmation seal (`s2`, 2026-12-25) | `G6.2` one gate; development 10 x 20 | **`G6.2a` gates every cell; `G6.2b` is reported and never gates. Two runs of 5 x 20.** See [DR #71, part 4](#dr-71-part-4) below. | A required promotion judgement in every cell has no Rule-9 basis. |
 | 71, part 5 | `S3` review of the `M6a` confirmation evidence (`s3`, 2026-12-25) | `request_s3_verify_m6.md`; strict baselines rerun at `229178f` | **Evidence accepted for `S3`, `M6a` (`C1`-`C3`) only. Holdout not authorized; no seed range or `verify-m6` run is.** See [DR #71, part 5](#dr-71-part-5) below. | The evidence suffices for `M6a`; six conditions come before a holdout request. |
 | 72 | First `S4` request for `M6a` (`s4`, 2026-12-25) | `docs/evidence/m6/s4_request_m6a.md` | **`S4` refused on this request; holdout evidence accepted, `M6a` only.** Eight items gate a second request. See [DR #72](#dr-72) below. | Sign-off evidence is incomplete: no strict pass covers the code after the seal. |
+| 73 | Second `S4` request for `M6a` (`s4`, 2026-12-26) | `docs/evidence/m6/s4_request_m6a_second.md` | **`S4` approved, `M6a` only; in effect once a verifier confirms R1-R6.** Three counters (a); order M7a, `M6b`, M7b, M8. See [DR #73](#dr-73) below. | The gaps of DR #72 are closed or are conditions R1-R6. |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
@@ -117,6 +118,40 @@ Level-2 Chief Scientist `s4` ruling of 2026-12-25 on the [first request](evidenc
 The only seed runs allowed are the closeout pass and the witness run; no holdout or confirmation seed.
 
 **Not rechecked by Level 2:** J's check E counts and the `m2a`-`m5` dispositions. Not known: whether clippy passes on `1.100.1`.
+
+## DR #73
+
+Level-2 Chief Scientist `s4` ruling of 2026-12-26 on the [second request](evidence/m6/s4_request_m6a_second.md), condensed by Level 1 from the Coordinator's relay. The full text, saved by
+the Coordinator and not committed: `scratchpad/m6/s4_ruling_m6a.md`, SHA-256 `dd590bedcf8f30e2950f30096967a7817beca3ce74faf3cedfc3457087adc4e5`.
+
+**`S4` is approved for `M6a` only: `C1`-`C3`, `G6.1`-`G6.4`.** For `G6.2` this means `G6.2a` (71.20). The limits of [DR #72](#dr-72), answer 1, go with every result. `M6b` (`C4`, `G6.5`) stays open.
+
+**Status: conditional.** The approval takes effect when a verifier confirms R1-R6 by reading files only. Until then, "`M6a` closed" in any document is subject to this line.
+
+**Dispositions:**
+
+- **`lock_guard_short_buffer`, `lock_blocked_by_growth_guard`: (a).** Their scope is wider than the census (71.13): it covers every `verify-m6` run. They can withhold locks and cost power, and no document may
+  describe them as free of risk.
+- **`counterexample_rejections`: (a), an observation, not a cap.** It counts candidates that the exclusion gate refused, not edits. This corrects section 3 of the request.
+
+**Order: M7a, then `M6b`, then M7b, then M8.** This ruling starts none of them. `M6b` needs an `S4` or a recorded kill before M8 is pre-registered.
+
+**Conditions:**
+
+| Condition | Content |
+| :--- | :--- |
+| R1, met | Full `cargo test --locked` on `f67f27a`: evidence below |
+| R2 | This entry: ruling, dispositions, order, R1 evidence, closeout JSON |
+| R3 | [Milestone invariants](milestone_invariants.md): `M6a` on the retained list, `M6b` on the horizon |
+| R4 | [Charter v3 §7](foundational_research_charter_v3.md#7-milestones) and its status line: "`M6a` closed, `M6b` open". [Charter v4 §6](foundational_research_charter_v4.md#6-milestones-m7m12-and-governance): the same status in §6.1, an `M6b` row between M7a and M7b in §6.2, and a status line that archives v3 only once `M6a` and `M6b` are both closed |
+| R5 | Status lines: [attainment summary](evidence/m6/phase7_holdout_attainment.md), [plan §6](milestone_6_plan.md#6-user-sign-off--attainment-record), [research record §9](research_record.md#9-m6a-interventional-falsification-h10-on-c1-c3), [execution](milestone_6_execution.md) §2.1, §4 row 7 and §6 |
+| R6 | [Witness JSON](evidence/m6/reusable_axiom_m6_causal_witness.json) committed unchanged, SHA-256 `cbf0d2d449c384bb220feafe3330d1b16037561104ebde28aeb90f73eca8fc0e`. Development seeds (`5_200..=5_299`), not holdout evidence |
+
+**R1 evidence** (files in `scratchpad/m6/`, not committed): exit 0; 568 passed, 0 failed, 2 ignored; golden traces passed. Log `cargo_test_f67f27a.log`, SHA-256
+`9b42f1558c3fd7408594e7322f5f56aec0e2528ea3de87f6e3248a8bec3d24b3`. Verifier report `handback_verify_m6_gate_34.md`, which names the commit and the exit code. This closes the gap in section 1 of the request.
+
+**Closeout JSON:** [`docs/evidence/m6/retained_baselines_closeout.json`](evidence/m6/retained_baselines_closeout.json): `require_clean` true, `passed` true, `git_dirty` false, at `f67f27a`. SHA-256
+`f3dd61ddbb39e9ee392a73b14baa89c5c1b947b5cfb9cde9c698bd6a5160d22a`.
 
 ## DR #69 (rows 69.1–69.8)
 

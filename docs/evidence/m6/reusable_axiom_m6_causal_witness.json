@@ -1,0 +1,55 @@
+{
+  "task": "C1",
+  "width_bits": 1,
+  "regime": "clean",
+  "seed": 5201,
+  "refuted_cones": [
+    {
+      "port": 1,
+      "tick": 131,
+      "test_index": 1,
+      "hypothesis_bits": 6.0,
+      "cone": "Circuit { width: Width(1), num_inputs: 2, num_outputs: 2, wire_delay: Combinational, nodes: [Split], edges: [Edge { src: BoundaryIn(0), dst: NodeIn { node: NodeId(0), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(0), port: 0 }, dst: BoundaryOut(1), hops: 0 }], widths: None, action_output_count: 0 }",
+      "registers": [],
+      "env_tick": 132,
+      "env_state": "C1(SpuriousForkGenerator { width: Width(1), pattern: PeriodicPattern { symbols: [1, 0, 1, 1, 0, 0] }, tick: 132 })",
+      "clean_frame": [
+        0,
+        0
+      ],
+      "replay": {
+        "do_ticks": 255,
+        "passive_matches": 255,
+        "do_matches": 121,
+        "wrongful": false
+      }
+    },
+    {
+      "port": 1,
+      "tick": 546,
+      "test_index": 2,
+      "hypothesis_bits": 75.50977500432694,
+      "cone": "Circuit { width: Width(1), num_inputs: 2, num_outputs: 2, wire_delay: Combinational, nodes: [Delay { init: 0 }, Delay { init: 0 }, Delay { init: 0 }, Delay { init: 0 }, Delay { init: 0 }, Delay { init: 0 }], edges: [Edge { src: BoundaryIn(0), dst: NodeIn { node: NodeId(0), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(0), port: 0 }, dst: NodeIn { node: NodeId(1), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(1), port: 0 }, dst: NodeIn { node: NodeId(2), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(2), port: 0 }, dst: NodeIn { node: NodeId(3), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(3), port: 0 }, dst: NodeIn { node: NodeId(4), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(4), port: 0 }, dst: NodeIn { node: NodeId(5), port: 0 }, hops: 0 }, Edge { src: NodeOut { node: NodeId(5), port: 0 }, dst: BoundaryOut(1), hops: 0 }], widths: None, action_output_count: 0 }",
+      "registers": [
+        0,
+        0,
+        1,
+        1,
+        0,
+        1
+      ],
+      "env_tick": 547,
+      "env_state": "C1(SpuriousForkGenerator { width: Width(1), pattern: PeriodicPattern { symbols: [1, 0, 1, 1, 0, 0] }, tick: 547 })",
+      "clean_frame": [
+        1,
+        0
+      ],
+      "replay": {
+        "do_ticks": 249,
+        "passive_matches": 249,
+        "do_matches": 125,
+        "wrongful": false
+      }
+    }
+  ]
+}

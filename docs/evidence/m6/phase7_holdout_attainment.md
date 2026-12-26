@@ -1,6 +1,6 @@
 # Milestone M6a Phase 7: holdout attainment and closeout evidence
 
-**Date:** 2026-12-26. **Status:** complete, pending the `S4` ruling. **Scope:** `M6a` only (`C1`-`C3`, `G6.1`-`G6.4`). `M6b` (`C4`, `G6.5`) is open and not started.
+**Date:** 2026-12-26. **Status:** `M6a` closed; `S4` approved, in effect once a verifier confirms R1-R6 ([DR #73](../../decision_records.md#dr-73)). **Scope:** `M6a` only (`C1`-`C3`, `G6.1`-`G6.4`). `M6b` (`C4`, `G6.5`) is open and not started.
 **Rulings:** [DR #72](../../decision_records.md#dr-72) and `DR #71` ([archive](../../archive/decision_records_m6.md)). **Request:** [second `S4` request](s4_request_m6a_second.md).
 
 ## 1. Limits, to state with every result
@@ -21,7 +21,7 @@ independent cases, and no bound or p-value of those cells is evidence of a rate.
 | [`retained_baselines_closeout.json`](retained_baselines_closeout.json) | Strict pass (`--require-clean --rebuild`) at `f67f27a`, after the seal | `passed: true`: golden traces, 8 suites, 43 gates, 0 excluded | `f3dd61ddbb39e9ee392a73b14baa89c5c1b947b5cfb9cde9c698bd6a5160d22a` |
 | `scratchpad/m6/closeout_artifacts/m6_dev100.json` (not committed) | The `m6` suite of that pass, `5_200..=5_299` | `passed: true` | `a98f2dfffa00fbc4612f46bdcc47ffcb2478468613a5a2dcccb3e95e28783d17` |
 | `scratchpad/m6/verify_m6_witness_run.json` (not committed) | Witness run at `f67f27a`, `5_200..=5_299` | `passed: true` | `58916cded327ceef99021fab54e85369b0896361609fbbeb255e3a0dedc78492` |
-| `scratchpad/m6/reusable_axiom_m6_causal_witness.json` | Witness of that run (section 5) | **development seeds, not holdout evidence** | `cbf0d2d449c384bb220feafe3330d1b16037561104ebde28aeb90f73eca8fc0e` |
+| [`reusable_axiom_m6_causal_witness.json`](reusable_axiom_m6_causal_witness.json) | Witness of that run (section 5), copied unchanged from `scratchpad/m6/` | **development seeds, not holdout evidence** | `cbf0d2d449c384bb220feafe3330d1b16037561104ebde28aeb90f73eca8fc0e` |
 
 - Every run used `rustc 1.100.1`. Source digest: holdout `49534acca64442ae6adb32073ffa8212`; closeout and witness `d8eed66bb50dfec7626e57894f65f24f`.
 - The code changed between the two: the seal, the compiler pin, one lint fix and the removal of `explore-m6`. The holdout is evidence for `3f31dac`. On `5_200..=5_299` the outcomes compared
@@ -95,14 +95,14 @@ Each total equals the report's own total where the report lists the counter, and
 | `sprout_budget_exhausted` | 277889 | 0/0/0 | 9771/4742/4742 | 7318/3827/3827 | 5136/67709/1856 | 5105/67795/- | 17777/1631/1305 | 10797/2287/1043 | 16917/8258/- | 32942/3104/- |
 | `surgery_cap_exhausted` | 205 | 0/0/0 | 1/0/0 | 1/0/0 | 4/43/7 | 4/41/- | 4/4/0 | 77/1/0 | 4/1/- | 5/8/- |
 
-Dispositions: [execution §2.1](../../milestone_6_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4). Open ones: the [second request](s4_request_m6a_second.md), section 3.
+Dispositions: [execution §2.1](../../milestone_6_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4). The last three, `lock_guard_short_buffer`, `lock_blocked_by_growth_guard` and `counterexample_rejections`, were ruled in [DR #73](../../decision_records.md#dr-73).
 
 ## 5. Witness
 
-Label: **development seeds, not holdout evidence.** One run at `f67f27a`: `verify-m6 --banks 5 --seed-offset 5200 --seeds 20`, seeds `5_200..=5_299`. The witness is `C1` `k1` Clean, seed 5201: two
+File: [`reusable_axiom_m6_causal_witness.json`](reusable_axiom_m6_causal_witness.json). Label: **development seeds, not holdout evidence.** One run at `f67f27a`: `verify-m6 --banks 5 --seed-offset 5200 --seeds 20`, seeds `5_200..=5_299`. The witness is `C1` `k1` Clean, seed 5201: two
 refuted cones on port 1, at ticks 131 and 546. On replay both refutations are not wrongful: every passive tick matched, but only 121 of 255 and 125 of 249 do-ticks.
 
 ## 6. Verdict
 
-Subject to the `S4` ruling and within the limits of section 1: on the untouched holdout, `G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed. In the gated Clean `C2` cells, intervention refuted the
+Within the limits of section 1: on the untouched holdout, `G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed. In the gated Clean `C2` cells, intervention refuted the
 spurious law that the passive twin kept. This supports the `M6a` part of `H10` on Clean only.
