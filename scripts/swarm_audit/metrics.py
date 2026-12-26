@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
-from swarm_audit.common import wtok, wtok_calls  # noqa: E402,F401
+from swarm_audit.common import idle_split, union, wtok, wtok_calls  # noqa: E402,F401
 from swarm_audit.ledger import LEDGER_SCHEMA, Agent, Call, Run, Signal, ToolEvent  # noqa: E402
 from watchdog.shell_reads import edits_source, shell_read_paths  # noqa: E402
 from watchdog.transcript_checks import normalize_read_path  # noqa: E402
@@ -164,26 +164,14 @@ def cache_misses(view: AgentView, cache_model: str, cat: dict[str, Any]) -> list
 
 
 def idle_no_agent(run: Run, vs: dict[str, AgentView]) -> float:
-    """Seconds the coordinator waited with no subagent running (gaps over ``IDLE_GAP_SECS``)."""
+    """Seconds the coordinator waited with no subagent running (gaps over ``IDLE_GAP_SECS``), quota pauses excluded."""
     coord = vs.get(run.coordinator_agent or "")
     if not coord:
         return 0.0
     stamps = sorted(t for t in [c.ts for c in coord.calls] + [e.end for e in coord.events] if t)
-    spans = sorted((v.agent.start, v.agent.end) for k, v in vs.items()
-                   if k != run.coordinator_agent and v.agent.start is not None and v.agent.end is not None
-                   and v.agent.end >= v.agent.start)
-    busy: list[tuple[float, float]] = []
-    for s, e in spans:
-        if busy and s <= busy[-1][1]:
-            busy[-1] = (busy[-1][0], max(busy[-1][1], e))
-        else:
-            busy.append((s, e))
-    total = overlap = 0.0
-    for a, b in zip(stamps, stamps[1:]):
-        if b - a > IDLE_GAP_SECS:
-            total += b - a
-            overlap += sum(max(0.0, min(b, e) - max(a, s)) for s, e in busy)
-    return total - overlap
+    busy = union((v.agent.start, v.agent.end) for k, v in vs.items() if k != run.coordinator_agent)
+    pauses = [(s.ts, s.value) for s in coord.signals if s.type == "quota_pause"]
+    return idle_split(stamps, busy, pauses, IDLE_GAP_SECS)[2]
 
 
 def fixed_cost_wtok(view: AgentView) -> int | None:

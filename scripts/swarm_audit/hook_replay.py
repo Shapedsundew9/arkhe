@@ -16,6 +16,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_roles  # noqa: E402
 import claude_watchdog as cw  # noqa: E402
+from watchdog import claude_dispatch  # noqa: E402
 from swarm_audit.ledger import Agent, Run, ToolEvent, list_ledgers, read_ledger  # noqa: E402
 
 ALERT_TAG_RE = re.compile(r"\[(W\d+[A-Z0-9_]*)\]")
@@ -44,6 +45,24 @@ def _tool_input(event: ToolEvent) -> dict[str, Any]:
     if tool in ("Agent", "Task"):
         return {"subagent_type": event.cmd or ""}
     return {}
+
+
+PREFLIGHT_RE = re.compile(r"claude_watchdog\.py\s+preflight\b(?P<args>[^\n;|]*)")
+
+
+def _replay_preflight(state: dict[str, Any], event: ToolEvent, ts: float) -> None:
+    """A preflight is a CLI call, not a hook event: a passing one in the ledger gives its dispatch record."""
+    for match in PREFLIGHT_RE.finditer(event.cmd or "") if event.tool == "Bash" and not event.error else ():
+        args = match["args"]
+        named = re.search(r"--role[ =]+([\w-]+)", args)
+        role = agent_roles.resolve_role_name(named[1]) if named else None
+        stage = re.search(r"--stage[ =]+(\w+)", args)
+        if role:
+            try:
+                model, effort = claude_dispatch.resolve_dispatch(role, stage[1] if stage else None, "--opt-in" in args)
+            except ValueError:
+                continue
+            claude_dispatch.record_preflight(state, role, model, effort, ts, state.setdefault("dispatch", {}).get(role))
 
 
 def _decision_kind(out: dict[str, Any] | None) -> str:
@@ -133,6 +152,7 @@ def replay_run(run: Run, repo: Path | None = None) -> dict[str, Any]:
             "tool_input": _tool_input(ev),
             "tool_use_id": f"replay_{idx}",
         }
+        _replay_preflight(state, ev, ts)
         before_alerts = len(state["alerts"])
         pre_out = cw.pre_tool_use(inst, payload, state, cfg, ts)
         kind = _decision_kind(pre_out)

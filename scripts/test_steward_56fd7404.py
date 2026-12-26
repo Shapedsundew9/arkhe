@@ -133,8 +133,13 @@ class CoordinatorCompactionTest(Base):
                                "cwd": str(self.root), "transcript_path": str(self.transcript)}, self.sdir, NOW)
 
     def test_dispatch_and_commit_wait_for_the_contract_after_a_compaction(self) -> None:
+        with cw.locked_state(self.sdir, NOW) as state:
+            state["dispatch"] = {"verifier": {"model": "sonnet", "effort": "medium", "unused": 1}}
         self.assertEqual(self.dispatch("1"), "")
-        self.assertIn("Arkhe coordinator compaction", self.compact())
+        guide = self.compact()
+        self.assertIn("Arkhe coordinator compaction", guide)
+        self.assertIn("preflight --role <registry role>", guide)
+        self.assertIn("KEEPWARM_FIRE", guide)
         self.assertIn("[W9_COMPACT]", self.dispatch("2"))
         for tid, cmd in (("3", "git add docs/x.md && git commit -m x"), ("4", "git merge --ff-only wip")):
             self.assertIn("[W9_COMPACT]", self.denied(self.coord("PreToolUse", tid, cmd=cmd)))

@@ -10,7 +10,7 @@ from typing import Any, Callable
 from swarm_preflight import DOC_WRITERS, DR_RE, EXEMPT_BUDGET_ROLES
 
 from .claude_coord import LIVE_AGENT_SECS, check_brief
-from .claude_dispatch import resolve_dispatch
+from .claude_dispatch import record_preflight, resolve_dispatch
 from .config import (
     GUARDRAIL_MASK_PATTERNS,
     PROTECTED_HOLDOUT_PATTERNS,
@@ -224,7 +224,7 @@ def run_claude_preflight(
 ) -> tuple[str, int]:
     """W11 + W12 mechanical pre-dispatch preflight for Claude Code coordinator."""
     state.setdefault("spawn_history", [])
-    state.setdefault("dispatch", {}).pop(role, None)  # only a passing preflight leaves a dispatch record
+    prior = state.setdefault("dispatch", {}).pop(role, None)  # only a passing preflight leaves a dispatch record
     try:
         model, effort = resolve_dispatch(role, stage, opt_in)
     except ValueError as exc:
@@ -338,7 +338,7 @@ def run_claude_preflight(
 
     attempt_note = f" attempt={prior_count + 1}/3" if not is_exempt else ""
     if known:
-        state["dispatch"][role] = {"ts": now, "model": model, "effort": effort}
+        record_preflight(state, role, model, effort, now, prior)
     ok = (
         f"PREFLIGHT_OK claude role={role} model={model} effort={effort} quota={qstatus['verdict']}"
         f"{attempt_note} head={main_head[:10]}{brief_note}{docs_note}"

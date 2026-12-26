@@ -91,7 +91,7 @@ These are the contract philosophy. Any change to the audit is checked against th
    a term.
 4. **Live and post-hoc parity.** Every catalog code names its live detector (a `W*` code), or
    says `post-hoc only` and gives a reason. When a code recurs across two audits with no live
-   detector, the analyzer raises it as `UNMECHANIZED_RECURRENCE`, unless the catalog marks the code
+   detector, and occurs in the audited run, the analyzer raises it as `UNMECHANIZED_RECURRENCE`, unless the catalog marks the code
    `self_signal` (the event is already its own live signal). This makes "mechanize the mechanical"
    something a check can verify.
 5. **Capability gaps are explicit.** An adapter declares what its harness can evidence (§7). A rule
@@ -153,7 +153,7 @@ A versioned, JSON-serializable record. It is the only thing L2+ consume.
 | `Agent` | `agent_id`, `role` (registry key or `null`), `model_family`, `efforts`, `cache_ttl`, `start`, `end`, `parent`, `dispatch_bytes`, `report_tag`, `report_bytes`, `commit`, `subphase`, `attempt`, `carried_over` (another agent built on its commits) |
 | `Call` | `agent_id`, `ts`, `model`, `effort`, `in`, `cw`, `cw1h`, `cr`, `out` (one per API message, deduplicated) |
 | `ToolEvent` | `agent_id`, `ts`, `end`, `tool`, `kind` (`read`/`edit`/`shell`/`codegraph`/`dispatch`/`other`), `cmd`, `exit`, `error`, `bytes_out`, `writes_guarded` |
-| `Signal` | `agent_id`, `ts`, `type` (`alert`/`hook_denial`/`gate_fail`/`refusal`/`compaction`/`quota_warning`/`rate_limit`), `code`, `text` (bounded) |
+| `Signal` | `agent_id`, `ts`, `type` (`alert`/`hook_denial`/`gate_fail`/`refusal`/`compaction`/`quota_warning`/`rate_limit`/`quota_pause`), `code`, `text` (bounded) |
 | `Message` | `ts`, `from`, `to`, `tag`, `bytes`, `midbody_mentions` (board posts, dispatch prompts, hand-backs) |
 | `QuotaSample` | `ts`, `pool`, `pct_remaining`, `resets_at`, `source` |
 

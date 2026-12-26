@@ -209,7 +209,7 @@
   "code": "COORD_WARMUP",
   "class": "policy-conflict",
   "dimension": 4,
-  "severity_rule": "contract",
+  "severity_rule": "cost",
   "requires": [
    "dispatch_reports"
   ],

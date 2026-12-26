@@ -21,6 +21,7 @@
         "neon": 10,
         "carbon": 30
       },
+      "weekly_window_ratio": 3.4,
       "cache_model": "soft",
       "token_weights": {
         "write": 1.0,
@@ -125,15 +126,16 @@
         "slow_cmd_runtime_secs": 210
       },
       "weekly_cap_pct": 10,
+      "weekly_window_ratio": 7.8,
       "auto_compact_window": 400000,
       "coordinator_compact_window": 110000,
       "auto_compact_trigger_ratio": 0.77,
       "model_session_profiles": {
         "haiku": {
           "eoq": {
-            "warmup_ctx": 40000,
-            "delta": 1900,
-            "out_per_turn": 831,
+            "warmup_ctx": 46000,
+            "delta": 1300,
+            "out_per_turn": 603,
             "cache_ttl": "1h",
             "price_cliff_ctx": 95000,
             "handoff_reserve_ctx": 10000

@@ -39,7 +39,12 @@ At the start of each phase (when spawned fresh by the Coordinator):
    never whole: `python3 scripts/doc_section.py <doc>` lists headings with sizes, and
    `python3 scripts/doc_section.py <doc> "<heading text>" ...` prints the ones you name. In your posts and
    briefs, cite the sections the next agent needs, not the files.
-2. Write the detailed phase specification to `scratch-dir` (`brief_<phase>.md`), including:
+2. **Worker brief first.** Write the worker brief to disk before you read source that only the verifier brief or a later
+   step needs. Probes and paper calculations get their own dispatch.
+   - **Split:** when parts of a phase can be merged separately, write one brief per part and have them run one after another.
+     "One worker per phase" from the User means one at a time, unless the User says otherwise.
+   - **Settle:** for each design choice the plan leaves open, the brief decides it or says that the worker decides.
+3. Write the detailed phase specification to `scratch-dir` (`brief_<phase>.md`), including:
    - Exact scope, file allowlist, parameters/formulas, and acceptance tests;
    - **CodeGraph-verified `file:line` anchors** for every symbol the worker must edit so the worker starts
      editing within `<= 60K` tokens instead of full-scanning large modules;
@@ -72,7 +77,7 @@ At the start of each phase (when spawned fresh by the Coordinator):
      compiler pin are unchanged. If a strict pass fails, bisect it over the merges since the last one.
    - Hand-over of partial WIP as a scratch patch or committed WIP branch, never another agent's
      workspace path.
-3. `post(coordinator, [request-spawn])` with a `<= 5`-line pointer naming the worker role, effort,
+4. `post(coordinator, [request-spawn])` with a `<= 5`-line pointer naming the worker role, effort,
    subphase ID, and `scratch-dir` brief path, then `sleep-until-addressed`.
 
 ## 2. Escalation triage

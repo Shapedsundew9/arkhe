@@ -297,16 +297,21 @@ def _coord_warmup(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     warm, cap = c.bounds().get("target_warmup_ctx"), c.bounds().get("max_ctx") or 0
     spawns = [e for e in c.events if e.kind == "dispatch"]
     ctxs = []
-    for e in spawns:
+    for i, e in enumerate(spawns):
+        if i and spawns[i - 1].error:  # a retry of a denied dispatch is not a cycle
+            continue
         before = [x for x in c.calls if x.ts and e.ts and x.ts <= e.ts]
         if before:
             ctxs.append(metrics.ctx_of(before[-1]))
     if warm and ctxs and ctxs[0] > warm:
-        step = (ctxs[-1] - ctxs[0]) / (len(ctxs) - 1) if len(ctxs) > 1 else 0
+        grown = [b - a for a, b in zip(ctxs, ctxs[1:]) if b >= a]  # a fall is a compaction, not negative growth
+        step = sum(grown) / len(grown) if grown else 0
         room = (f"; at ~{ktok(step)} per dispatch cycle the {ktok(cap)} cap allows "
                 f"~{int((cap - ctxs[0]) / step)} dispatches per coordinator session") if step > 0 and cap > ctxs[0] else ""
+        w = agent_roles.token_weights(ctx.run.harness, c.agent.model_ref)
+        write = w.get("write_1h", w["write"]) if c.agent.cache_ttl == "1h" else w["write"]
         yield Hit(c.agent.agent_id, f"{ktok(ctxs[0])} context at first dispatch (warmup target {ktok(warm)}){room}.",
-                  spawns[0].ts, "agent coordinator")
+                  spawns[0].ts, "agent coordinator", waste_wtok=(ctxs[0] - warm) * write)
 
 
 @rule("BRIEF_SIZE")
@@ -369,6 +374,12 @@ def _idle(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
         yield Hit("coordinator", f"{dur(secs)} with no agent running.", None, "agent coordinator", waste_secs=secs)
 
 
+def _occurs(ctx: Ctx, code: str, cat: dict[str, Any], role: str | None) -> bool:
+    """The code fires for this role in the audited run; an old register entry alone is not a recurrence."""
+    views = (ctx.vs.get(hit.agent_id) for hit in RULES[code](ctx, cat))
+    return any(role is None or (v is not None and v.agent.role == role) for v in views)
+
+
 @rule("UNMECHANIZED_RECURRENCE")
 def _unmechanized(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
     catalog = load_catalog()
@@ -387,7 +398,7 @@ def _unmechanized(ctx: Ctx, cat: dict[str, Any]) -> Iterator[Hit]:
         if measurable and ctx.run.harness not in measurable:
             continue
         audits = e.get("audits") or []
-        if len(audits) >= UNMECHANIZED_MIN_AUDITS:
+        if len(audits) >= UNMECHANIZED_MIN_AUDITS and _occurs(ctx, code, catalog[code], e.get("role")):
             role = e.get("role") or "any"
             yield Hit(
                 "coordinator",

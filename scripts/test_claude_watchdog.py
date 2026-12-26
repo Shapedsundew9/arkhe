@@ -242,8 +242,8 @@ class ClaudeWatchdogTest(unittest.TestCase):
         self.assertEqual(verdict(10, seven=80), "QUOTA_OK")
         self.assertEqual(verdict(10, seven=80, role="senior-scientist"), "QUOTA_OK")
         self.assertEqual(verdict(10, seven=89), "QUOTA_OK")
-        self.assertEqual(verdict(10, seven=89.5), "QUOTA_SPAWN_FREEZE")
-        self.assertEqual(verdict(10, seven=88, role="senior-scientist"), "QUOTA_SPAWN_FREEZE")
+        self.assertEqual(verdict(10, seven=89.7), "QUOTA_SPAWN_FREEZE")
+        self.assertEqual(verdict(10, seven=88.5, role="senior-scientist"), "QUOTA_SPAWN_FREEZE")
         self.assertEqual(verdict(78, seven=80), "QUOTA_PAUSE")  # the 5-hour line has not moved
 
     def test_user_quota_floor_moves_every_five_hour_line_and_not_the_weekly_cap(self) -> None:
@@ -311,6 +311,24 @@ class ClaudeWatchdogTest(unittest.TestCase):
         st2 = self.state()
         self.assertEqual(st2["quota"]["ts"], NOW + 120)
         self.assertEqual(st2["wtok_since_quota"], {})
+
+    def test_an_idle_sessions_old_reading_changes_nothing(self) -> None:
+        def post(used: float, week: float, at: float, session: str, reset: float = NOW + 3600) -> None:
+            cw.record_statusline({"session_id": session, "rate_limits": {
+                "five_hour": {"used_percentage": used, "resets_at": reset},
+                "seven_day": {"used_percentage": week, "resets_at": NOW + 4 * 86400}}}, self.sdir, at)
+
+        post(24, 13, NOW, "idle-session")
+        post(68, 18, NOW + 10, "live-session")
+        with cw.locked_state(self.sdir, NOW + 11) as st:
+            st["wtok_since_quota"]["sonnet"] = 1_000_000.0
+        post(24, 13, NOW + 400, "idle-session")  # past the heartbeat too: no history row either
+        st = self.state()
+        self.assertEqual((st["quota"]["five_hour"]["used"], st["wtok_since_quota"]["sonnet"]), (68.0, 1_000_000.0))
+        rows = [json.loads(x) for x in (self.sdir / "quota_history.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["five_hour"]["used"], r["session"]) for r in rows], [(24.0, "idle-ses"), (68.0, "live-ses")])
+        post(1, 18, NOW + 3700, "live-session", reset=NOW + 21_600)  # a new window starts low and counts
+        self.assertEqual(self.state()["quota"]["five_hour"]["used"], 1.0)
 
     def test_pre_tool_edit_integrity_w3_w4_w12_and_authorize(self) -> None:
         self.row(self.sub, 30_000)

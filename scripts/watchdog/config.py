@@ -216,7 +216,7 @@ class WatchdogConfig:
     quota_pause_pct: int = 22
     carbon_freeze_pct: int = 30
     weekly_cap_reset_hours: float = 6.0
-    weekly_cap_window_ratio: float = 3.4
+    weekly_cap_window_ratio: float = agent_roles.weekly_window_ratio("antigravity")
     heartbeat_active_mins: int = 30
     heartbeat_est_pts: float = 8.0
     heartbeat_uncached_tokens: int = 2_500_000

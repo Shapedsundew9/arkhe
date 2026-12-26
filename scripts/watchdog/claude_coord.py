@@ -42,6 +42,7 @@ KEEPWARM_MARGIN_SECS = 600
 KEEPWARM_AFTER_SECS = COORD_CACHE_TTL_SECS - KEEPWARM_MARGIN_SECS
 KEEPWARM_POLL_SECS = 60
 KEEPWARM_MAX_LIFE_SECS = 12 * 3600
+KEEPWARM_START_RE = re.compile(r"claude_watchdog\.py\s+keepwarm\b(?!\s+(?:-h|--help)\b)")
 # One Bash call is capped at BASH_MAX_TIMEOUT_MS (.claude/settings.json: 3 h). The full
 # retained-baseline pass outgrew a 1 h cap (run 71d8078e killed it at ~55 min).
 BASH_HARD_CAP_SECS = 3 * 3600
@@ -190,8 +191,9 @@ COORD_COMPACTION_GUIDE = (
     "Arkhe coordinator compaction: keep verbatim the User's instructions and stop conditions, the milestone and phase, "
     "each running agent's id, role and task, unmerged branches, scratch and hand-over paths, pending requests, whether "
     "keep-warm is running, and the exact next step. Drop report bodies and tool output already acted on. State first in "
-    f"the summary: before any dispatch, commit or merge, read {COORD_CONTRACT} again; and a dispatch prompt never sets a "
-    "commit co-author."
+    f"the summary: before any dispatch, commit or merge, read {COORD_CONTRACT} again; every dispatch needs its own "
+    "`claude_watchdog.py preflight --role <registry role>` first; keep-warm is started again only after KEEPWARM_FIRE, "
+    "KEEPWARM_EXPIRED or KEEPWARM_MISSING; and a dispatch prompt never sets a commit co-author."
 )
 
 
@@ -518,14 +520,32 @@ def keepwarm(
         sleep(wait)
 
 
-def keepwarm_missing(pidfile: Path) -> str | None:
-    """A line for the dispatch preflight when no live keep-warm process owns ``pidfile``."""
+def keepwarm_alive(pidfile: Path) -> bool:
+    """True while a keep-warm process owns ``pidfile``."""
     try:
         pid = int(pidfile.read_text(encoding="utf-8").strip())
-        if b"keepwarm" in Path(f"/proc/{pid}/cmdline").read_bytes():
-            return None
+        return b"keepwarm" in Path(f"/proc/{pid}/cmdline").read_bytes()
     except (OSError, ValueError):
-        pass
+        return False
+
+
+def check_keepwarm_start(name: str, payload: dict[str, Any], pidfile: Path) -> tuple[str, dict[str, Any]] | None:
+    """W9_KEEPWARM: a second timer ends the first, whose exit wakes the coordinator for nothing (about 10 times in 92cd0118)."""
+    if not is_coordinator(name) or not (payload.get("tool_input") or {}).get("run_in_background"):
+        return None
+    if not KEEPWARM_START_RE.search(_bash_cmd(payload)) or not keepwarm_alive(pidfile):
+        return None
+    msg = (
+        "[W9_KEEPWARM] A keep-warm timer is already running, so there is nothing to do. Start one only after "
+        "KEEPWARM_FIRE, KEEPWARM_EXPIRED or KEEPWARM_MISSING."
+    )
+    return msg, deny(msg)
+
+
+def keepwarm_missing(pidfile: Path) -> str | None:
+    """A line for the dispatch preflight when no live keep-warm process owns ``pidfile``."""
+    if keepwarm_alive(pidfile):
+        return None
     return (
         "KEEPWARM_MISSING no keep-warm timer is running: after this dispatch, start `python3 "
         "scripts/claude_watchdog.py keepwarm` as a background Bash task."

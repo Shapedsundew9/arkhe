@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Any, Iterable, Mapping
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent.parent)
 if _SCRIPTS_DIR not in sys.path:
@@ -125,3 +126,49 @@ def ktok(n: float) -> str:
 
 def short_name(name: str | None) -> str:
     return (name or "main").removeprefix("arkhe-claude-")
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    rows.append(row)
+    except OSError:
+        pass
+    return rows
+
+
+def union(intervals: Iterable[tuple[float | None, float | None]]) -> list[tuple[float, float]]:
+    """Sorted, merged spans; an interval with a missing or reversed end is dropped."""
+    out: list[tuple[float, float]] = []
+    for s, e in sorted((s, e) for s, e in intervals if s is not None and e is not None and e >= s):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
+def overlap(spans: list[tuple[float, float]], others: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The parts of ``spans`` that ``others`` cover; each list must be disjoint (see ``union``)."""
+    return [(max(a, s), min(b, e)) for a, b in spans for s, e in others if min(b, e) > max(a, s)]
+
+
+def total(spans: list[tuple[float, float]]) -> float:
+    return sum(e - s for s, e in spans)
+
+
+def idle_split(stamps: list[float], busy: list[tuple[float, float]], pauses: list[tuple[float, float]],
+               min_gap: float) -> tuple[float, float, float]:
+    """Coordinator gaps over ``min_gap`` as (waiting on agents, quota pause with no agent, idle with no agent)."""
+    gaps = [(a, b) for a, b in zip(stamps, stamps[1:]) if b - a > min_gap]
+    waiting = overlap(gaps, busy)
+    paused = overlap(gaps, union(pauses))
+    quota = total(paused) - total(overlap(paused, busy))
+    return total(waiting), quota, total(gaps) - total(waiting) - quota

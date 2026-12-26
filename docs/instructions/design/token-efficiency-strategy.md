@@ -286,7 +286,7 @@ above would not suit it.*
 *Weights from the [registry](../agent_roles.json): $C = 20$ (Sonnet, Opus) or $10$ (Haiku),
 $w_{\text{write}} = 1.25$ (5-minute TTL) or $2.0$ (1-hour TTL), $w_o = 5$, $k_w = 4$, $O_{\text{handoff}} = 2\text{K}$.
 Output and $\Delta$ reuse the §5.1 empirical values for the matching role until Claude ledgers
-replace them. The Haiku $\Delta$ and output are calibrated from three isolated runs (`swarm_audit.py --calibrate`, 2026-12-23).*
+replace them. The Haiku $X$, $\Delta$ and output are calibrated from 12 isolated runs (`swarm_audit.py --calibrate`, 2026-12-26).*
 
 **Measured on 2026-12-19** (Claude Code `2.1.353`, `--output-format json` `modelUsage`, whose
 `costUSD` is computed client-side at list price):
@@ -304,7 +304,7 @@ replace them. The Haiku $\Delta$ and output are calibrated from three isolated r
 
 | Profile | Roles | Cache TTL | Warmup $X$ | $\Delta$ | Out | Fixed $F$ (`wtok`) | EOQ $N^*$ | **Min $S_{\min}$** | **Target $S^*$** | **Hard Max $S_{\max}$** |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Haiku | Coordinator (main session) | 1h | `40K` | `1.9K` | `831` | `115K` | ~35 | `75K` | `85K` *(reserve)* | `95K` *(price step)* |
+| Haiku | Coordinator (main session) | 1h | `46K` | `1.3K` | `603` | `123K` | ~44 | `75K` | `85K` *(reserve)* | `95K` *(price step)* |
 | Sonnet | Worker, Verifier | 1h | `80K` | `2.8K` | `1,294` | `204K` | ~54 | `155K` | `230K` | `305K` |
 | Sonnet | Fallback on a 5m cache | 5m | `80K` | `2.8K` | `1,294` | `144K` | ~45 | `145K` | `205K` | `270K` |
 | Opus | Senior & Chief Scientist | 5m | `80K` | `2.0K` | `794` | `134K` | ~52 | `130K` | `185K` | `235K` |
@@ -335,7 +335,9 @@ above `80K` context. Under a subscription, quota burn starts from conservative r
 (`quota_pts_per_mwtok` / `projected_session_pts`). Empirical `claude_watchdog.py calibrate` medians
 replace them automatically once three isolated runs exist per model/role. The priors predate the `0.05`
 Sonnet/Opus cache-read weight, so estimated burn for those models is now lower until calibration. Whether the subscription
-quota charges 1-hour writes at the `2×` list ratio is unverified; calibration measures it.
+quota charges 1-hour writes at the `2×` list ratio is unverified; calibration measures it. One weekly point is worth
+`7.8` five-hour points (`weekly_window_ratio`; median of 19 windows on 2026-12-26, range `6.5`–`9.3`). Antigravity keeps its own
+`3.4`, which was not re-measured.
 
 ## 6. Operational Enforcement Map
 

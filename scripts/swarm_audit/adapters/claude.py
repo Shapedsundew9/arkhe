@@ -22,8 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import agent_roles  # noqa: E402
 from repo_structure import scan_repo_structure  # noqa: E402
 from swarm_audit.common import (  # noqa: E402,F401
-    FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, dur, hms, is_full_cargo_suite, ktok, tool_kind, wtok, wtok_calls,
+    FORBIDDEN_COORD_READ_RE, TIMEOUT_EXITS, dur, hms, idle_split, is_full_cargo_suite, ktok, load_jsonl, tool_kind,
+    total, union, wtok, wtok_calls,
 )
+from swarm_audit.adapters.claude_quota import WINDOWS, live_rows, quota_pauses, quota_rates, quota_window  # noqa: E402
 from swarm_audit.ledger import Agent, Call, Message, QuotaSample, Run, Signal, ToolEvent, bound  # noqa: E402
 from watchdog.claude_coord import GUARDED_FILES  # noqa: E402
 from watchdog.config import PROTECTED_HOLDOUT_PATTERNS, SHELL_READ_RE  # noqa: E402
@@ -50,7 +52,7 @@ FAIL_RE = re.compile(r"(?m)^\s*([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_FAIL)\b")
 TAG_RE = re.compile(r"^\s*\[([a-z0-9][a-z0-9-]*)(?::[^\]\n]*)?\]")
 EXIT_RE = re.compile(r"Exit code (\d+)")
 ATTEMPT_RE = re.compile(r"PREFLIGHT_OK\b.*?\battempt=(\d+)/(\d+)")
-SUBPHASE_RE = re.compile(r"claude_watchdog\.py\s+preflight\b.*?--role\s+(\S+)(?:.*?--subphase\s+(\S+))?")
+SUBPHASE_RE = re.compile(r"claude_watchdog\.py\s+preflight\b.*?--role\s+([\w-]+)(?:.*?--subphase\s+([^\s;&|]+))?")
 AGENT_MSG_RE = re.compile(r'<agent-message from="([^"]+)"')
 BASH_EDIT_RE = re.compile(r"This command modified \d+ files? you've previously read: ([^\]]+?)\. Call Read")
 SHELL_WRITE_RE = re.compile(
@@ -79,22 +81,6 @@ def projects_dir(repo: Path) -> Path:
 
 def watchdog_dir() -> Path:
     return Path(os.environ.get("ARKHE_CLAUDE_WATCHDOG_DIR") or "/tmp/arkhe_claude_watchdog")
-
-
-def load_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    try:
-        with path.open(encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(row, dict):
-                    rows.append(row)
-    except OSError:
-        pass
-    return rows
 
 
 def parse_ts(raw: Any) -> float | None:
@@ -309,6 +295,11 @@ def role_for_agent_type(agent_type: str | None) -> str | None:
     return None
 
 
+def preflight_role(name: str) -> str:
+    """The registry role a ``preflight --role`` argument means; coordinators also pass the short ``worker``."""
+    return agent_roles.resolve_role_name(name) or agent_roles.role_for_member(name)
+
+
 def _bounds(model: str | None, ttl: str | None) -> dict[str, Any]:
     if not model:
         return {}
@@ -445,44 +436,6 @@ def resolve_session(pdir: Path, session: str | None) -> Path:
 # ---------------------------------------------------------------- session analysis
 
 
-def _union(intervals: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
-    out: list[tuple[float, float]] = []
-    for s, e in sorted(i for i in intervals if i[0] is not None and i[1] is not None and i[1] >= i[0]):
-        if out and s <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], e))
-        else:
-            out.append((s, e))
-    return out
-
-
-def _overlap(a: tuple[float, float], spans: list[tuple[float, float]]) -> float:
-    return sum(max(0.0, min(a[1], e) - max(a[0], s)) for s, e in spans)
-
-
-def quota_window(qdir: Path, start: float, end: float) -> dict[str, Any] | None:
-    """Status-line readings bracketing the run: the last one at or before start, the first at or after end.
-
-    Readings refresh only when the main session gets a response, so long subagent waits leave the
-    coordinator quota-blind; ``max_gap_secs`` reports the longest blind stretch inside the run.
-    """
-    rows = sorted(load_jsonl(qdir / "quota_history.jsonl"), key=lambda r: float(r.get("ts") or 0))
-    before = [r for r in rows if float(r.get("ts") or 0) <= start + 60]
-    after = [r for r in rows if float(r.get("ts") or 0) >= end]
-    if not before or not after:
-        return None
-    first, last = before[-1], after[0]
-    inside = [float(r["ts"]) for r in rows if float(first["ts"]) <= float(r.get("ts") or 0) <= float(last["ts"])]
-    out: dict[str, Any] = {"first_ts": first["ts"], "last_ts": last["ts"], "samples": len(inside),
-                           "max_gap_secs": max((b - a for a, b in zip(inside, inside[1:])), default=0.0)}
-    for win in ("five_hour", "seven_day"):
-        a, b = first.get(win) or {}, last.get(win) or {}
-        if a and b:
-            same = a.get("resets_at") == b.get("resets_at")
-            out[win] = {"start_used": a.get("used"), "end_used": b.get("used"),
-                        "delta": (float(b["used"]) - float(a["used"])) if same else None, "reset_crossed": not same}
-    return out
-
-
 def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None = None,
                     sink: dict[str, Any] | None = None) -> dict[str, Any]:
     """Per-agent summaries for one session; ``sink`` receives each agent's parsed transcript by key."""
@@ -504,7 +457,7 @@ def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
             pm = SUBPHASE_RE.search(cmd)
             am = ATTEMPT_RE.search(e["text"])
             if pm:
-                preflight = {"role": pm.group(1), "subphase": pm.group(2),
+                preflight = {"role": preflight_role(pm.group(1)), "subphase": pm.group(2),
                              "attempt": f"{am.group(1)}/{am.group(2)}" if am else None}
             if "merge --ff-only" in cmd and "Fast-forward" in e["text"]:
                 mm = re.search(r"merge --ff-only\s+(?:-q\s+)?(\S+)", cmd)
@@ -524,7 +477,8 @@ def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
                 "coord_ctx": next((ctx_of(c) for c in reversed(main["calls"]) if c["ts"] and e["ts"]
                                    and c["ts"] <= e["ts"]), None),
             })
-            preflight = {}
+            if not e["error"]:  # a denied dispatch never ran, so its retry keeps the preflight
+                preflight = {}
     by_tool_use = {d["tool_use_id"]: d for d in dispatches}
     agents: list[dict[str, Any]] = []
     sub = path.with_suffix("") / "subagents"
@@ -550,14 +504,13 @@ def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
 
     start, end = main["first_ts"], max([main["last_ts"] or 0] + [a["end"] or 0 for a in agents])
     stamps = sorted(t for t in ([c["ts"] for c in main["calls"]] + [e["end"] for e in main["events"]]) if t)
-    busy = _union((a["start"], a["end"]) for a in agents)
-    idle = [(a, b) for a, b in zip(stamps, stamps[1:]) if b - a > IDLE_GAP_SECS]
-    idle_total = sum(b - a for a, b in idle)
-    idle_agents = sum(_overlap(i, busy) for i in idle)
+    busy = union((a["start"], a["end"]) for a in agents)
+    pauses = quota_pauses(main["events"], qdir)
+    idle_agents, idle_quota, idle_free = idle_split(stamps, busy, pauses, IDLE_GAP_SECS)
+    idle_total = idle_agents + idle_quota + idle_free
     wall = {"span": (end - start) if start and end else None, "coord_active": ((end - start) - idle_total)
             if start and end else None, "coord_idle_waiting_on_agents": idle_agents,
-            "idle_no_agent": idle_total - idle_agents,
-            "agent_busy_union": sum(e - s for s, e in busy)}
+            "quota_pause": idle_quota, "idle_no_agent": idle_free, "agent_busy_union": total(busy)}
     by_model: dict[str, dict[str, int]] = {}
     wtok_by_family: Counter[str] = Counter()
     for a in [coord, *agents]:
@@ -567,12 +520,10 @@ def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
             m[k] += a["tok"][k]
         wtok_by_family[fam] += a["wtok"]
     models = {}
+    rates, calibrated = quota_rates(qdir)
     for fam, tok in by_model.items():
         w = wtok_by_family[fam]
-        try:
-            pts = agent_roles.quota_pts_per_mwtok(fam, HARNESS) * w / 1e6
-        except (KeyError, ValueError):
-            pts = None
+        pts = rates[fam] * w / 1e6 if fam in rates else None
         models[fam] = {"tok": tok, "wtok": int(w), "est_quota_pts": round(pts, 2) if pts is not None else None}
     rep: dict[str, Any] = {
         "session": path.stem, "transcript": str(path), "coordinator_role": coord_role,
@@ -583,6 +534,7 @@ def collect_session(path: Path, *, qdir: Path | None = None, repo: Path | None =
         "models": models, "cost": {k: (main["cost"] or {}).get(k) for k in ("totalCostUSD", "totalAPIDuration")}
         if main["cost"] else None,
         "quota": quota_window(qdir, start, end) if qdir and start and end else None,
+        "quota_pauses": pauses, "calibrated_rates": calibrated,
         "structure": scan_repo_structure(repo) if repo else None,
     }
     return rep
@@ -640,6 +592,8 @@ def build_ledger(path: Path, rep: dict[str, Any], sink: dict[str, Any], *, qdir:
                 len(e["text"].encode()), bool(e["bash_edit"]) if "bash_edit" in e else None,
                 bool(e.get("full_suite")), bool(e.get("timeout_kill")), merge, list(e.get("bash_edit") or [])))
         run.signals += _signals(aid, parsed)
+    run.signals += [Signal("coordinator", s, "quota_pause", None, "waited for the 5-hour reset", value=e)
+                    for s, e in rep["quota_pauses"]]
     for d in rep["dispatches"]:
         run.messages.append(Message(d["ts"], "coordinator", d.get("agent"), None, d["prompt_bytes"],
                                     text=bound(f"{d['role']}: {d['description']}")))
@@ -647,10 +601,10 @@ def build_ledger(path: Path, rep: dict[str, Any], sink: dict[str, Any], *, qdir:
         run.messages.append(Message(a.get("returned"), a["key"], "coordinator", a["report_tag"], a["report_bytes"],
                                     text=bound(a["report_head"])))
     if qdir:
-        for r in sorted(load_jsonl(qdir / "quota_history.jsonl"), key=lambda r: float(r.get("ts") or 0)):
+        for r in live_rows(load_jsonl(qdir / "quota_history.jsonl")):
             ts = float(r.get("ts") or 0)
             if run.start is not None and run.end is not None and run.start - 60 <= ts <= run.end + 3600:
-                for pool in ("five_hour", "seven_day"):
+                for pool in WINDOWS:
                     w = r.get(pool) or {}
                     if w.get("used") is not None:
                         run.quota_samples.append(QuotaSample(ts, pool, 100.0 - float(w["used"]), w.get("resets_at"),

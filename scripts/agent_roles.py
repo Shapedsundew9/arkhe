@@ -185,6 +185,9 @@ def validate_registry(doc: dict[str, Any]) -> list[str]:
     for hname, hspec in harnesses.items():
         if "cache_model" in hspec and hspec["cache_model"] not in CACHE_MODELS:
             errors.append(f"harness {hname} cache_model must be one of {sorted(CACHE_MODELS)}")
+        ratio = hspec.get("weekly_window_ratio", 1)
+        if not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or ratio <= 0:
+            errors.append(f"harness {hname} weekly_window_ratio must be a positive number")
         for map_key in ("quota_pts_per_mwtok", "projected_session_pts"):
             if map_key in hspec and hspec[map_key] is not None:
                 if not isinstance(hspec[map_key], dict):
@@ -437,6 +440,20 @@ def tier_prefixes(role_name: str, harness: str = DEFAULT_HARNESS, *, all_tier_mo
     style = load_registry()["harnesses"][harness]["effort_style"]
     selected = models if all_tier_models else [models[0]]
     return [f"{m}-" for m in selected] if style == "model-suffix" else list(selected)
+
+
+def weekly_window_ratio(harness: str) -> float:
+    """5-hour quota points that one weekly point is worth on ``harness``."""
+    return float(load_registry()["harnesses"][harness]["weekly_window_ratio"])
+
+
+def resolve_role_name(name: str) -> str | None:
+    """The registry role for its own key or its Claude agent name, with or without the prefix; None if neither."""
+    for role_name, spec in load_registry()["roles"].items():
+        agent = (spec.get("claude_agent") or {}).get("name")
+        if name == role_name or (agent and name in (agent, agent.removeprefix("arkhe-claude-"))):
+            return role_name
+    return None
 
 
 def role_for_member(member_name: str) -> str:

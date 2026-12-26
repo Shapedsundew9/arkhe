@@ -59,6 +59,7 @@ from watchdog.config import (
     is_verifier,
     parse_iso_utc,
 )
+from watchdog.quota_history import accept, live_rows, weekly_ratio
 from watchdog.quota_wait import quota_wait
 from watchdog.shell_reads import shell_read_paths
 from watchdog.transcript_checks import (
@@ -205,10 +206,11 @@ def call_wtok(tok: dict[str, int], weights: dict[str, float] | None = None) -> f
 
 def calibrate(sdir: Path) -> dict[str, Any]:
     """Median 5h-window points per role and per model, never mixing model versions or efforts."""
-    return claude_calibration.calibrate(
-        _read_jsonl(sdir / "ledger.jsonl"), _read_jsonl(sdir / "quota_history.jsonl"),
+    history = _read_jsonl(sdir / "quota_history.jsonl")
+    return {**claude_calibration.calibrate(
+        _read_jsonl(sdir / "ledger.jsonl"), live_rows(history),
         max_gap_secs=CALIBRATION_MAX_GAP_SECS, min_samples=CALIBRATION_MIN_SAMPLES,
-    )
+    ), "weekly_window_ratio": weekly_ratio(history)}
 
 
 # ---------------------------------------------------------------- quota (W8)
@@ -418,17 +420,18 @@ def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
             state["context_window"] = window
             main = state["agents"].get(f"main:{payload.get('session_id') or ''}") or {}
             _check_compact_window(state, window, now, is_coordinator(str(main.get("name") or "")))
-        if reading:
+        if reading and accept(state.setdefault("quota_mark", {}), {"ts": now, **reading}):  # not an idle re-post
+            row = {"ts": now, "session": str(payload.get("session_id") or "")[:8], **reading}
             prev = state.get("quota") or {}
             changed = (not prev) or any(prev.get(w) != reading.get(w) for w in ("five_hour", "seven_day"))
             if changed:
                 state["quota"] = {"ts": now, **reading}
                 state["wtok_since_quota"] = {}
-                _append_jsonl(sdir / "quota_history.jsonl", {"ts": now, **reading})
+                _append_jsonl(sdir / "quota_history.jsonl", row)
                 state["history_ts"] = now
                 state["calibration"] = calibrate(sdir)
             elif now - float(state.get("history_ts", 0)) >= HISTORY_HEARTBEAT_SECS:
-                _append_jsonl(sdir / "quota_history.jsonl", {"ts": now, **reading})
+                _append_jsonl(sdir / "quota_history.jsonl", row)
                 state["history_ts"] = now
         status = quota_status(state, now)
         pending = len(state["alerts"])
@@ -451,7 +454,8 @@ def record_statusline(payload: dict[str, Any], sdir: Path, now: float) -> str:
 
 def _base_config(repo: Path | None = None) -> WatchdogConfig:
     root = repo or DEFAULT_REPO_DIR
-    cfg = WatchdogConfig(brain_dir=root, repo_dir=root, swarm_id=CLAUDE, state_file=state_dir() / "state.json")
+    cfg = WatchdogConfig(brain_dir=root, repo_dir=root, swarm_id=CLAUDE, state_file=state_dir() / "state.json",
+                         weekly_cap_window_ratio=agent_roles.weekly_window_ratio(CLAUDE))
     floor = user_quota_floor()
     if floor is not None:
         cfg.quota_pause_pct = cfg.carbon_freeze_pct = floor
@@ -767,6 +771,7 @@ def pre_tool_use(
         lambda: claude_coord.check_contract_reread(inst, payload),
         lambda: claude_coord.check_coordinator_pre_tool(inst["name"], payload, repo),
         lambda: claude_dispatch.check_agent_dispatch(inst["name"], payload, state),
+        lambda: claude_coord.check_keepwarm_start(inst["name"], payload, state_dir() / "keepwarm.pid"),
         lambda: check_edit_integrity(inst, payload, state, repo),
         lambda: claude_coord.check_worker_gate(inst, payload),
         lambda: claude_coord.check_bash_write(inst["name"], cmd, auth) if is_bash else None,
@@ -997,6 +1002,7 @@ def post_tool_use(
         _mark_edit(inst, rel.startswith("docs/") or "scratch" in path)
     elif tool in AGENT_TOOLS and is_coordinator(name):
         _mark_progress(inst, "spawn")
+        claude_dispatch.consume_preflight(state, payload.get("tool_input") or {})
         if "verifier" in str((payload.get("tool_input") or {}).get("subagent_type") or ""):
             verifier_gate.mark_dispatched(state, payload.get("session_id"), now)
     return alerts
@@ -1282,6 +1288,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("calibrate")
     args = parser.parse_args(argv)
     sdir, now = state_dir(), time.time()
+    if getattr(args, "role", None):
+        role = agent_roles.resolve_role_name(args.role)
+        if role is None:
+            print(claude_dispatch.unknown_role(args.role))
+            return 1
+        args.role = role
     if args.cmd in ("hook", "statusline"):
         try:
             payload = _read_stdin()

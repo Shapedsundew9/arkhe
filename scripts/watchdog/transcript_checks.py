@@ -275,7 +275,8 @@ def evaluate_w10_progress(
             if not state["alerted_keys"].get(pkey):
                 state["alerted_keys"][pkey] = True
                 res.alerts.append(
-                    f"[W10_PROGRESS_WARN] {name} +{progress_delta:,} tok since last {label} (limit {limit:,})."
+                    f"[W10_PROGRESS_WARN] {name} +{progress_delta:,} tok since last {label} (limit {limit:,}); "
+                    "write the brief, ruling or status to scratch now, before reading more."
                 )
         return
 

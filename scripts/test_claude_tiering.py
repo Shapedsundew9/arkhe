@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import claude_watchdog as cw  # noqa: E402
 from swarm_audit import calibrate, rules  # noqa: E402
 from test_claude_coord import COORD, REPO, CoordTestBase, git  # noqa: E402
 from test_swarm_audit_calibrate import _make_run  # noqa: E402
-from watchdog import claude_calibration as cal  # noqa: E402
+from watchdog import claude_calibration as cal, claude_coord  # noqa: E402
 from watchdog.claude_dispatch import resolve_dispatch  # noqa: E402
 
 WORKER = "arkhe-claude-worker"
@@ -40,7 +41,7 @@ class DispatchTest(CoordTestBase):
 
     def agent_call(self, tid: str, agent_type: str, **params: str) -> str:
         return self.denied(self.hook("PreToolUse", tid, name=COORD, agent=None, tool="Agent",
-                                     tool_input={"subagent_type": agent_type, "prompt": "Brief: /tmp/b.md", **params}))
+                                     tool_input={"subagent_type": agent_type, "prompt": "Brief: /tmp/b.md"} | params))
 
     def test_resolve_dispatch_rejects_what_a_role_does_not_register(self) -> None:
         self.assertEqual(resolve_dispatch("chief-scientist", "s3"), ("opus", "xhigh"))
@@ -77,6 +78,8 @@ class DispatchTest(CoordTestBase):
 
     def test_hook_denies_a_call_that_differs_from_the_preflight_or_default(self) -> None:
         verifier = "arkhe-claude-verifier"
+        with cw.locked_state(self.sdir, NOW) as state:
+            state["dispatch"] = {"implementation-worker": {"model": "sonnet", "effort": "medium", "unused": 1}}
         self.assertEqual(self.agent_call("a1", WORKER), "")
         self.assertEqual(self.agent_call("a2", WORKER, model="sonnet", effort="medium"), "")
         self.assertIn('model="sonnet" effort="medium"', self.agent_call("a3", WORKER, model="opus"))
@@ -92,6 +95,47 @@ class DispatchTest(CoordTestBase):
         self.assertIn('model="opus"', self.agent_call("a9", WORKER))
         other = self.hook("PreToolUse", "a10", tool="Agent", tool_input={"subagent_type": WORKER, "model": "opus"})
         self.assertEqual(self.denied(other), "")  # only the coordinator's dispatches are checked
+
+    def test_each_dispatch_needs_its_own_preflight(self) -> None:
+        # Run 92cd0118 sent three Senior Scientists without one; the third was frozen by the quota at once.
+        senior = "arkhe-claude-senior-scientist"
+        self.assertIn("no unused passing preflight", self.agent_call("a1", senior))
+        repo = self.clean_repo()
+        self.assertEqual(self.preflight(repo, "senior-scientist").returncode, 0)
+        self.assertIn("[W1_BRIEF_SIZE]", self.agent_call("a2", senior, prompt="x" * 4000))
+        self.assertEqual(self.agent_call("a3", senior), "")  # a denied call does not use the preflight up
+        self.hook("PostToolUse", "a3", name=COORD, agent=None, tool="Agent", tool_input={"subagent_type": senior})
+        self.assertIn("no unused passing preflight", self.agent_call("a4", senior))
+        for _ in range(2):  # parallel dispatches: one preflight each
+            self.preflight(repo, "senior-scientist")
+        self.assertEqual(self.state()["dispatch"]["senior-scientist"]["unused"], 2)
+
+    def test_preflight_takes_the_agent_name_and_refuses_an_unknown_role(self) -> None:
+        repo = self.clean_repo()
+        for name in ("worker", WORKER):  # `--role worker` used to pass with every worker check skipped
+            self.assertIn("pass --brief <scratch brief> for implementation-worker", self.preflight(repo, name).stdout)
+        bad = self.preflight(repo, "implementer")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("PREFLIGHT_FAIL claude role: unknown role 'implementer'", bad.stdout)
+        self.assertIn("implementation-worker", bad.stdout)
+
+    def test_a_second_keepwarm_timer_is_refused_while_one_runs(self) -> None:
+        pidfile = self.root / "keepwarm.pid"
+        timer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "keepwarm"])
+        self.addCleanup(timer.wait)
+        self.addCleanup(timer.kill)
+        start = {"tool_input": {"command": "python3 scripts/claude_watchdog.py keepwarm", "run_in_background": True}}
+        self.assertIsNone(claude_coord.check_keepwarm_start(COORD, start, pidfile))
+        pidfile.write_text(str(timer.pid), encoding="utf-8")
+        for _ in range(100):  # until the child has replaced the forked command line
+            if claude_coord.keepwarm_alive(pidfile):
+                break
+            time.sleep(0.02)
+        found = claude_coord.check_keepwarm_start(COORD, start, pidfile)
+        self.assertIn("[W9_KEEPWARM]", found[0] if found else "")
+        status = {"tool_input": {"command": "pgrep -af 'claude_watchdog.py keepwarm'"}}
+        self.assertIsNone(claude_coord.check_keepwarm_start(COORD, status, pidfile))
+        self.assertIsNone(claude_coord.check_keepwarm_start(WORKER, start, pidfile))
 
     def test_opus_worker_is_refused_below_the_opus_freeze(self) -> None:
         state = cw._init_state({"quota": {"ts": NOW, "five_hour": {"used": 66.0, "resets_at": NOW + 3600}}})

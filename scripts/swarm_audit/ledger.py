@@ -16,7 +16,8 @@ from typing import Any
 LEDGER_SCHEMA = 1
 LEDGER_DIR_ENV = "ARKHE_AUDIT_LEDGER_DIR"
 TOOL_KINDS = ("read", "edit", "shell", "codegraph", "dispatch", "other")
-SIGNAL_TYPES = ("alert", "hook_denial", "gate_fail", "refusal", "compaction", "quota_warning", "rate_limit")
+SIGNAL_TYPES = ("alert", "hook_denial", "gate_fail", "refusal", "compaction", "quota_warning", "rate_limit",
+                "quota_pause")
 TEXT_BOUND = 240
 
 
@@ -83,7 +84,7 @@ class Signal:
     code: str | None = None
     text: str = ""
     count: int = 1
-    value: float | None = None  # compaction: pre-compaction context tokens
+    value: float | None = None  # compaction: pre-compaction context tokens; quota_pause: when the wait ended
 
 
 @dataclass

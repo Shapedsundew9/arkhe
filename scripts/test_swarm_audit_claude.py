@@ -224,6 +224,20 @@ class AnalyzeRunTest(unittest.TestCase):
         self.assertEqual(a1["report_tag"], "escalation")
         self.assertEqual(a1["returned"], audit.parse_ts(ts(16)))
 
+    def test_short_role_names_separators_and_denied_retries_keep_the_preflight(self) -> None:
+        coord = Transcript("claude-haiku-5-5", "high")
+        ok = "PREFLIGHT_OK claude role=worker model=? effort=? quota=QUOTA_OK attempt=1/3"
+        agent = {"subagent_type": "arkhe-claude-worker", "description": "3b", "prompt": "brief"}
+        coord.tool(ts(1), ts(1, 1), "Bash", {"command": "python3 scripts/claude_watchdog.py preflight --role worker "
+                                             "--subphase m7a-p03b; echo done"}, ok)
+        coord.tool(ts(2), ts(2, 1), "Agent", agent, "PreToolUse:Agent hook error: [W1_BRIEF_SIZE] 3,111 B", error=True)
+        coord.tool(ts(3), ts(3, 1), "Agent", agent, "Async agent launched")
+        coord.tool(ts(4), ts(4, 1), "Agent", agent, "Async agent launched")
+        path = self.root / "short.jsonl"
+        coord.write(path)
+        got = [(d["subphase"], d["attempt"]) for d in _adapter.collect_session(path)["dispatches"]]
+        self.assertEqual(got, [("m7a-p03b", "1/3"), ("m7a-p03b", "1/3"), (None, None)])
+
     def test_failure_modes_become_ranked_findings(self) -> None:
         expected = {
             ("TIMEOUT_KILL", "bbbbbbbb"), ("BASH_EDIT_BYPASS", "aaaaaaaa"), ("HOOK_DENIAL", "aaaaaaaa"),

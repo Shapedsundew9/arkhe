@@ -55,7 +55,7 @@ notifications.
    Senior Scientist to trim it). `RESUME_NOTE` prints your last resume note, `RESUME_STALE` lists
    dispatches and agent worktrees newer than both, and `RESUME_MISSING` lists cited files a new session can't find.
    `RESUME_VERIFY` names a merge without a verdict. Do what the one `RESUME_ACTION` line says. Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
-   or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near the `40K`
+   or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near its
    warmup target.
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Model and effort come from the
    [role definitions](../agent_roles.json) alone; there is no Claude-wide effort setting. `preflight`
@@ -71,8 +71,8 @@ notifications.
    | Verifier | `sonnet` `medium` | `sonnet` `high` |
 
    The agent definition carries the default. Pass the printed `model` and `effort` to the `Agent`
-   call whenever they differ from it. The hook denies a call whose effective model or effort differs
-   from the role's last preflight, or from the default if there is none (`W1_DISPATCH`). Role-contract
+   call whenever they differ from it. The hook denies a call without an unused passing preflight for its role, or
+   whose effective model or effort differs from that preflight (`W1_DISPATCH`). A denied call does not use it up. Role-contract
    effort values and step-downs don't apply here: use what `preflight` prints.
 
    **Worker opt-in:** only when the Senior Scientist requests it under the
@@ -82,7 +82,7 @@ notifications.
    Stop and report unavailable roles or model mismatches.
 3. Before every dispatch, run
    `python3 scripts/claude_watchdog.py preflight --role <role> [--stage s2|s3|s4] [--opt-in] [--subphase <id>] [--lifecycle initial|fix|w9|quota] [--brief <path>]`
-   (checks clean `main` ignoring `.claude/worktrees/`, CodeGraph `indexed_head`, `W12` size budgets,
+   (`--role` takes a registry role or its agent name and refuses anything else; it checks clean `main` ignoring `.claude/worktrees/`, CodeGraph `indexed_head`, `W12` size budgets,
    `W8` quota gate for the model being dispatched, a pending post-merge verifier, and the 3-attempt subphase spawn budget; override
    only with `--budget-override "DR #<n>"`). On `OK` and `FAIL` it also prints the pending watchdog
    alerts (consuming them, act on each `ACTION=`) and the `STATUS` quota line, so run no separate
@@ -144,7 +144,7 @@ Claude Code exposes subscription usage only to the status line. The project
 [settings](../../../.claude/settings.json) run `claude_watchdog.py statusline`. It records the
 5-hour and 7-day `rate_limits` (Pro and Max plans, after the first response) and shows the verdict.
 `statusline` refreshes `state["quota"]` and clears `wtok_since_quota` **only when `rate_limits`
-actually changes** (ignoring identical UI redraws), and immediately re-runs `calibrate`. Hooks record
+actually changes** (ignoring identical UI redraws and old figures that another idle session posts again), and immediately re-runs `calibrate`. Hooks record
 a `rate_limit` API failure (`StopFailure`). `quota --role <role>` exits 0 only for `QUOTA_OK` and
 applies the [Antigravity thresholds](antigravity.md). The Opus rows
 apply to whatever is dispatched on Opus, including an opted-in worker:
@@ -165,12 +165,13 @@ asking; on `QUOTA_WAIT_NONE`, stop and tell the User. It never waits for a weekl
 start at `n%` plus its projection. The weekly cap does not move. Only the User sets it.
 
 The weekly cap is the registry's Claude-only `weekly_cap_pct` (`10%`, User decision 2026-12-24). Spawn minimums are
-5-hour points, and a weekly point is worth `3.4` of them, so 7-day remaining converts as `22% + 3.4 × (7d - 10%)`: a
-`25%` minimum is reached at `10.9%` weekly, `30%` at `12.4%` and `parallel=yes` at `13.8%`.
+5-hour points, and a weekly point is worth `7.8` of them (registry `weekly_window_ratio`; `claude_watchdog.py calibrate`
+prints the measured value), so 7-day remaining converts as `22% + 7.8 × (7d - 10%)`: a
+`25%` minimum is reached at `10.4%` weekly, `30%` at `11.0%` and `parallel=yes` at `11.7%`.
 
 A 429 without a known reset pauses until `quota --clear-rate-limit`. Readings refresh only when the
 main session receives a response, so while a subagent runs the watchdog subtracts live weighted token
-burn from both `five_hour` (`burn`) and `seven_day` (`burn / 3.4`) using conservative registry priors
+burn from both `five_hour` (`burn`) and `seven_day` (`burn / 7.8`) using conservative registry priors
 (`quota_pts_per_mwtok` / `projected_session_pts`) until `calibrate` accumulates 3 isolated runs per
 model version and effort (and role). Runs of different versions or efforts are never averaged. Each `SubagentStop` appends the agent's weighted tokens to `ledger.jsonl`. On a pause the hooks make running
 agents [checkpoint and return](claude-member.md#limits-the-hooks-enforce).
@@ -216,7 +217,7 @@ window also reaches subagents; the `PreCompact` hook blocks their compaction bel
 started without that file: the coordinator has the Senior Scientist refresh the Resume Checkpoint, lets
 running work finish and dispatches nothing else. Once no agent is running, it stops with a one-line
 restart prompt naming the milestone. The user relaunches with the [entry command](#entry-points) and that
-prompt, and the new session warms up from `claude_watchdog.py resume` at about `40K`.
+prompt, and the new session warms up from `claude_watchdog.py resume`.
 
 One dispatch cycle adds about `6K`, so a context holds `8`–`10` dispatches (runs 20b43fec and 56fd7404).
 
@@ -249,13 +250,14 @@ hook spends no model tokens. It never blocks a tool because of its own failure; 
 | Codes | Event | Effect |
 | :--- | :--- | :--- |
 | `W1_MODEL` | Transcript ingest | Flags provider/alias model-tier mismatch to the coordinator. |
-| `W1_DISPATCH` | `PreToolUse` (`Agent`) | Denies a dispatch whose model or effort differs from the role's preflight or default, or whose prompt sets a `Co-Authored-By` line. |
+| `W1_DISPATCH` | `PreToolUse` (`Agent`) | Denies a dispatch without its own passing preflight, whose model or effort differs from that preflight, or whose prompt sets a `Co-Authored-By` line. |
 | `W1_SIZE`, `W7_BASELINE`, `W7_PROSE`, `W7_EXCLUDED` | `SubagentStop` | Report above 3 KB, missing `--require-clean` S3/S4 provenance, or nonzero `excluded_cases`. |
 | `W2_GRIND`, `W2_THRASH`, `W2_COMPILE` | Bash result (`PostToolUse` / `PostToolUseFailure`) | Delivers halt via `additionalContext` and sets persistent halt state so `PreToolUse` denies further edits/tests. |
 | `W3_GOLDEN`, `W3_HOLDOUT`, `W4_GUARDRAIL`, `W12_BUDGET` | `PreToolUse` (`Edit\|Write\|MultiEdit`) | Pre-emptively denies unauthorized golden/holdout/size-budget edits or guardrail counter removals. |
 | `W3_BASH_EDIT` | `PreToolUse` / `PostToolUse` (`Bash`) | Denies an in-place shell edit (`sed -i`, `perl -i`, Python `open(…, 'w')`) whose text names a holdout pattern; after any shell writer, halts the agent if the diff touches a holdout pattern or guarded file without authorization. |
 | `W10_COORD_READ`, `W1_BRIEF_SIZE` | `PreToolUse` (`Read\|Edit\|Write\|Bash\|Agent`), `UserPromptSubmit` | Coordinator only: denies milestone-document, `src/` and `tests/` access and `@docs/milestone_*` prompts, and dispatch prompts over 3 KB. |
 | `W10_WORKER_GATE` | `PreToolUse` (`Bash`) | Implementation workers: denies an unscoped `cargo test` and, after an edit, `check_retained_baselines.py --require-clean`; the verifier runs both. |
+| `W9_KEEPWARM` | `PreToolUse` (`Bash`) | Coordinator only: denies a second keep-warm timer while one is running. |
 | `W9_LONG_CMD` | `PreToolUse` (`Bash`) | On a 5-minute cache, denies over-gate Red commands; otherwise injects a foreground timeout up to `BASH_MAX_TIMEOUT_MS`. |
 | `W9_CTX`, `W9_EOQ`, `W9_CHIEF_WRAP`, `W9_PRICE_STEP`, `W10_PROGRESS*` | Tool result | Context, price-step and progress limits; hard `W9_CTX` / `W10_PROGRESS` persist checkpoint/halt locks in `PreToolUse`. |
 | `W9_COMPACT_WINDOW` | Status line | The main session's observed auto-compact window is below the registry's `auto_compact_window`, or a coordinator's is far above `coordinator_compact_window`. |

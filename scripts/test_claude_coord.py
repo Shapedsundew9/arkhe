@@ -196,6 +196,8 @@ class CoordinatorContextTest(CoordTestBase):
         big = self.hook("PreToolUse", "d1", name=COORD, agent=None, tool="Agent",
                         tool_input={"subagent_type": WORKER, "prompt": "x" * 4074})  # worker 3's brief in the run
         self.assertIn("[W1_BRIEF_SIZE]", self.denied(big))
+        with cw.locked_state(self.sdir, 1_800_000_000.0) as state:
+            state["dispatch"] = {"implementation-worker": {"model": "sonnet", "effort": "medium", "unused": 1}}
         small = self.hook("PreToolUse", "d2", name=COORD, agent=None, tool="Agent",
                           tool_input={"subagent_type": WORKER, "prompt": "Brief: /tmp/s/brief_1.md. Base 4738392."})
         self.assertEqual(self.denied(small), "")

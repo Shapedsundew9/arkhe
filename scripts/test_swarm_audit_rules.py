@@ -179,7 +179,7 @@ class CatalogTest(unittest.TestCase):
     def test_unmechanized_recurrence_computed_from_register(self) -> None:
         entries = [
             # post-hoc only, 2 audits, open -> SHOULD fire on claude
-            {"id": "ER-0001", "code": "EFFORT_DRIFT", "role": "verifier", "status": "open",
+            {"id": "ER-0001", "code": "EFFORT_DRIFT", "role": "implementation-worker", "status": "open",
              "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]},
             # post-hoc only, 1 audit -> should NOT fire
             {"id": "ER-0002", "code": "ROUTING_SKIPPED_L1", "role": None, "status": "open",
@@ -191,7 +191,11 @@ class CatalogTest(unittest.TestCase):
             {"id": "ER-0004", "code": "IDLE_NO_AGENT", "role": None, "status": "mechanized",
              "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]},
         ]
-        found, _ = rules.evaluate(scenario("claude"), _cc.CAPABILITIES, register_entries=entries)
+        run = scenario("claude")
+        clean, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=entries)
+        self.assertNotIn("UNMECHANIZED_RECURRENCE", [f["code"] for f in clean])  # nothing recurred in this run
+        run.agents[0].efforts = ["max"]
+        found, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=entries)
         rec = [f for f in found if f["code"] == "UNMECHANIZED_RECURRENCE"]
         self.assertEqual(len(rec), 1)
         self.assertEqual(rec[0]["sev"], "P1")
@@ -203,9 +207,43 @@ class CatalogTest(unittest.TestCase):
                     "audits": ["claude:r1", "claude:r2"], "measurable_on": ["claude"]}
                    for i, code in enumerate(
                        ("HOOK_DENIAL", "HARNESS_REFUSAL", "GATE_FAIL", "EFFORT_DRIFT", "FAILED_ATTEMPT"), 1)]
-        found, _ = rules.evaluate(scenario("claude"), _cc.CAPABILITIES, register_entries=entries)
+        run = scenario("claude")
+        run.agents[0].efforts, run.agents[0].report_tag = ["max"], "escalation"
+        found, _ = rules.evaluate(run, _cc.CAPABILITIES, register_entries=entries)
+        self.assertLessEqual({"EFFORT_DRIFT", "FAILED_ATTEMPT"}, {f["code"] for f in found})
         self.assertEqual([f["evidence"]["ref"] for f in found if f["code"] == "UNMECHANIZED_RECURRENCE"],
                          ["register ER-0004"])
+
+    def coordinated(self, ctxs: list[int], denied: tuple[int, ...] = ()) -> Run:
+        """``scenario`` plus a coordinator that dispatches once per context size, 100 s apart, after t=3000."""
+        run = scenario("claude")
+        model = agent_roles.resolve_model("coordinator", "claude")
+        run.agents.append(Agent("coordinator", role="coordinator", name="coordinator", model=model,
+                                model_ref=agent_roles.model_family(model), cache_ttl="1h", start=0.0, end=9000.0))
+        for i, ctx in enumerate(ctxs):
+            run.calls.append(Call("coordinator", 3000.0 + 100 * i, model, None, ctx, 0, 0, 0, 100))
+            run.tool_events.append(ToolEvent("coordinator", 3001.0 + 100 * i, 3002.0 + 100 * i, "Agent", "dispatch",
+                                             error=i in denied))
+        return run
+
+    def text(self, run: Run, code: str) -> str:
+        return next((f["text"] for f in rules.evaluate(run, _cc.CAPABILITIES, register_entries=[])[0]
+                     if f["code"] == code), "")
+
+    def test_coordinator_growth_skips_compactions_and_denied_retries(self) -> None:
+        # 50K, 57K, (compacted) 30K, denied at 37K, retried at 38K, 44K: cycles of 7K, 7K and 7K.
+        run = self.coordinated([50_000, 57_000, 30_000, 37_000, 38_000, 44_000], denied=(3,))
+        self.assertIn("at ~7.0K per dispatch cycle", self.text(run, "COORD_WARMUP"))
+        warm = agent_roles.session_bounds("haiku", "claude", "1h")["target_warmup_ctx"]
+        hit = next(f for f in rules.evaluate(run, _cc.CAPABILITIES, register_entries=[])[0] if f["code"] == "COORD_WARMUP")
+        self.assertEqual((hit["sev"], hit["waste_wtok"]), ("P2", 2 * (50_000 - warm)))  # priced at the 1-hour cache write
+
+    def test_a_quota_pause_is_not_idle_time(self) -> None:
+        run = self.coordinated([30_000, 31_000])
+        run.calls[-1].ts, run.tool_events[-1].ts, run.tool_events[-1].end = 4500.0, 4501.0, 4502.0
+        self.assertIn("no agent running", self.text(run, "IDLE_NO_AGENT"))
+        run.signals.append(Signal("coordinator", 3002.0, "quota_pause", value=4400.0))
+        self.assertEqual(self.text(run, "IDLE_NO_AGENT"), "")
 
     def test_checkpoint_attempt_is_priced_at_most_at_one_restart(self) -> None:
         run = scenario("claude")

@@ -39,7 +39,7 @@ def render(rep: dict[str, Any]) -> str:
                  f"model={coord['model']} effort={coord['efforts']} (registry {coord['registry_effort']})")
     lines.append(f"- Window: {hms(rep['start'])} → {hms(rep['end'])} UTC, span {dur(w['span'])}; "
                  f"coordinator active {dur(w['coord_active'])}, waiting on agents "
-                 f"{dur(w['coord_idle_waiting_on_agents'])}, idle with no agent {dur(w['idle_no_agent'])}")
+                 f"{dur(w['coord_idle_waiting_on_agents'])}, quota pause {dur(w['quota_pause'])}, idle with no agent {dur(w['idle_no_agent'])}")
     if rep["cost"]:
         lines.append(f"- Claude Code cost-state: ${rep['cost']['totalCostUSD']:.2f} "
                      f"(API time {dur((rep['cost']['totalAPIDuration'] or 0) / 1000)})")
@@ -49,12 +49,14 @@ def render(rep: dict[str, Any]) -> str:
         for win, lab in (("five_hour", "5h"), ("seven_day", "7d")):
             if win in q:
                 d = q[win]
-                delta = "reset crossed" if d["reset_crossed"] else f"+{d['delta']:.0f} pts"
+                delta = f"+{d['delta']:.0f} pts" + (" across a reset" if d["reset_crossed"] else "")
                 parts.append(f"{lab} used {d['start_used']}%→{d['end_used']}% ({delta})")
         est = sum(m["est_quota_pts"] or 0 for m in rep["models"].values())
         lines.append(f"- Observed quota, readings {hms(q['first_ts'])}→{hms(q['last_ts'])} ({q['samples']} samples, "
+                     f"{q['stale_dropped']} stale dropped, "
                      f"longest blind gap {dur(q['max_gap_secs'])}): " + "; ".join(parts)
-                     + f"; registry priors predicted {est:.1f} 5h pts / {est / 3.4:.1f} 7d pts")
+                     + f"; {'calibrated rates' if rep['calibrated_rates'] else 'registry priors'} predicted {est:.1f} 5h pts / "
+                     f"{est / agent_roles.weekly_window_ratio('claude'):.1f} 7d pts")
     lines.append(f"- Prompt: {rep['prompt'][:240]!r}")
     lines += ["", "## Tokens by model", "",
               "| Model | uncached | cache write 5m | cache write 1h | cache read | output | wtok | est. quota pts |",
