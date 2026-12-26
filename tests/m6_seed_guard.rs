@@ -341,6 +341,9 @@ fn no_holdout_bank_is_open_and_no_reservation_changed() {
         [
             ("M5_LockedDev", "verify-m5", 4_200, 4_399),
             ("M6_LockedDev", "verify-m6", 5_200, 5_399),
+            ("M7a_Exploratory", "explore-m7", 6_000, 6_199),
+            ("M7a_LockedDev", "verify-m7a", 6_200, 6_299),
+            ("M7a_Confirmation", "verify-m7a", 21_000, 21_099),
         ]
     );
     assert!(check_milestone_seed_range("verify-m6", 5_200, 200, false).is_ok());

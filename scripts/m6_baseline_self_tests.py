@@ -156,6 +156,17 @@ def _plant_every_counter(report: dict[str, Any]) -> dict[str, int]:
     for audit in (run["twin_audit"], run["guided_audit"]):
         for counter, field in AUDIT_COUNTERS.items():
             put(audit["counts"], field, counter)
+    for arm in [*arms, *(g["record"] for g in guided), run["twin"]]:
+        arm["cliff"]["max_nodes_block_masked"] = 1
+        arm["cliff"]["lag_bound_no_winner"] = 1
+        arm["lock_guard_short_buffer"] = 2
+        arm["lock_blocked_by_growth_guard"] = 3
+        for counter, n in (
+            ("max_nodes_block_masked", 1),
+            ("lock_guard_short_buffer", 2),
+            ("lock_blocked_by_growth_guard", 3),
+        ):
+            expected[counter] = expected.get(counter, 0) + n
     report["bindings_requiring_disposition"] = dict(expected)
     return expected
 

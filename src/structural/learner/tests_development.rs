@@ -471,6 +471,7 @@ fn c2a_ring_before_deepening_closes_ring_first_and_locks_deep_lags() {
     let tel_u = learner_unreach.telemetry();
     assert!(tel_u.lag_deepening_steps >= 2);
     assert!(tel_u.lag_horizon_bound >= 1);
+    assert_eq!(tel_u.sites.lag_total(), tel_u.lag_horizon_bound);
 }
 
 #[test]

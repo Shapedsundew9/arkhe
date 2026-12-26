@@ -177,6 +177,13 @@ class InspectVerifyJsonTests(unittest.TestCase):
             self.assertIn("sprout_budget_exhausted=5 (partial: 1 missing)", out)
             self.assertIn("candidate_list_truncated=missing", out)
 
+    def test_reporting_counters_shown_only_when_present(self) -> None:
+        cc = {"max_nodes_block_masked": 4, "lock_guard_short_buffer": 2}
+        out = ivj._fmt_bound_counters(cc)
+        self.assertIn("masked=4 short_buf=2", out)
+        self.assertNotIn("guard_block", out)
+        self.assertNotIn("masked", ivj._fmt_bound_counters({}))
+
     def test_inspects_nested_task_and_arm_tail_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             vpath = Path(td) / "verify_sample.json"

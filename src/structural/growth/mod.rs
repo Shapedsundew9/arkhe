@@ -45,6 +45,7 @@ mod redundancy;
 mod redundancy_eval;
 mod replay;
 mod ring;
+mod site_counters;
 mod sprout;
 mod sprout_comb;
 #[cfg(test)]
@@ -57,6 +58,7 @@ pub use ring::{
     propose_autonomous_delay_ring, propose_autonomous_delay_ring_scored_with_telemetry,
     propose_autonomous_delay_ring_with_telemetry,
 };
+pub use site_counters::{DeferredLagSite, LAG_SITE_KEYS, SiteCounters};
 pub use sprout::{
     propose_sprout, propose_sprout_band_scored_with_telemetry, propose_sprout_band_with_telemetry,
     propose_sprout_scored_with_telemetry, propose_sprout_with_telemetry,
@@ -147,7 +149,7 @@ pub(crate) fn propose_sprout_band_scored_internal(
     max_tau: u8,
     telemetry: &mut SproutTelemetry,
     compute_lag_bound: bool,
-) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
+) -> Result<(Option<ScoredSproutProposal>, Option<DeferredLagSite>), GrowthError> {
     propose_sprout_band_scored_internal_audited(
         editable,
         obs_window,
@@ -922,6 +924,9 @@ pub struct SproutTelemetry {
     /// Candidate rejection/pruning reasons and observed-disagreement attribution.
     #[serde(default)]
     pub candidate_rejections: Option<CandidateRejectionTelemetry>,
+    /// Per-site lag split and masked `max_nodes` blocks.
+    #[serde(flatten)]
+    pub sites: SiteCounters,
 }
 
 impl Default for SproutTelemetry {
@@ -941,6 +946,7 @@ impl Default for SproutTelemetry {
             macro_sprout_attempts: 0,
             macro_candidate_evals: 0,
             candidate_rejections: Some(CandidateRejectionTelemetry::default()),
+            sites: SiteCounters::default(),
         }
     }
 }
@@ -980,6 +986,7 @@ impl SproutTelemetry {
         self.add_budget_exhausted(other);
         self.macro_sprout_attempts += other.macro_sprout_attempts;
         self.macro_candidate_evals += other.macro_candidate_evals;
+        self.sites.add(&other.sites);
         if let Some(other_rejections) = other.candidate_rejections {
             self.candidate_rejections
                 .get_or_insert_with(CandidateRejectionTelemetry::default)

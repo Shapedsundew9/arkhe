@@ -899,9 +899,9 @@ impl ArkheLearner {
                         allow_stage2_macro_screen,
                         Some(&mut tick_macro_cache),
                     )
-                    .map_or_else(|e| (Err(e), false), |(prop, pending)| (Ok(prop), pending));
-                let mut deferred_lag_bound_tau =
-                    stage0_pending_bound.then_some(self.growth_config.max_reactive_lag);
+                    .map_or_else(|e| (Err(e), None), |(prop, pending)| (Ok(prop), pending));
+                let mut deferred_lag =
+                    stage0_pending_bound.map(|s| (s, self.growth_config.max_reactive_lag));
                 let can_deepen_eligible = can_potentially_deepen
                     && stage0_tel.sprout_blocked_max_nodes == 0
                     && stage0_tel.sprout_budget_exhausted == 0
@@ -983,7 +983,7 @@ impl ArkheLearner {
                             break;
                         }
                         self.lag_deepening_steps += 1;
-                        deferred_lag_bound_tau = None;
+                        deferred_lag = None;
                         let mut band_tel = SproutTelemetry::default();
                         let is_last_band = band_idx + 1 == num_bands;
                         let (band_res, band_pending_bound) =
@@ -1004,10 +1004,10 @@ impl ArkheLearner {
                                 Some(&mut tick_macro_cache),
                             ) {
                                 Ok((prop, pending)) => (Ok(prop), pending),
-                                Err(e) => (Err(e), false),
+                                Err(e) => (Err(e), None),
                             };
-                        if band_pending_bound {
-                            deferred_lag_bound_tau = Some(max_tau);
+                        if let Some(site) = band_pending_bound {
+                            deferred_lag = Some((site, max_tau));
                         }
                         band_blocked += band_tel.sprout_blocked_max_nodes;
                         band_exhausted.add_budget_exhausted(&band_tel);
@@ -1083,6 +1083,8 @@ impl ArkheLearner {
                 self.sprout_blocked_max_nodes += stage0_tel.sprout_blocked_max_nodes
                     + ring_tel.sprout_blocked_max_nodes
                     + if sprouted { 0 } else { band_blocked };
+                let dropped = if sprouted { band_blocked } else { 0 };
+                self.record_masked_blocks(dropped, [&stage0_tel, &ring_tel, &band_observations]);
                 let mut stage2_exhausted = SproutTelemetry::default();
                 stage2_exhausted.add_budget_exhausted(&stage0_tel);
                 stage2_exhausted.add_budget_exhausted(&ring_tel);
@@ -1110,8 +1112,8 @@ impl ArkheLearner {
                 self.candidate_list_truncated +=
                     bound_tel.candidate_list_truncated + ring_tel.candidate_list_truncated;
                 if !sprouted {
-                    let mut bound = bound_tel.lag_horizon_bound + ring_tel.lag_horizon_bound;
-                    if let Some(tau_max) = deferred_lag_bound_tau
+                    self.record_lag_bounds([bound_tel, &ring_tel]);
+                    if let Some((site, tau_max)) = deferred_lag
                         && !growth_audit.budget_cap_hit
                         && stage2_budget_exhausted == 0
                         && check_deeper_lag_for_port_audited(
@@ -1125,9 +1127,9 @@ impl ArkheLearner {
                             &mut growth_audit,
                         )
                     {
-                        bound += 1;
+                        self.lag_horizon_bound += 1;
+                        self.sites.record_deferred(site);
                     }
-                    self.lag_horizon_bound += bound;
                     if allow_stage2_macro_screen && !growth_audit.budget_cap_hit {
                         self.port_states[p].last_stage2_macro_screen = Some(cur_screen_sig);
                         self.port_states[p].last_stage2_macro_screen_tick = self.tick;
@@ -1152,16 +1154,8 @@ impl ArkheLearner {
                     .compute_ledger
                     .sensitivity_node_evals
                     .saturating_add(growth_audit.sensitivity_node_evals);
-                let mut stage2_observations = SproutTelemetry::default();
-                stage2_observations.add_observations(&stage0_tel);
-                stage2_observations.add_observations(&ring_tel);
-                stage2_observations.add_observations(&band_observations);
-                if growth_audit.budget_cap_hit {
-                    stage2_observations.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
-                }
-                self.port_states[p]
-                    .growth_telemetry
-                    .absorb_sprout(&stage2_observations);
+                let parts = [&stage0_tel, &ring_tel, &band_observations];
+                self.absorb_stage2_observations(p, parts, growth_audit.budget_cap_hit);
                 self.record_port_stage2_eval_consumption(p, &growth_audit);
             }
             self.port_states[p].stage2_checks_completed += 1;
@@ -1357,7 +1351,13 @@ impl ArkheLearner {
                         .growth_telemetry
                         .absorb_sprout(&stage3_tel);
                     self.candidate_undecidable += stage3_tel.candidate_undecidable;
-                    self.lag_horizon_bound += stage3_tel.lag_horizon_bound;
+                    let dropped = if sprouted {
+                        stage3_tel.sprout_blocked_max_nodes
+                    } else {
+                        0
+                    };
+                    self.record_masked_blocks(dropped, [&stage3_tel]);
+                    self.record_lag_bounds([&stage3_tel]);
                     self.candidate_list_truncated += stage3_tel.candidate_list_truncated;
                     self.m4c_telemetry.macro_sprout_attempts = self
                         .m4c_telemetry

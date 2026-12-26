@@ -40,6 +40,17 @@ AUDIT_COUNTERS = {
     "promotion_apply_failed": "apply_failed",
 }
 ARM_COUNTERS = ("refutation_cones_lost", "action_query_budget_exhausted")
+# Read from the arm record; present in every report whose cliffs carry `FORMAT_MARKER`.
+LOCK_GUARD_COUNTERS = ("lock_guard_short_buffer", "lock_blocked_by_growth_guard")
+FORMAT_MARKER = "max_nodes_block_masked"
+# Already counted by `lag_horizon_bound`, so `bindings()` omits them.
+LAG_SITE_COUNTERS = (
+    "lag_bound_no_growth",
+    "lag_bound_no_motif",
+    "lag_bound_no_winner",
+    "lag_bound_deferred_no_growth",
+    "lag_bound_deferred_no_winner",
+)
 
 
 def _unit_key(unit: dict[str, Any]) -> tuple[str, int]:
@@ -58,7 +69,7 @@ def _cell_labels(locked: dict[str, Any]) -> list[str]:
 def _recompute_bindings(report: dict[str, Any], errors: list[str]) -> dict[str, int]:
     """Binding counters over every arm, as `bindings()` in `src/verify_m6/mod.rs` sums them."""
     totals: dict[str, int] = dict.fromkeys(
-        (*CLIFF_COUNTERS, *ARM_COUNTERS, *AUDIT_COUNTERS), 0
+        (*CLIFF_COUNTERS, *ARM_COUNTERS, *AUDIT_COUNTERS, *LOCK_GUARD_COUNTERS, FORMAT_MARKER), 0
     )
     bad: set[str] = set()
 
@@ -71,8 +82,12 @@ def _recompute_bindings(report: dict[str, Any], errors: list[str]) -> dict[str, 
 
     def add_cliff(arm: dict[str, Any]) -> None:
         cliff = arm["cliff"]
-        for key in sorted(set(CLIFF_COUNTERS) | (set(cliff) - {NOT_A_COUNT})):
+        skipped = {NOT_A_COUNT, *LAG_SITE_COUNTERS}
+        for key in sorted(set(CLIFF_COUNTERS) | (set(cliff) - skipped)):
             add(key, cliff, key)
+        if FORMAT_MARKER in cliff:
+            for counter in LOCK_GUARD_COUNTERS:
+                add(counter, arm, counter)
 
     def add_guided_or_random(arm: dict[str, Any]) -> None:
         add_cliff(arm["record"])

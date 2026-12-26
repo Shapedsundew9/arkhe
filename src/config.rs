@@ -1,5 +1,6 @@
 //! Serializable experiment configurations, ground-truth manifests, provenance, and reproducible run execution.
 
+use crate::structural::SiteCounters;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -360,6 +361,9 @@ pub struct ArkheM1Telemetry {
     pub local_excision_events: usize,
     #[serde(default)]
     pub exogenous_injection_bits: f64,
+    /// Per-site lag split and masked `max_nodes` blocks.
+    #[serde(flatten)]
+    pub sites: SiteCounters,
 }
 
 /// Aggregated cliff, bound, and guardrail telemetry across one or more learner runs (§B3).
@@ -386,6 +390,9 @@ pub struct CliffCountersSummary {
     pub episode_envelope_exhausted: u64,
     #[serde(default)]
     pub surgery_cap_exhausted: u64,
+    /// Per-site lag split and masked `max_nodes` blocks.
+    #[serde(flatten)]
+    pub sites: SiteCounters,
 }
 
 impl From<&ArkheM1Telemetry> for CliffCountersSummary {
@@ -405,6 +412,7 @@ impl From<&ArkheM1Telemetry> for CliffCountersSummary {
             eval_cap_exhausted: telemetry.eval_cap_exhausted,
             episode_envelope_exhausted: telemetry.episode_envelope_exhausted,
             surgery_cap_exhausted: telemetry.surgery_cap_exhausted,
+            sites: telemetry.sites,
         }
     }
 }
@@ -426,6 +434,41 @@ impl CliffCountersSummary {
         self.eval_cap_exhausted += other.eval_cap_exhausted;
         self.episode_envelope_exhausted += other.episode_envelope_exhausted;
         self.surgery_cap_exhausted += other.surgery_cap_exhausted;
+        self.sites.add(&other.sites);
+    }
+
+    /// Per-counter maximum of `self` and `other`.
+    #[must_use]
+    pub fn max(&self, other: &Self) -> Self {
+        Self {
+            reserve_clipped_count: self.reserve_clipped_count.max(other.reserve_clipped_count),
+            reserve_clipped_bits: self.reserve_clipped_bits.max(other.reserve_clipped_bits),
+            reserve_mismatch_floored: self
+                .reserve_mismatch_floored
+                .max(other.reserve_mismatch_floored),
+            sprout_blocked_max_nodes: self
+                .sprout_blocked_max_nodes
+                .max(other.sprout_blocked_max_nodes),
+            candidate_undecidable: self.candidate_undecidable.max(other.candidate_undecidable),
+            candidate_list_truncated: self
+                .candidate_list_truncated
+                .max(other.candidate_list_truncated),
+            lag_horizon_bound: self.lag_horizon_bound.max(other.lag_horizon_bound),
+            ring_period_bound: self.ring_period_bound.max(other.ring_period_bound),
+            lag_deepening_steps: self.lag_deepening_steps.max(other.lag_deepening_steps),
+            sprout_budget_exhausted: self
+                .sprout_budget_exhausted
+                .max(other.sprout_budget_exhausted),
+            replay_budget_exhausted: self
+                .replay_budget_exhausted
+                .max(other.replay_budget_exhausted),
+            eval_cap_exhausted: self.eval_cap_exhausted.max(other.eval_cap_exhausted),
+            episode_envelope_exhausted: self
+                .episode_envelope_exhausted
+                .max(other.episode_envelope_exhausted),
+            surgery_cap_exhausted: self.surgery_cap_exhausted.max(other.surgery_cap_exhausted),
+            sites: self.sites.max(&other.sites),
+        }
     }
 
     /// Returns whether the hard compute guardrail (`max_nodes`) bound during execution.

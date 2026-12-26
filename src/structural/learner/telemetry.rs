@@ -1,3 +1,4 @@
+use crate::structural::SiteCounters;
 use serde::{Deserialize, Serialize};
 
 use crate::structural::growth::{
@@ -69,6 +70,9 @@ pub struct PortGrowthTelemetry {
     pub stage3_eval_caps: DerivedEvalCapTelemetry,
     #[serde(default)]
     pub surgery_eval_caps: DerivedEvalCapTelemetry,
+    /// Per-site lag split and masked `max_nodes` blocks.
+    #[serde(flatten)]
+    pub sites: SiteCounters,
 }
 
 impl PortGrowthTelemetry {
@@ -86,6 +90,7 @@ impl PortGrowthTelemetry {
         self.eval_cap_exhausted += other.eval_cap_exhausted;
         self.episode_envelope_exhausted += other.episode_envelope_exhausted;
         self.surgery_cap_exhausted += other.surgery_cap_exhausted;
+        self.sites.add(&other.sites);
         if let Some(rejections) = other.candidate_rejections {
             self.candidate_rejections.add(&rejections);
         }

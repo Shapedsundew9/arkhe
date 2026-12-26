@@ -405,25 +405,6 @@ impl GateTally {
     }
 }
 
-fn cliff_from_telemetry(tel: &crate::config::ArkheM1Telemetry) -> CliffCountersSummary {
-    CliffCountersSummary {
-        reserve_clipped_count: tel.reserve_clipped_count,
-        reserve_clipped_bits: tel.reserve_clipped_bits,
-        reserve_mismatch_floored: tel.reserve_mismatch_floored,
-        sprout_blocked_max_nodes: tel.sprout_blocked_max_nodes,
-        candidate_undecidable: tel.candidate_undecidable,
-        candidate_list_truncated: tel.candidate_list_truncated,
-        lag_horizon_bound: tel.lag_horizon_bound,
-        ring_period_bound: tel.ring_period_bound,
-        lag_deepening_steps: tel.lag_deepening_steps,
-        sprout_budget_exhausted: tel.sprout_budget_exhausted,
-        replay_budget_exhausted: tel.replay_budget_exhausted,
-        eval_cap_exhausted: tel.eval_cap_exhausted,
-        episode_envelope_exhausted: tel.episode_envelope_exhausted,
-        surgery_cap_exhausted: tel.surgery_cap_exhausted,
-    }
-}
-
 fn lfsr_deg4() -> LfsrStage {
     LfsrStage {
         taps: vec![1, 0, 0, 1],
@@ -606,7 +587,7 @@ fn run_online_case(
         .map(|&mis| facts_code_bits(width, eval_ticks, mis) / (eval_ticks as f64))
         .collect();
     let telemetry = learner.telemetry();
-    let cliff = cliff_from_telemetry(&telemetry);
+    let cliff = CliffCountersSummary::from(&telemetry);
 
     let active_comparator_ticks_by_comp = learner
         .editable()

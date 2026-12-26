@@ -32,6 +32,9 @@ OPTIONAL_BINDING_COUNTERS = (
     "episode_envelope_exhausted",
     "surgery_cap_exhausted",
     "consolidation_budget_exhausted",
+    "max_nodes_block_masked",
+    "lock_guard_short_buffer",
+    "lock_blocked_by_growth_guard",
 )
 BINDING_COUNTERS = EXPECTED_BINDING_COUNTERS + OPTIONAL_BINDING_COUNTERS
 HARD_FAIL_BINDING_COUNTERS = frozenset(("sprout_blocked_max_nodes",))

@@ -24,6 +24,9 @@ COUNTERS = (
     "candidate_list_truncated",
     "lag_horizon_bound",
     "ring_period_bound",
+    "max_nodes_block_masked",
+    "lock_guard_short_buffer",
+    "lock_blocked_by_growth_guard",
 )
 SHORT = {
     "sprout_blocked_max_nodes": "maxN",
@@ -34,6 +37,9 @@ SHORT = {
     "candidate_list_truncated": "cand",
     "lag_horizon_bound": "lag",
     "ring_period_bound": "ring",
+    "max_nodes_block_masked": "masked",
+    "lock_guard_short_buffer": "shortbf",
+    "lock_blocked_by_growth_guard": "guard",
 }
 
 

@@ -244,24 +244,7 @@ fn gate_regime(regime: M4aRegime) -> GateRegime {
 }
 
 fn max_cliff_two(a: &CliffCountersSummary, b: &CliffCountersSummary) -> CliffCountersSummary {
-    CliffCountersSummary {
-        reserve_clipped_count: a.reserve_clipped_count.max(b.reserve_clipped_count),
-        reserve_clipped_bits: a.reserve_clipped_bits.max(b.reserve_clipped_bits),
-        reserve_mismatch_floored: a.reserve_mismatch_floored.max(b.reserve_mismatch_floored),
-        sprout_blocked_max_nodes: a.sprout_blocked_max_nodes.max(b.sprout_blocked_max_nodes),
-        candidate_undecidable: a.candidate_undecidable.max(b.candidate_undecidable),
-        candidate_list_truncated: a.candidate_list_truncated.max(b.candidate_list_truncated),
-        lag_horizon_bound: a.lag_horizon_bound.max(b.lag_horizon_bound),
-        ring_period_bound: a.ring_period_bound.max(b.ring_period_bound),
-        lag_deepening_steps: a.lag_deepening_steps.max(b.lag_deepening_steps),
-        sprout_budget_exhausted: a.sprout_budget_exhausted.max(b.sprout_budget_exhausted),
-        replay_budget_exhausted: a.replay_budget_exhausted.max(b.replay_budget_exhausted),
-        eval_cap_exhausted: a.eval_cap_exhausted.max(b.eval_cap_exhausted),
-        episode_envelope_exhausted: a
-            .episode_envelope_exhausted
-            .max(b.episode_envelope_exhausted),
-        surgery_cap_exhausted: a.surgery_cap_exhausted.max(b.surgery_cap_exhausted),
-    }
+    a.max(b)
 }
 
 fn max_cliff_triplet(ep: &PairedEpisodeOutcome) -> CliffCountersSummary {

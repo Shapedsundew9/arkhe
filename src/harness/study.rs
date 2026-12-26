@@ -4,6 +4,7 @@
 //! stay bit-identical. Overrides are process-global for the duration of one CLI invocation (the
 //! suites build learners on worker threads) and are cleared when the [`StudySession`] drops.
 
+use crate::structural::SiteCounters;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError, RwLock};
@@ -238,6 +239,9 @@ pub struct BindingCounters {
     pub lag_horizon_bound: u64,
     pub ring_period_bound: u64,
     pub lag_deepening_steps: u64,
+    /// Per-site lag split and masked `max_nodes` blocks.
+    #[serde(flatten)]
+    pub sites: SiteCounters,
     /// Sleep consolidation budget refusals (`None` when the suite does not consolidate).
     pub consolidation_budget_exhausted: Option<u64>,
 }
@@ -261,6 +265,7 @@ impl BindingCounters {
             lag_horizon_bound: cliff.lag_horizon_bound,
             ring_period_bound: cliff.ring_period_bound,
             lag_deepening_steps: cliff.lag_deepening_steps,
+            sites: cliff.sites,
             consolidation_budget_exhausted,
         }
     }

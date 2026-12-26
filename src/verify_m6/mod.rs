@@ -18,7 +18,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
-use crate::harness::action_runner::SeedRecord;
+use crate::harness::action_runner::{ArmRecord, SeedRecord};
 use crate::harness::bank_exec::ExploreRuntimeProjection;
 use crate::harness::bank_exec::build_runtime_projection;
 use crate::harness::m6_active::{
@@ -26,6 +26,7 @@ use crate::harness::m6_active::{
     write_trace_lines,
 };
 use crate::stats::check_milestone_seed_range;
+use crate::structural::growth::LAG_SITE_KEYS;
 
 pub use controls::{M6ControlCheck, run_m6_controls};
 pub use eval::{M6Cell, M6Dataset};
@@ -145,6 +146,17 @@ pub struct M6VerificationReport {
     pub promotion_records: Vec<PromotionSeedRecord>,
 }
 
+/// The lock-guard counters of one arm, which no cliff summary holds.
+const fn lock_guard(arm: &ArmRecord) -> [(&'static str, u64); 2] {
+    [
+        ("lock_guard_short_buffer", arm.lock_guard_short_buffer),
+        (
+            "lock_blocked_by_growth_guard",
+            arm.lock_blocked_by_growth_guard,
+        ),
+    ]
+}
+
 /// Binding counters of the run that are nonzero, over every arm.
 fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
     let mut cliff = CliffCountersSummary::default();
@@ -155,6 +167,9 @@ fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
             let arms = unit.passive_arms.iter().chain(&unit.x_arms);
             for arm in arms.chain(&unit.x_db_rotated) {
                 cliff.accumulate(&arm.cliff);
+                for (key, n) in lock_guard(arm) {
+                    add(key, n);
+                }
                 add(
                     "consolidation_budget_exhausted",
                     arm.consolidation_budget_exhausted,
@@ -165,6 +180,9 @@ fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
         let runs = cell.promotion.iter().flat_map(|u| &u.runs);
         for arm in census.chain(runs.clone().map(|r| &r.guided)) {
             cliff.accumulate(&arm.record.cliff);
+            for (key, n) in lock_guard(&arm.record) {
+                add(key, n);
+            }
             add("refutation_cones_lost", arm.refutation_cones_lost);
             add(
                 "action_query_budget_exhausted",
@@ -173,6 +191,9 @@ fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
         }
         for run in runs {
             cliff.accumulate(&run.twin.cliff);
+            for (key, n) in lock_guard(&run.twin) {
+                add(key, n);
+            }
             for audit in [&run.twin_audit, &run.guided_audit] {
                 let c = audit.counts;
                 add(
@@ -189,7 +210,10 @@ fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
         extra.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
     if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(cliff) {
         for (key, value) in fields {
-            if let Some(n) = value.as_u64() {
+            // The lag sites are already counted by `lag_horizon_bound`.
+            if let Some(n) = value.as_u64()
+                && !LAG_SITE_KEYS.contains(&key.as_str())
+            {
                 out.insert(key, n);
             }
         }

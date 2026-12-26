@@ -324,7 +324,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited(
     telemetry: &mut SproutTelemetry,
     compute_lag_bound: bool,
     audit: &mut GrowthEvalAudit,
-) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
+) -> Result<(Option<ScoredSproutProposal>, Option<DeferredLagSite>), GrowthError> {
     propose_sprout_band_scored_internal_audited_with_macro_cache(
         editable,
         obs_window,
@@ -359,10 +359,10 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
     audit: &mut GrowthEvalAudit,
     allow_macro_screen: bool,
     macro_cache: Option<&mut MacroScreenCache>,
-) -> Result<(Option<ScoredSproutProposal>, bool), GrowthError> {
+) -> Result<(Option<ScoredSproutProposal>, Option<DeferredLagSite>), GrowthError> {
     let len = diag.len();
     if len < growth_config.diagnostic_window {
-        return Ok((None, false));
+        return Ok((None, None));
     }
     let residuals: Vec<u64> = diag
         .residuals
@@ -401,7 +401,7 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         telemetry.candidate_list_truncated += 1;
     }
     if diagnostics.zero_error {
-        return Ok((None, false));
+        return Ok((None, None));
     }
 
     let baseline = replay_current_baseline_with_diag_len(
@@ -416,14 +416,14 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
     );
     if audit.budget_cap_hit {
         telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
-        return Ok((None, false));
+        return Ok((None, None));
     }
 
     let palette_active =
         growth_config.palette_transfer_enabled && !editable.axiom_library().is_empty();
     if !diagnostics.growth_criterion_met && !(palette_active && allow_macro_screen) {
         if !compute_lag_bound {
-            return Ok((None, true));
+            return Ok((None, Some(DeferredLagSite::NoGrowth)));
         }
         if has_admissible_deeper_lag(
             editable,
@@ -438,8 +438,9 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             audit,
         ) {
             telemetry.lag_horizon_bound += 1;
+            telemetry.sites.lag_bound_no_growth += 1;
         }
-        return Ok((None, false));
+        return Ok((None, None));
     }
 
     let mut feature_pairs: Vec<(SourceFeature, Option<SourceFeature>)> = Vec::new();
@@ -546,8 +547,9 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         if candidates.is_empty() && !(palette_active && allow_macro_screen) {
             if !feature_pairs.is_empty() {
                 telemetry.lag_horizon_bound += 1;
+                telemetry.sites.lag_bound_no_motif += 1;
             }
-            return Ok((None, false));
+            return Ok((None, None));
         }
     }
 
@@ -930,14 +932,14 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
         best_other.map(BestSproutCandidate::into_proposal)
     };
 
-    let mut pending_deeper_check = false;
+    let mut pending_deeper_check = None;
     if best_proposal.is_none() {
         if blocked_by_max_nodes > 0 {
             telemetry.sprout_blocked_max_nodes += 1;
         } else if audit.budget_cap_hit {
             // Wake-envelope node eval cap already tripped during search; skip diagnostic deeper-lag probe.
         } else if !compute_lag_bound {
-            pending_deeper_check = true;
+            pending_deeper_check = Some(DeferredLagSite::NoWinner);
         } else if has_admissible_deeper_lag(
             editable,
             obs_window,
@@ -951,7 +953,10 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
             audit,
         ) {
             telemetry.lag_horizon_bound += 1;
+            telemetry.sites.lag_bound_no_winner += 1;
         }
+    } else if blocked_by_max_nodes > 0 {
+        telemetry.sites.max_nodes_block_masked += 1;
     }
 
     Ok((best_proposal, pending_deeper_check))

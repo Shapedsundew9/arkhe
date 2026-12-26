@@ -26,6 +26,12 @@ BOUND_COUNTERS = (
     ("ring_bound", "ring_period_bound"),
     ("consol_exh", "consolidation_budget_exhausted"),
 )
+# Reporting counters shown only when a report carries them.
+REPORTING_COUNTERS = (
+    ("masked", "max_nodes_block_masked"),
+    ("short_buf", "lock_guard_short_buffer"),
+    ("guard_block", "lock_blocked_by_growth_guard"),
+)
 # Per-source split of sprout_budget_exhausted (absent from older receipts).
 SPLIT_COUNTERS = (
     ("replay", "replay_budget_exhausted"),
@@ -56,6 +62,8 @@ def _sum_counters(values: list[Any]) -> str:
 
 def _fmt_bound_counters(cc: Any) -> str:
     parts = [f"{label}={_counter(cc, key)}" for label, key in BOUND_COUNTERS]
+    if isinstance(cc, dict):
+        parts += [f"{label}={cc[key]}" for label, key in REPORTING_COUNTERS if key in cc]
     if isinstance(cc, dict) and any(key in cc for _, key in SPLIT_COUNTERS):
         split = " ".join(f"{label}={_counter(cc, key)}" for label, key in SPLIT_COUNTERS)
         parts.append(f"split[{split}]")

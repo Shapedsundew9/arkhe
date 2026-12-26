@@ -231,6 +231,13 @@ pub const HOLDOUT_BANKS: &[HoldoutRangeSpec] = &[
         allow_with_flag: false,
         status_note: "DR #71 part 5: closed after its single run, whatever the outcome",
     },
+    HoldoutRangeSpec {
+        label: "M7a_Holdout",
+        start: 60_600,
+        end_inclusive: 60_699,
+        allow_with_flag: false,
+        status_note: "blocked until the S3 ruling",
+    },
 ];
 
 const M4A_EXPLORATORY_BLOCKED_BANKS: &[HoldoutRangeSpec] = &[M4A_CONF];
@@ -316,6 +323,9 @@ pub const RESERVED_SEED_RANGES: &[ReservedSeedRangeSpec] = &[
         status_note: "reserved M5 locked development bank; owned strictly by verify-m5",
     },
     reserved("M6_LockedDev", "verify-m6", 5_200, 5_399),
+    reserved("M7a_Exploratory", "explore-m7", 6_000, 6_199),
+    reserved("M7a_LockedDev", "verify-m7a", 6_200, 6_299),
+    reserved("M7a_Confirmation", "verify-m7a", 21_000, 21_099),
 ];
 
 const fn reserved(

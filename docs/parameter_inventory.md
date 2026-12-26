@@ -493,19 +493,9 @@ Change a value only with the reasoned governance required by
 
 ### 1.1 Verification & Harness Constants (`src/verify_m2a/`, `src/verify_m2b/`, `src/verify_m3/`, `src/verify_m4a/`, `src/verify_m4b/`, `src/verify_m4c/`)
 
-- **Historical confirmation closure (Chief Scientist, 2026-12-06):** the canonical
-  `HOLDOUT_BANKS` also unconditionally closes consumed `20_000..=20_079`
-  (M1–M3 v1), `20_100..=20_199` (M3 v2), and `20_200..=20_299` (M4a).
-  `20_080..=20_099` remains unreserved. Seed-range guards reject spans whose
-  last seed exceeds `u64::MAX`.
-
-- Holdout and consumed confirmation seed ranges are maintained centrally in [`HOLDOUT_BANKS`](../src/stats.rs): `10_000..=10_019` (`M1`), `30_000..=30_019` (`M2a`, `aa6fb6d`), `40_000..=40_019` (`M2b`, `b211afa`), `50_000..=50_019` (`M3 v1`, `dd13839`), `50_100..=50_199` (`M3 v2`, `2b62140`), `60_000..=60_099` (`M4a`, `0f62e2f` under `S3` `#65`), `20_300..=20_399` (`M4b` v1 conf, `d921621`, `DR #54`), `20_400..=20_499` (`M4b` v2 conf, `5103353`, `DR #56`), `20_500..=20_599` (`M4b` v3 conf, `d80ff19`), `60_100..=60_199` (`M4b` holdout, `65a6a2b` under `S3` `#53`), `20_600..=20_699` (`M4c` conf, `eefae81`), `20_800..=20_899` and `60_400..=60_499` (`M6` conf, holdout, `DR #71`), and `60_200..=60_299` (`M4c` holdout, `eefae81` under User/PI `S3`, `DR #63`) are all closed (`allow_with_flag: false`, even with `--holdout`). Retired `verify_m1` and `B5` profiler constants live in [parameter_changelog_m2_m4c.md §1.1](archive/parameter_changelog_m2_m4c.md#11-verification--profiler-harness-constants-srcverify_m2a-srcverify_m2b-srcverify_m3-srcverify_m4a--retired-verify_m1). M2a defaults remain `DEFAULT_M2A_HORIZON = 2000`, `DEFAULT_M2A_WARMUP = 500`, `DEFAULT_M2A_BUDGET = 200_000`, and `G2A4_EPSILON = 0.05`.
-- **`verify-m2b` and `verify-m3` constants (closed suites):** preserved verbatim in the [M2b/M3 verification archive](archive/parameter_changelog_m2_m4c.md#m2bm3-verification-constants-moved-2026-12-23).
-- **Pre-M5 diagnostic seed reservations** (`3_400..=3_519`): preserved in the [archive](archive/parameter_changelog_m2_m4c.md#pre-m5-diagnostic-seed-reservations-moved-2026-12-24).
-- **M4a verification constants (`DR #50`):** Closed task/oracle constants, gate thresholds, and seed-bank details are preserved in the [M4a verification archive](archive/parameter_changelog_m2_m4c.md#m4a-verification-constants).
-- **M4c (`T4` / `H8`) derived rules:** Transfer-specific behavior remains gated by `palette_transfer_enabled`; grounded-cone and comparator-free sleep constraints, 1:1 source accounting and target parity, proof-certificate validation, and the linear Level-2 reserve are detailed in the [M4c derivation archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
-- **M4c pre-registered gates (`DR #62`):** The closed `G4C.1`–`G4C.5` thresholds and their evidence are preserved in the same [archive](archive/parameter_changelog_m2_m4c.md#m4c-derived-rules).
-- **M5 `PairedEffectTest` & `M5_HOLDOUT` thresholds (`DR #67`):** `alpha_FWER = 0.01` per stratum (`M_Clean = 38`, `M_Noisy = 32`, worst-case `k_crit = 68/100`), `delta_0 = 0.0`, `WILCOXON_EXACT_DP_MAX_N = 200`; KT non-inferiority `Clean` `delta_NI = 1e-9, pi_max = 0.10` (`M = 24`), `Noisy` `delta_NI = 0.05, pi_max = 0.15` (`M = 20`); `M5_HOLDOUT` (`60_300..=60_399`) set `allow_with_flag: true` strictly for `verify-m5 --holdout` (execution gated on Phase 6 + `S3`). Class: Pre-registered (`Charter §2.8`, `DR #67`). Telemetry: `PairedEffectSuiteAudit`, `Option D` finite tails.
+- **Closed seed banks:** [`HOLDOUT_BANKS`](../src/stats.rs) is canonical; the [closure record and M2a defaults](archive/parameter_changelog_m2_m4c.md#closed-seed-banks-and-m2a-defaults-moved-2026-12-26) are archived.
+- **Closed-suite constants** (M2b/M3, M4a, M4c rules and gates, pre-M5 reservations): [archived index](archive/parameter_changelog_m2_m4c.md#closed-suite-constant-index-moved-2026-12-26).
+- **M5 `PairedEffectTest` and holdout thresholds (`DR #67`):** preserved in the [archive](archive/parameter_changelog_m2_m4c.md#m5-paired-test-thresholds-moved-2026-12-26).
 - **M6 `FINGERPRINT_TICKS`** = 1024 (`src/harness/m6_eval.rs`, `71.3`): passive look-ahead of the equal-environment check
   - Class: Numerical guard; chosen, needs `>= W_obs(k)` (256 / 256 / 384). Telemetry: `rollout_env`. [Derivation](archive/parameter_changelog_m2_m4c.md#m6-roll-out-fingerprint-depth)
 

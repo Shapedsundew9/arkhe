@@ -974,6 +974,9 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
         }
         return Ok(None);
     }
+    if blocked_by_max_nodes > 0 {
+        telemetry.sites.max_nodes_block_masked += 1;
+    }
 
     // Rank candidates using Tier 1 > Tier 2 + error/J priority with a strict total order.
     rank_stage3_candidates(&mut candidates);

@@ -119,6 +119,9 @@ fn m5_reserved_ranges_are_strictly_owner_scoped_and_non_holdout() {
     let expected = [
         ("verify-m5", 4_200u64, 4_399u64),
         ("verify-m6", 5_200, 5_399),
+        ("explore-m7", 6_000, 6_199),
+        ("verify-m7a", 6_200, 6_299),
+        ("verify-m7a", 21_000, 21_099),
     ];
     assert_eq!(RESERVED_SEED_RANGES.len(), expected.len());
     for (owner, start, end) in expected {

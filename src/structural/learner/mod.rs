@@ -1,5 +1,6 @@
 //! Online closed-loop coordinate-free neurogenesis learner (Milestone 1b, Hypothesis H2).
 
+use crate::structural::SiteCounters;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -230,6 +231,7 @@ pub struct ArkheLearner {
     eval_cap_exhausted: u64,
     episode_envelope_exhausted: u64,
     surgery_cap_exhausted: u64,
+    sites: SiteCounters,
     total_budget_seen: Option<u64>,
     injected_detour_nodes: BTreeSet<NodeId>,
     last_wake_predictions: Option<Vec<u64>>,
@@ -422,6 +424,7 @@ impl ArkheLearner {
             eval_cap_exhausted: 0,
             episode_envelope_exhausted: 0,
             surgery_cap_exhausted: 0,
+            sites: SiteCounters::default(),
             total_budget_seen: None,
             injected_detour_nodes: BTreeSet::new(),
             last_wake_predictions: None,
@@ -581,6 +584,7 @@ impl ArkheLearner {
             eval_cap_exhausted: 0,
             episode_envelope_exhausted: 0,
             surgery_cap_exhausted: 0,
+            sites: SiteCounters::default(),
             total_budget_seen: None,
             injected_detour_nodes: BTreeSet::new(),
             last_wake_predictions: None,
@@ -1500,6 +1504,7 @@ impl ArkheLearner {
             eval_cap_exhausted: self.eval_cap_exhausted,
             episode_envelope_exhausted: self.episode_envelope_exhausted,
             surgery_cap_exhausted: self.surgery_cap_exhausted,
+            sites: self.sites,
             redundancy_sprout_events: self.redundancy_sprout_events,
             active_comparator_count: self.active_comparator_count(),
             comparator_agreement_ticks: self.comparator_agreement_ticks(),
