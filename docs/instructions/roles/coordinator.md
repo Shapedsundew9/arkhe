@@ -65,7 +65,10 @@ roles own that context.
    - On verifier `[done]` PASS: `retire` the verifier, run phase hygiene / ledger updates, **retire the
      completed phase's Senior Scientist**, and `spawn-fresh` a fresh Senior Scientist for the next phase.
    - On verifier `[defect]` or `[escalation]`: `retire` the verifier and forward the 1-line defect
-     pointer to the active Senior Scientist.
+     pointer to the active Senior Scientist. If only record text was at fault, check the fix in the diff, commit it
+     and carry on: no second verifier and no question to the User.
+   - A verifier's brief holds only the checks its gate or ruling names. If a hand-back has already reported a gap, have it
+     fixed first or leave it as a note; never turn it into a check.
    - On a worker `[escalation]`: forward it to the Senior Scientist (Level 1). The one exception is an
      escalation whose only blocker is a missing authorization token (golden re-blessing, holdout
      closeout/seal, raising a size budget), which is a Level-2 decision: send it straight to the Chief
@@ -108,9 +111,8 @@ roles own that context.
    on `main` (never concurrently with a merge), and `retire` it immediately after `[done]`.
 2. **Respawnable Senior & Chief Scientists:** always `retire` and respawn the Senior Scientist at every
    phase boundary, at its harness context ceiling, and before every quota pause. Always `spawn-fresh` the Chief
-   Scientist on demand (never before the first Level-2 escalation or `S3` gate); at `150K` soft wrap
-   post `[finish-ruling]` instead of respawning mid-ruling, and `retire` at `>= 220K` hard cap, after
-   the ruling lands, or before every quota pause.
+   Scientist on demand (never before the first Level-2 escalation or `S3` gate), and `retire` it after
+   the ruling lands or before every quota pause.
 3. **Parallelism:** use `parallel-track` only for strictly file-disjoint work and within any harness
    quota gate; merge before spawning the phase verifier.
 4. **Quota:** where the harness has a shared quota pool, follow its quota-governance state machine

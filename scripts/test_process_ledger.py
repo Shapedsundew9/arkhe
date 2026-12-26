@@ -38,7 +38,7 @@ class ProcessLedgerTests(unittest.TestCase):
 
         lines = [
             event("10:00:00", call("a", "cargo test --locked")),
-            event("10:11:00", {"type": "tool_result", "tool_use_id": "a"}),
+            event("10:11:00", {"type": "tool_result", "tool_use_id": "a", "content": [{"type": "text", "text": "exit=0\n"}]}),
             event("10:12:00", call("b", "cargo test --locked")),
             event("10:13:00", {"type": "tool_result", "tool_use_id": "b"}),
             event("10:14:00", call("c", "sleep 900")),
@@ -48,7 +48,14 @@ class ProcessLedgerTests(unittest.TestCase):
             path = Path(directory) / "s.jsonl"
             path.write_text("\n".join(lines), encoding="utf-8")
             runs = pl.long_runs(path, 4)
-        self.assertEqual([(run["minutes"], run["suites"]) for run in runs], [(11.0, ["tests"])])
+        self.assertEqual([(run["minutes"], run["suites"], run["exit"]) for run in runs], [(11.0, ["tests"], "0")])
+
+    def test_the_log_of_a_run_is_found_through_shell_variables(self) -> None:
+        self.assertEqual(pl.log_path('L=/tmp/s/test.log; cargo test --locked > $L 2>&1; echo "exit=$?"'), "/tmp/s/test.log")
+        self.assertEqual(pl.log_path("cd /r && M=/r/m && x --json-out a.json > ${M}/x.log 2>&1"), "/r/m/x.log")
+        self.assertEqual(pl.log_path("cargo test --locked 2>&1 | tee t.log"), "t.log")
+        self.assertIsNone(pl.log_path("cargo test --locked 2>/dev/null"))
+        self.assertIsNone(pl.log_path("cargo test --locked > /dev/null 2>&1"))
 
 
 if __name__ == "__main__":

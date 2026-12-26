@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List the long verification runs of Claude Code sessions with what had changed since each suite last ran.
+"""List the long verification runs of Claude Code sessions, what had changed before each, and what has changed since the last.
 
 Read-only input for the process review (docs/instructions/roles/process-review.md). HEAD is inferred from commit times, so a run
 on an unmerged branch can be attributed to the commit before it. A command that the harness moved to the background, or that was
@@ -25,6 +25,7 @@ SUITES = (
     ("seeds", re.compile(r"arkhe (?:verify|explore|census|pilot)-\w+[^;|&\n]*--seed")),
 )
 # Inputs of the source digest in scripts/baseline_checks/provenance.py.
+EXIT = re.compile(r"\bexit(?: code)?[=: ]+(\d+)", re.IGNORECASE)
 DIGEST = ("src/", "Cargo.toml", "Cargo.lock", "scripts/build.rs")
 
 
@@ -43,6 +44,22 @@ def classify(paths: list[str]) -> str:
     if any(p.startswith("scripts/") or p == "rust-toolchain.toml" for p in paths):
         return "same source; scripts or toolchain changed"
     return "same source; docs only" if paths else "same source; nothing changed"
+
+
+def log_path(command: str) -> str | None:
+    """The file a command redirects or tees its output to, with the command's own ``NAME=value`` variables filled in."""
+    values = dict(re.findall(r"(?:^|[\s;&])([A-Za-z_]\w*)=([^\s;&|]+)", command))
+    for target in re.findall(r"(?:(?<![<>&\d])1?>>?|\btee(?: -a)?)\s*([^\s;&|>]+)", command):
+        path = re.sub(r"\$\{?(\w+)\}?", lambda m: values.get(m[1], m[0]), target.strip("\"'"))
+        if path != "/dev/null":
+            return path
+    return None
+
+
+def _text(content: Any) -> str:
+    if isinstance(content, list):
+        return "\n".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return str(content or "")
 
 
 def _time(stamp: str) -> datetime:
@@ -74,7 +91,9 @@ def long_runs(transcript: Path, min_minutes: float) -> list[dict[str, Any]]:
                 minutes = (_time(event["timestamp"]) - start).total_seconds() / 60
                 names = suites_in(command)
                 if names and minutes >= min_minutes:
-                    runs.append({"start": start, "minutes": minutes, "suites": names, "agent": label})
+                    code = EXIT.search(_text(block.get("content")))
+                    runs.append({"start": start, "minutes": minutes, "suites": names, "agent": label,
+                                 "exit": code[1] if code else "?", "log": log_path(command)})
     return runs
 
 
@@ -102,11 +121,12 @@ def main() -> int:
     runs.sort(key=lambda run: run["start"])
 
     last: dict[str, str] = {}
+    latest: dict[str, str] = {}
     totals: dict[str, float] = {}
-    print("| Start (UTC) | Min | Suites | HEAD | Changed since this suite last ran | Agent |")
-    print("| :--- | ---: | :--- | :--- | :--- | :--- |")
+    print("| Start (UTC) | Min | Suites | HEAD | Exit | Changed since this suite last ran | Agent |")
+    print("| :--- | ---: | :--- | :--- | ---: | :--- | :--- |")
     for run in runs:
-        head = _git("rev-list", "-1", f"--before={run['start'].isoformat()}", args.branch)
+        head = _git("rev-list", "-1", "--first-parent", f"--before={run['start'].isoformat()}", args.branch)
         notes = []
         for suite in run["suites"]:
             totals[suite] = totals.get(suite, 0) + run["minutes"] / len(run["suites"])
@@ -115,8 +135,14 @@ def main() -> int:
                 changed = _git("diff", "--name-only", before, head).splitlines() if before else None
                 notes.append(f"{suite}: {classify(changed) if changed is not None else 'first in window'}")
                 last[suite] = head
+                since = classify(_git("diff", "--name-only", head, args.branch).splitlines())
+                log = run["log"]
+                found = f"{log} ({'on disk' if Path(REPO, log).is_file() else 'not found'})" if log else "none named"
+                latest[suite] = f"- {suite}: {head[:7]}, exit {run['exit']}; since then on {args.branch}: {since}; log: {found}"
         print(f"| {run['start']:%m-%d %H:%M} | {run['minutes']:.0f} | {'+'.join(run['suites'])} | {head[:7]} | "
-              f"{'; '.join(notes) or '-'} | {run['agent']} |")
+              f"{run['exit']} | {'; '.join(notes) or '-'} | {run['agent']} |")
+    if latest:
+        print("\nLast run of each suite (check here before anyone reruns one):\n" + "\n".join(latest.values()))
     print("\nHours: " + ", ".join(f"{name} {minutes / 60:.1f}" for name, minutes in totals.items()))
     return 0
 

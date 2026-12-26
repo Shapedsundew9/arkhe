@@ -580,8 +580,8 @@
         "name": "arkhe-claude-process-review",
         "context": "inline",
         "model_invocable": true,
-        "description": "Use when asked whether Arkhe's process, policy or verification has become excessive, puritanical or slow, why a suite was rerun, or why hours passed without progress. Finds checks that decided nothing and proposes rules to narrow or delete. For token and quota waste use arkhe-claude-swarm-audit.",
-        "instruction": "Review the Claude Code sessions named below (default: the coordinator sessions of the last 24 hours) in the main conversation. Report in at most one page and stop for the User's decision before changing any file."
+        "description": "Use when asked whether Arkhe's process, policy or verification has become excessive, puritanical or slow, why a suite was rerun, why hours passed without progress, or what to answer when a coordinator has stopped on a missing log, commit id or other condition. Finds checks that decided nothing and proposes the reply that unblocks it and rules to narrow or delete. For token and quota waste use arkhe-claude-swarm-audit.",
+        "instruction": "Review the Claude Code sessions named below (default: the coordinator sessions of the last 24 hours) in the main conversation. If a session has stopped with a question, answer that first. Report in at most one page and stop for the User's decision before changing any file."
       }
     }
   }

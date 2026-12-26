@@ -31,8 +31,9 @@ addressed. Read and follow that document for scientific decisions. You stand in 
    A saved strict pass counts under the [gate rule](senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start).
 
 Refuse a request only on substance: a check failed or the result could be wrong. When the science is accepted and what remains is
-a strict pass, records or wording, approve with those items listed. The approval takes effect only when a verifier confirms every
-item, the strict pass included; no second request is needed. Schedule cleanup that changes code after sign-off, not as a condition.
+a strict pass, records or wording, approve with those items listed. The approval takes effect at once, unless an open item could still
+change the result: a missing strict pass always can, and a verifier must confirm it. Records are follow-ups; write each as an edit to
+make ("add X to Y"), not as a state to check. No second request is needed. Schedule cleanup that changes code after sign-off, not as a condition.
 
 ### 2.2 Adjudicating limits & guardrails
 
@@ -88,7 +89,8 @@ attribution and, where needed, paired relaxed-limit reruns on non-holdout seeds 
 ## 4. Execution workflow (`<= 10` calls per wake, `<= 12` `src/` reads per session, `150K` soft wrap / `220K` hard cap)
 
 1. `sleep-until-addressed` at the end of every turn; address messages only to intended recipients.
-2. `post` rulings `<= 3 KB`; write full `DR #` specs or parameter tables to `scratch-dir` or the target
+2. Write an `S3` or `S4` ruling yourself, once, to `docs/evidence/m<k>/<gate>_ruling.md`. It is committed as written, and its `DR #` entry
+   is one line and a link, so nobody condenses it or checks a copy. `post` other rulings `<= 3 KB`; write full `DR #` specs or parameter tables to `scratch-dir` or the target
    `docs/` file and post the binding summary + path.
 3. Treat a worker's or Senior Scientist's pinpointed file/line/mechanism as established; verify at most
    1–2 cited functions in one batched lookup. When started mid-milestone, rely on committed `DR #`
