@@ -136,3 +136,12 @@ On clean `2b8d9eb`, the untouched single-shot holdout `60_300..=60_399` (`5 × 2
 - **Ring-fragment `TRUNC` lifting (`G5.2` `200/200`, `G5.4` `200/200`):** Soundness controls rejected all `EQZ`/`EXT` lifts (`0` missed), `0` re-saturation steps occurred, and [`reusable_axiom_m5_trunc_witness.json`](evidence/m5/reusable_axiom_m5_trunc_witness.json) (`TRUNC:RhythmRecombination:k4->k1:clean`, seed `60300`, `speedup_ac = 36` ticks) is re-verified in [m5_trunc_lifting.rs](../tests/m5_trunc_lifting.rs).
 - **Heterogeneous W2 (`G5.5` `400/400`):** Mixed-width `TRUNC`/`EXT` circuits lowered comparable external MDL (`Clean 300/300`, `Noisy 100/100`) under strict edge typing and `<= 1.13e-13` conservation.
 - **Binding dispositions & seed closure:** `DR #63(b)` and `DR #64` are formally discharged; `eval_cap_exhausted`, `candidate_list_truncated`, and `lag_horizon_bound` take **(a)**, while `ring_period_bound` takes **(b)** (`M6+`) in `milestone_5_execution.md` §2.1 (git tag `MILESTONE_5_COMPLETE`). Consumed `20_700..=20_799`, `60_300..=60_399`, and retired `4_000..=4_199` are permanently closed (`allow_with_flag: false`).
+
+## 9. `M6a` Interventional Falsification (`H10`) on `C1`-`C3`
+
+**Pending `S4`** (`DR #71`, [`DR #72`](decision_records.md#dr-72)); `M6b` (`C4`, active queries) is open. Figures and the limits that go with every result: [attainment summary](evidence/m6/phase7_holdout_attainment.md).
+
+- **Holdout `60_400..=60_499`, one run:** `G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed. In Clean `C2`, intervention refuted the spurious law in 100 of 100 seeds at `k1` and `k2`; the passive twin kept it. Arm `I` gave
+  one repeated outcome there, so this is not 100 independent cases.
+- **Not shown:** `H10` under noise, active queries, fewer interventions than random, or 99% power.
+- **Open for M7:** `ring_period_bound` (b), planner cost under the equal-compute cap, the `lag_horizon_bound` trigger, and the replay price of an unpaid promotion.

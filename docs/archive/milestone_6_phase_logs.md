@@ -729,3 +729,24 @@ Files are in `scratchpad/m6/`.
 3. No holdout brief or run before the `S3` ruling.
 
 **Restart prompt:** `Run M6 from its resume checkpoint; stop when weekly quota is below 10%.`
+
+## Execution §4.4, results and Level 1 decisions (moved 2026-12-26)
+
+Verbatim; only relative link targets changed. "§4.5" and "plan" refer to the execution document and the M6 plan.
+
+- **`I` beats the twin in every Clean `C1` and `C2` cell** (true law recovered in 74-100 seeds against 0-13), so plan §5(2) is not triggered. On `C2` `k4` 0.025 it does not (50 / 52).
+- **Contrast, new against old:** unchanged in every `k4` and `C3` cell. `I-Rand` refutes more on `C1` `k1` (60 to 68, 32 to 41, 30 to 43), and there on Clean it
+  recovers more than `I` (78 / 74).
+- A learner change prompted by these rates, not by a failed hard check, returns to Level 2.
+
+**`DR #71` part 2 rerun at `9d6123a`** ([rulings](../decision_records.md#dr-71-part-1); [tables](../evidence/m6/phase4_active_census.md); [earlier items](milestone_6_phase_logs.md)).
+Exploratory; it gates nothing. All hard checks passed, and the learner records are unchanged. Level 1 decisions:
+
+- **`C4` refutations: Level 1, accepted, no ruling needed.** All 12 (`I` 5, `I-Rand` 7; two seeds) are correct under 71.1: each law fits every passive tick and at most 76
+  of 255 under queries. 71.1 sends only wrongful ones to Level 2. "Expect about 0" was a Level 1 forecast, not a gate.
+- **Eligibility: new counts accepted, old ones superseded (71.2).** 7 seed-cells lost on each of `C2` and `C3` (`5_000..=5_099`), 14 on `C2` (`5_100..=5_199`), none gained. In each, `I`
+  could probe before the twin's lock. The change removes successes of `I`, so it does not favour the hypothesis.
+- **Removal gate: exercised in each step, on few edits.** Judged `I` / `I-Rand`: 2 / 3, 9 / 9, 7 / 11; unpaid 0. Not evidence of its power, which rests on the tests of §4.5.
+- **Wrongful refutations: 0 among scored laws.** Off port 2 on `C3`, correct / unscorable: `I` 20 / 2 at 0.01, 21 / 3 at 0.025; `I-Rand` 1 / 0 at 0.025. On `C1` Clean, `I` also has 37 and 43 unscorable ones (4a, `5_100..=5_199`), on `A`'s own port.
+- **Passive loss on `C1` `k1` Clean, recounted (71.5):** `I` worse in 21 and 15 seeds, still above `pi_max` 0.10. By seed these are exactly the refuted-but-not-re-learned
+  ones: an association, not a tested cause. By the power rule it is characterisation (71.8).
