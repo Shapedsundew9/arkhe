@@ -146,7 +146,7 @@ To move toward Charter v3 §10's long-term horizon without premature instability
 
 ## 5. Hypotheses (H11–H16)
 
-Hypotheses H1–H10 (Foundational Epistemology) are archived with [Charter v3](foundational_research_charter_v3.md). Charter v4 tests six new falsifiable hypotheses:
+Hypotheses H1–H10 (Foundational Epistemology) are defined in [Charter v3](foundational_research_charter_v3.md), which is archived once M6a and M6b are both closed. Charter v4 tests six new falsifiable hypotheses:
 
 * **H11 (Conditional Growth & Macro-Atomic Scaling — M7):** Predicate-gated conditional sprouting beats purely additive residual boosting on piecewise discrete state machines under 1:1 compute parity, while macro-atomic credit routing and event-driven diagnostics preserve $\Delta E \equiv -\Delta L_{\text{null}}^{\text{epistemic}}$ within $10^{-11}$ bits and remove fixed `max_nodes` / `max_ring_period` scaling bottlenecks.
 * **H12 (World-Model Agency — M8):** Bounded counterfactual rollout planning over a causally verified M6 world model achieves strictly superior sample efficiency and non-stationary transition adaptability compared to model-free tabular and CGP baselines **and to tabular model-based baselines** (count-based MDP model with value iteration / R-MAX, Dyna-Q) on discrete goal-directed environments. Beating model-free learners in small deterministic worlds is close to guaranteed for any model-based method, so the informative claim is the one against tabular model-based agents. It is measured on **(i)** goal success from states and transitions not yet visited, where a compact generalising law should succeed and a lookup model cannot, and **(ii)** episodes to recover after a localised mid-episode rule change, where a refuted law is repaired once rather than state by state.
@@ -159,7 +159,7 @@ Hypotheses H1–H10 (Foundational Epistemology) are archived with [Charter v3](f
 
 ## 6. Milestones (M7–M12) and Governance
 
-### 6.1 Phase I Summary (Archived in Charter v3)
+### 6.1 Phase I Summary (Defined in Charter v3)
 
 | Stage | Hypothesis | Focus | Status |
 | :--- | :--- | :--- | :--- |

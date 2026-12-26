@@ -1,6 +1,6 @@
 # Milestone M6a Phase 7: holdout attainment and closeout evidence
 
-**Date:** 2026-12-26. **Status:** `M6a` closed; `S4` approved, in effect once a verifier confirms R1-R6 ([DR #73](../../decision_records.md#dr-73)). **Scope:** `M6a` only (`C1`-`C3`, `G6.1`-`G6.4`). `M6b` (`C4`, `G6.5`) is open and not started.
+**Date:** 2026-12-26. **Status:** `M6a` closed; `S4` approved, in effect since 2026-12-26 ([DR #73](../../decision_records.md#dr-73)). **Scope:** `M6a` only (`C1`-`C3`, `G6.1`-`G6.4`). `M6b` (`C4`, `G6.5`) is open and not started.
 **Rulings:** [DR #72](../../decision_records.md#dr-72) and `DR #71` ([archive](../../archive/decision_records_m6.md)). **Request:** [second `S4` request](s4_request_m6a_second.md).
 
 ## 1. Limits, to state with every result

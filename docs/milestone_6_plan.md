@@ -183,4 +183,4 @@ All tails emit finite `f64` via `update_max_finite` / `update_min_finite` ([`src
 - **Binding dispositions ([Execution Plan §2.1](milestone_6_execution.md#21-binding-dispositions-rule-5-dr-58-required-before-s4)) complete:** yes; the last three counters were ruled in [DR #73](decision_records.md#dr-73)
 - **Consumed seed closure commits (`allow_with_flag: false` for `20_800..=20_899`, `5_000..=5_199`, `60_400..=60_499`):** `a19f713`, `8d6da57`, `b5472c0`
 - **Source digest (`source_tree_fnv1a128`):** closeout `d8eed66bb50dfec7626e57894f65f24f`; holdout `49534acca64442ae6adb32073ffa8212`
-- **Independent review status (`S4` & Charter v4 handoff):** **`M6a` closed, `M6b` open.** Level 2 approved `S4` for `M6a` on 2026-12-26, in effect once a verifier confirms R1-R6 ([DR #73](decision_records.md#dr-73))
+- **Independent review status (`S4` & Charter v4 handoff):** **`M6a` closed, `M6b` open.** Level 2 approved `S4` for `M6a`, in effect since 2026-12-26 ([DR #73](decision_records.md#dr-73))

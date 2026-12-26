@@ -139,7 +139,7 @@ On clean `2b8d9eb`, the untouched single-shot holdout `60_300..=60_399` (`5 × 2
 
 ## 9. `M6a` Interventional Falsification (`H10`) on `C1`-`C3`
 
-**`M6a` closed, `M6b` (`C4`, active queries) open.** `S4` approved for `M6a` only, in effect once a verifier confirms R1-R6 ([`DR #73`](decision_records.md#dr-73); limits: [`DR #72`](decision_records.md#dr-72)). Figures and the limits that go with every result: [attainment summary](evidence/m6/phase7_holdout_attainment.md).
+**`M6a` closed, `M6b` (`C4`, active queries) open.** `S4` approved for `M6a` only, in effect since 2026-12-26 ([`DR #73`](decision_records.md#dr-73); limits: [`DR #72`](decision_records.md#dr-72)). Figures and the limits that go with every result: [attainment summary](evidence/m6/phase7_holdout_attainment.md).
 
 - **Holdout `60_400..=60_499`, one run:** `G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4` passed. In Clean `C2`, intervention refuted the spurious law in 100 of 100 seeds at `k1` and `k2`; the passive twin kept it. Arm `I` gave
   one repeated outcome there, so this is not 100 independent cases.

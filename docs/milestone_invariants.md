@@ -32,7 +32,7 @@ preserve behaviour; intentional design changes may update them with a written de
   ring-fragment `TRUNC` theorem lifting strictly over `{ADD, SUB, MUL, DELAY, SPLIT}` (unconditionally
   rejecting `EQZ`/`EXT`, `init & dst.mask()`), strict heterogeneous port/edge width typing, and comparable
   external-MDL accounting charging width tags and `TRUNC`/`EXT` conversions explicitly.
-- **M6a — Interventional falsification on `C1`–`C3` (`H10` in part, `DR #69`–`#73`; `S4` approved, in effect once a verifier confirms R1-R6):**
+- **M6a — Interventional falsification on `C1`–`C3` (`H10` in part, `DR #69`–`#73`; `S4` approved, in effect since 2026-12-26):**
   preserve the reward mask on self-intervened ports, unscored action ports, observation before action, pre-action identity with the
   passive twin, equal compute, the derived lock and refutation laws, and exclusion of refuted laws from every committed edit. The `m6` suite
   gates `G6.1`, `G6.2a`, `G6.3a`, `G6.3b` and `G6.4`; `G6.2b` is reported only. The lock guards can withhold locks and cost power.
