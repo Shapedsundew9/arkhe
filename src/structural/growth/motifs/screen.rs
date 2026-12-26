@@ -131,6 +131,7 @@ pub(super) fn step_macro_def_metered(
     let mut eval_traces = vec![Vec::with_capacity(w_diag); out_arity];
     let macro_nodes = expanded_nodes.max(def.body.node_count() as u64).max(1);
 
+    let eval_clock = crate::structural::phase_clock::enter_node_eval();
     for step_i in 0..baseline.w_replay {
         if !audit.try_reserve_replay(macro_nodes) {
             telemetry.record_budget_exhausted(BudgetExhaustionSource::EvalCap);
@@ -157,6 +158,7 @@ pub(super) fn step_macro_def_metered(
             }
         }
     }
+    drop(eval_clock);
     let _ = obs_window;
     Some(full_traces.into_iter().zip(eval_traces).collect())
 }

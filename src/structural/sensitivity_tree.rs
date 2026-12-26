@@ -9,6 +9,98 @@ use super::{ComparatorTarget, EXACT_SENSITIVITY_MAX_BITS, SensitivityError};
 use crate::substrate::eval::CombOp;
 use crate::substrate::{Circuit, CompiledCircuit, Primitive, ScalarState, Width};
 
+/// Graph-only tables of [`build_sensitivity_wiring`], plus the comparator targets they depend on.
+#[derive(Debug)]
+pub(crate) struct SensitivityWiring {
+    pub(super) targets: Vec<ComparatorTarget>,
+    pub(super) wire_op_offsets: Vec<usize>,
+    pub(super) wire_op_list: Vec<usize>,
+    pub(super) node_out_base: Vec<usize>,
+    pub(super) comp_wires: Vec<(usize, usize)>,
+    pub(super) latch_sources: Vec<Option<usize>>,
+}
+
+/// Working buffers of one sensitivity call. Every entry is overwritten before it is read.
+#[derive(Debug, Default)]
+pub(crate) struct SensitivityScratch {
+    pub(super) wires: Vec<u64>,
+    pub(super) visited_wire: Vec<u32>,
+    pub(super) visited_op: Vec<u32>,
+    pub(super) dirty_wires: Vec<usize>,
+    pub(super) active_ops: Vec<usize>,
+    pub(super) affected_ports: Vec<(usize, usize)>,
+    pub(super) affected_latches: Vec<(usize, usize)>,
+    pub(super) affected_comp_subs: Vec<(usize, usize)>,
+    pub(super) affected_comp_eqzs: Vec<(usize, usize)>,
+    pub(super) wire_sens: Vec<f64>,
+    pub(super) wire_uniform: Vec<bool>,
+}
+
+/// Wiring and buffers of one circuit. The owner drops it whenever the circuit changes.
+#[derive(Debug, Default)]
+pub(crate) struct SensitivityCache {
+    wiring: Option<SensitivityWiring>,
+    scratch: SensitivityScratch,
+}
+
+impl SensitivityCache {
+    /// Cached wiring for `comparators`, built on the first call, and the buffers.
+    pub(super) fn prepare(
+        &mut self,
+        circuit: &Circuit,
+        compiled: &CompiledCircuit,
+        state: &ScalarState,
+        comparators: &[ComparatorTarget],
+    ) -> Result<(&SensitivityWiring, &mut SensitivityScratch), SensitivityError> {
+        let hit = self.wiring.as_ref().is_some_and(|w| {
+            w.targets == comparators && state.registers().len() == w.latch_sources.len()
+        });
+        if !hit {
+            let (wire_op_offsets, wire_op_list, node_out_base, comp_wires, latch_sources) =
+                build_sensitivity_wiring(circuit, compiled, state, comparators)?;
+            self.wiring = Some(SensitivityWiring {
+                targets: comparators.to_vec(),
+                wire_op_offsets,
+                wire_op_list,
+                node_out_base,
+                comp_wires,
+                latch_sources,
+            });
+        }
+        let wiring = self.wiring.as_ref().expect("wiring built above");
+        Ok((wiring, &mut self.scratch))
+    }
+}
+
+/// [`super::counterfactual_sensitivity_with_comparators_audited`] over the wiring and buffers that the
+/// owner of the circuit keeps in `cache`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn counterfactual_sensitivity_cached(
+    circuit: &Circuit,
+    compiled: &CompiledCircuit,
+    state: &ScalarState,
+    seed_bank: crate::rng::SeedBank,
+    tick_block: u64,
+    sample_count: usize,
+    comparators: &[ComparatorTarget],
+    node_evals: &mut u64,
+    cache: &mut SensitivityCache,
+) -> Result<super::ComparatorSensitivitySnapshot, SensitivityError> {
+    super::counterfactual_sensitivity_core(
+        circuit,
+        compiled,
+        state,
+        seed_bank,
+        tick_block,
+        sample_count,
+        comparators,
+        None,
+        super::SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
+        node_evals,
+        cache,
+    )
+}
+
 #[allow(clippy::type_complexity)]
 pub(super) fn build_sensitivity_wiring(
     circuit: &Circuit,

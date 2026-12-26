@@ -772,6 +772,7 @@ fn verify_stage2_debt_amortization_and_survival_with_palette(
             let offset = (step_idx - w_span) % settled_chunk;
             if offset == 0 {
                 seed_stage2_regs(&mut grad_sim, replay_start);
+                let _eval_clock = crate::structural::phase_clock::enter_node_eval();
                 for w in 0..reactive_warmup {
                     let w_idx = replay_start + w;
                     let w_in = if w_idx == 0 {

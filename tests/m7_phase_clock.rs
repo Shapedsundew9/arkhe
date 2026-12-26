@@ -6,7 +6,7 @@ use std::time::Duration;
 use arkhe::baselines::{PredictorBaseline, TickBudget};
 use arkhe::harness::m7_census::ProfileRun;
 use arkhe::rng::SeedBank;
-use arkhe::structural::phase_clock::{self, Phase, PhaseTotals};
+use arkhe::structural::phase_clock::{self, Phase, PhaseTotals, SearchPart};
 use arkhe::structural::{ArkheLearner, EconomyConfig, GrowthConfig};
 use arkhe::substrate::{Width, WireDelayMode};
 
@@ -65,6 +65,57 @@ fn nested_phases_are_exclusive_and_threads_add_up() {
 }
 
 #[test]
+fn search_entries_are_exclusive_and_only_count_inside_a_search_pass() {
+    let _lock = exclusive();
+    phase_clock::set_enabled(true);
+    let before = phase_clock::snapshot();
+    let part = |part| phase_clock::in_search(part, nap);
+    // Outside a search pass, also in a replay loop inside one, nothing gets an entry.
+    part(SearchPart::NodeEval);
+    phase_clock::timed(Phase::Sleep, || part(SearchPart::Excision));
+    let outer = std::time::Instant::now();
+    phase_clock::timed(Phase::SearchPass1, || {
+        phase_clock::timed(Phase::Replay, || part(SearchPart::NodeEval));
+        phase_clock::in_search(SearchPart::DeepLag, || part(SearchPart::Commit));
+    });
+    phase_clock::timed(Phase::SearchPass2, || {
+        part(SearchPart::Ring);
+        phase_clock::timed(Phase::SearchStage3, || part(SearchPart::NodeEval));
+        part(SearchPart::Macro);
+    });
+    let wall = u64::try_from(outer.elapsed().as_nanos()).unwrap();
+    phase_clock::set_enabled(false);
+    let entries = |p| since(&before, p).1;
+    for p in [
+        Phase::SearchDeepLag,
+        Phase::SearchCommit,
+        Phase::SearchStage3,
+        Phase::SearchStage3NodeEval,
+        Phase::SearchStage3Macro,
+    ] {
+        assert_eq!(entries(p), 1, "{p:?}");
+    }
+    for p in [
+        Phase::SearchExcision,
+        Phase::SearchRing,
+        Phase::SearchNodeEval,
+        Phase::SearchMacro,
+    ] {
+        assert_eq!(entries(p), 0, "{p:?}");
+    }
+    // Sleep was timed before `outer` started; every other entry lies inside it.
+    let total: u64 = Phase::ALL
+        .iter()
+        .filter(|&&p| p != Phase::Sleep)
+        .map(|&p| since(&before, p).0)
+        .sum();
+    assert!(total <= wall, "{total} {wall}");
+    // Parents keep none of the time of their entries.
+    assert!(since(&before, Phase::SearchDeepLag).0 < 20_000_000);
+    assert!(since(&before, Phase::SearchStage3).0 < 20_000_000);
+}
+
+#[test]
 fn learner_telemetry_is_the_same_with_the_clock_on_and_off() {
     let _lock = exclusive();
     let run = || {
@@ -105,6 +156,8 @@ fn learner_telemetry_is_the_same_with_the_clock_on_and_off() {
         Phase::Sensitivity,
         Phase::Ancestry,
         Phase::SearchPass1,
+        Phase::SearchShortLag,
+        Phase::SearchRing,
         Phase::Replay,
         Phase::OtherWake,
     ] {

@@ -46,6 +46,8 @@ pub struct PhaseProfile {
     pub phases: BTreeMap<String, PhaseRow>,
     /// Sum of the ledger node evaluations of the arms in the report; `None` if the report has none.
     pub arm_ledger_node_evals_sum: Option<u64>,
+    /// Node evaluations that exact sensitivity reuse did not perform. The ledger charges them.
+    pub sensitivity_reuse_saved_node_evals: u64,
 }
 
 /// A profile being taken: the clock runs from [`ProfileRun::start`] to [`ProfileRun::write`].
@@ -103,6 +105,7 @@ impl ProfileRun {
                 wall_seconds,
                 phases,
                 arm_ledger_node_evals_sum: node_evals,
+                sensitivity_reuse_saved_node_evals: phase_clock::saved_node_evals(),
             },
         )
     }

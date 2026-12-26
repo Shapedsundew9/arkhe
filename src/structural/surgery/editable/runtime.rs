@@ -42,8 +42,17 @@ impl EditableCircuit {
     /// # Errors
     ///
     /// Returns [`EvalError`] if input or output buffer dimensions mismatch.
+    ///
+    /// With an active macro palette the expanded step runs on every tick. The atomic step runs
+    /// beside it for the first $W_{\text{diag}}(k)$ ticks of each structure epoch (DR #74 D7);
+    /// afterwards the calls' private registers are filled from the expanded registers.
     pub fn step(&mut self, inputs: &[u64], outputs: &mut [u64]) -> Result<(), EvalError> {
+        let atomic = self.palette_runtime.is_some() && self.atomic_step_due();
         if let Some(ref mut rt) = self.palette_runtime {
+            if !atomic {
+                self.state.step(&self.compiled, inputs, outputs)?;
+                return rt.sync_from_flat_registers(self.state.registers());
+            }
             rt.step_atomic(inputs, outputs)?;
             let mut shadow_out = vec![0u64; outputs.len()];
             self.state.step(&self.compiled, inputs, &mut shadow_out)?;
@@ -475,7 +484,7 @@ impl EditableCircuit {
             self.economy = economy;
             self.palette_runtime = Some(next_rt);
             self.sync_library_usage_from_runtime(effective_tick, true);
-            self.structure_epoch = self.structure_epoch.wrapping_add(1);
+            self.structure_changed();
             Ok(())
         } else {
             let next_rt = ActivePaletteRuntime::build_with_tax(
@@ -489,7 +498,7 @@ impl EditableCircuit {
             self.state = state;
             self.economy = economy;
             self.palette_runtime = Some(next_rt);
-            self.structure_epoch = self.structure_epoch.wrapping_add(1);
+            self.structure_changed();
             Ok(())
         }
     }

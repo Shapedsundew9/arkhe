@@ -312,6 +312,7 @@ impl ArkheLearner {
                 }
                 let mut dummy_pred = vec![0u64; usize::from(compiled.num_outputs())];
                 let replay_nodes = self.editable.circuit().node_count() as u64;
+                let eval_clock = crate::structural::phase_clock::enter_node_eval();
                 for idx in start_idx..self.obs_window.len() {
                     let input = if idx == 0 {
                         self.obs_window.prior_frame()
@@ -324,6 +325,7 @@ impl ArkheLearner {
                         .saturating_add(replay_nodes);
                     let _ = shadow.step(compiled, input, &mut dummy_pred);
                 }
+                drop(eval_clock);
                 let mut live_regs = self.editable.state().registers().to_vec();
                 let shadow_regs = shadow.registers();
                 for (r, surviving_reg) in is_surviving_reg.iter().enumerate() {

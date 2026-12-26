@@ -75,7 +75,7 @@ const fn size(n: usize, channels: usize, k: u8) -> Size {
 /// One doubling sweep.
 #[derive(Clone, Debug, Serialize)]
 pub struct Sweep {
-    /// Swept axis: `N`, `K`, `k`; `corner` is not a sweep.
+    /// Swept axis: `N`, `K`, `k`; `corner` and `probe` are not sweeps.
     pub axis: &'static str,
     /// Points, each double the previous along the axis.
     pub sizes: Vec<Size>,
@@ -101,7 +101,12 @@ impl Plan {
         let sweep = |axis, sizes| Sweep { axis, sizes };
         Self {
             sweeps: vec![
-                sweep("N", [8, 16, 32, 64, 128].map(|n| size(n, 4, 1)).to_vec()),
+                sweep(
+                    "N",
+                    [8, 16, 32, 64, 128, 256].map(|n| size(n, 4, 1)).to_vec(),
+                ),
+                // DR #75.2: sizes around the step in time per evaluation. No exponent or flag.
+                sweep("probe", [120, 136].map(|n| size(n, 4, 1)).to_vec()),
                 sweep("K", [1, 2, 4, 8, 16].map(|c| size(32, c, 1)).to_vec()),
                 sweep("k", [1, 2, 4, 8].map(|k| size(16, 2, k)).to_vec()),
                 sweep("corner", [1, 4].map(|k| size(128, 16, k)).to_vec()),

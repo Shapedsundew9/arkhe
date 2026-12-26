@@ -41,12 +41,8 @@ impl ArkheLearner {
 
     pub(super) fn current_wake_sensitivity_evals(&self) -> u64 {
         let targets = self.editable.comparator_targets();
-        exact_wake_sensitivity_node_evals(
-            self.editable.circuit(),
-            self.editable.compiled(),
-            self.sample_count,
-            &targets,
-        )
+        self.editable
+            .wake_sensitivity_node_evals(self.sample_count, &targets)
     }
 
     pub(super) fn can_afford_extra_node_evals(&self, extra_evals: u64) -> bool {
@@ -136,6 +132,7 @@ impl ArkheLearner {
         comp_idx: usize,
         pending_evals: u64,
     ) -> bool {
+        let _clock = phase_clock::enter_search(SearchPart::Commit);
         // A handoff promotes the alternative: it waits like any other promotion.
         let comparators = self.editable.economy().comparators();
         if comparators
@@ -182,6 +179,7 @@ impl ArkheLearner {
         prop: ScoredSproutProposal,
         pending_evals: u64,
     ) -> bool {
+        let _clock = phase_clock::enter_search(SearchPart::Commit);
         let targets = self.editable.comparator_targets();
         if !self.can_afford_circuit_edit(pending_evals, &prop.circuit, &targets, 0) {
             self.record_budget_exhausted(BudgetExhaustionSource::EpisodeEnvelope);
@@ -199,6 +197,7 @@ impl ArkheLearner {
         ring_prop: AutonomousRingProposal,
         pending_evals: u64,
     ) -> bool {
+        let _clock = phase_clock::enter_search(SearchPart::Commit);
         let post_targets: Vec<ComparatorTarget> = self
             .editable
             .economy()
@@ -239,6 +238,7 @@ impl ArkheLearner {
         proposal: RedundancySproutProposal,
         pending_evals: u64,
     ) -> bool {
+        let _clock = phase_clock::enter_search(SearchPart::Commit);
         let mut post_targets: Vec<ComparatorTarget> = self
             .editable
             .economy()

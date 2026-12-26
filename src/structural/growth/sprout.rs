@@ -855,6 +855,9 @@ pub(crate) fn propose_sprout_band_scored_internal_audited_with_macro_cache(
                 base
             }
         };
+        let _macro_clock = crate::structural::phase_clock::enter_search(
+            crate::structural::phase_clock::SearchPart::Macro,
+        );
         let macro_candidates = screen_macro_candidates_cached(
             &MacroScreenRequest {
                 editable,

@@ -19,9 +19,9 @@ pub enum Phase {
     Sensitivity,
     /// Causal ancestry assembly (wake, sleep and replay).
     Ancestry,
-    /// Wake structural search, Stage 1 and Stage 2.
+    /// Wake structural search, Stage 1 and Stage 2: what no entry below takes.
     SearchPass1,
-    /// Wake structural search, Stage 3.
+    /// Wake structural search, the Stage 3 pass: what no entry below takes.
     SearchPass2,
     /// Replay loops.
     Replay,
@@ -35,10 +35,87 @@ pub enum Phase {
     Planner,
     /// Rest of the wake call.
     OtherWake,
+    /// Stage 1 and 2: idle, ring-identity and pass-through excision.
+    SearchExcision,
+    /// Stage 1 and 2: sprouting up to the reactive lag.
+    SearchShortLag,
+    /// Stage 1 and 2: comparator handoff and delay ring.
+    SearchRing,
+    /// Stage 1 and 2: deeper lag bands and the deeper-lag probe.
+    SearchDeepLag,
+    /// Stage 1 and 2: macro candidate screen.
+    SearchMacro,
+    /// Stage 1 and 2: commit of the accepted proposal.
+    SearchCommit,
+    /// Stage 1 and 2: node evaluation outside the timed replay loops, with its scoring.
+    SearchNodeEval,
+    /// Stage 3: redundancy proposal.
+    SearchStage3,
+    /// Stage 3: macro candidate screen.
+    SearchStage3Macro,
+    /// Stage 3: commit of the accepted proposal.
+    SearchStage3Commit,
+    /// Stage 3: node evaluation outside the timed replay loops, with its scoring.
+    SearchStage3NodeEval,
+}
+
+/// A part of the search that has its own entry. It is timed only inside a search pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchPart {
+    /// Excision (Stage 1 and 2 only).
+    Excision,
+    /// Short-lag sprouting (Stage 1 and 2 only).
+    ShortLag,
+    /// Comparator handoff and ring (Stage 1 and 2 only).
+    Ring,
+    /// Deeper lag bands (Stage 1 and 2 only).
+    DeepLag,
+    /// Macro search.
+    Macro,
+    /// Commit.
+    Commit,
+    /// Node evaluation.
+    NodeEval,
+}
+
+impl SearchPart {
+    /// The entry of this part inside `outer`; `None` if `outer` is not a search phase.
+    const fn phase_in(self, outer: Phase) -> Option<Phase> {
+        use Phase as P;
+        match outer {
+            P::SearchPass1
+            | P::SearchExcision
+            | P::SearchShortLag
+            | P::SearchRing
+            | P::SearchDeepLag
+            | P::SearchMacro
+            | P::SearchCommit
+            | P::SearchNodeEval => Some(match self {
+                Self::Excision => P::SearchExcision,
+                Self::ShortLag => P::SearchShortLag,
+                Self::Ring => P::SearchRing,
+                Self::DeepLag => P::SearchDeepLag,
+                Self::Macro => P::SearchMacro,
+                Self::Commit => P::SearchCommit,
+                Self::NodeEval => P::SearchNodeEval,
+            }),
+            P::SearchPass2
+            | P::SearchStage3
+            | P::SearchStage3Macro
+            | P::SearchStage3Commit
+            | P::SearchStage3NodeEval => match self {
+                Self::Macro => Some(P::SearchStage3Macro),
+                Self::Commit => Some(P::SearchStage3Commit),
+                Self::NodeEval => Some(P::SearchStage3NodeEval),
+                Self::Excision | Self::ShortLag | Self::Ring | Self::DeepLag => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 /// Number of phases.
-pub const PHASES: usize = 11;
+pub const PHASES: usize = 22;
 
 impl Phase {
     /// Every phase, in slot order.
@@ -54,6 +131,17 @@ impl Phase {
         Self::Lock,
         Self::Planner,
         Self::OtherWake,
+        Self::SearchExcision,
+        Self::SearchShortLag,
+        Self::SearchRing,
+        Self::SearchDeepLag,
+        Self::SearchMacro,
+        Self::SearchCommit,
+        Self::SearchNodeEval,
+        Self::SearchStage3,
+        Self::SearchStage3Macro,
+        Self::SearchStage3Commit,
+        Self::SearchStage3NodeEval,
     ];
 
     /// Report key.
@@ -71,6 +159,17 @@ impl Phase {
             Self::Lock => "lock",
             Self::Planner => "planner",
             Self::OtherWake => "other_wake",
+            Self::SearchExcision => "search_excision",
+            Self::SearchShortLag => "search_short_lag",
+            Self::SearchRing => "search_ring",
+            Self::SearchDeepLag => "search_deep_lag",
+            Self::SearchMacro => "search_macro",
+            Self::SearchCommit => "search_commit",
+            Self::SearchNodeEval => "search_node_eval",
+            Self::SearchStage3 => "search_stage3",
+            Self::SearchStage3Macro => "search_stage3_macro",
+            Self::SearchStage3Commit => "search_stage3_commit",
+            Self::SearchStage3NodeEval => "search_stage3_node_eval",
         }
     }
 }
@@ -140,6 +239,52 @@ pub fn enter(phase: Phase) -> Guard {
     }
     push(phase);
     Guard(true)
+}
+
+/// Enters the entry of `part` that belongs to the current search pass. Outside a search pass, for
+/// example in a replay loop or in sleep, nothing changes.
+#[inline]
+pub fn enter_search(part: SearchPart) -> Guard {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return Guard(false);
+    }
+    let outer = LOCAL.with_borrow(|slot| slot.as_ref().and_then(|l| l.stack.last().copied()));
+    match outer.and_then(|outer| part.phase_in(outer)) {
+        Some(phase) => {
+            push(phase);
+            Guard(true)
+        }
+        None => Guard(false),
+    }
+}
+
+/// Runs `f` inside the entry of `part`, as [`enter_search`] chooses it.
+#[inline]
+pub fn in_search<T>(part: SearchPart, f: impl FnOnce() -> T) -> T {
+    let _guard = enter_search(part);
+    f()
+}
+
+/// [`enter_search`] for node evaluation that is outside the timed replay loops.
+#[inline]
+pub(crate) fn enter_node_eval() -> Guard {
+    enter_search(SearchPart::NodeEval)
+}
+
+static REUSE_SAVED: AtomicU64 = AtomicU64::new(0);
+
+/// Counts node evaluations that exact sensitivity reuse saved, while the clock is on.
+#[inline]
+pub(crate) fn count_saved(node_evals: u64) {
+    if ENABLED.load(Ordering::Relaxed) {
+        REUSE_SAVED.fetch_add(node_evals, Ordering::Relaxed);
+    }
+}
+
+/// Total of [`count_saved`] since the process started.
+#[must_use]
+pub fn saved_node_evals() -> u64 {
+    REUSE_SAVED.load(Ordering::Relaxed)
 }
 
 /// Runs `f` inside `phase`.

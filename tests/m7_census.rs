@@ -97,6 +97,33 @@ fn every_census_circuit_builds_and_counts_follow_the_size() {
     let summary = curves::summarise(&records);
     assert_eq!(summary.len(), 9);
     assert!(summary.iter().all(|row| row.axis != "k" || !row.flagged));
+
+    // DR #75.2: six doubling points on the N axis; 120 and 136 enter no exponent and no flag.
+    let sizes = |axis: &str| -> Vec<usize> {
+        records
+            .iter()
+            .filter(|r| r.axis == axis)
+            .map(|r| r.size.n)
+            .collect()
+    };
+    assert_eq!(sizes("N"), [8, 16, 32, 64, 128, 256]);
+    assert_eq!(sizes("probe"), [120, 136]);
+    let without: Vec<curves::Record> = records
+        .iter()
+        .filter(|r| r.axis != "probe")
+        .cloned()
+        .collect();
+    let same = curves::summarise(&without);
+    for (with, without) in summary.iter().zip(&same) {
+        assert_eq!(with.exponents, without.exponents);
+        assert_eq!(with.flagged, without.flagged);
+    }
+    assert!(
+        summary
+            .iter()
+            .filter(|row| row.axis == "N")
+            .all(|row| row.exponents.len() == 5)
+    );
 }
 
 #[test]

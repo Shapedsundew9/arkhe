@@ -867,6 +867,9 @@ pub(crate) fn propose_redundancy_sprout_audited_with_macro(
                         .collect();
                     let e_cand_upper =
                         max_admissible_alt_errors(width, w_diag, e_null_diag, growth_config);
+                    let _macro_clock = crate::structural::phase_clock::enter_search(
+                        crate::structural::phase_clock::SearchPart::Macro,
+                    );
                     let macro_candidates = screen_macro_candidates_cached(
                         &MacroScreenRequest {
                             editable,

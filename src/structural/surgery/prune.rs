@@ -334,6 +334,7 @@ impl EditableCircuit {
         let mut staged_pred = vec![0u64; usize::from(staged.num_outputs())];
         let orig_nodes = self.circuit.node_count() as u64;
         let staged_nodes = staged.node_count() as u64;
+        let eval_clock = crate::structural::phase_clock::enter_node_eval();
         for (frame_idx, input_frame) in past_inputs.iter().enumerate() {
             let step_evals = staged_nodes.saturating_add(if orig_probe_state.is_some() {
                 orig_nodes
@@ -368,6 +369,7 @@ impl EditableCircuit {
                 }
             }
         }
+        drop(eval_clock);
 
         let l_old = circuit_code_bits_with_tax(&self.circuit, 0, split_code_tax);
         let l_new = circuit_code_bits_with_tax(&staged, 0, split_code_tax);

@@ -22,61 +22,7 @@ impl ArkheLearner {
         });
         let node_outputs = node_output_values(self.editable.circuit(), self.editable.state());
         let _ = self.editable.economy_mut().record_activity(&node_outputs);
-        let mut sens_evals = 0u64;
-        let snap = if self.editable.economy().comparators().is_empty() {
-            let snapshot = counterfactual_sensitivity_audited(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.editable.state(),
-                self.seed_bank,
-                self.tick,
-                self.sample_count,
-                &mut sens_evals,
-            )
-            .expect("valid sensitivity snapshot");
-            let ancestry = assemble_causal_ancestry(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.editable.state(),
-                &snapshot,
-                &self.editable.economy().activity(),
-                self.editable.economy().register_eligibility(),
-                self.economy_config.trace_discount,
-            )
-            .expect("valid causal ancestry");
-            PendingSnapshot::Base { ancestry, snapshot }
-        } else {
-            let targets = self.editable.comparator_targets();
-            let snapshot = counterfactual_sensitivity_with_comparators_audited(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.editable.state(),
-                self.seed_bank,
-                self.tick,
-                self.sample_count,
-                &targets,
-                &mut sens_evals,
-            )
-            .expect("valid comparator sensitivity snapshot");
-            let ancestry = assemble_causal_ancestry_with_comparators(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.editable.state(),
-                &snapshot,
-                &self.editable.economy().activity(),
-                self.editable.economy().register_eligibility(),
-                self.economy_config.trace_discount,
-                &targets,
-                false,
-            )
-            .expect("valid comparator causal ancestry");
-            PendingSnapshot::WithComparators { ancestry, snapshot }
-        };
-        self.last_wake_sens_evals = sens_evals;
-        self.compute_ledger.sensitivity_node_evals = self
-            .compute_ledger
-            .sensitivity_node_evals
-            .saturating_add(sens_evals);
+        let snap = self.wake_snapshot();
 
         self.pending_prediction = Some((
             predictions.clone(),
@@ -606,6 +552,7 @@ impl ArkheLearner {
             pass1_timers[p] = Some(prev_ticks_since_check);
 
             // 1. Idle / ring-identity / pass-through excision (M3-E1 + M3-E2)
+            let excision_clock = phase_clock::enter_search(SearchPart::Excision);
             let replay_initial_regs: Option<Vec<u64>> = self.port_states[p]
                 .diagnostic_buffer
                 .first_frame_snapshot()
@@ -813,6 +760,8 @@ impl ArkheLearner {
                 }
             }
 
+            drop(excision_clock);
+
             // Check if Snapshot 2 needs to be recorded after this port's Sprout 2 has settled
             if self.port_states[p].port_sprout_events == 2
                 && self.port_states[p].epoch_snapshots.len() == 2
@@ -883,6 +832,7 @@ impl ArkheLearner {
                     && !port_zero_error
                     && self.growth_config.deepening_max_lag > self.growth_config.max_reactive_lag
                     && port_budget.remaining() > 0;
+                let short_lag_clock = phase_clock::enter_search(SearchPart::ShortLag);
                 let (stage0_res, stage0_pending_bound) =
                     propose_sprout_band_scored_internal_audited_with_macro_cache(
                         &self.editable,
@@ -901,6 +851,7 @@ impl ArkheLearner {
                         Some(&mut tick_macro_cache),
                     )
                     .map_or_else(|e| (Err(e), None), |(prop, pending)| (Ok(prop), pending));
+                drop(short_lag_clock);
                 let mut deferred_lag =
                     stage0_pending_bound.map(|s| (s, self.growth_config.max_reactive_lag));
                 let can_deepen_eligible = can_potentially_deepen
@@ -917,6 +868,7 @@ impl ArkheLearner {
                 // 2b. Autonomous delay ring proposal under noise (checked BEFORE lag deepening per C2-a)
                 let mut ring_tel = SproutTelemetry::default();
                 if !growth_audit.budget_cap_hit {
+                    let _ring_clock = phase_clock::enter_search(SearchPart::Ring);
                     let candidate_2b = if let Some((comp_idx, e_comp_diag, j_comp_diag)) =
                         evaluate_comparator_ring_promotion_audited(
                             &self.editable,
@@ -975,6 +927,7 @@ impl ArkheLearner {
                 let mut band_blocked = 0u64;
                 let mut band_exhausted = SproutTelemetry::default();
                 if !commit_before_deepen && can_deepen_eligible && !growth_audit.budget_cap_hit {
+                    let _deep_lag_clock = phase_clock::enter_search(SearchPart::DeepLag);
                     let bands =
                         crate::structural::growth::progressive_lag_bands(&self.growth_config);
 
@@ -1117,16 +1070,18 @@ impl ArkheLearner {
                     if let Some((site, tau_max)) = deferred_lag
                         && !growth_audit.budget_cap_hit
                         && stage2_budget_exhausted == 0
-                        && check_deeper_lag_for_port_audited(
-                            &self.editable,
-                            &self.obs_window,
-                            &self.port_states[p].diagnostic_buffer,
-                            &self.growth_config,
-                            &self.economy_config,
-                            port_u16,
-                            tau_max,
-                            &mut growth_audit,
-                        )
+                        && phase_clock::in_search(SearchPart::DeepLag, || {
+                            check_deeper_lag_for_port_audited(
+                                &self.editable,
+                                &self.obs_window,
+                                &self.port_states[p].diagnostic_buffer,
+                                &self.growth_config,
+                                &self.economy_config,
+                                port_u16,
+                                tau_max,
+                                &mut growth_audit,
+                            )
+                        })
                     {
                         self.lag_horizon_bound += 1;
                         self.sites.record_deferred(site);
@@ -1259,6 +1214,7 @@ impl ArkheLearner {
                     let mut stage3_tel = SproutTelemetry::default();
                     let mut stage3_ok_none = false;
                     let mut sprouted = false;
+                    let stage3_clock = phase_clock::enter(Phase::SearchStage3);
                     if num_ports == 1 {
                         match propose_redundancy_sprout_audited_with_macro(
                             &self.editable,
@@ -1321,6 +1277,7 @@ impl ArkheLearner {
                         let _ = budget.try_consume(spent);
                         self.port_states[p].replay_ticks_consumed += spent;
                     }
+                    drop(stage3_clock);
                     self.port_states[p]
                         .growth_telemetry
                         .replay_budget_ticks_consumed +=

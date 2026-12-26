@@ -21,6 +21,7 @@ impl EditableCircuit {
         let circuit = self.circuit.clone().with_action_outputs(count);
         self.compiled = circuit.compile()?;
         self.circuit = circuit;
+        self.lowered = Default::default();
         Ok(())
     }
 
@@ -134,7 +135,7 @@ impl EditableCircuit {
             self.economy = economy;
             self.palette_runtime = next_palette;
         }
-        self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.structure_changed();
         Ok(())
     }
 

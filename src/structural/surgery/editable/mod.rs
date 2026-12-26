@@ -31,6 +31,11 @@ pub struct EditableCircuit {
     axiom_library: AxiomLibrary,
     current_tick: u64,
     atomic_vs_expanded_mismatches: u64,
+    lowered: LoweredCell,
+    /// `(structure epoch, ticks stepped in it)`, for the atomic macro step (DR #74 D7).
+    atomic_window: (u64, usize),
+    /// Runs the atomic step on every tick. Set in debug builds, so that tests always run both.
+    atomic_shadow_always: bool,
 }
 
 impl EditableCircuit {
@@ -69,6 +74,9 @@ impl EditableCircuit {
             state,
             economy,
             structure_epoch: 0,
+            lowered: LoweredCell::default(),
+            atomic_window: (0, 0),
+            atomic_shadow_always: cfg!(debug_assertions),
             diagnostic_window: growth_config.diagnostic_window,
             palette_runtime: None,
             palette_transfer_enabled: growth_config.palette_transfer_enabled,
@@ -283,6 +291,10 @@ impl EditableCircuit {
 }
 
 mod ledger;
+mod lowered;
+#[cfg(test)]
+mod lowered_tests;
+use lowered::LoweredCell;
 mod runtime;
 mod surgery;
 

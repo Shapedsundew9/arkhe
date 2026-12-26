@@ -10,9 +10,11 @@ use crate::substrate::eval::CombOp;
 use crate::substrate::{
     Circuit, CompiledCircuit, NodeId, Primitive, ScalarState, SignalSource, Width,
 };
+pub(crate) use sensitivity_tree::{SensitivityCache, counterfactual_sensitivity_cached};
 use sensitivity_tree::{
-    build_sensitivity_wiring, candidate_values, collect_node_cone, eval_algebraic_tree_cone,
-    eval_comb_op, fill_exact_candidate_values, fill_exact_candidate_values_vec,
+    SensitivityScratch, SensitivityWiring, build_sensitivity_wiring, candidate_values,
+    collect_node_cone, eval_algebraic_tree_cone, eval_comb_op, fill_exact_candidate_values,
+    fill_exact_candidate_values_vec,
 };
 
 /// Maximum bit-width $k$ for which counterfactual sensitivity enumerates all $2^k - 1$
@@ -245,6 +247,7 @@ pub fn counterfactual_sensitivity_with_comparators_audited(
         None,
         SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
         node_evals,
+        &mut SensitivityCache::default(),
     )
 }
 
@@ -273,6 +276,7 @@ pub fn counterfactual_sensitivity_with_mode_audited(
         None,
         mode,
         node_evals,
+        &mut SensitivityCache::default(),
     )
 }
 
@@ -301,6 +305,7 @@ pub fn counterfactual_sensitivity_sleep_masked_audited(
         Some(mask),
         SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
         node_evals,
+        &mut SensitivityCache::default(),
     )
 }
 
@@ -482,11 +487,32 @@ fn counterfactual_sensitivity_core(
     sleep_mask: Option<SleepSensitivityMask<'_>>,
     mode: SensitivityEvaluationMode,
     node_evals: &mut u64,
+    cache: &mut SensitivityCache,
 ) -> Result<ComparatorSensitivitySnapshot, SensitivityError> {
     let _clock =
         crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Sensitivity);
-    let (wire_op_offsets, wire_op_list, node_out_base, comp_wires, latch_sources) =
-        build_sensitivity_wiring(circuit, compiled, state, comparators)?;
+    let (wiring, buffers) = cache.prepare(circuit, compiled, state, comparators)?;
+    let SensitivityWiring {
+        wire_op_offsets,
+        wire_op_list,
+        node_out_base,
+        comp_wires,
+        latch_sources,
+        ..
+    } = wiring;
+    let SensitivityScratch {
+        wires: scratch,
+        visited_wire,
+        visited_op,
+        dirty_wires,
+        active_ops,
+        affected_ports,
+        affected_latches,
+        affected_comp_subs,
+        affected_comp_eqzs,
+        wire_sens,
+        wire_uniform,
+    } = buffers;
     let nodes = circuit.nodes();
     let wires = state.wire_values();
     let sampling_threshold = match mode {
@@ -522,18 +548,22 @@ fn counterfactual_sensitivity_core(
     let mut comparator_sub_by_node = vec![vec![0.0; comparators.len()]; nodes.len()];
     let mut comparator_eqz_by_node = vec![vec![0.0; comparators.len()]; nodes.len()];
     let mut rng = seed_bank.stream(StreamDomain::SensitivityProbe { tick_block });
-    let mut scratch = wires.to_vec();
-    let mut visited_wire = vec![0u32; wire_count];
-    let mut visited_op = vec![0u32; ops.len()];
+    scratch.clear();
+    scratch.extend_from_slice(wires);
+    for (visited, len) in [
+        (&mut *visited_wire, wire_count),
+        (&mut *visited_op, ops.len()),
+    ] {
+        visited.clear();
+        visited.resize(len, 0);
+    }
     let mut vis_epoch = 0u32;
-    let mut dirty_wires: Vec<usize> = Vec::with_capacity(wire_count);
-    let mut active_ops: Vec<usize> = Vec::with_capacity(ops.len());
-    let mut affected_ports: Vec<(usize, usize)> = Vec::with_capacity(output_baseline.len());
-    let mut affected_latches: Vec<(usize, usize)> = Vec::with_capacity(latch_count);
-    let mut affected_comp_subs: Vec<(usize, usize)> = Vec::with_capacity(comparators.len());
-    let mut affected_comp_eqzs: Vec<(usize, usize)> = Vec::with_capacity(comparators.len());
-    let mut wire_sens = vec![0.0f64; wire_count];
-    let mut wire_uniform = vec![false; wire_count];
+    dirty_wires.clear();
+    active_ops.clear();
+    wire_sens.clear();
+    wire_sens.resize(wire_count, 0.0);
+    wire_uniform.clear();
+    wire_uniform.resize(wire_count, false);
     let mut stack_cands = [0u64; 16];
     let mut heap_cands = Vec::new();
 
@@ -558,13 +588,13 @@ fn counterfactual_sensitivity_core(
             out_base,
             out_count,
             ops,
-            &wire_op_offsets,
-            &wire_op_list,
-            &mut visited_wire,
-            &mut visited_op,
+            wire_op_offsets,
+            wire_op_list,
+            visited_wire,
+            visited_op,
             vis_epoch,
-            &mut dirty_wires,
-            &mut active_ops,
+            dirty_wires,
+            active_ops,
         );
 
         affected_ports.clear();
@@ -620,24 +650,24 @@ fn counterfactual_sensitivity_core(
                 out_count,
                 node_width,
                 ops,
-                &active_ops,
-                &visited_wire,
+                active_ops,
+                visited_wire,
                 vis_epoch,
                 Some(wires),
-                &mut wire_sens,
-                &mut wire_uniform,
+                wire_sens,
+                wire_uniform,
             ) {
                 *node_evals = node_evals.saturating_add(active_ops.len() as u64);
-                for &(port, wire) in &affected_ports {
+                for &(port, wire) in &*affected_ports {
                     output_by_node[node_index][port] = wire_sens[wire];
                 }
-                for &(register, wire) in &affected_latches {
+                for &(register, wire) in &*affected_latches {
                     latch_by_node[node_index][register] = wire_sens[wire];
                 }
-                for &(m, sub_wire) in &affected_comp_subs {
+                for &(m, sub_wire) in &*affected_comp_subs {
                     comparator_sub_by_node[node_index][m] = wire_sens[sub_wire];
                 }
-                for &(m, eqz_wire) in &affected_comp_eqzs {
+                for &(m, eqz_wire) in &*affected_comp_eqzs {
                     comparator_eqz_by_node[node_index][m] = wire_sens[eqz_wire];
                 }
                 continue;
@@ -663,45 +693,45 @@ fn counterfactual_sensitivity_core(
             for port in 0..out_count {
                 scratch[out_base + port] = candidate;
             }
-            for &op_idx in &active_ops {
-                eval_comb_op(ops[op_idx], &mut scratch);
+            for &op_idx in &*active_ops {
+                eval_comb_op(ops[op_idx], scratch);
             }
-            for &(port, wire) in &affected_ports {
+            for &(port, wire) in &*affected_ports {
                 if scratch[wire] != output_baseline[port] {
                     output_by_node[node_index][port] += 1.0;
                 }
             }
-            for &(register, wire) in &affected_latches {
+            for &(register, wire) in &*affected_latches {
                 if scratch[wire] != wires[wire] {
                     latch_by_node[node_index][register] += 1.0;
                 }
             }
-            for &(m, sub_wire) in &affected_comp_subs {
+            for &(m, sub_wire) in &*affected_comp_subs {
                 if scratch[sub_wire] != wires[sub_wire] {
                     comparator_sub_by_node[node_index][m] += 1.0;
                 }
             }
-            for &(m, eqz_wire) in &affected_comp_eqzs {
+            for &(m, eqz_wire) in &*affected_comp_eqzs {
                 if scratch[eqz_wire] != wires[eqz_wire] {
                     comparator_eqz_by_node[node_index][m] += 1.0;
                 }
             }
-            for &w in &dirty_wires {
+            for &w in &*dirty_wires {
                 scratch[w] = wires[w];
             }
         }
         let denominator = candidates.len() as f64;
         if denominator > 0.0 {
-            for &(port, _) in &affected_ports {
+            for &(port, _) in &*affected_ports {
                 output_by_node[node_index][port] /= denominator;
             }
-            for &(register, _) in &affected_latches {
+            for &(register, _) in &*affected_latches {
                 latch_by_node[node_index][register] /= denominator;
             }
-            for &(m, _) in &affected_comp_subs {
+            for &(m, _) in &*affected_comp_subs {
                 comparator_sub_by_node[node_index][m] /= denominator;
             }
-            for &(m, _) in &affected_comp_eqzs {
+            for &(m, _) in &*affected_comp_eqzs {
                 comparator_eqz_by_node[node_index][m] /= denominator;
             }
         }

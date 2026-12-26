@@ -334,12 +334,9 @@ impl ArkheLearner {
 
             let step_nodes = self.editable.circuit().node_count() as u64;
             let targets = self.editable.comparator_targets();
-            let est_sens = exact_wake_sensitivity_node_evals(
-                self.editable.circuit(),
-                self.editable.compiled(),
-                self.sample_count,
-                &targets,
-            );
+            let est_sens = self
+                .editable
+                .wake_sensitivity_node_evals(self.sample_count, &targets);
             if !self.can_afford_extra_node_evals(step_nodes.saturating_add(est_sens)) {
                 break;
             }

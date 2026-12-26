@@ -23,9 +23,7 @@ use crate::structural::live::node_output_values;
 use crate::structural::proof_checker::verify_palette_circuit_disjoint_call_registers;
 use crate::structural::sensitivity::{
     ComparatorTarget, SensitivityEvaluationMode, assemble_causal_ancestry,
-    assemble_causal_ancestry_with_comparators, counterfactual_sensitivity_audited,
-    counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
-    sensitivity_cone_perturbation_factor_with_mode,
+    assemble_causal_ancestry_with_comparators, sensitivity_cone_perturbation_factor_with_mode,
 };
 use crate::structural::sleep::{SleepSchedule, derived_wake_sleep_windows};
 use crate::structural::surgery::{
@@ -238,9 +236,15 @@ pub(crate) const fn project_signal_to_width(v: u64, src_w: Width, out_w: Width) 
 /// and reduces identically to `growth.diagnostic_window` at $k \in \{1, 2\}$.
 #[must_use]
 pub const fn effective_diagnostic_window(width: Width, growth: &GrowthConfig) -> usize {
+    scale_diagnostic_window(width, growth.diagnostic_window)
+}
+
+/// $W_{\text{diag}}(k)$ from the unscaled window.
+#[must_use]
+pub(crate) const fn scale_diagnostic_window(width: Width, window: usize) -> usize {
     let scale = (width.bits() as usize).div_ceil(2);
     let scale = if scale == 0 { 1 } else { scale };
-    growth.diagnostic_window.saturating_mul(scale)
+    window.saturating_mul(scale)
 }
 
 /// Width-scaled unified observation horizon $W_{\text{obs}}(k) = t_{\text{juv}} + 2 W_{\text{diag}}(k)$ (`DR #66`).

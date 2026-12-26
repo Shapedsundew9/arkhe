@@ -559,6 +559,7 @@ pub(super) fn verify_replay_and_comparators(
     let mut staged_pred = vec![0u64; usize::from(staged.num_outputs())];
     let orig_nodes = orig_circuit.node_count() as u64;
     let staged_nodes = staged.node_count() as u64;
+    let _eval_clock = crate::structural::phase_clock::enter_node_eval();
     for (frame_idx, input_frame) in past_inputs.iter().enumerate() {
         let step_evals =
             staged_nodes.saturating_add(if orig_probe.is_some() { orig_nodes } else { 0 });
@@ -665,6 +666,7 @@ pub(super) fn certify_bounded_joint_state_equivalence(
 
     let orig_nodes = orig_circuit.node_count() as u64;
     let staged_nodes = staged.node_count() as u64;
+    let _eval_clock = crate::structural::phase_clock::enter_node_eval();
     while let Some((orig_regs, staged_regs)) = queue.pop_front() {
         for assign in 0..total_in_combos {
             steps += 1;

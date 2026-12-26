@@ -65,6 +65,7 @@ impl EditableCircuit {
         if !past_inputs.is_empty() && !audit.budget_cap_hit {
             let mut probe_state = self.state.clone();
             let mut pred_buf = vec![0u64; usize::from(self.circuit.num_outputs())];
+            let eval_clock = crate::structural::phase_clock::enter_node_eval();
             for (idx, frame) in past_inputs.iter().enumerate() {
                 if !audit.try_reserve_replay(node_count as u64) {
                     break;
@@ -80,6 +81,7 @@ impl EditableCircuit {
                     break;
                 }
             }
+            drop(eval_clock);
         }
 
         // Propagate backwards across synchronous latch/hop edges from directly active nodes.

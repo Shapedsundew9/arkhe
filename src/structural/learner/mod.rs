@@ -33,7 +33,7 @@ use crate::structural::growth::{
     propose_sprout_band_scored_internal_audited_with_macro_cache,
 };
 use crate::structural::live::node_output_values;
-use crate::structural::phase_clock::{self, Phase};
+use crate::structural::phase_clock::{self, Phase, SearchPart};
 use crate::structural::promotion::{
     ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
     evaluate_charter_43_promotion_budgeted,
@@ -248,6 +248,7 @@ pub struct ArkheLearner {
     max_episode_node_evals: Option<u64>,
     episode_node_eval_envelope: Option<(u64, Option<u64>)>,
     last_wake_sens_evals: u64,
+    sens_reuse_saved_node_evals: u64,
     sleep_port_consensus: Vec<(u64, u64, u64)>,
     consolidation_telemetry: ConsolidationTelemetry,
     m4c_telemetry: M4cTelemetry,
@@ -285,6 +286,7 @@ mod sleep_ops;
 mod sleep_ops_phases;
 mod sleep_support;
 mod wake;
+mod wake_sensitivity;
 mod wake_telemetry;
 #[cfg(test)]
 pub(crate) use wake::macro_wake_tests::wp1_no_macro_attempt_fixture;
@@ -441,6 +443,7 @@ impl ArkheLearner {
             max_episode_node_evals: None,
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
+            sens_reuse_saved_node_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             m4c_telemetry: M4cTelemetry::default(),
@@ -601,6 +604,7 @@ impl ArkheLearner {
             max_episode_node_evals: None,
             episode_node_eval_envelope: None,
             last_wake_sens_evals: 0,
+            sens_reuse_saved_node_evals: 0,
             sleep_port_consensus: vec![(0, 0, 0); num_outputs],
             consolidation_telemetry: ConsolidationTelemetry::default(),
             m4c_telemetry: M4cTelemetry::default(),

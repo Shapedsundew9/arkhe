@@ -306,23 +306,23 @@ pub(super) fn replay_causal_tick(
         return Some((Vec::new(), None, None));
     }
     let eff_samples = sample_count.min(RING_SIM_SENSITIVITY_SAMPLES);
-    let est_sens =
-        exact_wake_sensitivity_node_evals(sim.circuit(), sim.compiled(), eff_samples, targets);
+    let est_sens = sim.wake_sensitivity_node_evals(eff_samples, targets);
     if !audit.can_afford(est_sens) {
         audit.budget_cap_hit = true;
         return None;
     }
     if targets.is_empty() {
-        let snapshot = counterfactual_sensitivity_audited(
-            sim.circuit(),
-            sim.compiled(),
-            sim.state(),
-            seed_bank,
-            step_seed,
-            eff_samples,
-            &mut audit.sensitivity_node_evals,
-        )
-        .ok()?;
+        let snapshot = sim
+            .sensitivity_at(
+                sim.state(),
+                seed_bank,
+                step_seed,
+                eff_samples,
+                &[],
+                &mut audit.sensitivity_node_evals,
+            )
+            .ok()?
+            .base;
         let ancestry = assemble_causal_ancestry(
             sim.circuit(),
             sim.compiled(),
@@ -365,17 +365,16 @@ pub(super) fn replay_causal_tick(
         } else {
             None
         };
-        let snapshot = counterfactual_sensitivity_with_comparators_audited(
-            sim.circuit(),
-            sim.compiled(),
-            sim.state(),
-            seed_bank,
-            step_seed,
-            eff_samples,
-            targets,
-            &mut audit.sensitivity_node_evals,
-        )
-        .ok()?;
+        let snapshot = sim
+            .sensitivity_at(
+                sim.state(),
+                seed_bank,
+                step_seed,
+                eff_samples,
+                targets,
+                &mut audit.sensitivity_node_evals,
+            )
+            .ok()?;
         let ancestry = assemble_causal_ancestry_with_comparators(
             sim.circuit(),
             sim.compiled(),
@@ -710,6 +709,7 @@ pub(super) fn verify_stage2_debt_amortization_and_survival(
             let offset = (step_idx - w_span) % settled_chunk;
             if offset == 0 {
                 seed_stage2_regs(&mut grad_sim, replay_start);
+                let _eval_clock = crate::structural::phase_clock::enter_node_eval();
                 for w in 0..reactive_warmup {
                     let w_idx = replay_start + w;
                     let w_in = if w_idx == 0 {

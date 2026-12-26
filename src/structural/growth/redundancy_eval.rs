@@ -507,6 +507,7 @@ pub(super) fn stage3_simulate_z_alt_and_survive(
                 if !seed_regs(&mut sim, replay_start_tick) {
                     return None;
                 }
+                let _eval_clock = crate::structural::phase_clock::enter_node_eval();
                 for w in 0..reactive_warmup {
                     let w_in = if w == 0 {
                         replay_prior_frame

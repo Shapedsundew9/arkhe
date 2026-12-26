@@ -193,27 +193,22 @@ fn simulate_ring_juvenile_survival(
         if sim.economy_mut().record_activity(&node_outputs).is_err() {
             return false;
         }
-        let est_sens = exact_wake_sensitivity_node_evals(
-            sim.circuit(),
-            sim.compiled(),
-            RING_SIM_SENSITIVITY_SAMPLES,
-            &[],
-        );
+        let est_sens = sim.wake_sensitivity_node_evals(RING_SIM_SENSITIVITY_SAMPLES, &[]);
         if !audit.can_afford(est_sens) {
             audit.budget_cap_hit = true;
             return false;
         }
-        let Ok(snapshot) = counterfactual_sensitivity_audited(
-            sim.circuit(),
-            sim.compiled(),
+        let Ok(snapshot) = sim.sensitivity_at(
             sim.state(),
             seed_bank,
             step_idx as u64,
             RING_SIM_SENSITIVITY_SAMPLES,
+            &[],
             &mut audit.sensitivity_node_evals,
         ) else {
             return false;
         };
+        let snapshot = snapshot.base;
         let Ok(ancestry) = assemble_causal_ancestry(
             sim.circuit(),
             sim.compiled(),
