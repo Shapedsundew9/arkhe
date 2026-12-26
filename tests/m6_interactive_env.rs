@@ -806,7 +806,7 @@ fn reading_the_growth_guard_does_not_change_the_learner() {
             env.step_frame(&ActionFrame::Passive, &mut clean, &mut obs);
             let _ = arkhe::baselines::PredictorBaseline::observe(&mut learner, &obs, &mut budget);
             if probe {
-                let _ = learner.lock_growth_guard(1);
+                let _ = learner.lock_growth_guard(1, 0);
             }
         }
         (

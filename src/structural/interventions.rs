@@ -8,8 +8,8 @@ use crate::baselines::ObservationWindow;
 use crate::structural::economy::{ComparatorSite, EconomyConfig};
 use crate::structural::graph_edit::cone_channel_mask;
 use crate::structural::growth::{
-    DiagnosticBuffer, GrowthConfig, diagnose_residual_with_band, effective_diagnostic_window,
-    observation_horizon_for_width, progressive_lag_bands,
+    DiagnosticBuffer, GrowthConfig, effective_diagnostic_window, observation_horizon_for_width,
+    progressive_lag_bands,
 };
 use crate::structural::sleep::{EpistemicAuditEvent, EpistemicTraceCollector, WakeCompAudit};
 use crate::structural::surgery::EditableCircuit;
@@ -18,38 +18,45 @@ use crate::substrate::{
 };
 
 /// `(growth criterion met in any lag band the learner searches, buffered ticks)` of `port`
-/// (DR #69.2). Draws no random numbers and charges no compute ledger.
+/// (DR #69.2). Draws no random numbers and charges no compute ledger. Below `window` buffered ticks
+/// the lock law never reads the criterion, so it is not computed and is `false`.
 pub(crate) fn growth_guard(
     diag: &DiagnosticBuffer,
     editable: &EditableCircuit,
     obs_window: &ObservationWindow,
     config: GrowthConfig,
     port: u16,
+    window: usize,
 ) -> (bool, usize) {
+    if diag.len() < window {
+        return (false, diag.len());
+    }
     let residuals: Vec<u64> = diag
         .residuals
         .iter()
         .map(|f| f[usize::from(port)])
         .collect();
     let circuit = editable.circuit();
-    let port_w = circuit.output_width(port);
     let allow_cross_width = config.heterogeneous_width_enabled && circuit.is_heterogeneous();
     let mut bands = vec![(1, config.max_reactive_lag)];
     bands.extend(progressive_lag_bands(&config));
-    let met = bands.into_iter().any(|(min_tau, max_tau)| {
-        let features = diag.build_signal_pool_with_width_mode(
-            circuit,
-            obs_window,
-            port,
-            max_tau,
-            Some(editable.economy()),
-            allow_cross_width,
-        );
-        diagnose_residual_with_band(
-            port_w, &residuals, &features, config, min_tau, max_tau, port,
-        )
-        .is_ok_and(|d| d.growth_criterion_met)
-    });
+    let met = diag.growth_criterion_in_any_band(
+        circuit.output_width(port),
+        &residuals,
+        config,
+        &bands,
+        port,
+        |max_tau| {
+            diag.build_signal_pool_with_width_mode(
+                circuit,
+                obs_window,
+                port,
+                max_tau,
+                Some(editable.economy()),
+                allow_cross_width,
+            )
+        },
+    );
     (met, diag.len())
 }
 
@@ -139,6 +146,12 @@ impl EvidenceLock {
             short_buffer: 0,
             blocked_by_guard: 0,
         }
+    }
+
+    /// The window `W_diag(k)` below which the guard buffer is too short.
+    #[must_use]
+    pub const fn window(&self) -> usize {
+        self.window
     }
 
     /// Feeds one scored tick (`predicted` against the observed `y`, never a clean target); returns

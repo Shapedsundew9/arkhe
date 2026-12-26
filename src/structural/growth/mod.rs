@@ -1170,6 +1170,8 @@ pub struct DiagnosticBuffer {
     pub node_outputs: Vec<Vec<u64>>,
     pub counterfactual_sensitivity: Vec<Vec<bool>>,
     pub pre_step_snapshots: Vec<Option<(u64, Vec<u64>)>>,
+    /// Last growth-guard verdict with all of its inputs; never read without comparing them.
+    guard_memo: diagnostics::GuardMemo,
 }
 
 /// Accepted candidate circuit paired with its diagnostic-window mismatch count and ranking score.

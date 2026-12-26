@@ -1,6 +1,9 @@
 use super::*;
 
+mod guard;
 mod kt;
+
+pub(in crate::structural::growth) use guard::GuardMemo;
 pub(in crate::structural::growth) use kt::infer_modal_ring_affine;
 #[cfg(test)]
 pub(in crate::structural::growth) use kt::infer_modal_ring_slope;

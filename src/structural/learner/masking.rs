@@ -3,17 +3,19 @@
 use super::*;
 
 impl ArkheLearner {
-    /// Read-only growth guard of the lock law (DR #69.2): `(criterion met, buffered ticks)`.
+    /// Read-only growth guard of the lock law (DR #69.2): `(criterion met, buffered ticks)`. Below
+    /// `window` buffered ticks the criterion is not computed and is `false`.
     #[must_use]
-    pub fn lock_growth_guard(&self, port: u16) -> (bool, usize) {
+    pub fn lock_growth_guard(&self, port: u16, window: usize) -> (bool, usize) {
         let diag = &self.port_states[usize::from(port)].diagnostic_buffer;
-        let (editable, window) = (&self.editable, &self.obs_window);
+        let (editable, obs_window) = (&self.editable, &self.obs_window);
         crate::structural::interventions::growth_guard(
             diag,
             editable,
-            window,
+            obs_window,
             self.growth_config,
             port,
+            window,
         )
     }
 
@@ -92,3 +94,7 @@ impl ArkheLearner {
         self.sleep_telemetry.fact_buffer_restarts = self.fact_buffer.restarts();
     }
 }
+
+#[cfg(test)]
+#[path = "guard_tests.rs"]
+mod guard_tests;

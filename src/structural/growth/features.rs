@@ -53,6 +53,7 @@ impl DiagnosticBuffer {
             node_outputs: Vec::with_capacity(capacity),
             counterfactual_sensitivity: Vec::with_capacity(capacity),
             pre_step_snapshots: Vec::with_capacity(capacity),
+            guard_memo: Default::default(),
         }
     }
 

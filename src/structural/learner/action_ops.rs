@@ -696,8 +696,9 @@ impl ArkheLearner {
             }
             let port = p as u16;
             let tick = self.tick;
+            let window = law.lock.window();
             law.lock.observe(tick, predictions[p], truth[p], || {
-                self.lock_growth_guard(port)
+                self.lock_growth_guard(port, window)
             });
         }
         self.actuate_refutations(&mut state, before);

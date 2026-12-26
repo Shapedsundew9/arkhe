@@ -403,8 +403,9 @@ impl EpisodeState {
                 self.streak_passive_mismatches = Some(self.passive_mismatches());
             }
             let learner = &self.learner;
+            let window = self.trigger.window();
             let newly_triggered = self.trigger.observe(self.env_steps, pred[t], obs[t], || {
-                learner.lock_growth_guard(target)
+                learner.lock_growth_guard(target, window)
             });
             if newly_triggered {
                 self.trigger_passive_mismatches = Some(self.passive_mismatches());
