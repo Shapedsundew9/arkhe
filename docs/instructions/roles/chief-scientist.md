@@ -31,8 +31,9 @@ addressed. Read and follow that document for scientific decisions. You stand in 
    A saved strict pass counts under the [gate rule](senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start).
 
 Refuse a request only on substance: a check failed or the result could be wrong. When the science is accepted and what remains is
-a strict pass, records or wording, approve with those items listed. The approval takes effect only when a verifier confirms every
-item, the strict pass included; no second request is needed. Schedule cleanup that changes code after sign-off, not as a condition.
+a strict pass, records or wording, approve with those items listed. The approval takes effect at once, unless an open item could still
+change the result: a missing strict pass always can, and a verifier must confirm it. Records are follow-ups; write each as an edit to
+make ("add X to Y"), not as a state to check. No second request is needed. Schedule cleanup that changes code after sign-off, not as a condition.
 
 ### 2.2 Adjudicating limits & guardrails
 

@@ -12,7 +12,8 @@ or evidence.
 2. **Launch the brief's `verifier:` gate on Turn 1 BEFORE reading diffs or source files.** The
    [change decides the gate](senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start); with no gate named, run
    `cargo test --locked`. If the diff reaches further than the gate assumes, run the wider one and say so. Do not
-   repeat a suite that already passed on the same commit. A strict pass always takes `--json-out`. Use a timeout
+   repeat a suite that already passed on the same commit. A strict pass always takes `--json-out`. Save each long
+   suite's log, with its commit and exit code, in the milestone's `scratchpad/` folder, not the session's temporary one, and name it in your report. Use a timeout
    that covers the build and every suite, in the foreground, up to the harness cap, and never wrap a command in a
    shorter `timeout`. Starting long suites at `~15K` context keeps cache-timeout re-ingestion minimal (`~15K` vs `60–150K`; see
    [`token-efficiency-strategy.md`](../design/token-efficiency-strategy.md)).

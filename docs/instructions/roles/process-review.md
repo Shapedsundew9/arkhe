@@ -21,6 +21,8 @@ Chief Scientist added. It never recommends weakening these:
 ## Procedure
 
 0. **Unblock first.** If a session has stopped with a question, or a ruling lists conditions, take each demand in turn:
+   - **What was actually asked?** Read the ruling itself, not the relay. "Document Y shows X" is often an edit to make, not a check
+     that failed.
    - **What doubt would it settle?** Name how the result could be wrong without it. If you cannot, the demand is form.
    - **Does the evidence already exist?** Use the "last run" lines of the step 2 ledger, then the agent's transcript and its session
      scratchpad under `/tmp`. "No log on file" means nobody saved it, not that the check did not run.
