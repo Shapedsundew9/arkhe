@@ -165,7 +165,7 @@ Reported by `m6` only: `lock_blocked_by_growth_guard` 1,965 and `lock_guard_shor
 | C4 | 0.026 | 0.04 |
 | **Total** | **0.666** | **1.38** |
 
-These runs had the machine to themselves; the planned figures come from suites sharing 16 threads. **The lower total is not a speed-up.** Not counted: `cargo test` 713.9 s, release build 35.9 s.
+**Corrected 2026-12-26:** this line first said that these runs had the machine to themselves. That was wrong: the User reported other load on the host during Phase 1, and its size was not logged. The times above are unchanged, but they are not a speed baseline. A few one-seed timings were repeated on a quiet host, not checked by a verifier: `scratchpad/m7/quiet_rerun_dc4cc5a/README.md`. The planned figures come from suites sharing 16 threads. **The lower total is not a speed-up.** Not counted: `cargo test` 713.9 s, release build 35.9 s.
 
 ## Raw files
 
