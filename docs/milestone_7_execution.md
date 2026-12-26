@@ -34,7 +34,9 @@ Base `882cd42`; 2a, the search clock split and the probe sizes are `63da5ab`, 2c
 | `m6` | **0.957** (0.949-0.972) | **0.970** (0.954-0.972) |
 
 - The new binary was slower in all three `m6` pairs. 2c gives identical results but no measured gain: the lock is still 58.5% of `m6` (3,033 s of 5,181 s).
-- **Cause of the `m6` result: not measured.** Hypothesis: the growth guard, which runs inside the lock's clock entry, takes most of that time, and 2c does not touch it.
+- **Where the lock's time goes (added after Phase 3):** the Phase 2 worker timed it on one `m6` seed. In the first 200,000 lock calls the growth guard took **98.7 s**; the whole lock entry took about 114 s, over 838,656 calls. 2c does not touch the guard, so it could save little.
+  - Limits: temporary instrumentation, since removed; the host was busy; one seed; the two figures cover different numbers of calls, so they give no exact share. No verifier checked them. Why `m6` became slower, rather than staying equal, is still not measured.
+  - Source: final message of `agent-adb97b85a52dc2ad1`, session `92cd0118`, 2026-12-26 16:30 UTC. By order of the User it is not measured again.
 - `m5` pair 1 is marked: its old-binary run was slow. The host sample just before `m5` pair 2, the median pair, showed the CPU 44% busy with no process to account for it. No pair was discarded.
 
 **Search split** (share of the phase sum, which exceeds CPU time in both suites):
@@ -69,15 +71,15 @@ Base `882cd42`; 2a, the search clock split and the probe sizes are `63da5ab`, 2c
 
 The coordinator reads only this section; Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-26. **M7a Phases 0 to 3 are done and verified. Stopped here by order of the User: do not start Phase 4 without their word.** Last governing message: `/workspaces/arkhe/scratchpad/m7/user_message_m7a_p23.md`.
+**Checkpoint:** 2026-12-26. **M7a Phases 0 to 3 are done and verified. Phase 4 is running by order of the User; stop after it.** Governing messages, in `/workspaces/arkhe/scratchpad/m7/`: `user_message_m7a_p4.md` (order), `user_message_m7a_p23.md` (process rules).
 
 - **State, on `main`:** `837740b`, verifier `PASS`. Phase 3 kept the replay reserve (`3a447f7`) and took out macro-atomic credit, which made `G4C.5` fail: [DR #76](decision_records.md#dr-76), [Phase 3 record](evidence/m7/phase3_record.md). Do not rerun any of it.
-- **Next dispatch, once the User says so:** a fresh Senior Scientist for Phase 4, plan §3.3 as changed by D4 of [DR #74](decision_records.md#dr-74) and by [DR #75](decision_records.md#dr-75). Compare with the reports at `837740b`.
-- **For the User:** DR #76 removes most of the Phase 3 scope they set, and they may overrule it. DR #75.1 and DR #76 both narrow the M7a row of Charter v4 §6.2. The Charter was not edited.
+- **Next dispatch:** one worker, `brief_m7a_p04_worker.md`; after the merge one verifier, `brief_m7a_p04_verifier.md` (same directory). Then a Senior Scientist writes the record. The worker times 2c itself: dispatch and commit nothing until it returns.
+- **For the User:** they let DR #76 stand. DR #75.1 and DR #76 both narrow the M7a row of Charter v4 §6.2. The Charter was not edited.
 
 **Open items:**
 
-- **Before the Phase 4 brief:** measure the evidence lock's cost by part. `m6` became about 4% slower in Phase 2, cause not measured, and Phase 4 would put the lock on every port of every suite.
+- **2c:** deleted in Phase 4 if it shows no gain in `m6`, by order of the User. This would undo part of DR #75.1.
 - **Phases 4 and 5:** if clean `T4:UnrelatedControl:k1` (`m4c`, `G4C.5`) flips again, return to Level 2; do not tune. `main` refuses the harmful candidate by only 1.6%.
 - **Before macro-atomic credit returns** (Level 2, before `M7b` pre-registration): the two questions in DR #76. Code: local branch `archive/m7a-p03b`; do not delete it.
 - **Unpaid promotions** (`gate_rejected_unpaid`): 4 before the reserve, 5 with it, cause open. Needs a disposition before `S4`.
