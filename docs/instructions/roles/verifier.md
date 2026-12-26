@@ -27,4 +27,4 @@ or evidence.
 6. `post(coordinator, [done])` (`<= 3 KB`), its first line stating `PASS` or `FAIL` and the commit, with a verdict linked to evidence (test names, commit, command
    + output) per [Rule 10](../scientific-integrity.md#architectural-integrity--parameter-discipline),
    or `[escalation]` with file/line and the failing invariant. `FAIL` means the result could be wrong or a rule in step 5 was
-   broken. A fault of form (wording, a path, a missing log) that cannot change the result is a note on a `PASS`.
+   broken. A fault of form (wording, a path, a missing log or record text) that cannot change the result is a note on a `PASS`, even if the brief calls it a defect.

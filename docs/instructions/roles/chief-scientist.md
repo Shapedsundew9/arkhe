@@ -89,7 +89,8 @@ attribution and, where needed, paired relaxed-limit reruns on non-holdout seeds 
 ## 4. Execution workflow (`<= 10` calls per wake, `<= 12` `src/` reads per session, `150K` soft wrap / `220K` hard cap)
 
 1. `sleep-until-addressed` at the end of every turn; address messages only to intended recipients.
-2. `post` rulings `<= 3 KB`; write full `DR #` specs or parameter tables to `scratch-dir` or the target
+2. Write an `S3` or `S4` ruling yourself, once, to `docs/evidence/m<k>/<gate>_ruling.md`. It is committed as written, and its `DR #` entry
+   is one line and a link, so nobody condenses it or checks a copy. `post` other rulings `<= 3 KB`; write full `DR #` specs or parameter tables to `scratch-dir` or the target
    `docs/` file and post the binding summary + path.
 3. Treat a worker's or Senior Scientist's pinpointed file/line/mechanism as established; verify at most
    1–2 cited functions in one batched lookup. When started mid-milestone, rely on committed `DR #`
