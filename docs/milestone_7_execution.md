@@ -8,9 +8,9 @@ Suite-hours use pre-lowering speed ([plan §7](milestone_7_plan.md#7-phases-chec
 
 | Phase | Deliverable | Depends on | Suite-hours | Status | Evidence |
 | :---: | :--- | :--- | ---: | :--- | :--- |
-| **0** | Seeds, counter telemetry, inventory headroom | Plan sign-off (met) | 0 | Not started | - |
-| **1** | Feasibility census C1-C5, reference reports | 0 | 1.38 | Not started | - |
-| **2** | Bit-identical lowering (`G7a.1`), speed-up | 1, with no stop or re-scope result; no ruling needed | 1.14 | Not started | - |
+| **0** | Seeds, counter telemetry, inventory headroom | Plan sign-off (met) | 0 | Done, verifier `PASS` | `64c9225` |
+| **1** | Feasibility census C1-C5, reference reports | 0 | 1.38 (0.666 used) | Run, verifier `PASS`; C1-C3 wait for Level 2 | `3ac9b7e`, [census](evidence/m7/phase1_feasibility_census.md) |
+| **2** | Bit-identical lowering (`G7a.1`), speed-up | 1; Level-2 rulings on census C1 and C3 | 1.14 | Held | - |
 | **3** | Macro-atomic credit (`G7a.2`), replay reserve | 2; D2 | 0.87 | Not started | - |
 | **4** | Event-driven search (`G7a.3`) | 3; D3, D4, D10 | 1.14 | Not started | - |
 | **5** | Scaling curves, period and node laws (`G7a.4`) | 4; D10. D5, D6 and the gate lock come at its end | 1.64 | Not started | - |
@@ -24,11 +24,17 @@ One commit per phase, except: Phases 0 and 1 are separate commits in one merge, 
 
 The coordinator reads only this section; Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-26. **The User approved the M7a plan. D1-D10 are ruled ([DR #74](decision_records.md#dr-74)). No phase has started.**
+**Checkpoint:** 2026-12-26. **M7a Phases 0 and 1 are done and verified. Phase 2 is held:** the User ordered a stop here, and three census rows need Level 2.
 
-- **State:** planning only. No M7a code, test, baseline or seed run exists. The plan and this document are uncommitted.
-- **Baseline:** source at `f67f27a`; later commits touch no `src/`, `tests/` or `Cargo.*`. The [M6 closeout pass](evidence/m6/retained_baselines_closeout.json) is valid for it. Do not rerun it.
-- **`M6a`** is closed and nothing is owed for it. `M6b` is open and follows M7a ([DR #73](decision_records.md#dr-73)).
-- **Open ruling:** only D5 (period and node laws), after Phase 5 with the gate lock. D4 and D7 differ from the first draft: briefs for Phases 2 and 4 follow `DR #74`. Census C2 judges payable periods only.
-- **Next dispatch: Phases 0 and 1.** Level 1 writes one brief; one worker, one merge, one verifier, one full `cargo test`. After the census, go on to Phase 2 unless plan §4 gives a stop or re-scope result. Phase 0 first makes room in the parameter inventory, which is 4 bytes below its size limit.
+- **State:** Phase 0 `64c9225`, census code `3ac9b7e`, both on `main`. Verifier `PASS` at `dc4cc5a`: full `cargo test`, golden traces identical, 0 differences in 8 suites. Do not rerun any of it.
+- **Record:** [census C1-C5](evidence/m7/phase1_feasibility_census.md). Raw files and the reference binary: `scratchpad/m7/*_dc4cc5a*`; full tables: `scratchpad/m7/census_tables_dc4cc5a.md`.
+- **Open for the Chief Scientist (`s2`), before Phase 2:**
+  1. **C1 undecided** in `m5` (`f_upper` 0.148, `f_lower` 0.058) and `m6` (0.112, 0.064), threshold 0.107: full Phase 2, or 2a only?
+  2. **C3 flag:** ancestry in `N`, last exponent 3.77 against degree 2, no named law.
+- **Open for the Chief Scientist, before Phase 5:**
+  1. **C2 mixed** in all four strata: raised limits fix period 8 everywhere, and 10 (`k`=2) and 12 (`k`=2 Noisy); they fail in the other payable cells. Does Phase 5 go on, and in what form?
+  2. **D5** (period and node laws), with the gate lock at the end of Phase 5. Census C5 is a misfit, so Level 1 first drafts a node law sized by the task's circuit. Three raised-limit C2 runs also hit the node cap.
+- **Next step:** the User decides when to go on. Then one Chief Scientist (`s2`) rules on C1, C2 and C3; after that Level 1 writes the Phase 2 brief from the plan, `DR #74` and those rulings.
+- **Phase 2 references:** `scratchpad/m7/ref_m5_dc4cc5a.json`, `ref_m6_dc4cc5a.json`, `ref_dc4cc5a/` and `arkhe_ref_dc4cc5a`, source digest `5002f2da72b01a54f874d0f1ae2a575d`.
+- **`M6a`** is closed. `M6b` is open and follows M7a ([DR #73](decision_records.md#dr-73)); census C4 informs it.
 - **Standing rules:** no holdout or confirmation seed; golden traces identical in Phases 0-3, re-blessed in Phases 4 and 5 only under D10; one strict pass, in Phase 6, after the seal commit.
