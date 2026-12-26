@@ -1,7 +1,7 @@
 # Milestone M7a: Faster Execution, Cheaper Accounting and Derived Scale Limits (`H11`, infrastructure) — Pre-Registration Plan
 
 **Date:** 2026-12-26\
-**Status:** `User approved 2026-12-26; D1-D10 ruled in DR #74`. Nothing below has been run.\
+**Status:** `User approved 2026-12-26; D1-D10 ruled in DR #74`. Phases 0 and 1 are done; [DR #75](decision_records.md#dr-75) rules on the census and governs where this plan differs (Phases 2, 4 and 5, D5, `G7a.4`).\
 **Scope:** `M7a` only. `M6b` and `M7b` need their own plans ([DR #73](decision_records.md#dr-73)).\
 **Companion:** [execution document](milestone_7_execution.md) (phase status, Resume Checkpoint)\
 **Charter links:** [Charter v4 §6.2](foundational_research_charter_v4.md#62-phase-ii-active-roadmap-charter-v4-m7m12), [parameter inventory](parameter_inventory.md), [research record §9](research_record.md#9-m6a-interventional-falsification-h10-on-c1-c3)
@@ -173,4 +173,5 @@ Ruled 2026-12-26 in [DR #74](decision_records.md#dr-74), which governs.
 ## 9. Sign-off and attainment record
 
 - **Pre-registration sign-off:** User, 2026-12-26, with the amendments included above. D1–D10: [DR #74](decision_records.md#dr-74).
-- **Census ruling, gate lock, strict pass, confirmation, holdout, dispositions, seal, source digest, independent review:** to be filled.
+- **Census ruling:** [DR #75](decision_records.md#dr-75), 2026-12-26.
+- **Gate lock, strict pass, confirmation, holdout, dispositions, seal, source digest, independent review:** to be filled.

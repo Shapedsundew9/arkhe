@@ -38,6 +38,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 72 | First `S4` request for `M6a` (`s4`, 2026-12-25) | `docs/evidence/m6/s4_request_m6a.md` | **`S4` refused on this request; holdout evidence accepted, `M6a` only.** Eight items gate a second request. See [DR #72](#dr-72) below. | Sign-off evidence is incomplete: no strict pass covers the code after the seal. |
 | 73 | Second `S4` request for `M6a` (`s4`, 2026-12-26) | `docs/evidence/m6/s4_request_m6a_second.md` | **`S4` approved, `M6a` only; in effect since 2026-12-26.** Three counters (a); order M7a, `M6b`, M7b, M8. See [DR #73](#dr-73) below. | The gaps of DR #72 are closed or are conditions R1-R6. |
 | 74 | M7a decisions D1-D10 (`s2`, 2026-12-26) | [M7a plan §8](milestone_7_plan.md#8-decisions-for-the-chief-scientist) | **D1, D2, D3, D6, D8, D9, D10 approved; D4 and D7 changed; D5: evidence rules only.** See [DR #74](#dr-74) below. | As recommended, D4 would have frozen ports above the noise floor and D7 would have dropped values that credit reads. |
+| 75 | M7a census: C1, C2, C3 (`s2`, 2026-12-26) | [Census record](evidence/m7/phase1_feasibility_census.md) | **Phase 2 shrinks to 2a plus an exact speed-up of the evidence lock; 2b deferred. The C3 flag stays open and does not hold Phase 2. Phase 5 goes on, changed.** See [DR #75](#dr-75) below. | 2b cannot repay its cost after 2a; the ancestry work count is quadratic; raised limits help but are not enough. |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
@@ -217,3 +218,53 @@ seal lines and their tests, and the `S3` request shows the H-to-S diff. Any othe
 (D4, or D5 once ruled); the derivation is written down; that phase's suites pass. The verifier confirms this; no further ruling is needed. Any other difference stops work. Phases 0-3 stay identical.
 
 **Next dispatch:** Phases 0 and 1, one brief, one merge.
+
+## DR #75
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-26 on the [M7a census](evidence/m7/phase1_feasibility_census.md), made after its results were seen. Nothing was run. Figures marked † are a Level-2
+recount or calculation from the census files; no verifier has checked them. This entry amends DR #74 (D5) and the M7a plan where they differ. It does not start Phase 2: the User's stop after Phase 1 stands.
+
+**75.1 C1: Phase 2 shrinks to 2a, plus a new part 2c. 2b is deferred.**
+
+- **Why not 2b.** Once 2a has removed the sensitivity time, 2b can only reach the replay loops and the live step. Even at infinite speed, with every replay second counted as node evaluation, it gives at
+  most 1.11x in `m5` and 1.08x in `m6`†, below the 1.12x break-even.
+- **2a stays** as planned, with D3 and D7. It is kept because the Charter asks for it, not because it repays: on the sensitivity share alone its ceiling is 1.06x in `m5` and 1.05x in `m6`†.
+- **2c, new: make the evidence lock cheaper with identical results.** It moves here from Phase 4 (plan §3.3, last item). The lock takes 58.48% of `m6`, because `EvidenceLock::observe` updates every start tick
+  on every tick. Phase 4 would put it on every port of every suite. Same lock ticks and same two guard counters, always. The old loop stays in the tests as the reference.
+  - Candidate, to be proved before use: only the first start and starts that directly follow a mismatch can hold a maximum that reaches the threshold. The proof must cover rounding.
+  - If no exact method is found in two attempts, 2a merges alone and the question returns to Level 2 before Phase 4.
+- **Gate:** `G7a.1` unchanged, one merge, one gate run (1.14 suite-hours).
+- **Search is the largest unknown:** 75% of `m5` is search outside the timed replay loops. Phase 2 splits that clock phase by stage and reads it in the same gate run. If node evaluation then reaches 0.107 of the time
+  in both suites, 2b returns to Level 2; otherwise it waits for the first later milestone whose profile shows that share.
+- **Wording:** M7a may not claim compiled or SIMD execution while 2b is deferred. This narrows the M7a row of Charter v4 §6.2.
+
+**75.2 C3: the ancestry flag stands, stays open, and does not hold Phase 2.**
+
+- **Not shown to be super-polynomial.** Evaluations per tick follow `K N^2` (exponents in `N` 1.97-2.00). The jump is in time per evaluation, 0.78 to 2.66 ns, on one step. At the same `N` = 128 with `K` = 16 it is
+  1.10 ns. The cause is unknown; memory layout and very small (subnormal) numbers are guesses.
+- **Why Phase 2 may go on:** it does not change ancestry (D3), which takes 3.75% of `m5` and 3.10% of `m6`.
+- **Probe, after the Phase 2 merge and before the Phase 5 sweep:** C3 ancestry at `K` = 4, `k` = 1, `N` = 8, 16, 32, 64, 128, 256, plus 120 and 136, seed `6_100`, one thread, nothing else running.
+- **Rule, fixed now:** apply plan §3.5 to the six doubling points. No flag: closed, cause recorded if found. Still flagged, or evaluations above degree 2: stop, and Level 2 rules before the sweep. `N` = 120 and 136
+  only help to find the cause. The flag must be closed before `M7b`.
+
+**75.3 C2: Phase 5 goes on, changed.**
+
+- **The cap is a cause, but not the only one.** Current limits fail in all 32 judged cells. In the 640 payable runs above period 6, raising them wins 244 and loses none†, yet 25 cells still fail.
+- **What the 368 unsolved runs look like†:** all still make errors at the end. 167 end in a ring with fewer delays than the period, and only 1 in a ring with the right number. At periods 16 and above, 47 of 48 solves
+  lock by tick 442, and the horizon is 2,000. This suggests that an early, too-short structure is accepted and never replaced. That is an inference; accepted edits were not logged. Period 14 differs: it locks late.
+- **First step of Phase 5, a probe:** rerun the raised arm on `6_000..=6_019` for Clean `k` = 1, periods 10, 14, 16 and `k` = 2, periods 16, 32. Log every accepted edit, and at that tick the description length of the true ring.
+
+| The true-period ring was | Then |
+| :--- | :--- |
+| Offered and shorter, but another edit won | Selection fault, case (a): Level 1 drafts one structural rule without a constant; Level 2 rules on it |
+| Never offered | Search fault: same route |
+| Offered but not shorter at that tick | "Payable" is defined on the wrong window: Level 2 redefines it before the laws are ruled |
+
+- One round of this only. If it fails, the failure is recorded as a known limit, passes to the `M7b` plan, and does not hold M7a.
+- **D5, period law, amended.** The reject clause "payable cells fail although they were searched" goes: with these results it would reject any bound, even none. Instead, reject a law if any payable cell solves worse
+  than the 32 / 48 arm on the same seeds. The other clauses stay. Compare the laws on fresh seeds `6_020..=6_099`.
+- **The plan's order "longer periods only if none of 2-6 is accepted" is not approved yet**, because it could keep a too-short ring in place. The probe decides.
+- **`G7a.4` candidates are the six cells at 20/20:** `k` = 1 period 8, `k` = 2 periods 8 and 10, each Clean and Noisy. All others are reported only. The lock still comes after Phase 5.
+- **Node law:** C5 already rejects the proposed form. Level 1 drafts one sized by the task's circuit before the sweep, as plan §3.4 says. The sweep, planner cost and canary are unchanged.
+- **Phase 4** also reports how many ports with a wrong ring it suspends, since suspension could make that failure permanent.
+- **Claim limit:** M7a may say that the hand-picked caps were replaced by laws, if they are. It may not say that Arkhe learns periods up to 32.
