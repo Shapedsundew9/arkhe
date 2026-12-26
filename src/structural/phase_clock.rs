@@ -287,6 +287,23 @@ pub fn saved_node_evals() -> u64 {
     REUSE_SAVED.load(Ordering::Relaxed)
 }
 
+static CALL_SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+/// Counts node evaluations of macro call members that sensitivity charged and skipped, on live and
+/// simulated ticks, while the clock is on.
+#[inline]
+pub(crate) fn count_skipped(node_evals: u64) {
+    if ENABLED.load(Ordering::Relaxed) {
+        CALL_SKIPPED.fetch_add(node_evals, Ordering::Relaxed);
+    }
+}
+
+/// Total of [`count_skipped`] since the process started.
+#[must_use]
+pub fn skipped_node_evals() -> u64 {
+    CALL_SKIPPED.load(Ordering::Relaxed)
+}
+
 /// Runs `f` inside `phase`.
 #[inline]
 pub fn timed<T>(phase: Phase, f: impl FnOnce() -> T) -> T {

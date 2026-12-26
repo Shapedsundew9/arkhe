@@ -4,11 +4,15 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::metrics::MacroDef;
+use crate::rng::SeedBank;
 use crate::structural::growth::{ExcisionMode, GrowthConfig};
+use crate::structural::sensitivity::{
+    counterfactual_sensitivity_with_comparators_audited, exact_wake_sensitivity_node_evals,
+};
 use crate::substrate::Width;
 
-fn width() -> Width {
-    Width::new(4).unwrap()
+fn width(bits: u8) -> Width {
+    Width::new(bits).unwrap()
 }
 
 fn out(node: usize, port: u8) -> SignalSource {
@@ -36,8 +40,8 @@ fn define(name: &str, body: Circuit) -> MacroDef {
 }
 
 /// `y[t] = x[t] + Delay(y[t-1])`: expanded as `Add`, `Split`, `Delay`.
-fn accumulator() -> MacroDef {
-    let mut body = Circuit::new(width(), 1, 1, WireDelayMode::Combinational);
+fn accumulator(bits: u8) -> MacroDef {
+    let mut body = Circuit::new(width(bits), 1, 1, WireDelayMode::Combinational);
     let add = body.add_node(Primitive::Add).index();
     let split = body.add_node(Primitive::Split).index();
     let delay = body.add_node(Primitive::delay_zero()).index();
@@ -51,7 +55,7 @@ fn accumulator() -> MacroDef {
 
 /// `(Delay(x), Eqz(x))`: expanded as `Split`, `Delay`, `Eqz`, two outputs.
 fn two_taps() -> MacroDef {
-    let mut body = Circuit::new(width(), 1, 2, WireDelayMode::Combinational);
+    let mut body = Circuit::new(width(4), 1, 2, WireDelayMode::Combinational);
     let split = body.add_node(Primitive::Split).index();
     let delay = body.add_node(Primitive::delay_zero()).index();
     let eqz = body.add_node(Primitive::Eqz).index();
@@ -74,16 +78,17 @@ fn with_calls(
         palette_transfer_enabled: true,
         ..GrowthConfig::default()
     };
+    let width = macros[0].body.width();
     let mut lib = AxiomLibrary::new(econ.split_code_tax);
     for (i, def) in macros.into_iter().enumerate() {
         lib.push_verified_level1(def, Some(format!("family_{i}")), 0)
             .unwrap();
     }
-    let base = Circuit::new(width(), 4, 2, WireDelayMode::Combinational);
+    let base = Circuit::new(width, 4, 2, WireDelayMode::Combinational);
     let mut ed = EditableCircuit::new_with_growth(base, econ, &growth).unwrap();
     ed.install_transferred_axiom_library(lib.clone()).unwrap();
     let pc = PaletteCircuit {
-        width: width(),
+        width,
         num_inputs: 4,
         num_outputs: 2,
         wire_delay: WireDelayMode::Combinational,
@@ -134,7 +139,7 @@ fn build_cuts_a_call(ed: &EditableCircuit, idle: &BTreeSet<NodeId>) -> bool {
 fn idle_constant_outside_a_call_that_feeds_its_add_leaves_the_call_whole() {
     // Node 1 is an idle zero feeding the accumulator; node 2 is an unrelated idle node.
     let mut ed = with_calls(
-        vec![accumulator()],
+        vec![accumulator(4)],
         vec![
             call(0),
             MacroNode::Primitive(Primitive::delay_zero()),
@@ -168,7 +173,7 @@ fn idle_constant_outside_a_call_that_feeds_its_add_leaves_the_call_whole() {
 #[test]
 fn a_call_with_some_idle_members_stays_and_a_wholly_idle_call_goes() {
     let mut ed = with_calls(
-        vec![accumulator()],
+        vec![accumulator(4)],
         vec![call(0)],
         vec![
             (SignalSource::BoundaryIn(0), pin(0, 0)),
@@ -211,4 +216,79 @@ fn a_call_output_read_only_by_an_idle_node_is_never_cut() {
     assert!(build_cuts_a_call(&ed, &reader));
     assert!(prune(&mut ed, &reader).iter().all(Option::is_some));
     assert_eq!(members(&ed), vec![taps]);
+}
+
+#[test]
+fn skipped_members_are_charged_the_expanded_price() {
+    for bits in 1..=10u8 {
+        let mut ed = with_calls(
+            vec![accumulator(bits)],
+            vec![call(0)],
+            vec![
+                (SignalSource::BoundaryIn(0), pin(0, 0)),
+                (out(0, 0), SignalSink::BoundaryOut(0)),
+            ],
+        );
+        ed.step(&[1, 0, 0, 0], &mut [0; 2]).unwrap();
+        let mut full_evals = 0;
+        let full = counterfactual_sensitivity_with_comparators_audited(
+            ed.circuit(),
+            ed.compiled(),
+            ed.state(),
+            SeedBank::new(3),
+            1,
+            8,
+            &[],
+            &mut full_evals,
+        )
+        .unwrap();
+        let first = ed.wake_sensitivity(SeedBank::new(3), 1, 8, &[]).unwrap();
+        assert_eq!(first.node_evals, full_evals, "k={bits}");
+        assert_eq!(
+            first.node_evals,
+            exact_wake_sensitivity_node_evals(ed.circuit(), ed.compiled(), 8, &[])
+        );
+        let mut sim_evals = 0;
+        ed.sensitivity_at(ed.state(), SeedBank::new(3), 1, 8, &[], &mut sim_evals)
+            .unwrap();
+        assert_eq!(sim_evals, full_evals, "k={bits}");
+
+        // Only the `Split` leaves the call or drives its register.
+        let zeroed: Vec<usize> = ed.live_call_members().next().unwrap()[..]
+            .iter()
+            .map(|m| m.index())
+            .filter(|&i| ed.circuit().nodes()[i] != Primitive::Split)
+            .collect();
+        for node in 0..ed.circuit().node_count() {
+            let skipped = bits <= 8 && zeroed.contains(&node);
+            for (got, want) in [
+                (
+                    &first.snapshot.base.output_by_node,
+                    &full.base.output_by_node,
+                ),
+                (&first.snapshot.base.latch_by_node, &full.base.latch_by_node),
+            ] {
+                if skipped {
+                    assert!(got[node].iter().all(|&s| s == 0.0));
+                } else {
+                    assert_eq!(got[node], want[node]);
+                }
+            }
+        }
+        match bits {
+            // Cone of the `Add` is one operation, of the `Delay` two: 2 + 3 runs per candidate.
+            1..=4 => assert_eq!(first.skipped_node_evals, 5 * ((1 << bits) - 1)),
+            // The tree method: one run of each operation in the cone.
+            5..=8 => assert_eq!(first.skipped_node_evals, 3),
+            _ => assert_eq!(first.skipped_node_evals, 0),
+        }
+        let again = ed.wake_sensitivity(SeedBank::new(3), 2, 8, &[]).unwrap();
+        assert_eq!(again.reused, bits <= 8);
+        if again.reused {
+            assert_eq!(
+                (again.node_evals, again.skipped_node_evals),
+                (full_evals, 0)
+            );
+        }
+    }
 }

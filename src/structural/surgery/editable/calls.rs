@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use super::{EditableCircuit, MarginalDebtLedger};
 use crate::metrics::PaletteCircuit;
-use crate::substrate::NodeId;
+use crate::structural::sensitivity::EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS;
+use crate::substrate::{NodeId, SignalSink, SignalSource};
 
 impl EditableCircuit {
     /// Expanded nodes of every live macro call.
@@ -90,6 +91,54 @@ impl EditableCircuit {
                 members.iter().for_each(|m| sensitive[m.index()] = true);
             }
         }
+    }
+
+    /// Nodes whose sensitivity row is computed (DR #74 D2): every node outside a call, and each
+    /// member that drives a wire leaving its call, a register or a comparator target. `None` if no
+    /// row can be skipped, which includes every circuit with a wire above 8 bits.
+    pub(super) fn call_rows_needed(&self) -> Option<Vec<bool>> {
+        self.live_call_members().next()?;
+        if self
+            .compiled
+            .wire_widths()
+            .iter()
+            .any(|w| w.bits() > EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS)
+        {
+            return None;
+        }
+        let mut call_of_node = vec![None; self.circuit.node_count()];
+        for (call, members) in self.live_call_members().enumerate() {
+            members
+                .iter()
+                .for_each(|m| call_of_node[m.index()] = Some(call));
+        }
+        let mut needed: Vec<bool> = call_of_node.iter().map(Option::is_none).collect();
+        for edge in self.circuit.edges() {
+            let SignalSource::NodeOut { node, .. } = edge.src else {
+                continue;
+            };
+            let inside = matches!(edge.dst, SignalSink::NodeIn { node: dst, .. }
+                if call_of_node[dst.index()] == call_of_node[node.index()]);
+            needed[node.index()] |= !inside;
+        }
+        let mut latched = vec![false; self.compiled.wire_widths().len()];
+        for &(_, wire) in self.compiled.delay_latches() {
+            latched[wire] = true;
+        }
+        for chain in self.compiled.shift_chains() {
+            latched[chain.src_wire] = true;
+        }
+        let mut wire = usize::from(self.compiled.num_inputs());
+        for (node, primitive) in self.circuit.nodes().iter().enumerate() {
+            let next = wire + usize::from(primitive.output_arity());
+            needed[node] |= latched[wire..next].contains(&true);
+            wire = next;
+        }
+        for comparator in self.economy.comparators() {
+            needed[comparator.sub_node.index()] = true;
+            needed[comparator.eqz_node.index()] = true;
+        }
+        needed.contains(&false).then_some(needed)
     }
 
     /// The palette circuit whose code length [`Self::active_code_bits_with_tax`] charges.

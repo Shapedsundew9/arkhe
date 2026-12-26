@@ -254,6 +254,7 @@ pub fn counterfactual_sensitivity_with_comparators_audited(
         SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
         node_evals,
         &mut SensitivityCache::default(),
+        None,
     )
 }
 
@@ -283,6 +284,7 @@ pub fn counterfactual_sensitivity_with_mode_audited(
         mode,
         node_evals,
         &mut SensitivityCache::default(),
+        None,
     )
 }
 
@@ -312,6 +314,7 @@ pub fn counterfactual_sensitivity_sleep_masked_audited(
         SensitivityEvaluationMode::ExactAlgebraicAndReconvergentK8,
         node_evals,
         &mut SensitivityCache::default(),
+        None,
     )
 }
 
@@ -494,6 +497,7 @@ fn counterfactual_sensitivity_core(
     mode: SensitivityEvaluationMode,
     node_evals: &mut u64,
     cache: &mut SensitivityCache,
+    row_needed: Option<&[bool]>,
 ) -> Result<ComparatorSensitivitySnapshot, SensitivityError> {
     let _clock =
         crate::structural::phase_clock::enter(crate::structural::phase_clock::Phase::Sensitivity);
@@ -574,6 +578,10 @@ fn counterfactual_sensitivity_core(
     let mut heap_cands = Vec::new();
 
     for (node_index, primitive) in nodes.iter().copied().enumerate() {
+        // A skipped row stays zero. Only nodes inside a macro call are skipped (DR #74 D2).
+        if row_needed.is_some_and(|needed| !needed[node_index]) {
+            continue;
+        }
         let out_base = node_out_base[node_index];
         let out_count = usize::from(primitive.output_arity());
         let actual = wires[out_base];

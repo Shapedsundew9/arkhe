@@ -16,6 +16,9 @@ impl ArkheLearner {
             .compute_ledger
             .sensitivity_node_evals
             .saturating_add(wake.node_evals);
+        self.sens_call_skipped_node_evals = self
+            .sens_call_skipped_node_evals
+            .saturating_add(wake.skipped_node_evals);
         if wake.reused {
             self.sens_reuse_saved_node_evals = self
                 .sens_reuse_saved_node_evals
@@ -58,5 +61,12 @@ impl ArkheLearner {
     #[must_use]
     pub const fn sensitivity_reuse_saved_node_evals(&self) -> u64 {
         self.sens_reuse_saved_node_evals
+    }
+
+    /// Node evaluations of macro call members that live ticks charged and did not perform
+    /// (DR #74 D2). Telemetry only; disjoint from [`Self::sensitivity_reuse_saved_node_evals`].
+    #[must_use]
+    pub const fn sensitivity_call_skipped_node_evals(&self) -> u64 {
+        self.sens_call_skipped_node_evals
     }
 }

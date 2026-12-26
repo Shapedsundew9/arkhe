@@ -48,6 +48,8 @@ pub struct PhaseProfile {
     pub arm_ledger_node_evals_sum: Option<u64>,
     /// Node evaluations that exact sensitivity reuse did not perform. The ledger charges them.
     pub sensitivity_reuse_saved_node_evals: u64,
+    /// Node evaluations of macro call members that were charged and skipped (DR #74 D2).
+    pub sensitivity_call_skipped_node_evals: u64,
 }
 
 /// A profile being taken: the clock runs from [`ProfileRun::start`] to [`ProfileRun::write`].
@@ -106,6 +108,7 @@ impl ProfileRun {
                 phases,
                 arm_ledger_node_evals_sum: node_evals,
                 sensitivity_reuse_saved_node_evals: phase_clock::saved_node_evals(),
+                sensitivity_call_skipped_node_evals: phase_clock::skipped_node_evals(),
             },
         )
     }

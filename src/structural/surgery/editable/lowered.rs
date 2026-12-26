@@ -9,6 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use super::EditableCircuit;
 use crate::rng::SeedBank;
 use crate::structural::growth::scale_diagnostic_window;
+use crate::structural::phase_clock;
 use crate::structural::sensitivity::{
     ComparatorSensitivitySnapshot, ComparatorTarget, EXACT_RECONVERGENT_SENSITIVITY_MAX_BITS,
     SensitivityCache, SensitivityError, counterfactual_sensitivity_cached,
@@ -33,6 +34,8 @@ struct Lowered {
     /// `(comparator targets, sample count, node evaluations per tick)`.
     wake_evals: Option<(Vec<ComparatorTarget>, usize, u64)>,
     reusable: Option<Box<Reusable>>,
+    /// [`EditableCircuit::call_rows_needed`], which depends on the graph alone.
+    rows_needed: Option<Option<Vec<bool>>>,
 }
 
 /// [`Lowered`] behind a lock, because circuits are shared between suite threads.
@@ -51,6 +54,8 @@ pub(crate) struct WakeSensitivity {
     /// Node evaluations to charge: the full count, also for a reused snapshot (DR #74 D2).
     pub(crate) node_evals: u64,
     pub(crate) reused: bool,
+    /// Charged evaluations of skipped call members on this tick; zero when reused.
+    pub(crate) skipped_node_evals: u64,
 }
 
 impl EditableCircuit {
@@ -68,7 +73,8 @@ impl EditableCircuit {
         self.lowered = LoweredCell::default();
     }
 
-    /// [`counterfactual_sensitivity_cached`] on this circuit's graph and `state`.
+    /// [`counterfactual_sensitivity_cached`] on this circuit's graph and `state`. Call members
+    /// that need no row are skipped, but `node_evals` is charged the expanded price.
     pub(crate) fn sensitivity_at(
         &self,
         state: &ScalarState,
@@ -78,17 +84,61 @@ impl EditableCircuit {
         comparators: &[ComparatorTarget],
         node_evals: &mut u64,
     ) -> Result<ComparatorSensitivitySnapshot, SensitivityError> {
-        counterfactual_sensitivity_cached(
-            &self.circuit,
-            &self.compiled,
+        self.sensitivity_skipping(
             state,
             seed_bank,
             tick_block,
             sample_count,
             comparators,
             node_evals,
-            &mut self.lowered().sensitivity,
         )
+        .map(|(snapshot, _)| snapshot)
+    }
+
+    /// [`Self::sensitivity_at`] with the evaluations that were charged and not performed.
+    fn sensitivity_skipping(
+        &self,
+        state: &ScalarState,
+        seed_bank: SeedBank,
+        tick_block: u64,
+        sample_count: usize,
+        comparators: &[ComparatorTarget],
+        node_evals: &mut u64,
+    ) -> Result<(ComparatorSensitivitySnapshot, u64), SensitivityError> {
+        let mut performed = 0;
+        let (result, skips) = {
+            let mut lowered = self.lowered();
+            let Lowered {
+                sensitivity,
+                rows_needed,
+                ..
+            } = &mut *lowered;
+            let rows = rows_needed
+                .get_or_insert_with(|| self.call_rows_needed())
+                .as_deref();
+            let result = counterfactual_sensitivity_cached(
+                &self.circuit,
+                &self.compiled,
+                state,
+                seed_bank,
+                tick_block,
+                sample_count,
+                comparators,
+                &mut performed,
+                sensitivity,
+                rows,
+            );
+            (result, rows.is_some())
+        };
+        let charged = if skips && result.is_ok() {
+            self.wake_sensitivity_node_evals(sample_count, comparators)
+        } else {
+            performed
+        };
+        *node_evals = node_evals.saturating_add(charged);
+        let skipped = charged.saturating_sub(performed);
+        phase_clock::count_skipped(skipped);
+        result.map(|snapshot| (snapshot, skipped))
     }
 
     /// Snapshot of the live state. The last one is reused only when every wire has at most 8 bits
@@ -117,10 +167,11 @@ impl EditableCircuit {
                 snapshot: last.snapshot.clone(),
                 node_evals: last.node_evals,
                 reused: true,
+                skipped_node_evals: 0,
             });
         }
         let mut node_evals = 0;
-        let snapshot = self.sensitivity_at(
+        let (snapshot, skipped_node_evals) = self.sensitivity_skipping(
             &self.state,
             seed_bank,
             tick_block,
@@ -142,6 +193,7 @@ impl EditableCircuit {
             snapshot,
             node_evals,
             reused: false,
+            skipped_node_evals,
         })
     }
 
