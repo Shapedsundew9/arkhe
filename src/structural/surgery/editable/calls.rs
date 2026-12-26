@@ -3,6 +3,8 @@
 //! A call of `n` expanded nodes keeps energy, debt, juvenile ticks and shares as `n` equal parts, so
 //! the per-node vectors stay. Membership changes only with the structure epoch.
 
+use std::collections::BTreeSet;
+
 use super::{EditableCircuit, MarginalDebtLedger};
 use crate::metrics::PaletteCircuit;
 use crate::substrate::NodeId;
@@ -14,6 +16,30 @@ impl EditableCircuit {
             .iter()
             .flat_map(|rt| rt.call_runtimes.iter())
             .map(|call| call.expanded_nodes.as_slice())
+    }
+
+    /// Drops from `nodes` the members of every call that is not wholly in it.
+    pub(crate) fn retain_whole_calls(&self, nodes: &mut BTreeSet<NodeId>) {
+        for members in self.live_call_members() {
+            if !members.iter().all(|m| nodes.contains(m)) {
+                members.iter().for_each(|m| {
+                    nodes.remove(m);
+                });
+            }
+        }
+    }
+
+    /// Indices, in [`Self::live_call_members`] order, of the calls that `old_to_new` removes only
+    /// in part.
+    pub(crate) fn partly_removed_calls(&self, old_to_new: &[Option<NodeId>]) -> Vec<usize> {
+        self.live_call_members()
+            .enumerate()
+            .filter(|(_, members)| {
+                members.iter().any(|m| old_to_new[m.index()].is_none())
+                    && members.iter().any(|m| old_to_new[m.index()].is_some())
+            })
+            .map(|(call, _)| call)
+            .collect()
     }
 
     /// Gives the members of each call equal shares of the call's summed debt.

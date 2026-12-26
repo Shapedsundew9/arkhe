@@ -536,7 +536,7 @@ impl ArkheLearner {
                 protected_primary_nodes.extend(pri_cone);
             }
         }
-        let remaining_starved: BTreeSet<NodeId> = self
+        let mut remaining_starved: BTreeSet<NodeId> = self
             .editable
             .economy()
             .nodes()
@@ -551,6 +551,8 @@ impl ArkheLearner {
                 .then_some(id)
             })
             .collect();
+        // A macro call starves as a whole: a protected member keeps the others.
+        self.editable.retain_whole_calls(&mut remaining_starved);
         if !remaining_starved.is_empty() {
             let pre_prune_circuit = self.editable.circuit().clone();
             let pre_comps = self.editable.economy().comparators().to_vec();

@@ -291,6 +291,8 @@ impl EditableCircuit {
 }
 
 mod calls;
+#[cfg(test)]
+mod calls_tests;
 mod ledger;
 mod lowered;
 #[cfg(test)]

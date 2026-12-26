@@ -238,13 +238,47 @@ impl EditableCircuit {
             std::borrow::Cow::Owned(retained)
         };
 
-        let Ok((staged, old_to_new)) = self.build_pruned_circuit_with_mode(
-            filtered_idle.as_ref(),
-            excision_mode,
-            diagnostic_window,
-            past_node_outputs,
-        ) else {
-            return Ok(identity_map());
+        // A macro call is excised whole or not at all. The build removes more than it is given
+        // (bypasses, lost inputs, dead cones), so its result is checked too. Each round spares a
+        // call not spared before, so the loop ends.
+        let mut idle = filtered_idle;
+        if self.live_call_members().next().is_some() {
+            self.retain_whole_calls(idle.to_mut());
+        }
+        let mut spared_calls: BTreeSet<usize> = BTreeSet::new();
+        let (staged, old_to_new) = loop {
+            if idle.is_empty() {
+                return Ok(identity_map());
+            }
+            let Ok((staged, old_to_new)) = self.build_pruned_circuit_with_mode(
+                idle.as_ref(),
+                excision_mode,
+                diagnostic_window,
+                past_node_outputs,
+            ) else {
+                return Ok(identity_map());
+            };
+            let cut = self.partly_removed_calls(&old_to_new);
+            if cut.is_empty() {
+                break (staged, old_to_new);
+            }
+            if cut.iter().any(|call| !spared_calls.insert(*call)) {
+                return Ok(identity_map());
+            }
+            for members in cut
+                .iter()
+                .filter_map(|&call| self.live_call_members().nth(call))
+            {
+                for &member in members {
+                    idle.to_mut().remove(&member);
+                    for source in collect_upstream_sources_bfs(&self.circuit, member) {
+                        if let SignalSource::NodeOut { node, .. } = source {
+                            idle.to_mut().remove(&node);
+                        }
+                    }
+                }
+            }
+            self.retain_whole_calls(idle.to_mut());
         };
 
         let Ok(staged_compiled) = staged.compile() else {
