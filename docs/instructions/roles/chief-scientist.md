@@ -28,6 +28,11 @@ addressed. Read and follow that document for scientific decisions. You stand in 
    verdict, and `excluded_cases == 0` for the 100-seed (`5 × 20`) confirmation (`S3`) or holdout (`S4`).
    Verify both strata's per-task FWER results and per-seed `Clean` conjunction; inspect the finite
    Option D `tail_metrics`. At `S4`, confirm permanent closure of all consumed holdout and confirmation ranges.
+   A saved strict pass counts under the [gate rule](senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start).
+
+Refuse a request only on substance: a check failed or the result could be wrong. When the science is accepted and what remains is
+a strict pass, records or wording, approve with those items listed. The approval takes effect only when a verifier confirms every
+item, the strict pass included; no second request is needed. Schedule cleanup that changes code after sign-off, not as a condition.
 
 ### 2.2 Adjudicating limits & guardrails
 

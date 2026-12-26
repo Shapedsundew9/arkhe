@@ -115,6 +115,6 @@ roles own that context.
    quota gate; merge before spawning the phase verifier.
 4. **Quota:** where the harness has a shared quota pool, follow its quota-governance state machine
    strictly (frontier-tier freeze, worker spawn freeze, pre-emptive pause, unattended resume) and avoid
-   redundant quota-status polling when remaining quota is healthy.
+   redundant quota-status polling when remaining quota is healthy. A floor the User sets replaces the default one.
 5. **Closeout:** announce `[done] Milestone <M> completed ...` and `retire` every remaining agent
    (including `monitor`, `senior-scientist`, and `chief-scientist`).

@@ -50,7 +50,8 @@ Record finite per-task extrema and 95th-percentile bounds emitted via `update_ma
 Before **each** `S3` holdout authorization or `S4` closeout request:
 
 1. Run the full retained-baseline gate below against `docs/retained_baselines.json` on a clean tree.
-   It must pass without `--fast`, `--skip-golden`, or `git_dirty: true`.
+   It must pass without `--fast`, `--skip-golden`, or `git_dirty: true`. A saved pass on identical source counts
+   ([gate rule](../instructions/roles/senior-scientist.md#1-phase-brief-authoring--60k-target-per-phase-start)).
 2. Inspect **both** the verification JSON (confirmation for `S3`, holdout for `S4`) and the retained-baseline
    JSON with `python3 scripts/inspect_verify_json.py <verification.json> <baseline.json> --tails`, never
    ad-hoc inline Python. Check each artifact's provenance (`git_commit_sha`, `source_tree_fnv1a128`,
