@@ -483,6 +483,15 @@ pub(crate) struct EvaluatedPromotion {
     pub old_to_new_nodes: Vec<Option<NodeId>>,
     pub post_promo_regs: Vec<u64>,
     pub hierarchical_body: Option<HierarchicalMacroBody>,
+    pub new_calls: Vec<PromotedCall>,
+}
+
+/// One call a promotion adds, paired with the nodes it replaces.
+pub(crate) struct PromotedCall {
+    /// Expanded node ids of the call after promotion.
+    pub members: Vec<NodeId>,
+    /// Node ids it replaces before promotion, members of swallowed calls included.
+    pub replaced: Vec<NodeId>,
 }
 
 /// Budgeted twin of [`evaluate_charter_43_promotion`] enforcing conservative logical-work parity

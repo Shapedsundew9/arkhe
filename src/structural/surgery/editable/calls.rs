@@ -1,0 +1,88 @@
+//! M7a macro-atomic credit (plan 3.2): a live macro call is one node.
+//!
+//! A call of `n` expanded nodes keeps energy, debt, juvenile ticks and shares as `n` equal parts, so
+//! the per-node vectors stay. Membership changes only with the structure epoch.
+
+use super::{EditableCircuit, MarginalDebtLedger};
+use crate::metrics::PaletteCircuit;
+use crate::substrate::NodeId;
+
+impl EditableCircuit {
+    /// Expanded nodes of every live macro call.
+    pub(crate) fn live_call_members(&self) -> impl Iterator<Item = &[NodeId]> {
+        self.palette_runtime
+            .iter()
+            .flat_map(|rt| rt.call_runtimes.iter())
+            .map(|call| call.expanded_nodes.as_slice())
+    }
+
+    /// Gives the members of each call equal shares of the call's summed debt.
+    pub(crate) fn equalise_call_debts(&self, ledger: &mut MarginalDebtLedger) {
+        for members in self.live_call_members() {
+            let Some(first) = members.first() else {
+                continue;
+            };
+            let first_bits = ledger.node_debts[first.index()].to_bits();
+            if members
+                .iter()
+                .all(|m| ledger.node_debts[m.index()].to_bits() == first_bits)
+            {
+                continue;
+            }
+            let total: f64 = members.iter().map(|m| ledger.node_debts[m.index()]).sum();
+            let paid = members.iter().all(|m| ledger.debt_paid[m.index()]);
+            for member in members {
+                ledger.node_debts[member.index()] = total / members.len() as f64;
+                ledger.debt_paid[member.index()] = paid;
+            }
+        }
+    }
+
+    /// One juvenile clock per call: the longest grace of any member applies to the whole call.
+    pub(crate) fn equalise_call_juvenile_ticks(&mut self) {
+        let Some(rt) = &self.palette_runtime else {
+            return;
+        };
+        let nodes = self.economy.nodes_mut();
+        for call in &rt.call_runtimes {
+            let members = &call.expanded_nodes;
+            let longest = members
+                .iter()
+                .map(|m| nodes[m.index()].juvenile_ticks)
+                .max()
+                .unwrap_or(0);
+            for member in members {
+                nodes[member.index()].juvenile_ticks = longest;
+            }
+        }
+    }
+
+    /// The palette circuit whose code length [`Self::active_code_bits_with_tax`] charges.
+    fn priced_palette_circuit(&self) -> Option<PaletteCircuit> {
+        let rt = self.palette_runtime.as_ref()?;
+        let pc = &rt.palette_circuit;
+        if self.palette_transfer_enabled
+            && !self.axiom_library.is_empty()
+            && pc.palette.len() != self.axiom_library.len()
+        {
+            Some(self.palette_circuit_over_library(pc))
+        } else {
+            Some(pc.clone())
+        }
+    }
+
+    /// Each live call's members with its exact share of `L(circuit | palette)` in bits.
+    pub(crate) fn call_code_shares(&self, split_code_tax: bool) -> Vec<(Vec<NodeId>, f64)> {
+        let Some(shares) = self
+            .priced_palette_circuit()
+            .and_then(|pc| pc.node_code_bit_shares(split_code_tax).ok())
+        else {
+            return Vec::new();
+        };
+        self.palette_runtime
+            .iter()
+            .flat_map(|rt| rt.call_runtimes.iter())
+            .map(|call| (call.expanded_nodes.clone(), shares[call.palette_node_index]))
+            .collect()
+    }
+}

@@ -1049,6 +1049,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
         // Inject each new Call's verified private registers into `post_promo_regs` + inspect isolation.
         // Surviving Calls are mapped strictly by `new_pnode_to_old_pnode` (`old_p_idx`, never a blind cursor).
         let mut per_call_private_regs = Vec::new();
+        let mut new_calls = Vec::new();
         let mut exp_cursor = 0usize;
         let mut new_call_cursor = 0usize;
 
@@ -1088,6 +1089,14 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
                             gate4_ok = false;
                             break;
                         };
+                        let Some(origin) = proposal.target_origins.get(new_call_cursor) else {
+                            gate4_ok = false;
+                            break;
+                        };
+                        new_calls.push(PromotedCall {
+                            members: exp_nodes.clone(),
+                            replaced: origin.host_nodes.clone(),
+                        });
                         new_call_cursor += 1;
                         regs.clone()
                     };
@@ -1296,6 +1305,7 @@ pub(crate) fn evaluate_charter_43_promotion_with_hierarchy_budgeted(
             old_to_new_nodes,
             post_promo_regs,
             hierarchical_body: hier_body,
+            new_calls,
         };
         if !has_hier_candidates {
             telemetry.promotion_evaluations_accepted += 1;

@@ -132,5 +132,6 @@ impl ArkheLearner {
                     .max(self.tick.saturating_add(u64::from(max_port_juv)));
             }
         }
+        self.editable.equalise_call_juvenile_ticks();
     }
 }

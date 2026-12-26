@@ -36,7 +36,6 @@ use crate::structural::live::node_output_values;
 use crate::structural::phase_clock::{self, Phase, SearchPart};
 use crate::structural::promotion::{
     ConsolidationTelemetry, PromotionArchive, PromotionSegmentContext,
-    evaluate_charter_43_promotion_budgeted,
 };
 use crate::structural::proof_checker::{ProofBudget, verify_axiom_library};
 use crate::structural::sensitivity::{
@@ -510,6 +509,7 @@ impl ArkheLearner {
         let obs_capacity = observation_horizon_for_width(width, &economy_config, &growth_config);
         let mut ledger = MarginalDebtLedger::new();
         ledger.ensure_capacity(editable.circuit(), economy_config.split_code_tax);
+        editable.equalise_call_debts(&mut ledger);
         ledger.last_committed_code_bits =
             circuit_code_bits_with_tax(editable.circuit(), 0, economy_config.split_code_tax);
         for (i, node_econ) in editable.economy().nodes().iter().enumerate() {

@@ -563,6 +563,7 @@ pub(super) fn verify_stage2_debt_amortization_and_survival(
         economy_config.split_code_tax,
         &old_to_new,
     );
+    sim_template.equalise_call_debts(&mut sim_ledger);
     sim_template
         .economy_mut()
         .assign_sprout_debts(&sim_ledger.node_debts);

@@ -670,6 +670,7 @@ impl ArkheLearner {
                     &old_to_new,
                 );
             }
+            self.editable.equalise_call_debts(&mut self.ledger);
             self.editable
                 .economy_mut()
                 .assign_sprout_debts(&self.ledger.node_debts);
@@ -741,6 +742,7 @@ impl ArkheLearner {
                     &old_to_new,
                 );
             }
+            self.editable.equalise_call_debts(&mut self.ledger);
             self.editable
                 .economy_mut()
                 .assign_sprout_debts(&self.ledger.node_debts);
