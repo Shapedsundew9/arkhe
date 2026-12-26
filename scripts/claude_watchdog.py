@@ -59,6 +59,7 @@ from watchdog.config import (
     is_verifier,
     parse_iso_utc,
 )
+from watchdog.quota_wait import quota_wait
 from watchdog.shell_reads import shell_read_paths
 from watchdog.transcript_checks import (
     evaluate_w9_context,
@@ -1258,6 +1259,7 @@ def main(argv: list[str] | None = None) -> int:
     p_quota.add_argument("--role")
     p_quota.add_argument("--json", action="store_true")
     p_quota.add_argument("--clear-rate-limit", action="store_true", help="clear a 429 pause after the User confirms")
+    p_quota.add_argument("--wait", action="store_true", help="background timer: exit once the 5-hour window has reset")
     p_pre = sub.add_parser("preflight")
     p_pre.add_argument("--role", required=True)
     p_pre.add_argument("--subphase")
@@ -1297,6 +1299,9 @@ def main(argv: list[str] | None = None) -> int:
         text, code = report(sdir, now, args.role, args.keep)
         print(text)
         return code
+    if args.cmd == "quota" and args.wait:
+        print(quota_wait(lambda t: quota_status(_init_state(claude_coord.load_json(sdir / "state.json")), t, args.role)))
+        return 0
     if args.cmd == "quota":
         with locked_state(sdir, now) as state:
             if args.clear_rate_limit:

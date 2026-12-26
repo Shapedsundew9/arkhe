@@ -20,9 +20,13 @@ roles own that context.
 - **Keep every turn short (1–2 tool calls) and every post `<= 1 KB`** so your root context stays lean
   across an entire multi-window milestone. Orient only from the milestone's **Resume Checkpoint**
   section (your harness's `resume` command where it has one), never from whole milestone documents.
-- **Never act on a stale checkpoint.** When `resume` prints `RESUME_STALE` or `RESUME_MISSING`, or recorded
-  dispatches are newer than the checkpoint, your first dispatch is a Senior Scientist to reconcile it,
-  with those lines in the brief. Dispatch no phase work before that.
+- **A checkpoint older than the recorded work is normal mid-phase and blocks nothing by itself.** Take the next step
+  from the first of these that names one: the User's message, a merge without a verdict (its verifier goes first),
+  your resume note, the checkpoint. Never repeat work already recorded. Only when none of them names a
+  step does a Senior Scientist reconcile the checkpoint first. The Senior Scientist who ends the phase updates it.
+- **Leave a resume note whenever you stop before a phase is finished** (`<= 1.5 KB`, `scratchpad/m<k>/resume_note.md`,
+  overwritten each time): `main`'s commit, what is done, the next dispatch with its brief's path, the path of the User's
+  message, and what remains. State facts and paths only; never retell results or rulings.
 - **Never edit milestone documents or ledgers yourself.** The Senior Scientist writes them; you
   commit the paths it names and forward any `*_FAIL` line back to it.
 

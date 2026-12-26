@@ -52,10 +52,9 @@ notifications.
    failure. The startup stage and a `SessionStart` hook also delete idle worktree build output
    ([`prune_build_artifacts.py`](../../../scripts/prune_build_artifacts.py)); `PRUNE_WARN` is not a failure. Orient only from `python3 scripts/claude_watchdog.py resume`, which prints the latest
    milestone execution document's **Resume Checkpoint** section (`<= 3 KB`; `RESUME_SIZE` asks the
-   Senior Scientist to trim it). `RESUME_STALE` lists dispatches and agent worktrees newer than the
-   checkpoint, and `RESUME_MISSING` lists cited files a new session can't find: on either, the first
-   dispatch is a Senior Scientist to reconcile the checkpoint. `RESUME_VERIFY` names a merge without a verdict and
-   comes before both: dispatch its verifier, then the Senior Scientist while it runs. Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
+   Senior Scientist to trim it). `RESUME_NOTE` prints your last resume note, `RESUME_STALE` lists
+   dispatches and agent worktrees newer than both, and `RESUME_MISSING` lists cited files a new session can't find.
+   `RESUME_VERIFY` names a merge without a verdict. Do what the one `RESUME_ACTION` line says. Hooks deny the coordinator any read of `docs/milestone_*`, `src/`
    or `tests/` (`W10_COORD_READ`), so the coordinator reaches its first dispatch near the `40K`
    warmup target.
 2. Run `python3 scripts/agent_roles.py list --harness claude`. Model and effort come from the
@@ -115,8 +114,8 @@ coordinator you also relay each `post` unchanged to its addressee, without adjud
 | `spawn-fresh(role)` | Use `Agent` with the registered `arkhe-claude-*` name and a self-contained brief. Pass a scratch-file pointer for longer material: the hook denies a dispatch prompt over 3 KB (`W1_BRIEF_SIZE`). Isolated agents cannot run git in another agent's worktree, so hand over WIP as a scratch patch (`git -C <worktree> diff > <scratch>/wip_<phase>.patch`, taken by the coordinator) or a committed WIP branch, never by worktree path. Never resume a previous agent for a fresh phase, verifier, or W9 checkpoint. For a fast intra-phase L1 escalation (context below `S*` and the worker's cache still warm: `< 50 min` since its last call on its 1-hour cache, `< 4 min` on a 5-minute cache), you may resume the worker; otherwise hand off cleanly via `scratch/handoff_<phase>.md` to avoid a cold full-context rewrite (`2.0×` on a 1-hour cache, `1.25×` on a 5-minute one). |
 | `retire(agent)` | Let the agent return. Stop unneeded background work via `/tasks`; do not resume a retired role. |
 | `long-lived-service` | Use a background Bash task only in the main session for a needed service. Record ownership and stop it when finished. |
-| `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The one timer is the [coordinator keep-warm](#coordinator-keep-warm). |
-| `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). There is no W8 resume timer. |
+| `wall-clock-timer` | No automatic swarm wakeups. Checkpoint and hand back to the user for an external wait. The two timers are the [coordinator keep-warm](#coordinator-keep-warm) and the [quota timer](#quota-governance-w8). |
+| `quota-status` | `python3 scripts/claude_watchdog.py quota --role <role>` reads the status-line record plus live `wtok` burn estimates. See [Quota governance](#quota-governance-w8). |
 | `parallel-track` | Serialize by default; `arkhe-claude-worker` uses `isolation: worktree` automatically even when serialized. Only run multiple workers concurrently for file-disjoint scopes with `parallel=yes` (`>= 35%` quota). Inspect the returned branch and commit, merge only with `git merge --ff-only`, and run `codegraph index && python3 scripts/claude_watchdog.py stamp-index` after merging `src/`/`tests/` changes. Stop on divergence. |
 | `watchdog` | Generated [hooks](#watchdog-hooks) run `scripts/claude_watchdog.py` without model tokens. The coordinator runs `preflight` before dispatch and `report` after each result. There is no sidecar; audit runs afterwards with the [swarm audit](#swarm-audit). |
 
@@ -153,10 +152,14 @@ apply to whatever is dispatched on Opus, including an opted-in worker:
 | Verdict | Condition | Coordinator action |
 | :--- | :--- | :--- |
 | `QUOTA_OK` | Effective remaining (the lower of 5h and converted 7d, after subtracting live `wtok` burn) above the role minimum: `> 25%` (`>= 30%` or `22% + proj` for Opus roles: Senior & Chief Scientist). | Dispatch. Run parallel tracks only with `parallel=yes` (`>= 35%`). |
-| `QUOTA_SPAWN_FREEZE` | Below the role minimum. | Do not start that role. Let running agents finish. |
-| `QUOTA_PAUSE` | 5-hour `<= 22%`, 7-day `<= 10%` with reset `<= 6h`, or a 429 on the 5-hour window. | Dispatch nothing. Report `resume_at` (reset + 180 s) to the User. |
+| `QUOTA_SPAWN_FREEZE` | Below the role minimum. | Do not start that role. Let running agents finish. If nothing is running, treat it as `QUOTA_PAUSE`. |
+| `QUOTA_PAUSE` | 5-hour `<= 22%`, 7-day `<= 10%` with reset `<= 6h`, or a 429 on the 5-hour window. | Dispatch nothing. Write your resume note, start the quota timer, and report `resume_at` (reset + 180 s) to the User. |
 | `QUOTA_WEEKLY_CAP` | 7-day `<= 10%` (or a 429 while 7-day is exhausted) with reset `> 6h`. | Checkpoint, stop all agents and notify the User. |
 | `QUOTA_UNKNOWN` | No reading: non-interactive session, API billing or no response yet. | Run serially. Stop at the first rate limit. |
+
+**Quota timer:** `python3 scripts/claude_watchdog.py quota --wait --role <next role>` as a **background** Bash task in the
+main session. It exits after the 5-hour reset and so wakes you: on `QUOTA_RESUME`, carry on with the next step without
+asking; on `QUOTA_WAIT_NONE`, stop and tell the User. It never waits for a weekly reset. It ends with the session.
 
 **User floor for one session:** launched with `ARKHE_QUOTA_FLOOR_PCT=<n>`, the pause line and the Opus freeze are `n%`, and a role may
 start at `n%` plus its projection. The weekly cap does not move. Only the User sets it.
