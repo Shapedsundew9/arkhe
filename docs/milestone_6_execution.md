@@ -190,14 +190,14 @@ M6 execution follows the vendor-neutral rules in [`docs/instructions/repo-common
 
 The coordinator reads only this section (`python3 scripts/claude_watchdog.py resume`); Level 1 keeps it `<= 3 KB`.
 
-**Checkpoint:** 2026-12-26, `main` = `2c9e9ef` plus this docs commit. **Level 2 approved `S4` for `M6a` only ([`DR #73`](decision_records.md#dr-73)). It takes effect when a verifier confirms R1-R6; `M6a` is then closed and `M6b` stays open. Next: §6.3.**
+**Checkpoint:** 2026-12-26, `main` = `9cdc0e6` plus this docs commit. **`M6a` is closed and nothing is owed for it: the `S4` approval ([`DR #73`](decision_records.md#dr-73)) is in effect. `M6b` stays open. Next: §6.3.**
 
 ### 6.1 Status
 
 - **Code is final at `f67f27a`.** Later commits touch no `src/`, `tests/` or `Cargo.*`.
 - **R1 is met:** full `cargo test --locked` on `f67f27a`, 568 passed, 0 failed, 2 ignored. Log and report: `DR #73`. Do not rerun it.
 - **Closeout pass: PASS at `f67f27a`:** [`retained_baselines_closeout.json`](evidence/m6/retained_baselines_closeout.json). It closes `W7_BASELINE`; do not rerun it.
-- **R2-R6 are written:** the records, and the [witness](evidence/m6/reusable_axiom_m6_causal_witness.json) (development seeds, not holdout evidence).
+- **R2-R6 are confirmed** (`DR #73`): the records, and the [witness](evidence/m6/reusable_axiom_m6_causal_witness.json) (development seeds, not holdout evidence).
 - **All counters have a disposition** (§2.1).
 - **Order (`DR #73`):** M7a, `M6b`, M7b, M8. None has started. `M6b` needs an `S4` or a recorded kill before M8 is pre-registered.
 - **Nothing owed by** any dispatch up to and including the one that wrote this checkpoint; this answers their `RESUME_STALE` lines. Do not redispatch them.
@@ -205,13 +205,12 @@ The coordinator reads only this section (`python3 scripts/claude_watchdog.py res
 ### 6.2 Standing rules
 
 - **Never run a holdout or confirmation seed.** Never delete the full holdout JSON, or the closeout, witness and `cargo test` files in `scratchpad/m6/`.
-- **Freeze until the check passes:** only Markdown under `docs/` and the witness JSON may change. No tests, baselines or seed runs are owed.
+- No tests, baselines or seed runs are owed.
 - **Every result carries the limits** in `DR #72`. Never pool the runs.
 - Do not merge, remove or edit branches `m6-phase4b-removal-fix` and `m6-holdout-archive`.
 
 ### 6.3 Next dispatch
 
-1. **One verifier confirms R1-R6 (`DR #73`) by reading files only:** no cargo, tests, baselines or seeds. Wording or path faults are fixed without a second check.
-2. **On PASS `M6a` is closed: report it and stop.** M7a and `M6b` start only on the User's instruction.
+**M7a planning.** It starts only on the User's instruction, in a fresh session. Until then, dispatch nothing. `M6b` also starts only on the User's instruction.
 
 Earlier checkpoint: [archive](archive/milestone_6_checkpoint_before_m6a_closure.md).

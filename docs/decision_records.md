@@ -126,7 +126,7 @@ the Coordinator and not committed: `scratchpad/m6/s4_ruling_m6a.md`, SHA-256 `dd
 
 **`S4` is approved for `M6a` only: `C1`-`C3`, `G6.1`-`G6.4`.** For `G6.2` this means `G6.2a` (71.20). The limits of [DR #72](#dr-72), answer 1, go with every result. `M6b` (`C4`, `G6.5`) stays open.
 
-**Status: conditional.** The approval takes effect when a verifier confirms R1-R6 by reading files only. Until then, "`M6a` closed" in any document is subject to this line.
+**Status: approval in effect since 2026-12-26.** R1-R6 are confirmed. A verifier passed R1 and R3-R6 at `be6cea1` and found a defect in R2; `9cdc0e6` fixed it by adding the omitted ruled clauses, and the User confirmed R2 at that commit. `M6a` is closed.
 
 **Dispositions:**
 
