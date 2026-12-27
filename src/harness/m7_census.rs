@@ -2,6 +2,7 @@
 //! Measurement only; `explore-m7` is removed in Phase 6.
 
 pub mod curves;
+mod paired;
 pub mod periods;
 
 use std::collections::BTreeMap;
@@ -128,6 +129,8 @@ pub enum Part {
     C2,
     /// Cost curves of step, sensitivity snapshot and ancestry.
     C3,
+    /// `G7a.3`: event-driven search off and on, paired by seed.
+    G7a3,
 }
 
 /// Arguments of `explore-m7`. There is no holdout option.
@@ -202,6 +205,28 @@ pub fn run_explore_m7(args: &ExploreM7Args) -> Result<(), Box<dyn std::error::Er
                     seeds: args.seeds,
                     threads,
                     configuration: periods::configuration(&grid),
+                    records,
+                    summary,
+                    wall_seconds: start.elapsed().as_secs_f64(),
+                },
+            )
+        }
+        Part::G7a3 => {
+            let threads = args.threads.unwrap_or_else(|| {
+                std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+            });
+            let records = paired::run(args.seed_offset, args.seeds, threads)?;
+            let summary = paired::summarise(&records);
+            write_json(
+                &args.output,
+                &Report {
+                    suite: EXPLORE_M7_SUITE_ID,
+                    part: args.part,
+                    provenance: BuildProvenance::current(),
+                    seed_offset: args.seed_offset,
+                    seeds: args.seeds,
+                    threads,
+                    configuration: paired::configuration(),
                     records,
                     summary,
                     wall_seconds: start.elapsed().as_secs_f64(),

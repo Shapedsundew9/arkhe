@@ -55,6 +55,11 @@ Change a value only with the reasoned governance required by
   - Telemetry: `RingPeriodBound` (`ring_period_bound`)
   - [Implementation, derivation and evidence](archive/parameter_changelog_m2_m4c.md#parameter-007).
 
+- **`G7a.3` non-inferiority margin and `pi_max`**
+  - Value: Clean `1e-9`, 0.10; Noisy 0.05 bits/tick, 0.15; Holm 0.01 per stratum
+  - Class: Scaffolding (M7a plan)
+  - Where: `src/harness/m7_census/paired.rs`.
+
 - **Wake threshold `L_min + log2 j(j+1)`**
   - Value: `L_min` = code length of a one-wire law; locked rate `(M+1/2)/(W_diag+1)`
   - Class: Derived (`DR #74` D4, form of `DR #69.4`)

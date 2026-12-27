@@ -292,3 +292,185 @@ fn switched_off_no_lock_is_fed_and_no_key_is_written() {
     let config = serde_json::to_string(&GrowthConfig::default()).unwrap();
     assert!(!config.contains("event_driven_search"), "{config}");
 }
+
+/// Two views of one driver, so that Stage 3 can protect the target, with a fault on channel 0
+/// from tick 1000.
+fn faulted_multiview() -> crate::env::NoisyEnvironment<crate::env::TierGenerator> {
+    use crate::env::{
+        GeneratorConfig, LfsrStage, MultiViewDriver, MultiViewTarget, MultiViewTransform,
+        NoiseModel, NoisyEnvironment,
+    };
+    let view = |delay, add_b| MultiViewTransform {
+        delay,
+        mul_a: 1,
+        add_b,
+    };
+    let generator = GeneratorConfig::T2_MultiViewCoupled {
+        driver: MultiViewDriver::Lfsr {
+            stage: LfsrStage {
+                taps: vec![1, 1, 0, 1],
+                init: vec![1, 0, 1, 1],
+            },
+        },
+        view_0: view(1, 0),
+        view_1: view(0, 1),
+        target: MultiViewTarget::Affine {
+            lag: 2,
+            mul_a: 1,
+            add_b: 0,
+        },
+    }
+    .build(Width::BITS_1)
+    .unwrap();
+    let noise = NoiseModel::ChannelFaultSchedule {
+        base_epsilon: 0.0,
+        base_channels: Vec::new(),
+        fault_tick: 1000,
+        fault_epsilon: 0.5,
+        fault_channels: vec![0],
+    };
+    NoisyEnvironment::new(generator, noise, SeedBank::new(11)).unwrap()
+}
+
+fn multiview_learner(event_driven_search: bool) -> ArkheLearner {
+    let growth = GrowthConfig {
+        event_driven_search,
+        ..GrowthConfig::default()
+    };
+    ArkheLearner::new(
+        Width::BITS_1,
+        3,
+        WireDelayMode::Combinational,
+        growth,
+        SeedBank::new(11),
+    )
+    .unwrap()
+}
+
+/// Suspends every port that has a driver.
+fn suspend_driven_ports(learner: &mut ArkheLearner) {
+    let epoch = learner.editable.structure_epoch();
+    let library = learner.editable.axiom_library().level0_palette_defs();
+    let driven: Vec<bool> = (0..learner.port_states.len())
+        .map(|p| {
+            let sink = SignalSink::BoundaryOut(p as u16);
+            let edges = learner.editable.circuit().edges();
+            edges.iter().any(|e| e.dst == sink)
+        })
+        .collect();
+    for (state, driven) in learner.port_states.iter_mut().zip(driven) {
+        if let Some(event) = state.event.as_mut().filter(|_| driven) {
+            event.suspended = Some(Suspension {
+                epoch,
+                library: library.clone(),
+            });
+        }
+    }
+}
+
+#[test]
+fn stage3_handoff_and_excision_run_on_a_suspended_port() {
+    let mut env = faulted_multiview();
+    let mut learner = multiview_learner(true);
+    let mut budget = TickBudget::new(200_000);
+    let (mut clean, mut observed) = ([0u64; 3], [0u64; 3]);
+    let mut suspended_before_stage3 = false;
+    for _ in 0..1400 {
+        env.step_frame(&mut clean, &mut observed);
+        let _ = PredictorBaseline::predict(&mut learner, &mut budget);
+        suspend_driven_ports(&mut learner);
+        suspended_before_stage3 |=
+            learner.redundancy_sprout_events() == 0 && learner.search_suspended(2);
+        let _ = PredictorBaseline::observe(&mut learner, &observed, &mut budget);
+    }
+    assert!(suspended_before_stage3);
+    assert!(learner.redundancy_sprout_events() >= 1, "Stage 3");
+    assert!(learner.driver_handoff_events() >= 1, "handoff");
+    assert!(learner.disagreement_prune_events() >= 1, "excision");
+}
+
+#[test]
+fn switched_on_equals_switched_off_until_the_first_suspension() {
+    let width = Width::new(1).unwrap();
+    let learner = |event_driven_search| {
+        let growth = GrowthConfig {
+            event_driven_search,
+            ..GrowthConfig::default()
+        };
+        ArkheLearner::new(
+            width,
+            1,
+            WireDelayMode::Combinational,
+            growth,
+            SeedBank::new(1),
+        )
+        .unwrap()
+    };
+    let (mut off, mut on) = (learner(false), learner(true));
+    let (mut budget_off, mut budget_on) = (TickBudget::new(200_000), TickBudget::new(200_000));
+    let mut suspended_at = None;
+    for tick in 0..1000 {
+        let observed = [[0u64, 0, 1][tick % 3]];
+        let a = PredictorBaseline::predict(&mut off, &mut budget_off);
+        let b = PredictorBaseline::predict(&mut on, &mut budget_on);
+        assert_eq!(a, b, "tick {tick}");
+        let _ = PredictorBaseline::observe(&mut off, &observed, &mut budget_off);
+        let _ = PredictorBaseline::observe(&mut on, &observed, &mut budget_on);
+        let mut telemetry = on.telemetry();
+        if telemetry
+            .event_search
+            .iter()
+            .any(|p| p.counters.suspensions > 0)
+        {
+            suspended_at = Some(tick);
+            break;
+        }
+        telemetry.event_search.clear();
+        assert_eq!(telemetry, off.telemetry(), "tick {tick}");
+        assert_eq!(budget_on.consumed(), budget_off.consumed(), "tick {tick}");
+        assert_eq!(on.editable.circuit(), off.editable.circuit(), "tick {tick}");
+    }
+    assert!(suspended_at.is_some_and(|t| t > 64), "{suspended_at:?}");
+}
+
+/// Loopback still prunes the minority route of three on a suspended port.
+#[test]
+fn sleep_runs_on_a_suspended_port() {
+    use crate::structural::build_autonomous_ring_source;
+    use crate::structural::graph_edit::splice_comparator_onto_port;
+
+    let width = Width::new(1).unwrap();
+    let mut circuit = Circuit::new(width, 1, 1, WireDelayMode::Combinational);
+    let d1 = circuit.add_node(Primitive::Delay { init: 0 });
+    circuit.connect(
+        SignalSource::BoundaryIn(0),
+        SignalSink::NodeIn { node: d1, port: 0 },
+    );
+    circuit.connect(
+        SignalSource::NodeOut { node: d1, port: 0 },
+        SignalSink::BoundaryOut(0),
+    );
+    let (_, _, right) = build_autonomous_ring_source(&mut circuit, 2, &[0, 1]);
+    let first = splice_comparator_onto_port(&mut circuit, 0, right).unwrap();
+    let (_, _, wrong) = build_autonomous_ring_source(&mut circuit, 6, &[0, 1, 0, 1, 0, 0]);
+    let second = splice_comparator_onto_port(&mut circuit, 0, wrong).unwrap();
+    let mut editable = EditableCircuit::new(circuit, EconomyConfig::default()).unwrap();
+    for spliced in [first, second] {
+        editable
+            .register_comparator(spliced.sub_node, spliced.eqz_node, 0, 0b1, 0)
+            .unwrap();
+    }
+    let growth = GrowthConfig {
+        event_driven_search: true,
+        ..GrowthConfig::default()
+    };
+    let mut learner = ArkheLearner::from_editable(editable, growth, SeedBank::new(0)).unwrap();
+    for t in 0..60u64 {
+        step(&mut learner, t % 2);
+        suspend_driven_ports(&mut learner);
+    }
+    suspend_driven_ports(&mut learner);
+    assert!(learner.search_suspended(0));
+    let report = learner.run_offline_loopback(128);
+    assert_eq!(report.minority_routes_pruned, 1, "{report:?}");
+}
