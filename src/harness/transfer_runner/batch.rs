@@ -186,7 +186,7 @@ pub fn event_table(
     let mut table = EventTable::default();
     for (key, entry) in source_cache {
         let regime = format!("{:?}", key.regime);
-        table.record("source", "source", &key.source_id, &regime, &entry.events);
+        record_source(&mut table, &key.source_id, &regime, entry);
     }
     for ep in outcomes {
         let regime = format!("{:?}", ep.regime);
@@ -195,4 +195,16 @@ pub fn event_table(
         }
     }
     table
+}
+
+/// One cache entry's two learner runs, once.
+pub(crate) fn record_source(
+    table: &mut EventTable,
+    source_id: &str,
+    regime: &str,
+    entry: &HoistedSourceEntry,
+) {
+    for (arm, run) in ["source", "wake_reference"].iter().zip(&entry.events) {
+        table.record("source", arm, source_id, regime, run);
+    }
 }

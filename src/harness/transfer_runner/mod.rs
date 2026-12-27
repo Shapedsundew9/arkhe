@@ -107,7 +107,8 @@ pub struct HoistedSourceEntry {
     pub library: AxiomLibrary,
     /// Separate wake-only reference trajectory used to meter this source.
     pub wake_cliff: Option<CliffCountersSummary>,
-    pub events: EventRun,
+    /// The source run and its wake reference.
+    pub events: [EventRun; 2],
 }
 
 /// Disjoint common evaluation stream aligned to `target.horizon` (`M4C_COMMON_EVAL_STREAM_V1`).
@@ -625,7 +626,7 @@ fn run_wake_baseline_for_source(
     seed: u64,
     w_wake: u64,
     w_sleep: u64,
-) -> (u64, Option<SourceOnsetFork>, CliffCountersSummary) {
+) -> (u64, Option<SourceOnsetFork>, CliffCountersSummary, EventRun) {
     let econ_cfg = EconomyConfig::default();
     let growth_cfg = GrowthConfig {
         sleep_schedule: SleepSchedule::None,
@@ -684,6 +685,7 @@ fn run_wake_baseline_for_source(
         learner.raw_total_node_evals(),
         onset_fork,
         CliffCountersSummary::from(&learner.telemetry()),
+        EventRun::of(&learner, || generator_periods(env.generator())),
     )
 }
 
@@ -697,7 +699,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         ..GrowthConfig::default()
     };
     let (w_wake, w_sleep) = derived_wake_sleep_windows(&econ_cfg, &growth_cfg);
-    let (wake_total_node_evals, onset_fork, wake_cliff) =
+    let (wake_total_node_evals, onset_fork, wake_cliff, wake_events) =
         run_wake_baseline_for_source(sub, seed, w_wake, w_sleep);
 
     let mut env = sub
@@ -837,7 +839,10 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         outcome,
         library,
         wake_cliff: Some(wake_cliff),
-        events: EventRun::of(&learner, || generator_periods(env.generator())),
+        events: [
+            EventRun::of(&learner, || generator_periods(env.generator())),
+            wake_events,
+        ],
     }
 }
 

@@ -16,6 +16,7 @@ use crate::config::CliffCountersSummary;
 use crate::env::{
     FiniteStateGenerator, NoiseModel, compute_w1_noise_telemetry, digest_word_stream,
 };
+use crate::harness::event_table::{EventRun, generator_periods};
 use crate::harness::study::m4c_unbounded_tick_budget;
 use crate::harness::t4_tasks::{
     ComposedInstanceSpec, T4GeneratorSpec, T4Regime, T4SourceCensusOutcome, T4SubTaskSpec,
@@ -806,6 +807,10 @@ fn run_target_arm_on_stream(
             budget_identity_valid,
             telemetry_complete,
             audit_status,
+            events: EventRun::of(&learner, || {
+                sub.build_clean_generator()
+                    .map_or_else(|_| Vec::new(), |g| generator_periods(&g))
+            }),
         },
         consolidation_budget_exhausted,
         cert_failures,

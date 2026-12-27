@@ -185,6 +185,7 @@ pub fn run_verify_m5_with_options(
         overall_passed,
         excluded_cases,
         cliff_counters: ds.total_cliff,
+        event_search_table: ds.event_search_table,
         gates: gates_vec,
         paired_effect_audit,
         characterization: char_rows,

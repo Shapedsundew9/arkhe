@@ -19,10 +19,12 @@ use crate::baselines::{
     ReedsSloaneBaseline, RnnBaseline, TickBudget,
 };
 use crate::config::CliffCountersSummary;
+use crate::env::FiniteStateGenerator;
 use crate::env::{
     CoupledWordStream, W1NoiseTelemetry, W1Yardstick, build_coupled_w1_stream,
     compute_w1_yardstick, repack_word_frame,
 };
+use crate::harness::event_table::{EventRun, generator_periods, spec_bit_period, stream_periods};
 use crate::harness::study::m4c_unbounded_tick_budget;
 use crate::harness::transfer_runner::AuditStatus;
 pub use crate::harness::width_tasks::{CoupledW2Stream, build_coupled_w2_stream};
@@ -142,6 +144,8 @@ pub struct ArmW1Metrics {
     pub budget_identity_valid: bool,
     pub telemetry_complete: bool,
     pub audit_status: AuditStatus,
+    #[serde(skip)]
+    pub events: EventRun,
 }
 
 /// Equal-compute baseline metrics evaluated on the identical word stream (`G5.3a`).
@@ -223,6 +227,8 @@ pub struct K8SensitivityAuditResult {
     pub probe_exact_eqz_diff_from_algebraic: f64,
     pub probe_sampled_eqz_diff_from_algebraic: f64,
     pub cliff: CliffCountersSummary,
+    #[serde(skip)]
+    pub events: EventRun,
 }
 
 fn valid_cliff(c: &CliffCountersSummary) -> bool {
@@ -491,6 +497,7 @@ fn run_learner_episode(
         budget_identity_valid,
         telemetry_complete,
         audit_status,
+        events: EventRun::of(&learner, Vec::new),
     };
     (arm, ext_bd, typing_errors, proof_errors)
 }
@@ -674,6 +681,28 @@ fn build_stream_for_task(task: &WidthTaskSpec, seed: u64) -> Result<CoupledWordS
     )
 }
 
+/// The true period of each word channel of a task's clean law.
+fn word_periods(task: &WidthTaskSpec) -> Vec<Option<u32>> {
+    task.generator
+        .build(task.width)
+        .map_or_else(|_| Vec::new(), |g| generator_periods(&g))
+}
+
+/// The true period of each bit-sliced channel: port `p` carries bit `p % k` of word `p / k`.
+fn bit_periods(task: &WidthTaskSpec, bit_channels: u16) -> Vec<Option<u32>> {
+    let k = u16::from(task.width.bits());
+    let spec = task
+        .generator
+        .build(task.width)
+        .ok()
+        .and_then(|g| g.to_finite_state_spec().ok());
+    spec.map_or_else(Vec::new, |spec| {
+        (0..bit_channels)
+            .map(|p| spec_bit_period(&spec, usize::from(p / k), (p % k) as u8))
+            .collect()
+    })
+}
+
 /// Runs `(b)` principal W1 native vs bit-sliced $k = 1$ factorial case (`G5.3a`) + baselines.
 ///
 /// # Errors
@@ -748,7 +777,9 @@ fn run_w1_factorial_case_impl(
         growth_cfg,
         sb,
     )?;
-    let bitsliced = run_learner_arm(
+    let mut native = native;
+    native.events.set_periods(|| word_periods(task));
+    let mut bitsliced = run_learner_arm(
         "bitsliced_k1",
         Width::BITS_1,
         stream.bit_channels,
@@ -762,6 +793,9 @@ fn run_w1_factorial_case_impl(
         growth_cfg,
         sb,
     )?;
+    bitsliced
+        .events
+        .set_periods(|| bit_periods(task, stream.bit_channels));
 
     let baselines = if include_baselines {
         run_baselines_on_word_stream(
@@ -812,7 +846,7 @@ pub fn run_g53b_ablation_case(
         ..GrowthConfig::default()
     };
 
-    let graded = run_learner_arm(
+    let mut graded = run_learner_arm(
         "graded_residual",
         stream.width,
         stream.word_channels,
@@ -826,7 +860,7 @@ pub fn run_g53b_ablation_case(
         graded_cfg,
         sb,
     )?;
-    let binary_match_mismatch = run_learner_arm(
+    let mut binary_match_mismatch = run_learner_arm(
         "binary_match_mismatch",
         stream.width,
         stream.word_channels,
@@ -840,6 +874,9 @@ pub fn run_g53b_ablation_case(
         binary_cfg,
         sb,
     )?;
+    for arm in [&mut graded, &mut binary_match_mismatch] {
+        arm.events.set_periods(|| word_periods(task));
+    }
 
     Ok(G53bAblationCaseResult {
         task_id: task.id.clone(),
@@ -923,7 +960,7 @@ pub fn run_w2_heterogeneous_case(
             )
         }
         .map_err(|e| format!("{label} init failed for {}: {e:?}", task.id))?;
-        let (arm, bd, typing_errors, proof_errors) = run_learner_episode(
+        let (mut arm, bd, typing_errors, proof_errors) = run_learner_episode(
             label,
             learner,
             task.k_hi.bits(),
@@ -939,6 +976,8 @@ pub fn run_w2_heterogeneous_case(
             econ_cfg.split_code_tax,
             true,
         );
+        arm.events
+            .set_periods(|| stream_periods(&stream.clean_words));
         let bd = bd.expect("external MDL breakdown enabled");
         Ok(W2ArmMetrics {
             arm,
@@ -1229,6 +1268,11 @@ pub fn run_k8_audit_case(
         probe_exact_eqz_diff_from_algebraic,
         probe_sampled_eqz_diff_from_algebraic,
         cliff: CliffCountersSummary::from(&tel),
+        events: EventRun::of(&learner, || {
+            task.generator
+                .build(task.width)
+                .map_or_else(|_| Vec::new(), |g| generator_periods(&g))
+        }),
     })
 }
 

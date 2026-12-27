@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
 use crate::harness::bank_exec::ExploreRuntimeProjection;
+use crate::harness::event_table::EventTable;
 use crate::harness::study::{BindingCounters, BindingTraceRecord};
+use crate::harness::transfer_runner::record_source;
 use crate::harness::transfer_runner::{
     AuditStatus, HoistedSourceEntry, SourceAccountingAudit, SourceCacheKey, run_hoisted_source,
 };
@@ -124,6 +126,9 @@ pub struct M5VerificationReport {
     pub overall_passed: bool,
     pub excluded_cases: usize,
     pub cliff_counters: M5CliffCounters,
+    /// Event-driven search per family, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     pub gates: Vec<M5GateReport>,
     pub paired_effect_audit: PairedEffectSuiteAudit,
     pub characterization: Vec<M5CharacterizationRow>,
@@ -151,6 +156,7 @@ pub struct M5BatchDataset {
     pub source_accounting_audit: SourceAccountingAudit,
     pub w1_accounting_audit: W1AccountingAudit,
     pub total_cliff: M5CliffCounters,
+    pub event_search_table: EventTable,
     pub threads_used: usize,
     pub section_wall_seconds: BTreeMap<String, f64>,
 }
@@ -561,6 +567,44 @@ pub fn run_m5_batch(
     }
 
     let w1_accounting_audit = audit_w1_arms(&arms, all_digests_ok);
+    let mut event_search_table = EventTable::default();
+    for (key, entry) in &g54_source_cache {
+        let regime = format!("{:?}", key.regime);
+        record_source(&mut event_search_table, &key.source_id, &regime, entry);
+    }
+    let mut record = |family: &str, task: &str, clean: bool, arm: &ArmW1Metrics| {
+        let regime = if clean { "Clean" } else { "Noisy" };
+        event_search_table.record(family, &arm.arm_label, task, regime, &arm.events);
+    };
+    for c in &g53a_flat {
+        for arm in [&c.native, &c.bitsliced] {
+            record("G5.3a", &c.task_id, c.noise_label == "clean", arm);
+        }
+    }
+    for c in &g53b_flat {
+        for arm in [&c.graded, &c.binary_match_mismatch] {
+            record("G5.3b", &c.task_id, c.noise_label == "clean", arm);
+        }
+    }
+    for c in &g54_owned {
+        let clean = c.regime.to_gate_regime() == GateRegime::Clean;
+        for arm in [&c.arm_a, &c.arm_b, &c.arm_c] {
+            record("G5.4", &c.task_id, clean, &arm.arm);
+        }
+    }
+    for c in &g55_flat {
+        for arm in [&c.het.arm, &c.hom.arm] {
+            record("G5.5", &c.task_id, c.noise_label == "clean", arm);
+        }
+    }
+    for c in &k8_flat {
+        let regime = if c.task_id.ends_with("clean") {
+            "Clean"
+        } else {
+            "Noisy"
+        };
+        event_search_table.record("K8Audit", "k8_audit", &c.task_id, regime, &c.events);
+    }
 
     Ok(M5BatchDataset {
         g53a_tasks,
@@ -577,6 +621,7 @@ pub fn run_m5_batch(
         source_accounting_audit,
         w1_accounting_audit,
         total_cliff,
+        event_search_table,
         threads_used,
         section_wall_seconds,
     })
