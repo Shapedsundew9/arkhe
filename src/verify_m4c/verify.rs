@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
 use crate::harness::bank_exec::{ExploreRuntimeProjection, build_runtime_projection};
+use crate::harness::event_table::EventTable;
 use crate::harness::oracle::PortLanguageOracle;
 use crate::harness::paired_runner::{COMMON_EVAL_WARMUP_TICKS, COMMON_EVAL_WINDOW_TICKS};
 use crate::harness::t4_tasks::{T4Family, T4Regime, T4TaskPairSpec, t4_task_registry};
+use crate::harness::transfer_runner::event_table;
 use crate::harness::transfer_runner::{
     M4C_CONSERVATION_TOL, PairedTransferCaseOutcome, SourceCacheKey, T4TaskCharSummary,
     TransferArmOutcome, build_common_eval_stream, derive_common_eval_seed,
@@ -214,6 +216,9 @@ pub struct M4cVerificationReport {
     pub overall_passed: bool,
     pub excluded_cases: usize,
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per family, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     pub gates: Vec<M4cGateReport>,
     pub g4c3_all_task_publication: Vec<G4c3TaskPublicationRow>,
     pub g4c4_scope_ledger: Vec<G4c4ScopeRow>,
@@ -765,6 +770,7 @@ pub fn run_verify_m4c_with_witness(
         overall_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: event_table(&source_cache, &outcomes),
         gates,
         g4c3_all_task_publication,
         g4c4_scope_ledger,

@@ -12,6 +12,7 @@ use crate::config::CliffCountersSummary;
 use crate::env::{
     FiniteStateGenerator, FiniteStateSpec, NoiseModel, NoiseModelIdentity, NoisyEnvironment,
 };
+use crate::harness::event_table::{EventRun, generator_periods, spec_periods};
 use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::harness::paired_runner::{
     COMMON_EVAL_HORIZONS, COMMON_EVAL_WARMUP_TICKS, COMMON_EVAL_WINDOW_TICKS,
@@ -106,6 +107,7 @@ pub struct HoistedSourceEntry {
     pub library: AxiomLibrary,
     /// Separate wake-only reference trajectory used to meter this source.
     pub wake_cliff: Option<CliffCountersSummary>,
+    pub events: EventRun,
 }
 
 /// Disjoint common evaluation stream aligned to `target.horizon` (`M4C_COMMON_EVAL_STREAM_V1`).
@@ -162,6 +164,8 @@ pub struct TransferArmOutcome {
     /// `None` identifies historical records that did not emit WP1 target telemetry.
     #[serde(default)]
     pub target: Option<TargetArmTelemetry>,
+    #[serde(skip)]
+    pub events: EventRun,
 }
 
 /// Complete three-arm paired transfer case outcome for one `(T4TaskPairSpec, seed)`.
@@ -833,6 +837,7 @@ pub fn run_hoisted_source(sub: &T4SubTaskSpec, seed: u64) -> HoistedSourceEntry 
         outcome,
         library,
         wake_cliff: Some(wake_cliff),
+        events: EventRun::of(&learner, || generator_periods(env.generator())),
     }
 }
 
@@ -1004,6 +1009,7 @@ pub fn run_arm_a_target(
         common_horizons,
         common_stream_nonneg_mdl,
         target: Some(target),
+        events: EventRun::of(&learner, || spec_periods(spec)),
     }
 }
 
@@ -1159,6 +1165,7 @@ pub fn run_transferred_target_arm_detailed(
         common_horizons,
         common_stream_nonneg_mdl,
         target: Some(target),
+        events: EventRun::of(&learner, || spec_periods(spec)),
     };
 
     TransferredArmDetailed {

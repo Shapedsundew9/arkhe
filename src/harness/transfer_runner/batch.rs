@@ -1,4 +1,5 @@
 use super::*;
+use crate::harness::event_table::EventTable;
 
 /// Runs all unique hoisted sources once and executes all paired `(task, seed)` episodes across
 /// `[seed_offset..seed_offset + seeds]` in deterministic task/seed order.
@@ -173,4 +174,25 @@ pub fn run_t4_seed_batch_with_threads(
     let ordered = outcomes.into_iter().map(|(_, v)| v).collect();
     let wall_clock_seconds = start.elapsed().as_secs_f64();
     (source_cache, ordered, workers, wall_clock_seconds)
+}
+
+/// The per-task table of event-driven search over what `verify-m4c` reports: every cached source,
+/// once, and the three target arms of every episode.
+#[must_use]
+pub fn event_table(
+    source_cache: &BTreeMap<SourceCacheKey, HoistedSourceEntry>,
+    outcomes: &[PairedTransferCaseOutcome],
+) -> EventTable {
+    let mut table = EventTable::default();
+    for (key, entry) in source_cache {
+        let regime = format!("{:?}", key.regime);
+        table.record("source", "source", &key.source_id, &regime, &entry.events);
+    }
+    for ep in outcomes {
+        let regime = format!("{:?}", ep.regime);
+        for (arm, run) in [("A", &ep.arm_a), ("B", &ep.arm_b), ("C", &ep.arm_c)] {
+            table.record("target", arm, &ep.task_id, &regime, &run.events);
+        }
+    }
+    table
 }

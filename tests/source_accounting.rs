@@ -70,6 +70,7 @@ fn synthetic_selection_records_skipped_empty_and_stops_before_unconsulted() {
                 outcome,
                 library,
                 wake_cliff: Some(CliffCountersSummary::default()),
+                events: Default::default(),
             },
         );
     }

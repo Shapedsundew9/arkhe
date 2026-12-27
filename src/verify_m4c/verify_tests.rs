@@ -65,6 +65,7 @@ fn mock_arm(
         common_horizons: [h_score; 3],
         common_stream_nonneg_mdl: true,
         target: None,
+        events: Default::default(),
     }
 }
 
@@ -212,6 +213,7 @@ fn source_accounting_synthetic_dependencies_totals_missing_and_precedence() {
                 outcome: source,
                 library: AxiomLibrary::new(false),
                 wake_cliff: Some(CliffCountersSummary::default()),
+                events: Default::default(),
             },
         );
     }

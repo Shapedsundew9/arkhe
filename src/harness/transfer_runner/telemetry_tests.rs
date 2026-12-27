@@ -259,6 +259,7 @@ fn historical_transfer_outcome_deserializes_missing_target_as_unknown() {
         common_horizons: [h; 3],
         common_stream_nonneg_mdl: true,
         target: Some(TargetArmTelemetry::default()),
+        events: Default::default(),
     };
     let mut historical = serde_json::to_value(outcome).unwrap();
     historical.as_object_mut().unwrap().remove("target");
