@@ -113,13 +113,13 @@ pub fn passive_periods(generator: &M6Generator) -> Vec<Option<u32>> {
 
 /// The period of each channel of a clean stream that has no exported law (the `m5` mixed-width
 /// streams): the smallest `d` that repeats over the whole stream after its transient, seen at
-/// least four times.
+/// least twice.
 #[must_use]
 pub fn stream_periods(frames: &[Vec<u64>]) -> Vec<Option<u32>> {
     let tail = &frames[M6_PASSIVE_TRANSIENT.min(frames.len())..];
     (0..tail.first().map_or(0, Vec::len))
         .map(|c| {
-            (1..=tail.len() / 4)
+            (1..=tail.len() / 2)
                 .find(|&d| (d..tail.len()).all(|t| tail[t][c] == tail[t - d][c]))
                 .and_then(|d| u32::try_from(d).ok())
         })
