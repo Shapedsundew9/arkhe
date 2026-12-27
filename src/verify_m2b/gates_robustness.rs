@@ -61,6 +61,7 @@ pub(super) fn evaluate_g2b3_seed(seed: u32, horizon: u64, warmup: u64) -> GateTa
         let msg = (!ok).then(|| format!("loopback_rep={rep:?}"));
         let g2b3_task = "G2B.3a:T1_Alternating";
         tally.record(format!("{g2b3_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", g2b3_task, GateRegime::Clean, &trace.events);
         tally.record_tail_max(
             g2b3_task,
             "max_loopback_disagreement_ticks",
@@ -119,6 +120,7 @@ pub(super) fn evaluate_g2b3_seed(seed: u32, horizon: u64, warmup: u64) -> GateTa
         let msg = (!ok).then(|| format!("pre_comps={pre_comps}, loopback_rep={rep:?}"));
         let g2b3_task = "G2B.3a:T2_MultiViewEntrained";
         tally.record(format!("{g2b3_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", g2b3_task, GateRegime::Clean, &trace.events);
         tally.record_tail_max(
             g2b3_task,
             "max_loopback_disagreement_ticks",
@@ -592,6 +594,7 @@ pub(super) fn evaluate_g2b4_seed(seed: u32, horizon: u64, warmup: u64) -> G2b4Se
         });
         let g2b4_task = format!("G2B.4:{label}");
         tally.record_noisy(format!("{g2b4_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", &g2b4_task, GateRegime::Noisy, &trace.events);
         tally.record_tail_max(&g2b4_task, "max_abs_kt_diff", paired_diff);
         if let Some(r) = target_comp_dis_rate {
             tally.record_tail_max(
@@ -641,6 +644,12 @@ pub(super) fn evaluate_g2b4_seed(seed: u32, horizon: u64, warmup: u64) -> G2b4Se
                 ok,
                 &trace.cliff,
                 msg,
+            );
+            tally.note_events(
+                "learner",
+                &g2b4_const_task,
+                GateRegime::Noisy,
+                &trace.events,
             );
             let h_const = channel_substitution_entropy_bits(G2B4_NOISE_EPSILON, width.bits());
             tally.record_tail_max(
@@ -764,6 +773,12 @@ pub(super) fn evaluate_g2b5_seed(seed: u32, horizon: u64, warmup: u64) -> G2b5Se
         });
         let task_name = format!("G2B.5:{label}");
         tally.record(format!("{task_name}:seed={seed}"), ok, &combined_cliff, msg);
+        for (arm, run) in [
+            ("redundancy", &pair.events_true),
+            ("no_redundancy", &pair.events_false),
+        ] {
+            tally.note_events(arm, &task_name, GateRegime::Clean, run);
+        }
         tally.record_tail_min(&task_name, "min_post_fault_kt_advantage", kt_adv);
     }
 
@@ -778,6 +793,8 @@ pub(super) struct FaultPairStats {
     pub(super) tel_true: crate::config::ArkheM1Telemetry,
     pub(super) cliff_true: CliffCountersSummary,
     pub(super) cliff_false: CliffCountersSummary,
+    pub(super) events_true: EventRun,
+    pub(super) events_false: EventRun,
     pub(super) post_recovery_clean_mismatches: u64,
     pub(super) kt_true_post_fault: f64,
     pub(super) kt_false_post_fault: f64,
@@ -826,6 +843,8 @@ pub(super) fn run_g2b5_fault_pair(
         tel_true: trace_true.telemetry,
         cliff_true: trace_true.cliff,
         cliff_false: trace_false.cliff,
+        events_true: trace_true.events,
+        events_false: trace_false.events,
         post_recovery_clean_mismatches: trace_true.post_recovery_clean_mismatches[2],
         kt_true_post_fault: facts_code_bits(
             width,

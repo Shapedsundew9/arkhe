@@ -23,6 +23,7 @@ use crate::env::{
     channel_substitution_entropy_bits, compound_reactive_entropy_bits,
     compound_reactive_error_rate,
 };
+use crate::harness::event_table::{EventRun, EventTable, generator_periods};
 use crate::metrics::facts_code_bits;
 use crate::metrics::mdl::{
     EpistemicComparatorTrace, EpistemicTickPhase, epistemic_null_calibrated_mdl_delta_with_tax,
@@ -146,6 +147,9 @@ pub struct M2bVerificationSummary {
     pub excluded_cases: usize,
     /// Total cliff counters across all gates.
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per gate, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Maximum epistemic MDL conservation residual (bits/symbol) observed in `G2B.1a`.
     pub g2b1_max_epistemic_mdl_err: f64,
     /// Pooled `|E[KT] - H_bayes_class|` across `G2B.4` positive-structure runs (bits/symbol).
@@ -198,6 +202,9 @@ pub struct M2bBankReport {
     pub excluded_cases: usize,
     /// Accumulated cliff counters across all banks.
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per gate, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Maximum epistemic MDL conservation residual (bits/symbol) observed across all banks.
     pub g2b1_max_epistemic_mdl_err: f64,
     /// Pooled `|E[KT] - H_bayes_class|` across all banks in `G2B.4`.
@@ -217,6 +224,7 @@ struct GateTally {
     task_tails: BTreeMap<String, BTreeMap<String, f64>>,
     clean_seed_conj_succ: usize,
     clean_seed_conj_trials: usize,
+    events: EventTable,
 }
 
 impl GateTally {
@@ -288,6 +296,13 @@ impl GateTally {
         }
     }
 
+    /// The learner run of one case; `task` starts with its gate.
+    fn note_events(&mut self, arm: &str, task: &str, regime: GateRegime, run: &EventRun) {
+        let gate = task.split(':').next().unwrap_or(task);
+        self.events
+            .record(gate, arm, task, &format!("{regime:?}"), run);
+    }
+
     fn record_tail_max(&mut self, task_label: &str, key: &str, value: f64) {
         let map = self.task_tails.entry(task_label.to_owned()).or_default();
         update_max_finite(map, key, value);
@@ -335,6 +350,7 @@ impl GateTally {
         self.failed_cases += other.failed_cases;
         self.excluded_cases += other.excluded_cases;
         self.cliff_counters.accumulate(&other.cliff_counters);
+        self.events.merge(&other.events);
         self.failures.extend(other.failures);
         for (k, (s, n)) in other.task_counts {
             let entry = self.task_counts.entry(k).or_insert((0, 0));
@@ -439,6 +455,7 @@ struct OnlineTraceResult {
     learner: ArkheLearner,
     telemetry: crate::config::ArkheM1Telemetry,
     cliff: CliffCountersSummary,
+    events: EventRun,
     post_warmup_clean_mismatches: Vec<u64>,
     post_warmup_kt: Vec<f64>,
     post_fault_obs_mismatches: Vec<u64>,
@@ -588,6 +605,7 @@ fn run_online_case(
         .collect();
     let telemetry = learner.telemetry();
     let cliff = CliffCountersSummary::from(&telemetry);
+    let events = EventRun::of(&learner, || generator_periods(env.generator()));
 
     let active_comparator_ticks_by_comp = learner
         .editable()
@@ -610,6 +628,7 @@ fn run_online_case(
         learner,
         telemetry,
         cliff,
+        events,
         post_warmup_clean_mismatches,
         post_warmup_kt,
         post_fault_obs_mismatches,

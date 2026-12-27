@@ -26,6 +26,7 @@ pub(super) struct InjCaseResult {
     pub(super) post_inj_paired_kt_diff: f64,
     pub(super) cliff: CliffCountersSummary,
     pub(super) detail: Option<String>,
+    pub(super) events: EventRun,
 }
 
 #[derive(Clone)]
@@ -421,6 +422,7 @@ pub(super) fn run_detour_from_settled(
             post_inj_kt_excess: 0.0,
             post_inj_paired_kt_diff: 0.0,
             cliff: CliffCountersSummary::from(&tel),
+            events: EventRun::of(&snap.learner, || generator_periods(snap.env.generator())),
             detail: Some("did not settle within MAX_SETTLE_TICKS".to_owned()),
         };
     }
@@ -447,6 +449,7 @@ pub(super) fn run_detour_from_settled(
             post_inj_kt_excess: 0.0,
             post_inj_paired_kt_diff: 0.0,
             cliff: CliffCountersSummary::from(&tel),
+            events: EventRun::of(&snap.learner, || generator_periods(snap.env.generator())),
             detail: None,
         };
     }
@@ -621,6 +624,7 @@ pub(super) fn run_detour_from_settled(
         post_inj_kt_excess,
         post_inj_paired_kt_diff,
         cliff: CliffCountersSummary::from(&tel),
+        events: EventRun::of(&snap.learner, || generator_periods(snap.env.generator())),
         detail,
     }
 }
@@ -759,6 +763,7 @@ pub(super) struct SpontCaseResult {
     pub(super) analytical_split_tax_delta: Option<f64>,
     pub(super) clean_locked_8000: bool,
     pub(super) cliff: CliffCountersSummary,
+    pub(super) events: EventRun,
 }
 
 pub(super) fn analytical_split_tax_delta_for_circuit(circuit: &Circuit) -> Option<f64> {
@@ -958,6 +963,7 @@ pub(super) fn run_spontaneous_case(
         analytical_split_tax_delta,
         clean_locked_8000,
         cliff: CliffCountersSummary::from(&tel),
+        events: EventRun::of(&learner, || generator_periods(env.generator())),
     }
 }
 

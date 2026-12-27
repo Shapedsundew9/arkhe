@@ -248,6 +248,7 @@ pub(super) fn run_g2a1_task(
             ok,
             excluded: excluded_count > 0,
             cliff,
+            events: vec![("coupled", coupled.events), ("marginal", marg.events)],
             failure,
             target_kt: target_sc.prequential_kt_residual_bits_per_symbol,
         },
@@ -396,6 +397,7 @@ pub(super) fn run_g2a2_deep_task(
         ok,
         excluded: res.excluded,
         cliff: res.cliff,
+        events: vec![("learner", res.events)],
         failure,
         target_kt: target_sc.prequential_kt_residual_bits_per_symbol,
     }
@@ -433,6 +435,7 @@ pub(super) fn run_g2a2_m1_ring_task(master_seed: u64, horizon: u64) -> TaskOutco
         ok,
         excluded: res.excluded,
         cliff: res.cliff,
+        events: vec![("learner", res.events)],
         failure,
         target_kt: res.scorecard.per_channel[0].prequential_kt_residual_bits_per_symbol,
     }
@@ -476,6 +479,7 @@ pub(super) fn run_g2a2_tph_task(
         ok,
         excluded: res.excluded,
         cliff: res.cliff,
+        events: vec![("learner", res.events)],
         failure,
         target_kt: target_sc.prequential_kt_residual_bits_per_symbol,
     }
@@ -568,6 +572,7 @@ pub(super) struct G2a3SoloOutcome {
     pub(super) cliff: CliffCountersSummary,
     pub(super) excluded: bool,
     pub(super) t_lock: Option<u64>,
+    pub(super) events: EventRun,
 }
 
 #[derive(Default)]
@@ -576,6 +581,7 @@ pub(super) struct G2a3MultiOutcome {
     pub(super) excluded: bool,
     pub(super) horizon: u64,
     pub(super) channels: Vec<(Option<u64>, u64)>,
+    pub(super) events: EventRun,
 }
 
 pub(super) fn run_g2a3_solo_task(
@@ -609,6 +615,7 @@ pub(super) fn run_g2a3_solo_task(
         cliff: s_res.cliff,
         excluded: s_res.excluded,
         t_lock,
+        events: s_res.events,
     }
 }
 
@@ -650,6 +657,7 @@ pub(super) fn run_g2a3_multi_task(
         excluded: m_res.excluded,
         horizon,
         channels,
+        events: m_res.events,
     }
 }
 

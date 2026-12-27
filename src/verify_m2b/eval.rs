@@ -160,6 +160,11 @@ pub fn run_m2b_verification_suite(
     };
     let g5_extra_ok = g5_pooled_adv >= G2B5_POST_FAULT_KT_ADVANTAGE_MIN;
 
+    let mut events = EventTable::default();
+    for tally in [&agg.g1, &agg.g2, &agg.g3, &agg.g4, &agg.g5] {
+        events.merge(&tally.events);
+    }
+
     let gates = vec![
         agg.g1.into_report(
             "G2B.1",
@@ -207,6 +212,7 @@ pub fn run_m2b_verification_suite(
         all_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: events,
         g2b1_max_epistemic_mdl_err: agg.g1_max_mdl_err,
         g2b4_pooled_abs_kt_minus_h_bayes_class: g4_pooled_abs_diff,
         g2b5_pooled_post_fault_kt_advantage: g5_pooled_adv,
@@ -260,6 +266,7 @@ pub fn run_m2b_bank_evaluation(
     let mut g_bank_tails: [Vec<BankTailMetricMap>; 5] = Default::default();
     let mut g_clean_conj_banks: [Vec<BankSample>; 5] = Default::default();
     let mut total_cliff = CliffCountersSummary::default();
+    let mut events = EventTable::default();
 
     let mut max_mdl_err = 0.0f64;
     let mut g4_kt_sum = 0.0f64;
@@ -287,6 +294,7 @@ pub fn run_m2b_bank_evaluation(
         for (gi, tally) in tallies.into_iter().enumerate() {
             g_excl[gi] += tally.excluded_cases;
             total_cliff.accumulate(&tally.cliff_counters);
+            events.merge(&tally.events);
             if let Some(cb) = tally.clean_seed_bank() {
                 g_clean_conj_banks[gi].extend(cb);
             }
@@ -421,6 +429,7 @@ pub fn run_m2b_bank_evaluation(
         all_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: events,
         g2b1_max_epistemic_mdl_err: max_mdl_err,
         g2b4_pooled_abs_kt_minus_h_bayes_class: g4_pooled_abs_diff,
         g2b5_pooled_post_fault_kt_advantage: g5_pooled_adv,

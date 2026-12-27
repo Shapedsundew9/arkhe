@@ -458,6 +458,11 @@ pub(super) fn evaluate_g31_seed(seed: u32) -> G31SeedResult {
                         } else {
                             GateRegime::Clean
                         };
+                        let events = EventRun::of(&learner, || generator_periods(env.generator()));
+                        let regime = format!("{g31_regime:?}");
+                        tally
+                            .events
+                            .record("G3.1", "learner", &g31_task, &regime, &events);
                         tally.record_with_regime(
                             format!("{g31_task}:seed={seed}"),
                             g31_regime,

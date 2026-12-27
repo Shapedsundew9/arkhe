@@ -39,6 +39,7 @@ use crate::env::{
     LfsrStage, MultiViewDriver, MultiViewTarget, MultiViewTransform, NoiseModel, NoisyEnvironment,
     TierGenerator,
 };
+use crate::harness::event_table::{EventRun, EventTable, generator_periods};
 use crate::metrics::mdl::{
     EpistemicComparatorTrace, EpistemicTickPhase, epistemic_null_calibrated_mdl_delta_with_tax,
 };
@@ -169,6 +170,9 @@ pub struct M3VerificationSummary {
     pub excluded_cases: usize,
     /// Total cliff counters across all gates.
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per gate, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Maximum epistemic MDL conservation residual (bits/symbol) observed in `G3.1`.
     pub g31_max_epistemic_mdl_err: f64,
     /// Maximum `Established` excision latency observed in `G3.2`.
@@ -221,6 +225,9 @@ pub struct M3BankReport {
     pub excluded_cases: usize,
     /// Accumulated cliff counters across all banks.
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per gate, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Maximum epistemic MDL conservation residual (bits/symbol) observed across all banks.
     pub g31_max_epistemic_mdl_err: f64,
     /// Maximum `Established` excision latency observed across all banks.
@@ -244,6 +251,7 @@ struct GateTally {
     task_n8k_samples: BTreeMap<String, Vec<f64>>,
     clean_seed_conj_succ: usize,
     clean_seed_conj_trials: usize,
+    events: EventTable,
 }
 
 impl GateTally {
@@ -383,6 +391,7 @@ impl GateTally {
         self.failed_cases += other.failed_cases;
         self.excluded_cases += other.excluded_cases;
         self.cliff_counters.accumulate(&other.cliff_counters);
+        self.events.merge(&other.events);
         self.failures.extend(other.failures);
         for (k, (s, n)) in other.task_counts {
             let entry = self.task_counts.entry(k).or_insert((0, 0));
@@ -656,6 +665,10 @@ pub fn run_m3_verification_suite(
         agg.inj_excised_tax_false,
         agg.inj_paired_count
     );
+    let mut events = EventTable::default();
+    for tally in [&agg.g31, &agg.g32, &agg.g33, &agg.g34, &agg.g35a, &agg.g35b] {
+        events.merge(&tally.events);
+    }
     let gates = vec![
         agg.g31
             .into_report("G3.1", G31_TARGET_RATE, g31_extra_ok, Some(g31_msg)),
@@ -685,6 +698,7 @@ pub fn run_m3_verification_suite(
         all_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: events,
         g31_max_epistemic_mdl_err: agg.g31_max_mdl_err,
         g32_max_excise_dt: agg.g32_max_excise_dt,
         g33_max_excise_dt: agg.g33_max_excise_dt,
@@ -754,6 +768,7 @@ pub fn run_m3_bank_evaluation(
     let mut pooled_inj_exc_true = 0usize;
     let mut pooled_inj_exc_false = 0usize;
 
+    let mut events = EventTable::default();
     for (b_idx, agg) in bank_aggs.into_iter().enumerate() {
         g31_max_mdl_err = g31_max_mdl_err.max(agg.g31_max_mdl_err);
         if let Some(dt) = agg.g32_max_excise_dt {
@@ -798,6 +813,7 @@ pub fn run_m3_bank_evaluation(
             samples[gi].push(tally.bank_sample());
             excl[gi] += tally.excluded_cases;
             total_cliff.accumulate(&tally.cliff_counters);
+            events.merge(&tally.events);
             if let Some(cb) = tally.clean_seed_bank() {
                 clean_conj_banks[gi].extend(cb);
             }
@@ -937,6 +953,7 @@ pub fn run_m3_bank_evaluation(
         all_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: events,
         g31_max_epistemic_mdl_err: g31_max_mdl_err,
         g32_max_excise_dt: g32_max_dt,
         g33_max_excise_dt: g33_max_dt,

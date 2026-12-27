@@ -23,6 +23,7 @@ use crate::env::{
     GeneratorConfig, LfsrStage, NoiseModel, NoisyEnvironment, SpecExportError, TierGenerator,
     compound_reactive_entropy_bits,
 };
+use crate::harness::event_table::{EventRun, EventTable, generator_periods};
 use crate::metrics::{BudgetAccountingMode, Scorecard};
 use crate::rng::SeedBank;
 use crate::stats::{
@@ -147,6 +148,9 @@ pub struct M2aVerificationSummary {
     pub excluded_cases: usize,
     /// Aggregated cliff and bound counters across all online runs.
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per gate, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Whether every M2a gate passed with zero guardrail exclusions.
     pub all_passed: bool,
 }
@@ -199,6 +203,9 @@ pub struct M2aBankReport {
     pub excluded_cases: usize,
     /// Aggregated cliff and bound counters across all banks.
     pub cliff_counters: CliffCountersSummary,
+    /// Event-driven search per gate, arm, task and port (DR #74 D4), report only.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Diagnostic failure details across banks (truncated cleanly if many).
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub failures: Vec<String>,
@@ -434,6 +441,7 @@ struct LearnerEvalResult {
     scorecard: Scorecard,
     cliff: CliffCountersSummary,
     excluded: bool,
+    events: EventRun,
 }
 
 fn run_learner_on_env<G: FiniteStateGenerator>(
@@ -467,7 +475,9 @@ fn run_learner_on_env<G: FiniteStateGenerator>(
     let tel = learner.telemetry();
     let cliff = CliffCountersSummary::from(&tel);
     let excluded = cliff.guardrail_bound();
+    let events = EventRun::of(&learner, || generator_periods(env.generator()));
     LearnerEvalResult {
+        events,
         learner,
         scorecard,
         cliff,
@@ -489,4 +499,6 @@ struct TaskOutcomePiece {
     cliff: CliffCountersSummary,
     failure: Option<String>,
     target_kt: f64,
+    /// The learner runs of this task, by arm.
+    events: Vec<(&'static str, EventRun)>,
 }

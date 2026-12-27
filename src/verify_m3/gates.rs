@@ -458,6 +458,14 @@ pub(super) fn evaluate_g35b_split_discipline(
     errs
 }
 
+/// The task and regime labels of a settle group.
+fn group_labels(g: &SettleGroupDesc, tasks: &[TaskSpec]) -> (String, &'static str) {
+    let task = &tasks[g.task_idx];
+    let label = format!("{}({:?},eps={:.2})", task.label, g.wire_delay, g.epsilon);
+    let regime = if g.epsilon > 0.0 { "Noisy" } else { "Clean" };
+    (label, regime)
+}
+
 pub(super) fn evaluate_seed_range_parallel(
     seed_offset: u32,
     total_seeds: u32,
@@ -874,6 +882,13 @@ pub(super) fn evaluate_seed_range_parallel(
                     continue;
                 }
                 let (ok, detail) = evaluate_vle_detour_outcome(job, out, w_obs);
+                let (gate, tally) = match job.injection_mode {
+                    InjectionMode::Established => ("G3.2", &mut g32),
+                    InjectionMode::Juvenile => ("G3.3", &mut g33),
+                };
+                let (task, regime) = group_labels(&settle_groups[job.settle_group_idx], &tasks);
+                let arm = job.detour_class.to_string();
+                tally.events.record(gate, &arm, &task, regime, &out.events);
                 let obs = TrajectoryDetourObservation {
                     settle_group_idx: job.settle_group_idx,
                     detour_class: job.detour_class,
@@ -956,6 +971,12 @@ pub(super) fn evaluate_seed_range_parallel(
                         )
                     });
                     let g35a_task = format!("G3.5a:{}({})", task.label, base_job.detour_class);
+                    let group = &settle_groups[base_job.settle_group_idx];
+                    let (group_task, regime) = group_labels(group, &tasks);
+                    let arm = format!("baseline/{}", base_job.detour_class);
+                    let events = &base_out.events;
+                    g35a.events
+                        .record("G3.5a", &arm, &group_task, regime, events);
                     g35a.record(
                         format!("{g35a_task}:seed={seed}"),
                         ok,
@@ -1029,6 +1050,15 @@ pub(super) fn evaluate_seed_range_parallel(
                 } else {
                     GateRegime::Clean
                 };
+                let case = format!(
+                    "{}({:?},eps={:.2})",
+                    spec.label, spec.wire_delay, spec.epsilon
+                );
+                let regime = format!("{spont_regime:?}");
+                g34.events
+                    .record("G3.4", "split_tax_on", &case, &regime, &r_true.events);
+                g35b.events
+                    .record("G3.5b", "split_tax_off", &case, &regime, &r_false.events);
                 g34.record_with_regime(
                     format!("{g34_task}:seed={seed}"),
                     spont_regime,
@@ -1111,6 +1141,14 @@ pub(super) fn evaluate_seed_range_parallel(
             let mut inj_excised_tax_false = 0usize;
             for (sf_job, sf_out) in split_false_jobs.iter().zip(sf_outs.iter()) {
                 g35b.cliff_counters.accumulate(&sf_out.cliff);
+                let group = &settle_groups[sf_job.settle_group_idx];
+                let (task, regime) = group_labels(group, &tasks);
+                let arm = format!(
+                    "split_tax_off/{:?}/{}",
+                    sf_job.injection_mode, sf_job.detour_class
+                );
+                g35b.events
+                    .record("G3.5b", &arm, &task, regime, &sf_out.events);
                 if sf_out.cliff.sprout_blocked_max_nodes > 0 {
                     g35b.excluded_cases += 1;
                     let task = &tasks[sf_job.task_idx];

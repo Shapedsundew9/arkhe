@@ -545,6 +545,7 @@ pub(super) fn evaluate_g2b1_seed(seed: u32, horizon: u64, warmup: u64) -> (GateT
         let msg = (!ok).then(|| format!("clean_mis={clean_mis}, excess={kt:.5}"));
         let g2b1_task = format!("G2B.1b:{label}");
         tally.record(format!("{g2b1_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", &g2b1_task, GateRegime::Clean, &trace.events);
         tally.record_tail_max(&g2b1_task, "max_target_kt_bits", kt);
     }
 
@@ -638,6 +639,7 @@ pub(super) fn evaluate_g2b1_seed(seed: u32, horizon: u64, warmup: u64) -> (GateT
         });
         let g2b1_task = format!("G2B.1b:{label}");
         tally.record(format!("{g2b1_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", &g2b1_task, GateRegime::Clean, &trace.events);
         tally.record_tail_max(&g2b1_task, "max_target_kt_bits", kt);
     }
 
@@ -936,6 +938,7 @@ pub(super) fn evaluate_g2b2_seed(seed: u32, horizon: u64, warmup: u64) -> GateTa
             .filter(|c| c.target_port == 2)
             .count();
         tally.record(format!("{g2b2_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", &g2b2_task, GateRegime::Clean, &trace.events);
         tally.record_tail_min(&g2b2_task, "min_target_comps", target_comps_count as f64);
         tally.record_tail_min(
             &g2b2_task,
@@ -1006,6 +1009,7 @@ pub(super) fn evaluate_g2b2_seed(seed: u32, horizon: u64, warmup: u64) -> GateTa
             .filter(|c| c.target_port == 0)
             .count();
         tally.record(format!("{g2b2_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", &g2b2_task, GateRegime::Clean, &trace.events);
         tally.record_tail_min(&g2b2_task, "min_target_comps", target_comps_count as f64);
         tally.record_tail_min(
             &g2b2_task,
@@ -1061,6 +1065,7 @@ pub(super) fn evaluate_g2b2_seed(seed: u32, horizon: u64, warmup: u64) -> GateTa
             .filter(|c| c.target_port == 2)
             .count();
         tally.record(format!("{g2b2_task}:seed={seed}"), ok, &trace.cliff, msg);
+        tally.note_events("learner", &g2b2_task, GateRegime::Clean, &trace.events);
         tally.record_tail_min(&g2b2_task, "min_target_comps", target_comps_count as f64);
         tally.record_tail_min(
             &g2b2_task,

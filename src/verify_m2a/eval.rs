@@ -36,6 +36,19 @@ struct AllGatesSeedOutcome {
     g4b_samples: [(f64, f64); 4],
     g5_metrics: Vec<[G2a5RunMetrics; 7]>,
     task_records: Vec<M2aTaskRecord>,
+    events: EventTable,
+}
+
+fn record_events(
+    table: &mut EventTable,
+    gate: &str,
+    task: &str,
+    regime: GateRegime,
+    runs: &[(&'static str, EventRun)],
+) {
+    for (arm, run) in runs {
+        table.record(gate, arm, task, &format!("{regime:?}"), run);
+    }
 }
 
 /// Shared task specs plus deterministic yardstick/baseline caches built in parallel once per run.
@@ -432,6 +445,7 @@ impl SeedTaskAccumulator {
             (p, ex)
         };
         let mut task_records = Vec::new();
+        let mut events = EventTable::default();
 
         let g1_items: Vec<(TaskOutcomePiece, usize)> = self
             .g1
@@ -449,6 +463,8 @@ impl SeedTaskAccumulator {
                     cliff: p.cliff,
                     tail_metrics: vec![("max_target_kt_bits", p.target_kt)],
                 });
+                let task = format!("G2A.1:{}", specs.g1[i].label);
+                record_events(&mut events, "G2A.1", &task, GateRegime::Clean, &p.events);
                 (p, ex)
             })
             .collect();
@@ -471,6 +487,12 @@ impl SeedTaskAccumulator {
                 cliff: p.cliff,
                 tail_metrics: vec![("max_target_kt_bits", p.target_kt)],
             });
+            let task = format!(
+                "G2A.2:DeepLag(d={},k={})",
+                specs.g2_deep[i].lag,
+                specs.g2_deep[i].width.bits()
+            );
+            record_events(&mut events, "G2A.2", &task, GateRegime::Clean, &p.events);
             g2_items.push(unit_excl(p));
         }
         let ring_p = self.g2_ring.expect("G2A.2 M1 ring task completed");
@@ -484,6 +506,14 @@ impl SeedTaskAccumulator {
             cliff: ring_p.cliff,
             tail_metrics: vec![("max_target_kt_bits", ring_p.target_kt)],
         });
+        let task = "G2A.2:M1_PeriodicRing(k=1)";
+        record_events(
+            &mut events,
+            "G2A.2",
+            task,
+            GateRegime::Clean,
+            &ring_p.events,
+        );
         g2_items.push(unit_excl(ring_p));
         for (i, x) in self.g2_tph.into_iter().enumerate() {
             let p = x.expect("G2A.2 Tph task completed");
@@ -497,6 +527,8 @@ impl SeedTaskAccumulator {
                 cliff: p.cliff,
                 tail_metrics: vec![("max_target_kt_bits", p.target_kt)],
             });
+            let task = format!("G2A.2:{}", specs.g2_tph[i].label);
+            record_events(&mut events, "G2A.2", &task, GateRegime::Clean, &p.events);
             g2_items.push(unit_excl(p));
         }
         let g2 = reduce_task_pieces(g2_items);
@@ -511,6 +543,16 @@ impl SeedTaskAccumulator {
             .into_iter()
             .map(|x| x.expect("G2A.3 multi task completed"))
             .collect();
+        // A solo run is shared by several multi tasks: it is recorded once, here.
+        for (spec, solo) in specs.g3_solos.iter().zip(&solos) {
+            let task = format!("G2A.3:{}({:?})", spec.panel_label, spec.wire_delay);
+            let task = format!("{task}:{:?}", spec.motif);
+            events.record("G2A.3", "solo", &task, "Clean", &solo.events);
+        }
+        for (spec, multi) in specs.g3_multis.iter().zip(&multis) {
+            let task = format!("G2A.3:{}({:?})", spec.panel_label, spec.wire_delay);
+            events.record("G2A.3", "multi", &task, "Clean", &multi.events);
+        }
         let (g3, g3_records) = reduce_g2a3_seed(master_seed, &solos, &multis, &specs.g3_multis);
         task_records.extend(g3_records);
 
@@ -531,6 +573,14 @@ impl SeedTaskAccumulator {
                 cliff: piece.cliff,
                 tail_metrics,
             });
+            let task = format!("G2A.4a:{}", specs.g4a[i].label);
+            record_events(
+                &mut events,
+                "G2A.4",
+                &task,
+                GateRegime::Noisy,
+                &piece.events,
+            );
             g4_pieces.push(unit_excl(piece));
         }
         let mut g4b_samples = Vec::with_capacity(self.g4b.len());
@@ -550,6 +600,14 @@ impl SeedTaskAccumulator {
                     ("max_h_reactive_dev", (sample.0 - sample.1).abs()),
                 ],
             });
+            let task = format!("G2A.4b:{}", specs.g4b[i].label);
+            record_events(
+                &mut events,
+                "G2A.4",
+                &task,
+                GateRegime::Noisy,
+                &piece.events,
+            );
             g4_pieces.push(unit_excl(piece));
             g4b_samples.push(sample);
         }
@@ -577,6 +635,14 @@ impl SeedTaskAccumulator {
                 cliff: piece.cliff,
                 tail_metrics: vec![("min_kt_advantage", min_adv)],
             });
+            let task = format!("G2A.5:{}", specs.g5_panel[i].label);
+            record_events(
+                &mut events,
+                "G2A.5",
+                &task,
+                GateRegime::Clean,
+                &piece.events,
+            );
             g5_pieces.push(unit_excl(piece));
             g5_metrics.push(metrics);
         }
@@ -607,6 +673,7 @@ impl SeedTaskAccumulator {
             g4b_samples: g4b_samples.try_into().expect("4 G2A.4b samples per seed"),
             g5_metrics,
             task_records,
+            events,
         }
     }
 }
@@ -712,7 +779,9 @@ fn summarize_single_bank(
     let mut raw_g2a4b_metrics = Vec::with_capacity(outcomes.len());
     let mut raw_g2a5_metrics = Vec::with_capacity(outcomes.len());
 
+    let mut events = EventTable::default();
     for item in outcomes {
+        events.merge(&item.events);
         for (idx, g) in item.gates.into_iter().enumerate() {
             if g.passed {
                 pass_counts[idx] += 1;
@@ -821,6 +890,7 @@ fn summarize_single_bank(
         g2a5_benchmarks,
         excluded_cases: total_excluded,
         cliff_counters: total_cliff,
+        event_search_table: events,
         all_passed: all_passed && total_excluded == 0,
     };
     EvaluatedSingleBank {
@@ -930,7 +1000,9 @@ pub fn run_m2a_bank_evaluation(
     let mut total_cliff = CliffCountersSummary::default();
     let mut total_excluded = 0usize;
 
+    let mut events = EventTable::default();
     for (b_idx, out) in bank_outputs.into_iter().enumerate() {
+        events.merge(&out.summary.event_search_table);
         total_cliff.accumulate(&out.summary.cliff_counters);
         total_excluded += out.summary.excluded_cases;
         all_g2a4b_raw.extend(out.raw_g2a4b_metrics);
@@ -1022,6 +1094,7 @@ pub fn run_m2a_bank_evaluation(
         g2a5_benchmarks,
         excluded_cases: total_excluded,
         cliff_counters: total_cliff,
+        event_search_table: events,
         failures,
         all_passed,
     })
