@@ -273,7 +273,10 @@ fn switched_off_no_lock_is_fed_and_no_key_is_written() {
         width,
         1,
         WireDelayMode::Combinational,
-        GrowthConfig::default(),
+        GrowthConfig {
+            event_driven_search: false,
+            ..GrowthConfig::default()
+        },
         SeedBank::new(0),
     )
     .unwrap();

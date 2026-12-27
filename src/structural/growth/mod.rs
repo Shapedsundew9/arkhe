@@ -667,9 +667,18 @@ pub struct GrowthConfig {
     /// Opt-in M5 W2 heterogeneous per-port/per-node widths and `TRUNC`/`EXT` sprouting (`false` by default for pre-W2 bit-identical parity).
     #[serde(default)]
     pub heterogeneous_width_enabled: bool,
-    /// Suspends the search for new candidates on locked ports (DR #74 D4).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Suspends the search for new candidates on locked ports (DR #74 D4; on by default).
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
     pub event_driven_search: bool,
+}
+
+const fn enabled() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_enabled(on: &bool) -> bool {
+    *on
 }
 
 const fn default_redundancy_sprouting() -> bool {
@@ -700,7 +709,7 @@ impl Default for GrowthConfig {
             explorer_config: crate::structural::egraph::ExplorerConfig::default(),
             palette_transfer_enabled: false,
             heterogeneous_width_enabled: false,
-            event_driven_search: false,
+            event_driven_search: true,
         }
     }
 }
