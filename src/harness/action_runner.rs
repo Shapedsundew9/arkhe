@@ -732,8 +732,8 @@ pub struct ArmRecord {
     pub wall_seconds: f64,
     /// Environment states and oracle losses of the frozen roll-outs (DR #71.3).
     pub rollout_env: RolloutEnv,
-    /// Event-driven search per port (DR #74 D4); empty while the switch is off. `m6` tasks have no
-    /// true period, so wrong rings are not applicable.
+    /// Event-driven search per port (DR #74 D4); empty while the switch is off. The report's
+    /// table holds each port's true period, that of the passive stream (none for `C4`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub event_search: Vec<EventSearchPort>,
 }

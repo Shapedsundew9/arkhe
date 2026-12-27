@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
 use crate::harness::bank_exec::build_runtime_projection;
+use crate::harness::event_table::EventTable;
+use crate::harness::paired_runner::event_table;
 use crate::harness::tasks::{M4aRegime, M4aTaskSpec};
 use crate::stats::{
     BankSample, BankTailMetricMap, BankTaskCountMap, CaseOutcome, GateRegime, PerTaskGateResult,
@@ -226,6 +228,8 @@ pub struct M4bVerificationReport {
     pub overall_passed: bool,
     pub excluded_cases: usize,
     pub cliff_counters: CliffCountersSummary,
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     pub gates: Vec<M4bGateReport>,
     pub g4b3_all_task_publication: Vec<G4b3TaskPublicationRow>,
     pub g4b4a_fault_stress_isolation: Vec<FaultStressIsolationRow>,
@@ -575,6 +579,7 @@ fn evaluate_all_gates_from_outcomes(
         overall_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: event_table(tasks, outcomes_by_task),
         gates,
         g4b3_all_task_publication,
         g4b4a_fault_stress_isolation,

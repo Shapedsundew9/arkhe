@@ -3,6 +3,7 @@
 pub mod action_runner;
 pub mod action_tasks;
 pub mod bank_exec;
+pub mod event_table;
 pub mod m6_active;
 pub mod m6_eval;
 pub mod m6_exclusion;

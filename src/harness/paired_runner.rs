@@ -3,6 +3,7 @@
 use crate::baselines::{PredictorBaseline, TickBudget};
 use crate::config::CliffCountersSummary;
 use crate::env::{FiniteStateGenerator, FiniteStateSpec, NoisyEnvironment};
+use crate::harness::event_table::{EventRun, EventTable, spec_periods};
 use crate::harness::oracle::{PortLanguageOracle, label_learner_oracle};
 use crate::harness::tasks::M4aTaskSpec;
 use crate::metrics::{
@@ -388,6 +389,7 @@ pub(crate) struct ArmOutcome {
     pub(crate) skipped_sleep_slots: u64,
     pub(crate) conservation_err: f64,
     pub(crate) cliff: CliffCountersSummary,
+    pub(crate) event_run: EventRun,
     pub(crate) guardrail_bound: bool,
     pub(crate) target_correct_at_end: bool,
     pub(crate) sleep_lost_locks: usize,
@@ -449,6 +451,7 @@ fn build_arm_outcome(
     let sleep_tel = learner.sleep_telemetry();
     let consol = learner.consolidation_telemetry().clone();
     let cliff = CliffCountersSummary::from(&learner.telemetry());
+    let event_run = EventRun::of(&learner, || spec_periods(spec));
     let guardrail_bound = cliff.guardrail_bound();
     let labels = label_learner_oracle(&learner, spec, oracle);
     let tp = usize::from(task.target_port);
@@ -534,6 +537,7 @@ fn build_arm_outcome(
         skipped_sleep_slots: sleep_tel.sleep_segment_skipped_no_scoreable_comparator,
         conservation_err,
         cliff,
+        event_run,
         guardrail_bound,
         target_correct_at_end,
         sleep_lost_locks,
@@ -987,4 +991,21 @@ pub(crate) fn run_paired_episode(
         i2_ok,
         common_stream_digest_identical,
     }
+}
+
+/// The per-task table of event-driven search over the paired episodes `verify-m4b` reports.
+pub(crate) fn event_table(
+    tasks: &[M4aTaskSpec],
+    outcomes: &[Vec<PairedEpisodeOutcome>],
+) -> EventTable {
+    let mut table = EventTable::default();
+    for (task, episodes) in tasks.iter().zip(outcomes) {
+        let regime = format!("{:?}", task.regime);
+        for ep in episodes {
+            for (arm, run) in [("A", &ep.a), ("B", &ep.b), ("C", &ep.c)] {
+                table.record("paired", arm, &task.id, &regime, &run.event_run);
+            }
+        }
+    }
+    table
 }

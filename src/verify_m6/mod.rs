@@ -18,13 +18,16 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BuildProvenance, CliffCountersSummary};
+use crate::env::interactive_tasks::M6Generator;
 use crate::harness::action_runner::{ArmRecord, SeedRecord};
 use crate::harness::bank_exec::ExploreRuntimeProjection;
 use crate::harness::bank_exec::build_runtime_projection;
+use crate::harness::event_table::{EventRun, EventTable, passive_periods};
 use crate::harness::m6_active::{
     ActiveCellSummary, ActiveSeedRecord, PromotionSafety, PromotionSeedRecord, unit_trace_lines,
     write_trace_lines,
 };
+use crate::rng::SeedBank;
 use crate::stats::check_milestone_seed_range;
 use crate::structural::growth::LAG_SITE_KEYS;
 
@@ -132,6 +135,10 @@ pub struct M6VerificationReport {
     pub stop_rule_triggered: bool,
     /// The failing seeds.
     pub stop_rule_failures: Vec<String>,
+    /// Event-driven search per family, arm, task and port (DR #74 D4), report only; absent
+    /// while the switch is off. Arms are not summed: some are forks of others.
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     /// Nonzero binding counters; Level 2 rules on them.
     pub bindings_requiring_disposition: BTreeMap<String, u64>,
     /// Units with a nonzero `consolidation_budget_exhausted`, per `task/k/regime/schedule/arm`.
@@ -250,6 +257,47 @@ fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
     out
 }
 
+/// The per-task table of event-driven search, over the arm records `bindings()` reads.
+fn event_search_table(data: &M6Dataset) -> EventTable {
+    let mut table = EventTable::default();
+    for cell in &data.cells {
+        let spec = cell.spec;
+        let (task, regime) = (spec.kind.id(), spec.regime.label());
+        let mut record = |family: &str, arm: &str, seed: u64, rec: &ArmRecord| {
+            let run = EventRun::from_ports(
+                rec.event_search.clone(),
+                |_| spec.width.bits(),
+                || {
+                    let seeds = SeedBank::new(seed);
+                    passive_periods(&M6Generator::new(spec.kind, spec.width, seeds))
+                },
+            );
+            table.record(family, arm, task, regime, &run);
+        };
+        for unit in &cell.passive {
+            let arms = unit.passive_arms.iter().chain(&unit.x_arms);
+            for arm in arms.chain(&unit.x_db_rotated) {
+                record("passive", &arm.arm, unit.seed, arm);
+            }
+        }
+        for unit in &cell.active {
+            for arm in [&unit.guided, &unit.random] {
+                record("census", &arm.record.arm, unit.seed, &arm.record);
+            }
+        }
+        for unit in &cell.promotion {
+            for run in &unit.runs {
+                // Both schedules run an arm of the same name.
+                for arm in [&run.twin, &run.guided.record] {
+                    let label = format!("{}/{}", run.schedule, arm.arm);
+                    record("promotion", &label, unit.seed, arm);
+                }
+            }
+        }
+    }
+    table
+}
+
 fn exhausted_units(data: &M6Dataset) -> BTreeMap<String, u64> {
     let mut out = BTreeMap::new();
     for cell in &data.cells {
@@ -284,6 +332,7 @@ pub fn build_report(
     let g62b = gates::report_g62b(&data);
     let stop_rule_failures = gates::stop_rule_failures(&data);
     let bindings_requiring_disposition = bindings(&data);
+    let event_search_table = event_search_table(&data);
     let consolidation_exhausted_units = exhausted_units(&data);
     let total_seeds = data.total_seeds();
     let mut promotion = PromotionSafety::default();
@@ -316,6 +365,7 @@ pub fn build_report(
         controls,
         stop_rule_triggered: !stop_rule_failures.is_empty(),
         stop_rule_failures,
+        event_search_table,
         bindings_requiring_disposition,
         consolidation_exhausted_units,
         characterisation: M6Characterisation { cells, promotion },

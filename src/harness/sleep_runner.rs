@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::baselines::{PredictorBaseline, TickBudget};
 use crate::config::CliffCountersSummary;
 use crate::env::{FiniteStateGenerator, FiniteStateSpec, NoisyEnvironment};
+use crate::harness::event_table::{EventRun, EventTable, spec_periods};
 use crate::harness::oracle::{
     CircuitOracleLabels, PortLanguageOracle, audit_sleep_segment_oracle, label_learner_oracle,
 };
@@ -87,6 +88,7 @@ pub(crate) struct ArmRunOutcome {
     pub(crate) episode_candidate_replay_node_evals: u64,
     pub(crate) episode_sensitivity_node_evals: u64,
     pub(crate) cliff: CliffCountersSummary,
+    pub(crate) event_run: EventRun,
     pub(crate) sleep_telemetry: SleepTelemetry,
     pub(crate) first_onset_wake_tick: Option<u64>,
     pub(crate) onset_has_incorrect_comp: bool,
@@ -451,6 +453,7 @@ fn run_arm_episode_core(
                     episode_candidate_replay_node_evals: ledger.candidate_replay_node_evals,
                     episode_sensitivity_node_evals: ledger.sensitivity_node_evals,
                     cliff: CliffCountersSummary::from(&tel),
+                    event_run: EventRun::of(&learner, || spec_periods(spec)),
                     sleep_telemetry: learner.sleep_telemetry(),
                     first_onset_wake_tick: None,
                     onset_has_incorrect_comp: false,
@@ -986,6 +989,7 @@ fn run_arm_episode_core(
             .sensitivity_node_evals
             .saturating_sub(start_ledger.sensitivity_node_evals),
         cliff: CliffCountersSummary::from(&tel),
+        event_run: EventRun::of(&learner, || spec_periods(spec)),
         sleep_telemetry,
         first_onset_wake_tick,
         onset_has_incorrect_comp,
@@ -1097,6 +1101,7 @@ pub(crate) fn run_paired_task_seed(
         .0
     } else {
         let mut cloned = wake.clone();
+        cloned.event_run = EventRun::default(); // the wake run, already recorded
         cloned
             .sleep_telemetry
             .sleep_segment_skipped_no_scoreable_comparator = traj.sa_skipped;
@@ -1121,6 +1126,7 @@ pub(crate) fn run_paired_task_seed(
         .0
     } else {
         let mut cloned = wake.clone();
+        cloned.event_run = EventRun::default(); // the wake run, already recorded
         cloned
             .sleep_telemetry
             .sleep_segment_skipped_no_scoreable_comparator = traj.sb_skipped;
@@ -1185,6 +1191,20 @@ pub(crate) fn run_paired_task_seed(
         i2_sb_no_onset_exact,
         sensitivity_runs,
     }
+}
+
+/// The per-task table of event-driven search over the paired runs `verify-m4a` reports.
+pub(crate) fn event_table(tasks: &[M4aTaskSpec], results: &[Vec<PairedSeedResult>]) -> EventTable {
+    let mut table = EventTable::default();
+    for (task, pairs) in tasks.iter().zip(results) {
+        for pair in pairs {
+            for (arm, run) in [("wake", &pair.wake), ("S-A", &pair.sa), ("S-B", &pair.sb)] {
+                let regime = regime_name(task.regime);
+                table.record("paired", arm, &task.id, regime, &run.event_run);
+            }
+        }
+    }
+    table
 }
 
 pub(crate) fn sleep_over_wake_node_eval_ratio(wake: &ArmRunOutcome, sleep: &ArmRunOutcome) -> f64 {

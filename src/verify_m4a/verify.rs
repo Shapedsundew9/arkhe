@@ -17,10 +17,11 @@ use serde::{Deserialize, Serialize};
 use crate::config::{BuildProvenance, CliffCountersSummary};
 use crate::env::FiniteStateSpec;
 use crate::harness::bank_exec::run_task_seed_banks;
+use crate::harness::event_table::EventTable;
 use crate::harness::oracle::PortLanguageOracle;
 use crate::harness::sleep_runner::{
-    ArmRunOutcome, PairedSeedResult, family_name, kind_name, regime_name, run_paired_task_seed,
-    sleep_over_wake_node_eval_ratio,
+    ArmRunOutcome, PairedSeedResult, event_table, family_name, kind_name, regime_name,
+    run_paired_task_seed, sleep_over_wake_node_eval_ratio,
 };
 use crate::harness::tasks::{
     M4aRegime, M4aTaskFamily, M4aTaskKind, M4aTaskSpec, m4a0_task_registry,
@@ -233,6 +234,8 @@ pub struct M4aVerificationReport {
     pub overall_passed: bool,
     pub excluded_cases: usize,
     pub cliff_counters: CliffCountersSummary,
+    #[serde(default, skip_serializing_if = "EventTable::is_empty")]
+    pub event_search_table: EventTable,
     pub gates: Vec<M4aGateReport>,
     pub h6_decision: H6DecisionReport,
     pub sp_characterisation: Vec<SpCharacterisationRow>,
@@ -1519,6 +1522,7 @@ fn evaluate_all_gates_from_results(
         overall_passed,
         excluded_cases,
         cliff_counters: total_cliff,
+        event_search_table: event_table(tasks, results_by_task),
         gates,
         h6_decision,
         sp_characterisation,
@@ -1621,6 +1625,7 @@ mod tests {
             episode_candidate_replay_node_evals: 50,
             episode_sensitivity_node_evals: 50,
             cliff: CliffCountersSummary::default(),
+            event_run: Default::default(),
             sleep_telemetry: SleepTelemetry::default(),
             first_onset_wake_tick: Some(256),
             onset_has_incorrect_comp: false,

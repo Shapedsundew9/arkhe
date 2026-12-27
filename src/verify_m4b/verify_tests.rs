@@ -94,6 +94,7 @@ fn mock_arm(l_tot: f64, raw_evals: u64, promoted: bool) -> ArmOutcome {
         skipped_sleep_slots: 0,
         conservation_err: 1e-13,
         cliff: CliffCountersSummary::default(),
+        event_run: Default::default(),
         guardrail_bound: false,
         target_correct_at_end: true,
         sleep_lost_locks: 0,
