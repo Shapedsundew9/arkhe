@@ -208,6 +208,25 @@ def run_m6_self_tests(
         rows = bindings_requiring_disposition({"m6": summary})
         assert {r["counter"]: r["total"] for r in rows} == expected, rows
 
+    def both_lock_sources() -> None:
+        """The arm's own trigger and its suspension locks (in `cliff`) add up (DR #74 D4)."""
+        report = copy.deepcopy(valid)
+        expected = _plant_every_counter(report)
+        arm = report["records"][0]["passive_arms"][0]
+        for counter, n in (("lock_guard_short_buffer", 7), ("lock_blocked_by_growth_guard", 11)):
+            arm["cliff"][counter] = n
+            expected[counter] += n
+        report["bindings_requiring_disposition"] = dict(expected)
+        summary = validate(report)
+        rows = bindings_requiring_disposition({"m6": summary})
+        assert {r["counter"]: r["total"] for r in rows} == expected, rows
+        report["bindings_requiring_disposition"]["lock_guard_short_buffer"] -= 7
+        try:
+            validate(report)
+        except ValidationError:
+            return
+        raise AssertionError("a report without the suspension locks' count passed")
+
     def not_exercised_g62b() -> None:
         report = copy.deepcopy(valid)
         report["g62b"] = [{"task": "C1/k1/clean", "exercise": "not exercised"}]
@@ -225,6 +244,7 @@ def run_m6_self_tests(
 
     expect_pass("15a. valid m6", lambda: validate(copy.deepcopy(valid)))
     expect_pass("15b. every m6 binding source summed and listed", every_counter)
+    expect_pass("15b2. m6 sums trigger and suspension guard counters", both_lock_sources)
     expect_pass("15c. m6 with G6.2b not exercised", not_exercised_g62b)
     expect_pass("15d. --fast records m6 as skipped", skipped_in_fast_tier)
     expect_pass("15e. --fast --suite m6 is an error", explicit_fast_refused)

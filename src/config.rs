@@ -393,6 +393,12 @@ pub struct CliffCountersSummary {
     pub episode_envelope_exhausted: u64,
     #[serde(default)]
     pub surgery_cap_exhausted: u64,
+    /// Guard counters of the suspension locks, summed over the ports (DR #74 D4); absent while
+    /// event-driven search is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_guard_short_buffer: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_blocked_by_growth_guard: Option<u64>,
     /// Per-site lag split and masked `max_nodes` blocks.
     #[serde(flatten)]
     pub sites: SiteCounters,
@@ -415,9 +421,31 @@ impl From<&ArkheM1Telemetry> for CliffCountersSummary {
             eval_cap_exhausted: telemetry.eval_cap_exhausted,
             episode_envelope_exhausted: telemetry.episode_envelope_exhausted,
             surgery_cap_exhausted: telemetry.surgery_cap_exhausted,
+            lock_guard_short_buffer: suspension_locks(telemetry, |c| c.lock_guard_short_buffer),
+            lock_blocked_by_growth_guard: suspension_locks(telemetry, |c| {
+                c.lock_blocked_by_growth_guard
+            }),
             sites: telemetry.sites,
         }
     }
+}
+
+/// The sum of `counter` over the suspension locks; `None` when there are none.
+fn suspension_locks(
+    telemetry: &ArkheM1Telemetry,
+    counter: impl Fn(&crate::structural::learner::EventSearchTelemetry) -> u64,
+) -> Option<u64> {
+    let ports = &telemetry.event_search;
+    (!ports.is_empty()).then(|| ports.iter().map(|p| counter(&p.counters)).sum())
+}
+
+/// `combine` of two optional counts, where a missing one counts 0 and two missing stay missing.
+fn combine_present(
+    a: Option<u64>,
+    b: Option<u64>,
+    combine: impl Fn(u64, u64) -> u64,
+) -> Option<u64> {
+    a.or(b).map(|_| combine(a.unwrap_or(0), b.unwrap_or(0)))
 }
 
 impl CliffCountersSummary {
@@ -437,6 +465,16 @@ impl CliffCountersSummary {
         self.eval_cap_exhausted += other.eval_cap_exhausted;
         self.episode_envelope_exhausted += other.episode_envelope_exhausted;
         self.surgery_cap_exhausted += other.surgery_cap_exhausted;
+        self.lock_guard_short_buffer = combine_present(
+            self.lock_guard_short_buffer,
+            other.lock_guard_short_buffer,
+            |a, b| a + b,
+        );
+        self.lock_blocked_by_growth_guard = combine_present(
+            self.lock_blocked_by_growth_guard,
+            other.lock_blocked_by_growth_guard,
+            |a, b| a + b,
+        );
         self.sites.add(&other.sites);
     }
 
@@ -470,6 +508,16 @@ impl CliffCountersSummary {
                 .episode_envelope_exhausted
                 .max(other.episode_envelope_exhausted),
             surgery_cap_exhausted: self.surgery_cap_exhausted.max(other.surgery_cap_exhausted),
+            lock_guard_short_buffer: combine_present(
+                self.lock_guard_short_buffer,
+                other.lock_guard_short_buffer,
+                u64::max,
+            ),
+            lock_blocked_by_growth_guard: combine_present(
+                self.lock_blocked_by_growth_guard,
+                other.lock_blocked_by_growth_guard,
+                u64::max,
+            ),
             sites: self.sites.max(&other.sites),
         }
     }

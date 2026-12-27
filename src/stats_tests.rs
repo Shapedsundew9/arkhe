@@ -804,3 +804,27 @@ fn source_cluster_aggregation_prevents_shared_source_n_inflation() {
     assert_eq!(indep.wins, 100);
     assert!(indep.passed);
 }
+
+#[test]
+fn suspension_guard_counters_stay_absent_until_one_summary_has_them() {
+    let off = CliffCountersSummary::default();
+    let on = CliffCountersSummary {
+        lock_guard_short_buffer: Some(3),
+        lock_blocked_by_growth_guard: Some(0),
+        ..CliffCountersSummary::default()
+    };
+    let text = serde_json::to_string(&off).expect("serialise");
+    assert!(
+        !text.contains("lock_guard") && !text.contains("lock_blocked"),
+        "{text}"
+    );
+    let mut sum = off;
+    sum.accumulate(&off);
+    assert_eq!(sum.lock_guard_short_buffer, None);
+    assert_eq!(off.max(&off).lock_blocked_by_growth_guard, None);
+    sum.accumulate(&on);
+    sum.accumulate(&on);
+    assert_eq!(sum.lock_guard_short_buffer, Some(6));
+    assert_eq!(sum.lock_blocked_by_growth_guard, Some(0));
+    assert_eq!(off.max(&on).lock_guard_short_buffer, Some(3));
+}

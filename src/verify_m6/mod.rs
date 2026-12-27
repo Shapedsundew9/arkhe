@@ -172,23 +172,14 @@ impl M6VerificationReport {
     }
 }
 
-/// The lock-guard counters of one arm, which no cliff summary holds: the target's trigger and,
-/// with event-driven search, the suspension lock of every port (DR #74 D4).
+/// The lock-guard counters of one arm's own trigger. Those of its suspension locks are in the
+/// arm's cliff summary (DR #74 D4).
 fn lock_guard(arm: &ArmRecord) -> [(&'static str, u64); 2] {
-    let ports = arm.event_search.iter().map(|p| &p.counters);
     [
-        (
-            "lock_guard_short_buffer",
-            arm.lock_guard_short_buffer
-                + ports
-                    .clone()
-                    .map(|c| c.lock_guard_short_buffer)
-                    .sum::<u64>(),
-        ),
+        ("lock_guard_short_buffer", arm.lock_guard_short_buffer),
         (
             "lock_blocked_by_growth_guard",
-            arm.lock_blocked_by_growth_guard
-                + ports.map(|c| c.lock_blocked_by_growth_guard).sum::<u64>(),
+            arm.lock_blocked_by_growth_guard,
         ),
     ]
 }
@@ -250,7 +241,8 @@ fn bindings(data: &M6Dataset) -> BTreeMap<String, u64> {
             if let Some(n) = value.as_u64()
                 && !LAG_SITE_KEYS.contains(&key.as_str())
             {
-                out.insert(key, n);
+                // Added, not inserted: the guard counters of the arms' triggers are already in.
+                *out.entry(key).or_default() += n;
             }
         }
     }
