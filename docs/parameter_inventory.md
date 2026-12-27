@@ -64,7 +64,7 @@ Change a value only with the reasoned governance required by
   - Value: `L_min` = code length of a one-wire law; locked rate `(M+1/2)/(W_diag+1)`
   - Class: Derived (`DR #74` D4, form of `DR #69.4`)
   - Telemetry: `wakes_law`, `wake_tests`
-  - Switch: `event_driven_search`, `src/structural/learner/event_search.rs`.
+  - Switch: `event_driven_search`, `src/structural/learner/event_search.rs`; off by default (DR #77) from the first Phase 5 commit; on at `1104275`.
 
 - **`mdl_tie_break_eps`**
   - Value: `1e-9`

@@ -60,6 +60,8 @@ This is **conservation-identical, not bit-identical**: energies inside a call no
 
 ### 3.3 Event-driven diagnostics (Phase 4)
 
+**Off by default ([DR #77](decision_records.md#dr-77)),** from the first Phase 5 commit.
+
 - **Suspend** the search for new candidates (lag bands, rings, macros, deeper-lag probe) on a port that holds the M6 evidence lock (DR #69.2), once a complete search since the lock, on a full $W_{\text{obs}}(k)$ window of the current structure epoch and not cut by a budget, has accepted nothing. The lock alone is not enough: its guard does not look at rings or macros. Excision, pruning, comparator handoff, Stage 3 and sleep go on. An edit or a library change also ends the suspension.
 - **Wake** when a KT model restarted at some tick $s$ since the lock beats the locked rate by $L_{\min} + \log_2 j(j+1)$ bits, where $L_{\min}$ is the shortest sprout and $j$ numbers the port's wake tests. This is the form of DR #69.4, with no new constant. A false wake only restores today's behaviour, so its bound is reported, not required; the wake delay is what matters.
 - **Sensitivity** is not skipped on locked ports, because credit needs it every tick. The exact reuse of §3.1 removes most of its time there without approximating (D3).
@@ -110,7 +112,7 @@ All are provisional until the Chief Scientist locks them after Phase 5. Clean an
 | :--- | :---: | :--- | :--- | :--- |
 | `G7a.1` Lowering identity | Exact | Reports of all 8 suites (`m2a`–`m5` fast tier, `m6` 20 seeds) equal the Phase 1 references, apart from provenance and time; golden traces; lowered vs reference on random circuits, all widths and wire modes | 0 differences, ledger included | Same integer operations; `m6` outcomes already repeated exactly across runs (DR #72, item 6) |
 | `G7a.2` Conservation | Exact | $\lvert\Delta E + \Delta L_{\text{null}}\rvert$ in every run with live macro calls | $\le 10^{-11}$ bits | `M5` reached $1.13 \times 10^{-13}$ |
-| `G7a.3` Event-driven vs always-on | Clean, Noisy | Paired non-inferiority of KT loss; wake delay after a regime shift reported. **A failure ships the feature off (D4) and is recorded; it does not kill M7a** | Clean margin $10^{-9}$, $\pi_{\max} = 0.10$; Noisy 0.05, 0.15 | The `M5` margins (DR #67); Phase 4 must show power |
+| `G7a.3` Event-driven vs always-on | Clean, Noisy | Paired non-inferiority of KT loss; wake delay after a regime shift reported. **A failure ships the feature off (D4) and is recorded; it does not kill M7a.** One-port learners. A pass does not turn the feature on (DR #77) | Clean margin $10^{-9}$, $\pi_{\max} = 0.10$; Noisy 0.05, 0.15 | The `M5` margins (DR #67); Phase 4 must show power |
 | `G7a.4` Period law | Clean, Noisy | Solve rate per payable period cell above 6 | 0.95 Clean, 0.85 Noisy | Only cells whose Phase 1 raised-limit arm shows the power; otherwise reported only |
 
 `excluded_cases == 0` throughout. Per-task FWER uses $\alpha = 0.01/M_{\text{stratum}}$. Finite tails: maximum conservation error, wake delay p95, KT difference and nodes used.
@@ -145,7 +147,7 @@ All are provisional until the Chief Scientist locks them after Phase 5. Clean an
 | **3** | Replay reserve (macro-atomic credit postponed, DR #76) (`economy.rs`, `sensitivity.rs`, `learner/{wake,sleep_ops}.rs`, `promotion/evaluation.rs`) | `G7a.2`; gates of the touched suites pass | Full `cargo test`; fast `m4b`, `m4c`, `m5`; `m6` 20 seeds. The others hold no macro calls (confirmed from the Phase 1 reports) | 0.87 |
 | **4** | Event-driven search (`interventions.rs`, `learner/{wake,growth_bridge}.rs`, `growth/mod.rs`) | Paired comparison with Phase 3 outputs meets the provisional `G7a.3` margins, or the feature is set off; regime-shift tests; guard-counter table; golden traces identical or re-blessed under D10 | Learner, all suites: as Phase 2 | 1.14 |
 | **5** | Scaling sweep on the lowered learner; laws (`growth/{mod,ring}.rs`, `config.rs`, inventory); planner cost; canary | Curves published; then Level 2 rules D5 and locks the gates; then the laws become the default, with golden traces identical or re-blessed under D10 | Learner, all suites: 1.14; sweep 0.50† | 1.64 |
-| **6** | `src/verify_m7a/`, manifest, checker; development run, which settles D4; delete `explore-m7`; commit H; confirmation run; seal commit S; **the one strict pass** | `S3` evidence complete, all bindings listed | Development 0.30†, confirmation 0.30†, strict pass of 9 suites 6.01 | 6.61 |
+| **6** | `src/verify_m7a/`, manifest, checker; development run; delete `explore-m7`; commit H; confirmation run; seal commit S; **the one strict pass** | `S3` evidence complete, all bindings listed | Development 0.30†, confirmation 0.30†, strict pass of 9 suites 6.01 | 6.61 |
 | **7** | Holdout once, attainment record, `S4` request | `S4` ruling | Holdout 0.30†; strict pass reused; documents: link and size checks | 0.30 |
 | | | | **Total** | **13.08** |
 
@@ -164,7 +166,7 @@ Ruled 2026-12-26 in [DR #74](decision_records.md#dr-74), which governs.
 | **D1** | Census before lowering | Approved |
 | **D2** | Ledger price of macro-atomic credit | Approved: expanded price; the saving has its own counter |
 | **D3** | Exact reuse instead of skipping sensitivity | Approved for the sensitivity snapshot only; ancestry is always recomputed |
-| **D4** | Suspend and wake laws, default | **Changed:** suspend candidate search only, and only after one complete search since the lock accepted nothing. On by default only if `G7a.3` passes; the development run settles this, and switching off reverts any re-blessing it caused |
+| **D4** | Suspend and wake laws, default | **Changed:** suspend candidate search only, and only after one complete search since the lock accepted nothing. On by default only if `G7a.3` passes; the development run settles this, and switching off reverts any re-blessing it caused. **Default amended by [DR #77](decision_records.md#dr-77)** |
 | **D5** | Period and node laws | **Evidence rules set; laws ruled after Phase 5, with the gate lock.** A third period law, the payable period, joins the sweep |
 | **D6** | Kill rule and cost in $k$ | Approved: known cost, bounded at $k \le 8$, reported against $2^k$ |
 | **D7** | Macro double step | **Changed:** keep the expanded step every tick; drop the atomic one after $W_{\text{diag}}$ ticks of each epoch |

@@ -40,6 +40,7 @@ Each row records a design decision and its rationale. Rows #1–#50 are in [deci
 | 74 | M7a decisions D1-D10 (`s2`, 2026-12-26) | [M7a plan §8](milestone_7_plan.md#8-decisions-for-the-chief-scientist) | **D1, D2, D3, D6, D8, D9, D10 approved; D4 and D7 changed; D5: evidence rules only.** See [DR #74](#dr-74) below. | As recommended, D4 would have frozen ports above the noise floor and D7 would have dropped values that credit reads. |
 | 75 | M7a census: C1, C2, C3 (`s2`, 2026-12-26) | [Census record](evidence/m7/phase1_feasibility_census.md) | **Phase 2 shrinks to 2a plus an exact speed-up of the evidence lock; 2b deferred. The C3 flag stays open and does not hold Phase 2. Phase 5 goes on, changed.** See [DR #75](#dr-75) below. | 2b cannot repay its cost after 2a; the ancestry work count is quadratic; raised limits help but are not enough. |
 | 76 | M7a Phase 3 failure: macro-atomic credit (`s2`, 2026-12-26) | Plan §3.2: a call is one node for credit | **3b postponed, not refuted; 3a, the replay reserve, stays. No gate, constant or golden trace changes.** See [DR #76](#dr-76) below. | 3b made `G4C.5` fail, and the failure showed real harm: one port is never learned. |
+| 77 | M7a event-driven search after Phase 4 (`s2`, 2026-12-27) | DR #74 D4: on by default only if `G7a.3` passes | **Off by default in M7a although `G7a.3` passed; four conditions before it can be on.** See [DR #77](#dr-77) below. | No measured time saved, one-port test only, and it lowered the caps of other arms. |
 
 Rows 70.1–70.9 are the Level-2 Chief Scientist `s2` ruling of 2026-12-22 on the M6 Phase 1a harness (`c88273d`), made by an agent that had not seen a census; the same census on `5_000..=5_099` had been run and reported on 2026-12-21, so these rows are not blind. They stand: they rest on derivations and set no gate threshold. Rows 70.10-70.14 close `DR #70`; 70.15-70.20 were added on 2026-12-23, and 70.21-70.22 on 2026-12-24 after `0..=19` and the 4a table were seen. 70.23 was added the same day, after test (d) had failed, and 70.24 after all three steps of the 70.22 rerun were seen. Rows 70.10-70.14 were ruled on 2026-12-22 after the 1b and 1c census was seen, and before any arm `I` data. `DR #70.7` supersedes the wording that `F4` sizes the buffer in plan §2.2 (`F4`) and execution §4 (Phase 2).
 
@@ -256,3 +257,17 @@ Level-2 Chief Scientist `s2` ruling of 2026-12-26 on the `G4C.5` failure at `bc6
 
 1. Find why a grace on port 0 stops port 1. Level 2's guess, untested: a new shared `Split` carries it into port 1's cone.
 2. Decide by argument, before any run, whether an unrelated entry in paid, exact use has to retire. Then test on fresh seeds.
+
+## DR #77
+
+Level-2 Chief Scientist `s2` ruling of 2026-12-27 at `1104275`; amends [DR #74](#dr-74) D4. Nothing was run. Full text and evidence: [Phase 4 record](evidence/m7/phase4_record.md).
+
+**Event-driven search is off by default in M7a, although `G7a.3` passed.** It saved no measured time, its test covered one-port learners only, and it lowered the caps of other arms, probably including arm B in a gated `m4c` cell
+(locked 20 of 20 to 0 of 20). **These conditions were added after the results were seen.** Turning it on needs all four (owner: Level 2, no earlier than the `M7b` plan):
+
+1. One meaning of "suspended" in the budget code: such a port does not count as searching.
+2. A paired test with several ports.
+3. Caps from a switch-off reference; Level 2 rules on the text first.
+4. Less CPU time in 3 of 3 pairs, same binary, in each of `m4c`, `m5` and `m6`.
+
+**Scope:** this narrows the M7a row of Charter v4 §6.2. §2.3(2) stays a goal and the Charter is not edited.
