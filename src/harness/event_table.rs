@@ -417,3 +417,7 @@ impl<'de> Deserialize<'de> for EventTable {
         Ok(table)
     }
 }
+
+#[cfg(test)]
+#[path = "event_table_tests.rs"]
+mod tests;
